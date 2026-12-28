@@ -131,6 +131,17 @@ O instalador fica em `src-tauri/target/release/bundle/`.
 
 O GitHub Actions também gera os dois instaladores a cada push na `main` e em cada pull request. Uma tag como `v0.2.0` os publica em Releases.
 
+## Lançar uma versão
+
+Na `main`, com as mudanças prontas (não precisa fazer commit antes):
+
+```bash
+npm run versao -- "o que mudou"          # próxima versão: 0.3.0 vira 0.3.1
+npm run versao -- 0.4.0 "o que mudou"    # versão escolhida
+```
+
+O comando confere se compila, troca o número em todos os arquivos, faz o commit, envia e cria a tag. A tag faz o GitHub Actions gerar os instaladores de Windows e Mac e publicá-los em Releases.
+
 ## Filosofia
 
 Cada função nova precisa responder: "isso é essencial para o fluxo de código ou é ruído?". Se for ruído, fica de fora.
