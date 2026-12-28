@@ -1,8 +1,9 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { PRESETS } from "./claudeOptions";
 import { currentTheme, terminalTheme } from "./themes";
+import { EscolhaOnde, type Onde } from "./Terminals";
 import { Modal } from "./ui";
 import "./Terminais.css";
 
@@ -11,7 +12,9 @@ import "./Terminais.css";
 // Não é um processo real: é só uma tela que lê as teclas.
 
 type Props = {
-  onDone: (model: string, effort: string) => void;
+  onDone: (model: string, effort: string, onde: Onde) => void;
+  /** Última escolha de onde abrir; null quando só há uma opção. */
+  ondeInicial: Onde | null;
   onCancel: () => void;
 };
 
@@ -20,11 +23,13 @@ const BOLD = "\x1b[1m";
 const RESET = "\x1b[0m";
 const REVERSE = "\x1b[7m";
 
-export function TerminalChooser({ onDone, onCancel }: Props) {
+export function TerminalChooser({ onDone, onCancel, ondeInicial }: Props) {
+  const [onde, setOnde] = useState<Onde>(ondeInicial ?? "aqui");
+  const focar = useRef<() => void>(() => {});
   const hostRef = useRef<HTMLDivElement>(null);
   // Callbacks em ref: o terminal não deve ser recriado a cada render.
-  const cbRef = useRef({ onDone, onCancel });
-  cbRef.current = { onDone, onCancel };
+  const cbRef = useRef({ onDone, onCancel, onde });
+  cbRef.current = { onDone, onCancel, onde };
 
   useEffect(() => {
     const host = hostRef.current;
@@ -44,6 +49,7 @@ export function TerminalChooser({ onDone, onCancel }: Props) {
     });
     term.open(host);
     term.focus();
+    focar.current = () => term.focus();
 
     // Estado da escolha, guardado fora do React para o handler de teclas. A primeira opção é a padrão.
     const st = { index: 0, done: false };
@@ -80,7 +86,7 @@ export function TerminalChooser({ onDone, onCancel }: Props) {
       if (data === "\r" || data === "\n") {
         const p = PRESETS[st.index];
         st.done = true;
-        cbRef.current.onDone(p.model, p.effort);
+        cbRef.current.onDone(p.model, p.effort, cbRef.current.onde);
       }
     });
 
@@ -95,6 +101,16 @@ export function TerminalChooser({ onDone, onCancel }: Props) {
   return (
     <Modal aberto titulo="Novo terminal" onFechar={onCancel}>
       <div className="chooser-term" ref={hostRef} />
+      {ondeInicial && (
+        <EscolhaOnde
+          valor={onde}
+          onMudar={(o) => {
+            setOnde(o);
+            // Volta para a lista: as setas e o Enter continuam valendo.
+            focar.current();
+          }}
+        />
+      )}
     </Modal>
   );
 }

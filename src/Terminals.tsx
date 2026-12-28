@@ -18,7 +18,7 @@ import {
 } from "./claudeOptions";
 import { ModelPicker } from "./ModelPicker";
 import { DesignIcon } from "./DesignIcon";
-import { Botao, BotaoIcone, Dica, ItemLista, Lista, Modal } from "./ui";
+import { Botao, BotaoIcone, Dica, ItemLista, Lista, MenuSegmentado, Modal } from "./ui";
 import { Mascote, type Estado, type Forma } from "./Mascote";
 import "./Terminais.css";
 
@@ -36,6 +36,24 @@ export type TermInfo = {
   /** Por que a última reabertura falhou. */
   erro?: string;
 };
+
+/** Onde o terminal novo abre: nesta janela ou na janela só de terminais. */
+export type Onde = "aqui" | "janela";
+
+const ONDE: { id: Onde; rotulo: string }[] = [
+  { id: "aqui", rotulo: "Nesta janela" },
+  { id: "janela", rotulo: "Janela de terminais" },
+];
+
+/** Pergunta "onde abrir", igual nas duas formas de criar terminal. */
+export function EscolhaOnde({ valor, onMudar }: { valor: Onde; onMudar: (o: Onde) => void }) {
+  return (
+    <div className="term-onde">
+      <span className="ui-rotulo">Abrir em</span>
+      <MenuSegmentado rotulo="Onde abrir o terminal" itens={ONDE} valor={valor} onMudar={onMudar} esticar />
+    </div>
+  );
+}
 
 export function TerminalPane({ id, active }: { id: string; active: boolean }) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -121,6 +139,8 @@ type SurfaceProps = {
   activeId: string | null;
   onSelect: (id: string) => void;
   onAdd: () => void;
+  /** Abre na janela só de terminais. Ausente quando já se está nela. */
+  onNovaJanela?: () => void;
   onClose: (id: string) => void;
   onChangeModel: (id: string, model: string) => void;
   onChangeEffort: (id: string, effort: string) => void;
@@ -216,7 +236,7 @@ function AvisoPainel({ s, pastaAtual, onReopen }: { s: TermInfo; pastaAtual: str
 }
 
 /** Estado vazio (tela 09): o mascote, o texto e as duas ações. */
-function TerminalVazio({ onNovo, onSimples }: { onNovo: () => void; onSimples: () => void }) {
+function TerminalVazio({ onNovo, onSimples, onNovaJanela }: { onNovo: () => void; onSimples: () => void; onNovaJanela?: () => void }) {
   return (
     <div className="term-vazio">
       <Mascote forma="quadrado-grafite" tamanho={96} />
@@ -229,6 +249,11 @@ function TerminalVazio({ onNovo, onSimples }: { onNovo: () => void; onSimples: (
         <Botao tamanho="g" onClick={onSimples}>
           Terminal simples
         </Botao>
+        {onNovaJanela && (
+          <Botao tamanho="g" icone={<DesignIcon name="abrir-externo" size={16} />} onClick={onNovaJanela}>
+            Em outra janela
+          </Botao>
+        )}
       </div>
     </div>
   );
@@ -394,6 +419,7 @@ export function TerminalSurface({
   activeId,
   onSelect,
   onAdd,
+  onNovaJanela,
   onClose,
   onChangeModel,
   onChangeEffort,
@@ -418,9 +444,12 @@ export function TerminalSurface({
           onClose={onClose}
         />
         <BotaoIcone rotulo="Novo terminal" icone={<span className="term-mais">+</span>} onClick={onAdd} />
+        {onNovaJanela && (
+          <BotaoIcone rotulo="Novo terminal em outra janela" icone={<DesignIcon name="abrir-externo" size={16} />} onClick={onNovaJanela} />
+        )}
       </div>
       <div className="term-body">
-        {sessions.length === 0 && <TerminalVazio onNovo={onNovoComEscolha} onSimples={onOpenSimples} />}
+        {sessions.length === 0 && <TerminalVazio onNovo={onNovoComEscolha} onSimples={onOpenSimples} onNovaJanela={onNovaJanela} />}
 
         {/* Todos os terminais ficam montados (o xterm guarda a tela); só o visível aparece. */}
         {sessions.length > 0 && (
@@ -484,7 +513,9 @@ function ChoiceList<T extends { id: string; name: string }>({ items, index, defa
 
 type LauncherProps = {
   onCancel: () => void;
-  onConfirm: (model: string, effort: string) => void;
+  onDone: (model: string, effort: string, onde: Onde) => void;
+  /** Última escolha de onde abrir; null quando só há uma opção. */
+  ondeInicial: Onde | null;
 };
 
 const OPCOES = [...MODELS, { id: SHELL_MODEL, name: "Terminal simples" }];
@@ -493,7 +524,8 @@ const OPCOES = [...MODELS, { id: SHELL_MODEL, name: "Terminal simples" }];
  * Modal com duas listas: modelo (ou terminal simples, que abre direto), depois esforço. Setas movem a linha destacada,
  * Enter confirma e segue; Esc cancela. Nada é digitado.
  */
-export function TerminalLauncher({ onCancel, onConfirm }: LauncherProps) {
+export function TerminalLauncher({ onCancel, onDone, ondeInicial }: LauncherProps) {
+  const [onde, setOnde] = useState<Onde>(ondeInicial ?? "aqui");
   const [step, setStep] = useState<0 | 1>(0);
   const [index, setIndex] = useState(() => Math.max(0, MODELS.findIndex((m) => m.id === DEFAULT_MODEL)));
   const [model, setModel] = useState("");
@@ -503,12 +535,12 @@ export function TerminalLauncher({ onCancel, onConfirm }: LauncherProps) {
   const pick = (i: number) => {
     if (step === 0) {
       // O terminal simples não tem modelo nem esforço: abre direto.
-      if (isShell(OPCOES[i].id)) return onConfirm(SHELL_MODEL, "");
+      if (isShell(OPCOES[i].id)) return onDone(SHELL_MODEL, "", onde);
       setModel(OPCOES[i].id);
       setStep(1);
       setIndex(Math.max(0, EFFORTS.findIndex((e) => e.id === DEFAULT_EFFORT)));
     } else {
-      onConfirm(model, EFFORTS[i].id);
+      onDone(model, EFFORTS[i].id, onde);
     }
   };
 
@@ -530,7 +562,7 @@ export function TerminalLauncher({ onCancel, onConfirm }: LauncherProps) {
     return () => window.removeEventListener("keydown", onKey);
     // pick depende de step/model; a lista de dependências cobre o estado usado.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, index, model]);
+  }, [step, index, model, onde]);
 
   return (
     <Modal
@@ -554,6 +586,7 @@ export function TerminalLauncher({ onCancel, onConfirm }: LauncherProps) {
           defaultId={step === 0 ? DEFAULT_MODEL : undefined}
           onPick={pick}
         />
+        {ondeInicial && <EscolhaOnde valor={onde} onMudar={setOnde} />}
       </div>
     </Modal>
   );

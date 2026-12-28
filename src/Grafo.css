@@ -1,0 +1,248 @@
+/* Aba Grafo: ambiente no meio, filhas dos lados. Só tokens do tema e do neo.css. */
+
+.menu-ambientes {
+  display: flex;
+  flex: none;
+  justify-content: center;
+}
+
+.grafo-corpo {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--esp-dentro);
+}
+
+.aa-aviso {
+  text-align: center;
+}
+
+.aa-filtros {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--esp-itens);
+  margin-bottom: var(--esp-blocos);
+}
+
+.aa-filtros > .ui-campo-caixa {
+  flex: 0 1 320px;
+}
+
+.aa-caixa {
+  container-type: inline-size;
+}
+
+.aa {
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+.aa-tronco,
+.aa-galho {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-dentro);
+  min-width: 0;
+  padding: var(--esp-itens) var(--esp-cartao);
+  border: 1px solid var(--border);
+  border-radius: var(--neo-r-card);
+  background: var(--bg-1);
+}
+
+.aa-tronco {
+  width: fit-content;
+  max-width: min(520px, 100%);
+  margin: 0 auto;
+  border: 2px solid var(--accent);
+  text-align: center;
+}
+
+.aa-tronco .aa-nome {
+  font-size: var(--ui-texto-titulo);
+  color: var(--accent);
+}
+
+/* O tronco é a linha do meio desta lista: acompanha a altura dela, seja qual for. */
+.aa-galhos {
+  --meio: 64px;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--meio) minmax(0, 1fr);
+  align-items: start;
+  row-gap: var(--esp-blocos);
+  margin: 0;
+  padding: var(--esp-folga) 0;
+  list-style: none;
+}
+
+.aa-galhos::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(50% - 2px);
+  width: 4px;
+  background: var(--accent);
+}
+
+.aa-galhos.continua::before {
+  background: linear-gradient(var(--accent), var(--accent) calc(100% - 60px), transparent);
+}
+
+.aa-galho {
+  position: relative;
+  grid-row: var(--linha);
+  border-color: var(--cor);
+}
+
+.aa-galho.direita {
+  grid-column: 3;
+}
+
+.aa-galho.esquerda {
+  grid-column: 1;
+}
+
+/* Ligação com o tronco: sai dele em curva e chega no cartão. */
+.aa-galho::before {
+  content: "";
+  position: absolute;
+  top: -10px;
+  width: calc(var(--meio) / 2);
+  height: 30px;
+  border: 3px solid var(--cor);
+  border-top: 0;
+}
+
+.aa-galho.direita::before {
+  right: 100%;
+  border-right: 0;
+  border-bottom-left-radius: 16px;
+}
+
+.aa-galho.esquerda::before {
+  left: 100%;
+  border-left: 0;
+  border-bottom-right-radius: 16px;
+}
+
+.aa-galho.apagado {
+  border-style: dashed;
+}
+
+.aa-nome {
+  overflow-wrap: anywhere;
+}
+
+.aa-assunto {
+  color: var(--text-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.aa-dado,
+.aa-situacao {
+  font-size: var(--ui-texto-p);
+  color: var(--text-2);
+}
+
+.aa-situacao.aberta {
+  color: var(--accent);
+}
+
+.aa-situacao.juntada {
+  color: var(--success);
+}
+
+.aa-situacao.atencao {
+  color: var(--warning);
+}
+
+.aa-linha {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--esp-dentro) var(--esp-itens);
+}
+
+.aa-rodape {
+  display: flex;
+  justify-content: center;
+  padding-bottom: var(--esp-blocos);
+}
+
+/* Pouca largura: o tronco vai para a esquerda e todas as filhas ficam à direita dele. */
+@container (max-width: 639px) {
+  .aa-tronco {
+    margin: 0;
+    text-align: left;
+  }
+  .aa-galhos {
+    --meio: 32px;
+    grid-template-columns: var(--meio) minmax(0, 1fr);
+  }
+  .aa-galhos::before {
+    left: 14px;
+  }
+  .aa-galho.direita,
+  .aa-galho.esquerda {
+    grid-column: 2;
+    grid-row: auto;
+  }
+  .aa-galho.direita::before,
+  .aa-galho.esquerda::before {
+    right: 100%;
+    left: auto;
+    border: 3px solid var(--cor);
+    border-top: 0;
+    border-right: 0;
+    border-radius: 0 0 0 12px;
+    width: calc(var(--meio) / 2);
+  }
+}
+
+/* ----- PRs ----- */
+
+.prs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: var(--esp-blocos);
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+.prs.sem-detalhe {
+  grid-template-columns: minmax(0, 720px);
+  justify-content: center;
+}
+
+.prs-lista,
+.prs-detalhe {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-itens);
+  min-width: 0;
+}
+
+.prs-detalhe {
+  position: sticky;
+  top: 0;
+  padding: var(--esp-cartao);
+  border: 1px solid var(--border);
+  border-radius: var(--neo-r-card);
+}
+
+@media (max-width: 1099px) {
+  .prs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .prs-detalhe {
+    position: static;
+    order: -1;
+  }
+}

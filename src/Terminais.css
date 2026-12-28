@@ -372,3 +372,27 @@ button.term-aba-fechar:hover {
   padding: 4px 0;
   overflow: hidden;
 }
+
+.term-onde {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-dentro);
+  margin-top: var(--esp-cartao);
+}
+
+/* Janela só de terminais: a área deles ocupa tudo. */
+.janela-terminais {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--bg-1);
+}
+
+.janela-terminais > .term-surface {
+  flex: 1;
+  min-height: 0;
+}
+
+.janela-terminais > .statusbar {
+  flex: none;
+}

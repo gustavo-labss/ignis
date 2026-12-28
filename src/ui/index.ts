@@ -9,4 +9,4 @@ export { ItemLista, Lista } from "./ItemLista";
 export { MenuSegmentado, type ItemMenu } from "./MenuSegmentado";
 export { Modal } from "./Modal";
 export { Popover } from "./Popover";
-export { Paginas, useMais } from "./Paginas";
+export { useMais } from "./Paginas";

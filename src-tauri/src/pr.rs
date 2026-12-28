@@ -1,15 +1,15 @@
 //! Pull requests. No GitHub vêm do `gh`. No Azure DevOps vêm do histórico local, sem login:
 //! cada PR concluído deixa um commit "Merged PR 123: título".
 
-use crate::{inside_root, main_branch, platform, repo_confirmado, repo_of, root_of, run_cmd, AppState};
+use crate::{ambientes, inside_root, main_branch, platform, repo_confirmado, repo_of, root_of, run_cmd, AppState};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use tauri::State;
 
-/// Quantos PRs a tela mostra.
-const MAX_PRS: usize = 30;
+/// Teto de PRs por leitura; a tela pede aos poucos.
+const MAX_PRS: usize = 300;
 
 #[derive(Debug, PartialEq, Clone, Copy)]
 enum Kind {
@@ -110,20 +110,39 @@ fn merged(repo: &Path, limit: usize) -> Result<Vec<Merged>, String> {
         .collect())
 }
 
-fn azure_list(repo: &Path, web: &str) -> Result<String, String> {
+/// Número do PR pela ponta da branch dele.
+pub fn numbers_by_tip(repo: &Path) -> HashMap<String, u32> {
+    let list = merged(repo, 5000).unwrap_or_default();
+    // O mais novo vem primeiro; ao contrário, é ele que fica.
+    list.into_iter().rev().filter_map(|m| Some((m.tip?, m.number))).collect()
+}
+
+/// Commits da linha principal de cada ambiente: dizem em qual deles um PR entrou.
+fn env_lines(repo: &Path) -> Vec<(String, HashSet<String>)> {
+    ambientes::envs(repo)
+        .into_iter()
+        .map(|e| {
+            let text = git(repo, &["rev-list", "--first-parent", "-n5000", &e.reference]).unwrap_or_default();
+            (e.name, text.lines().map(String::from).collect())
+        })
+        .collect()
+}
+
+fn azure_list(repo: &Path, web: &str, limit: usize) -> Result<String, String> {
     let refs = git(repo, &["for-each-ref", "--format=%(objectname) %(refname:lstrip=2)", "refs/heads", "refs/remotes/origin"])?;
     let mut names: HashMap<&str, &str> = HashMap::new();
     for (hash, name) in refs.lines().filter_map(|l| l.split_once(' ')) {
         names.entry(hash).or_insert(name.strip_prefix("origin/").unwrap_or(name));
     }
-    let list: Vec<Value> = merged(repo, MAX_PRS)?
+    let lines = env_lines(repo);
+    let list: Vec<Value> = merged(repo, limit)?
         .into_iter()
         .map(|m| {
             json!({
                 "number": m.number,
                 "title": m.title,
                 "headRefName": m.tip.as_deref().and_then(|t| names.get(t)).unwrap_or(&""),
-                "baseRefName": "",
+                "baseRefName": lines.iter().find(|(_, l)| l.contains(&m.hash)).map_or("", |(name, _)| name.as_str()),
                 "author": { "login": m.author },
                 "isDraft": false,
                 "state": "MERGED",
@@ -159,8 +178,11 @@ fn merged_pr_of(repo: &Path, branch: &str) -> Option<u32> {
     let chain = |r: &str, n: &str| -> Option<Vec<String>> {
         Some(git(repo, &["rev-list", "--first-parent", n, r, "--"]).ok()?.lines().map(String::from).collect())
     };
-    let base: HashSet<String> = main_branch(repo).and_then(|b| chain(&b, "-n5000")).unwrap_or_default().into_iter().collect();
-    // Até encontrar a principal, os commits são da própria branch.
+    let mut base: HashSet<String> = env_lines(repo).into_iter().flat_map(|(_, line)| line).collect();
+    if let Some(line) = main_branch(repo).and_then(|b| chain(&b, "-n5000")) {
+        base.extend(line);
+    }
+    // Até encontrar um dos ambientes, os commits são da própria branch.
     let own: HashSet<String> = chain(branch, "-n300")?.into_iter().take_while(|h| !base.contains(h)).collect();
     merged(repo, 2000).ok()?.into_iter().find(|m| m.tip.as_ref().is_some_and(|t| own.contains(t))).map(|m| m.number)
 }
@@ -191,17 +213,18 @@ fn link_of(repo: &Path, branch: &str) -> Result<Link, String> {
 }
 
 #[tauri::command(async)]
-pub fn pr_list(state: State<AppState>) -> Result<String, String> {
+pub fn pr_list(limit: Option<usize>, state: State<AppState>) -> Result<String, String> {
     let repo = repo_of(&state)?;
+    let limit = limit.unwrap_or(30).clamp(1, MAX_PRS);
     match remote_of(&repo) {
-        Some((Kind::Azure, web)) => azure_list(&repo, &web),
+        Some((Kind::Azure, web)) => azure_list(&repo, &web, limit),
         _ => run_cmd(platform::background("gh").current_dir(&repo).args([
             "pr",
             "list",
             "--state",
             "all",
             "--limit",
-            "30",
+            limit.to_string().as_str(),
             "--json",
             "number,title,headRefName,baseRefName,author,isDraft,state,url",
         ])),
@@ -298,8 +321,9 @@ mod tests {
         assert_eq!(url("card-2").unwrap(), Link { url: "https://dev.azure.com/org/P/_git/back?version=GBcard-2".into(), number: None });
         assert_eq!(merged_pr_of(&dir, "parada"), None);
 
-        let list: Value = serde_json::from_str(&azure_list(&dir, "w").unwrap()).unwrap();
+        let list: Value = serde_json::from_str(&azure_list(&dir, "w", 30).unwrap()).unwrap();
         assert_eq!((list[0]["number"].as_u64(), list[0]["url"].as_str()), (Some(10), Some("w/pullrequest/10")));
+        assert_eq!(list[0]["baseRefName"], "main");
         let detail: Value = serde_json::from_str(&azure_detail(&dir, 10).unwrap()).unwrap();
         assert_eq!(detail["files"][0]["path"], "b");
         let _ = fs::remove_dir_all(&dir);

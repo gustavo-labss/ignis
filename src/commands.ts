@@ -33,6 +33,7 @@ export type CommandId =
   | "openFolder"
   | "save"
   | "newTerminal"
+  | "newTerminalWindow"
   | "newTerminalChoice"
   | "viewTerminals"
   | "panelGit"
@@ -57,6 +58,7 @@ export const COMMAND_GROUPS: CommandGroup[] = [
       { id: "openFolder", label: "Abrir pasta" },
       { id: "save", label: "Salvar arquivo aberto", shortcut: SHORTCUTS.save },
       { id: "newTerminal", label: "Novo terminal", shortcut: SHORTCUTS.newTerminal },
+      { id: "newTerminalWindow", label: "Novo terminal em outra janela" },
       { id: "newTerminalChoice", label: "Novo terminal com outra escolha..." },
     ],
   },

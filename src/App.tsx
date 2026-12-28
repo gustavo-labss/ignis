@@ -2,19 +2,16 @@ import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { ask, open as openDialog } from "@tauri-apps/plugin-dialog";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import CodeMirror from "@uiw/react-codemirror";
 import { FileTree } from "./FileTree";
 import { SidePanel, type PanelTab } from "./SidePanel";
 import { PainelIcon } from "./PainelIcone";
 import { semGit } from "./semGit";
 import { UsageRing } from "./UsagePanel";
-import { BranchGraph } from "./BranchGraph";
-import { TerminalLauncher, TerminalSurface, type TermInfo } from "./Terminals";
-import { formaPadrao } from "./Mascote";
-import { TerminalChooser } from "./TerminalChooser";
-import { SHELL_MODEL, effortName, isShell, loadChoice, modelName, saveChoice } from "./claudeOptions";
-import { forgetTerm } from "./terminalBus";
+import { GrafoView } from "./GrafoView";
+import type { TermInfo } from "./Terminals";
+import { EVENTO_DEVOLVIDOS, useTerminais } from "./useTerminais";
 import { languageFor } from "./languages";
 import { editorExtensions } from "./editorTheme";
 import { ThemesScreen } from "./ThemesScreen";
@@ -26,7 +23,7 @@ import { FaixaPasta } from "./FaixaPasta";
 import { isShortcut, type CommandId } from "./commands";
 import { CommandPalette } from "./CommandPalette";
 import { AbasArquivos } from "./AbasArquivos";
-import { RodapeAjustes, type AskMode } from "./RodapeAjustes";
+import { RodapeAjustes } from "./RodapeAjustes";
 import { Botao, BotaoIcone, MenuSegmentado, TextoCortavel } from "./ui";
 import { gravarArquivo, naoSalvos } from "./arquivosAbertos";
 import { Kanban, useKanban } from "./Kanban";
@@ -41,10 +38,6 @@ import "./Quadros.css";
 
 type OpenFile = { path: string; name: string; content: string; saved: string; disco: string };
 type View = "editor" | "terminals" | "graph" | "kanban" | "notas";
-
-const ASK_MODE_KEY = "minicode.askMode";
-// Padrão: perguntas no terminal. Só vira "tela" se o usuário escolher isso em Ajustes.
-const readAskMode = (): AskMode => (localStorage.getItem(ASK_MODE_KEY) === "tela" ? "tela" : "terminal");
 
 // Colunas laterais: larguras em pixels, guardadas entre aberturas do app.
 const COL_LEFT_KEY = "minicode.colLeft";
@@ -67,9 +60,6 @@ const readWidth = (key: string, fallback: number, min: number): number => {
   const n = parseInt(localStorage.getItem(key) ?? "", 10);
   return Number.isFinite(n) ? Math.max(n, min) : fallback;
 };
-
-// Id único de terminal (letras e números, aceito pelo backend).
-const makeTermId = () => `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 /** Nome da branch atual, lido da primeira linha de `git status --branch` ("## main...origin/main"). */
 function parseBranch(raw: string): string | null {
@@ -131,12 +121,6 @@ export default function App() {
   const [repos, setRepos] = useState<Repo[]>([]);
   const [repo, setRepo] = useState<string | null>(null);
   const pastaGit = repo ?? root;
-  const [terms, setTerms] = useState<TermInfo[]>([]);
-  const [activeTermId, setActiveTermId] = useState<string | null>(null);
-  // Perguntas de modelo e esforço abertas (sem escolha salva, ou quando o usuário pede outra).
-  // O valor diz se o terminal que sair delas vem para a frente.
-  const [asking, setAsking] = useState<"frente" | "fundo" | null>(null);
-  const [askMode, setAskMode] = useState<AskMode>(readAskMode);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [palette, setPalette] = useState(false);
   const [themesOpen, setThemesOpen] = useState(false);
@@ -322,186 +306,28 @@ export default function App() {
 
   // ----- Terminais -----
 
-  // Abre um terminal ao lado do editor, com o modelo e o esforço dados.
-  const openTerminal = useCallback(async (model: string, effort: string, naFrente = false) => {
-    const id = makeTermId();
-    const forma = formaPadrao(isShell(model) ? "shell" : "claude");
-    try {
-      await invoke("term_open", { id, model, effort });
-      setTerms((prev) => [...prev, { id, model, effort, ended: false, forma, pasta: root ?? "" }]);
-      // Na frente, a aba nova vira a ativa e o TerminalPane pega o foco ao montar.
-      // Sem isso (só no "+" das abas), ela entra ao lado e só vira ativa se não houver outra.
-      setActiveTermId((cur) => (naFrente ? id : (cur ?? id)));
+  const abrirVisaoTerminais = useCallback(() => setView("terminals"), []);
+  const paletteRef = useRef(palette);
+  paletteRef.current = palette;
+  const fecharComandos = useCallback(() => {
+    const aberta = paletteRef.current;
+    setPalette(false);
+    return aberta;
+  }, []);
+  const terminais = useTerminais({ root, onStatus: setStatus, onMostrar: abrirVisaoTerminais, fecharComandos });
+  const { terms, novoTerminalNaFrente, askNewChoice, askMode, chooseMode, receber } = terminais;
+
+  // A janela de terminais fechou: os que estavam nela continuam aqui, sem parar.
+  useEffect(() => {
+    const unlisten = listen<TermInfo[]>(EVENTO_DEVOLVIDOS, (e) => {
+      receber(e.payload);
       setView("terminals");
-      setStatus(
-        isShell(model) ? "Terminal simples aberto." : `Terminal aberto com Claude ${modelName(model)} · ${effortName(effort)}.`,
-      );
-    } catch (e) {
-      setStatus(String(e));
-    }
-  }, [root]);
-
-  // Usa a escolha salva. Sem escolha salva, pergunta antes de abrir.
-  const abrirComEscolha = useCallback(
-    (naFrente: boolean) => {
-      if (!root) return;
-      const choice = loadChoice();
-      if (choice) openTerminal(choice.model, choice.effort, naFrente);
-      else setAsking(naFrente ? "frente" : "fundo");
-    },
-    [root, openTerminal],
-  );
-  // "+" das abas, dentro de Terminais. Sem argumentos: são usadas direto como onClick.
-  const requestTerminal = useCallback(() => abrirComEscolha(false), [abrirComEscolha]);
-  // Ctrl+`, "+" da barra lateral e "Novo terminal" dos Comandos.
-  const novoTerminalNaFrente = useCallback(() => abrirComEscolha(true), [abrirComEscolha]);
-
-  // Pergunta de novo (comando "Novo terminal com outra escolha..." e tela Terminais vazia).
-  // O terminal que sair daqui vem para a frente.
-  const askNewChoice = useCallback(() => {
-    if (root) setAsking("frente");
-  }, [root]);
-
-  // Resposta das perguntas: guarda a escolha e abre o terminal.
-  const confirmChoice = useCallback(
-    (model: string, effort: string) => {
-      saveChoice({ model, effort });
-      setAsking(null);
-      openTerminal(model, effort, asking === "frente");
-    },
-    [openTerminal, asking],
-  );
-
-  const chooseMode = (mode: AskMode) => {
-    localStorage.setItem(ASK_MODE_KEY, mode);
-    setAskMode(mode);
-  };
-
-  // Atalho: Ctrl+` (o mesmo de VS Code) abre um terminal novo na frente.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (isShortcut(e, "newTerminal")) {
-        e.preventDefault();
-        // Com os Comandos abertos, eles fecham. Com outra janela aberta, o atalho espera:
-        // o terminal não deve pegar o foco atrás dela.
-        if (palette) setPalette(false);
-        else if (document.querySelector('[aria-modal="true"]')) return;
-        novoTerminalNaFrente();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [novoTerminalNaFrente, palette]);
-
-  // Terminais sendo reabertos. A trava vale na hora (o estado só chega na próxima renderização)
-  // e impede dois processos para a mesma aba.
-  const reabrindoRef = useRef(new Set<string>());
-  // Abas fechadas enquanto reabriam: o processo novo precisa ser fechado junto.
-  const fechadosRef = useRef(new Set<string>());
-
-  const marcarTerm = (id: string, dados: Partial<TermInfo>) =>
-    setTerms((prev) => prev.map((t) => (t.id === id ? { ...t, ...dados } : t)));
-
-  const comTrava = async (id: string, tarefa: () => Promise<void>) => {
-    if (reabrindoRef.current.has(id)) return;
-    reabrindoRef.current.add(id);
-    marcarTerm(id, { reabrindo: true });
-    try {
-      await tarefa();
-    } finally {
-      reabrindoRef.current.delete(id);
-      fechadosRef.current.delete(id);
-      marcarTerm(id, { reabrindo: false });
-    }
-  };
-
-  // Fecha a sessão e tira da lista. Se era a ativa, a última que sobrou vira a ativa.
-  const closeTerminal = async (id: string) => {
-    if (reabrindoRef.current.has(id)) fechadosRef.current.add(id);
-    await invoke("term_close", { id }).catch(() => {});
-    forgetTerm(id);
-    const rest = terms.filter((t) => t.id !== id);
-    setTerms((prev) => prev.filter((t) => t.id !== id));
-    setActiveTermId((cur) => (cur === id ? rest[rest.length - 1]?.id ?? null : cur));
-  };
-
-  // Fecha o terminal e abre outro com a configuração nova, no mesmo lugar da lista.
-  const reopenTerminal = async (term: TermInfo, model: string, effort: string) => {
-    const newId = makeTermId();
-    await invoke("term_close", { id: term.id }).catch(() => {});
-    forgetTerm(term.id);
-    try {
-      await invoke("term_open", { id: newId, model, effort });
-    } catch (e) {
-      // A aba fica, como encerrada, para reabrir de novo ou fechar. O processo antigo já foi fechado.
-      setStatus(String(e));
-      marcarTerm(term.id, { ended: true, erro: String(e) });
-      return;
-    }
-    if (fechadosRef.current.has(term.id)) {
-      await invoke("term_close", { id: newId }).catch(() => {});
-      forgetTerm(newId);
-      return;
-    }
-    setTerms((prev) =>
-      prev.map((t) =>
-        t.id === term.id
-          ? { ...t, id: newId, model, effort, ended: false, erro: undefined, reabrindo: false, pasta: root ?? t.pasta }
-          : t,
-      ),
-    );
-    setActiveTermId((cur) => (cur === term.id ? newId : cur));
-    setStatus(
-      isShell(model) ? "Terminal simples reaberto." : `Terminal reaberto com Claude ${modelName(model)} · ${effortName(effort)}.`,
-    );
-  };
-
-  // Troca o modelo. Com a sessão aberta, envia "/model <id>": a conversa continua.
-  const changeModel = async (id: string, model: string) => {
-    const term = terms.find((t) => t.id === id);
-    if (!term || term.model === model) return;
-    if (term.ended) return comTrava(id, () => reopenTerminal(term, model, term.effort));
-    try {
-      await invoke("term_write", { id, data: `/model ${model}\r` });
-      setTerms((prev) => prev.map((t) => (t.id === id ? { ...t, model } : t)));
-      setStatus(`Modelo trocado para ${modelName(model)}.`);
-    } catch (e) {
-      setStatus(String(e));
-    }
-  };
-
-  // Troca o esforço. Esta versão do Claude Code não tem comando de barra confirmado para isso,
-  // então o terminal é reaberto com --effort. A conversa atual se perde: pede confirmação.
-  const changeEffort = async (id: string, effort: string) => {
-    const term = terms.find((t) => t.id === id);
-    if (!term || term.effort === effort) return;
-    await comTrava(id, async () => {
-      if (!term.ended) {
-        const sure = await ask(
-          `Trocar o esforço para ${effortName(effort)} reabre este terminal${term.pasta !== root ? " na pasta aberta agora" : ""}. A conversa atual será perdida. Continuar?`,
-          { title: "Icarus", kind: "warning" },
-        );
-        if (!sure) return;
-      }
-      await reopenTerminal(term, term.model, effort);
-    });
-  };
-
-  // Terminal encerrado: abre de novo, com o mesmo modelo e esforço, no mesmo lugar.
-  const reopenEnded = (id: string) => {
-    const term = terms.find((t) => t.id === id);
-    if (term?.ended) comTrava(id, () => reopenTerminal(term, term.model, term.effort));
-  };
-
-  // Marca o terminal como encerrado quando o processo do Claude Code termina.
-  useEffect(() => {
-    const unlisten = listen<string>("term-exit", (e) => {
-      setTerms((prev) => prev.map((t) => (t.id === e.payload ? { ...t, ended: true } : t)));
+      setStatus("Os terminais da outra janela voltaram para cá.");
     });
     return () => {
       unlisten.then((fn) => fn());
     };
-  }, []);
+  }, [receber]);
 
   // Divisórias entre as colunas: arrastar muda a largura, respeitando os mínimos
   // e deixando o centro com pelo menos CENTER_MIN. A largura final é guardada.
@@ -564,6 +390,9 @@ export default function App() {
       case "newTerminal":
         novoTerminalNaFrente();
         break;
+      case "newTerminalWindow":
+        if (root) terminais.novoEmOutraJanela();
+        break;
       case "newTerminalChoice":
         askNewChoice();
         break;
@@ -589,7 +418,7 @@ export default function App() {
         abrirAbaDoPainel("claude");
         break;
       case "focusPrs":
-        // Os PRs ficam na aba Grafo, à direita do gráfico.
+        // Os PRs são uma das visões da aba Grafo.
         setView("graph");
         break;
       case "settings":
@@ -828,24 +657,12 @@ export default function App() {
             </div>
 
             <div className={`view ${view === "terminals" ? "" : "hidden"}`}>
-              <TerminalSurface
-                sessions={terms}
-                activeId={activeTermId}
-                onSelect={setActiveTermId}
-                onAdd={requestTerminal}
-                onClose={closeTerminal}
-                onChangeModel={changeModel}
-                onChangeEffort={changeEffort}
-                onNovoComEscolha={askNewChoice}
-                onOpenSimples={() => openTerminal(SHELL_MODEL, "")}
-                onReopen={reopenEnded}
-                pastaAtual={root}
-              />
+              {terminais.superficie}
             </div>
 
             <div className={`view ${view === "graph" ? "" : "hidden"}`}>
               {root ? (
-                <BranchGraph
+                <GrafoView
                   root={pastaGit ?? root}
                   seletor={seletorRepo}
                   ativo={view === "graph"}
@@ -915,12 +732,7 @@ export default function App() {
         <UsageRing />
       </footer>
 
-      {asking &&
-        (askMode === "tela" ? (
-          <TerminalLauncher onCancel={() => setAsking(null)} onConfirm={confirmChoice} />
-        ) : (
-          <TerminalChooser onCancel={() => setAsking(null)} onDone={confirmChoice} />
-        ))}
+      {terminais.modal}
     </div>
   );
 }

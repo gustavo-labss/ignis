@@ -28,6 +28,7 @@ Editor de código minimalista, para macOS e Windows, para quem trabalha com Git 
 - Status, branches, histórico e diff da worktree ou do arquivo aberto.
 - Histórico em árvore, com uma linha para cada branch.
 - Pasta com vários repositórios dentro (ex.: `back` e `front`): o Icarus os encontra e você escolhe qual ver.
+- Aba Grafo com três visões: Branches (o ambiente dev, release ou main no meio e as filhas dos lados), PRs e Worktrees, com busca, filtro e limites para repositórios grandes.
 - Pull requests do GitHub (pelo `gh`) e do Azure DevOps (os concluídos, lidos do histórico, sem login), com link para abrir no navegador.
 
 ![Histórico do Git em árvore, no painel da direita](docs/fotos/historico.png)
@@ -40,7 +41,7 @@ Editor de código minimalista, para macOS e Windows, para quem trabalha com Git 
 
 ### Terminais com o Claude Code
 
-- Terminais dentro do app: com o Claude Code, escolhendo o modelo ao abrir, ou um terminal simples.
+- Terminais dentro do app: com o Claude Code, escolhendo o modelo ao abrir, ou um terminal simples. Podem abrir na própria janela ou numa janela só de terminais; ao fechá-la, eles continuam na principal.
 
 ![Tela de terminais](docs/fotos/terminais.png)
 

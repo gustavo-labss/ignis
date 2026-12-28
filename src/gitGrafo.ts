@@ -1,5 +1,5 @@
 // Dados do painel Git (aba Histórico e cores das branches). Lê a saída de `git_graph` e calcula as colunas
-// do mini-grafo. Não importa nada de BranchGraph.tsx, que é do Dev Icarus; o desenho é parecido de propósito.
+// do mini-grafo.
 
 export type GraphCommit = {
   hash: string;

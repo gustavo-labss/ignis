@@ -12,6 +12,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 #[cfg(target_os = "macos")]
 use tauri::menu::{Menu, MenuEvent, MenuItem, MenuItemKind};
 
+mod ambientes;
 mod board;
 mod platform;
 mod pr;
@@ -34,8 +35,17 @@ pub struct AppState {
     terms: Mutex<HashMap<String, TermSession>>,
     /// Pastas abertas desde que o app iniciou.
     opened: Mutex<HashSet<PathBuf>>,
+    /// Terminais que a janela de terminais ainda vai abrir (modelo e esforço).
+    pending_terms: Mutex<Vec<TermRequest>>,
     /// Repositório escolhido, quando a pasta aberta tem repositórios dentro dela.
     repo: Mutex<Option<PathBuf>>,
+}
+
+/// Pedido de terminal feito numa janela para outra abrir.
+#[derive(Serialize, Clone)]
+pub struct TermRequest {
+    model: String,
+    effort: String,
 }
 
 /// Um terminal real (PTY) rodando o Claude Code.
@@ -165,7 +175,15 @@ fn open_workspace(path: String, app: AppHandle, state: State<AppState>) -> Resul
         .map_err(|e| e.to_string())?;
     *state.watcher.lock().map_err(|e| e.to_string())? = Some(watcher);
 
+    // A janela de terminais acompanha a pasta aberta na principal.
+    let _ = app.emit("workspace-changed", platform::shown(&root));
     Ok(platform::shown(&root))
+}
+
+/// Pasta aberta agora, para uma janela que acabou de nascer.
+#[tauri::command]
+fn current_workspace(state: State<AppState>) -> Option<String> {
+    root_of(&state).ok().map(|r| platform::shown(&r))
 }
 
 /// Primeira pasta passada na linha de comando (ex.: `open -a Icarus --args <pasta>`).
@@ -425,22 +443,6 @@ fn git_graph(limit: Option<u32>, state: State<AppState>) -> Result<String, Strin
     ]))
 }
 
-/// Arquivos de um commit (estado e caminho), sem diff: só para o painel de detalhes.
-#[tauri::command(async)]
-fn git_commit_files(hash: String, state: State<AppState>) -> Result<String, String> {
-    if !valid_hash(&hash) {
-        return Err("Commit inválido.".to_string());
-    }
-    let root = repo_of(&state)?;
-    run_cmd(platform::background("git").arg("-C").arg(&root).args([
-        "show",
-        "--name-status",
-        "--format=",
-        "--no-color",
-        hash.as_str(),
-    ]))
-}
-
 /// Branch principal usada para contar os commits à frente.
 const MAIN_BRANCHES: &[&str] = &["main", "master", "develop"];
 
@@ -532,10 +534,15 @@ fn parse_numstat(text: &str) -> Vec<(String, u32, u32)> {
         .collect()
 }
 
-/// Branch com que as outras são comparadas: main, master ou develop, a primeira que existir no computador.
+/// Branch com que as outras são comparadas: main, master ou develop, a primeira que existir.
+/// A do servidor vem antes da local, que costuma ficar atrasada.
 fn main_branch(root: &Path) -> Option<String> {
-    let refs = list_refs(root, &["refs/heads"]).ok()?;
-    MAIN_BRANCHES.iter().find(|m| refs.iter().any(|r| r.name == **m)).map(|m| m.to_string())
+    let refs = list_refs(root, &["refs/heads", "refs/remotes/origin"]).ok()?;
+    let has = |name: &str| refs.iter().any(|r| r.name == name);
+    MAIN_BRANCHES.iter().find_map(|m| {
+        let remote = format!("origin/{m}");
+        if has(&remote) { Some(remote) } else { has(m).then(|| m.to_string()) }
+    })
 }
 
 fn list_refs(root: &Path, patterns: &[&str]) -> Result<Vec<RawRef>, String> {
@@ -603,7 +610,7 @@ fn branch_diffs_at(root: &Path) -> Result<Vec<BranchDiffFile>, String> {
     // As já juntadas na principal não têm diferença: ocupariam as vagas à toa.
     let pending = format!("--no-merged={base}");
     let refs = list_refs(root, &[pending.as_str(), "refs/heads"])?;
-    let branches: Vec<RawRef> = refs.into_iter().filter(|r| r.name != base).take(MAX_DIFF_BRANCHES).collect();
+    let branches: Vec<RawRef> = refs.into_iter().filter(|r| r.name != base && !base.ends_with(&format!("/{}", r.name))).take(MAX_DIFF_BRANCHES).collect();
     let texts = par_map(&branches, |r| {
         let spec = format!("{base}...{}", r.name);
         run_cmd(platform::background("git").arg("-C").arg(root).args([
@@ -700,11 +707,13 @@ pub struct WorktreeStatus {
     prunable: bool,
     /// A worktree da pasta aberta no app.
     is_current: bool,
+    /// Ambiente a que a branch pertence ("dev", "release" ou "main").
+    env: Option<String>,
     /// Ids dos terminais abertos dentro desta worktree.
     terminals: Vec<String>,
 }
 
-/// Lista as worktrees do repo com branch e terminais. Rápida: um comando só.
+/// Lista as worktrees do repo com branch, ambiente e terminais. A parte lenta fica em `git_worktree_details`.
 /// Só leitura: não cria nem remove worktree.
 #[tauri::command(async)]
 fn git_worktrees(state: State<AppState>) -> Result<Vec<WorktreeStatus>, String> {
@@ -723,11 +732,10 @@ fn git_worktrees(state: State<AppState>) -> Result<Vec<WorktreeStatus>, String> 
             == b.canonicalize().unwrap_or_else(|_| b.to_path_buf())
     };
 
+    let list: Vec<RawWorktree> = parse_worktree_porcelain(&list).into_iter().filter(|w| !w.bare).collect();
+    let heads: Vec<(String, String)> = list.iter().map(|w| (w.branch.clone().unwrap_or_default(), w.head.clone())).collect();
     let mut out = Vec::new();
-    for w in parse_worktree_porcelain(&list) {
-        if w.bare {
-            continue;
-        }
+    for (w, env) in list.into_iter().zip(ambientes::envs_of(&root, &heads)) {
         let path = PathBuf::from(&w.path);
         let terminals = sessions
             .iter()
@@ -743,6 +751,7 @@ fn git_worktrees(state: State<AppState>) -> Result<Vec<WorktreeStatus>, String> 
             bare: w.bare,
             locked: w.locked,
             prunable: w.prunable,
+            env,
             terminals,
             path: w.path,
         });
@@ -755,8 +764,10 @@ pub struct WorktreeDetail {
     path: String,
     /// Arquivos alterados ou novos, sem commit.
     changes: u32,
-    /// Commits que estão na worktree e não estão na principal (None se ela não existir).
-    ahead_of_main: Option<u32>,
+    /// Branch com que ela foi comparada: a do ambiente dela.
+    base: Option<String>,
+    /// Commits que estão na worktree e não estão na `base` (None se ela não existir).
+    ahead: Option<u32>,
 }
 
 /// Alterações e commits à frente das worktrees pedidas. É a parte lenta, por isso a tela pede
@@ -765,23 +776,24 @@ pub struct WorktreeDetail {
 fn git_worktree_details(paths: Vec<String>, state: State<AppState>) -> Result<Vec<WorktreeDetail>, String> {
     let root = repo_of(&state)?;
     let list = run_cmd(platform::background("git").arg("-C").arg(&root).args(["worktree", "list", "--porcelain"]))?;
-    let base = main_branch(&root);
-    let known: Vec<String> = parse_worktree_porcelain(&list)
+    let envs = ambientes::envs(&root);
+    let known: Vec<(String, String)> = parse_worktree_porcelain(&list)
         .into_iter()
         // Pasta sumida (prunable) não tem como rodar git nela.
         .filter(|w| !w.bare && !w.prunable && paths.contains(&w.path))
-        .map(|w| w.path)
+        .map(|w| (w.path, w.branch.unwrap_or_default()))
         .collect();
-    Ok(par_map(&known, |path| {
+    Ok(par_map(&known, |(path, branch)| {
         let changes = run_cmd(platform::background("git").arg("-C").arg(path).args(["status", "--porcelain"]))
             .map(|s| count_changes(&s))
             .unwrap_or(0);
-        let ahead_of_main = base.as_ref().and_then(|base| {
-            let range = format!("{base}..HEAD");
+        let base = ambientes::base_of(branch, &envs);
+        let ahead = base.as_ref().and_then(|(_, reference)| {
+            let range = format!("{reference}..HEAD");
             let text = run_cmd(platform::background("git").arg("-C").arg(path).args(["rev-list", "--count", range.as_str()]));
             parse_count(&text.ok()?)
         });
-        WorktreeDetail { path: path.clone(), changes, ahead_of_main }
+        WorktreeDetail { path: path.clone(), changes, base: base.map(|(name, _)| name), ahead }
     }))
 }
 
@@ -814,7 +826,7 @@ fn git_worktree_add(branch: String, state: State<AppState>) -> Result<String, St
     if path.exists() {
         return Err(format!("Já existe uma pasta {folder} ao lado do repositório."));
     }
-    run_cmd(platform::background("git").arg("-C").arg(&root).args(["worktree", "add", "-b", branch.as_str()]).arg(&path).arg(&base))?;
+    run_cmd(platform::background("git").arg("-C").arg(&root).args(["worktree", "add", "--no-track", "-b", branch.as_str()]).arg(&path).arg(&base))?;
     Ok(platform::shown(&path))
 }
 
@@ -870,11 +882,6 @@ fn git_commit(repo: String, message: String, paths: Vec<String>, all: bool, stat
 #[tauri::command(async)]
 fn git_push(repo: String, state: State<AppState>) -> Result<(), String> {
     push_at(&repo_confirmado(&state, &repo)?)
-}
-
-/// Hash de commit: de 7 a 40 caracteres hexadecimais (recusa opções como `--output=...`).
-fn valid_hash(s: &str) -> bool {
-    (7..=40).contains(&s.len()) && s.chars().all(|c| c.is_ascii_hexdigit())
 }
 
 // ---------- Terminal (PTY com Claude Code) ----------
@@ -1138,6 +1145,35 @@ fn term_close(id: String, state: State<AppState>) -> Result<(), String> {
     Ok(())
 }
 
+const TERM_WINDOW: &str = "terminais";
+
+/// Abre um terminal na janela só de terminais, criando a janela se preciso.
+/// O pedido fica guardado até a janela buscá-lo: uma recém-criada ainda não está ouvindo.
+/// Precisa ser `async`: no Windows, criar janela na linha principal trava o app.
+#[tauri::command]
+async fn term_window_open(model: String, effort: String, app: AppHandle) -> Result<(), String> {
+    app.state::<AppState>().pending_terms.lock().map_err(|e| e.to_string())?.push(TermRequest { model, effort });
+    if let Some(window) = app.get_webview_window(TERM_WINDOW) {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+        return app.emit("term-pending", ()).map_err(|e| e.to_string());
+    }
+    tauri::WebviewWindowBuilder::new(&app, TERM_WINDOW, tauri::WebviewUrl::App("index.html".into()))
+        .title("Icarus - Terminais")
+        .inner_size(960.0, 640.0)
+        .min_inner_size(480.0, 320.0)
+        .disable_drag_drop_handler()
+        .build()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// Entrega os pedidos guardados, uma vez só.
+#[tauri::command]
+fn term_window_take(state: State<AppState>) -> Result<Vec<TermRequest>, String> {
+    Ok(std::mem::take(&mut *state.pending_terms.lock().map_err(|e| e.to_string())?))
+}
+
 /// O "Quit" padrão do macOS encerra o app sem passar pelo fechamento da janela, e as edições
 /// não salvas se perderiam. Trocamos por um item que fecha a janela: a interface pergunta antes.
 #[cfg(target_os = "macos")]
@@ -1181,6 +1217,12 @@ pub fn run() {
             start_usage_sampler();
             Ok(())
         })
+        // Fechar a janela principal encerra o app, mesmo com a de terminais aberta.
+        .on_window_event(|window, event| {
+            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+                window.app_handle().exit(0);
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             open_workspace,
             startup_folder,
@@ -1196,7 +1238,8 @@ pub fn run() {
             git_log,
             git_diff,
             git_graph,
-            git_commit_files,
+            ambientes::git_envs,
+            ambientes::git_env_tree,
             git_branch_info,
             git_branch_diffs,
             git_worktrees,
@@ -1205,6 +1248,9 @@ pub fn run() {
             pr::pr_list,
             pr::pr_detail,
             pr::pr_link,
+            current_workspace,
+            term_window_open,
+            term_window_take,
             term_open,
             term_write,
             term_resize,
@@ -1226,7 +1272,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{gravar, id_taken, inside_root, safe_token, shell_bin, valid_branch, valid_effort, valid_hash, SHELL_MODEL};
+    use super::{gravar, id_taken, inside_root, safe_token, shell_bin, valid_branch, valid_effort, SHELL_MODEL};
     use super::{platform, CONFLITO_ALTERADO, CONFLITO_APAGADO};
     use std::collections::HashMap;
     use std::fs;
@@ -1452,15 +1498,6 @@ mod tests {
         }
         for ruim in ["", "HIGH", "ultra", "high --x", "maxx"] {
             assert!(!valid_effort(ruim), "deveria recusar {ruim:?}");
-        }
-    }
-
-    #[test]
-    fn valid_hash_aceita_hash_e_recusa_opcoes_e_lixo() {
-        assert!(valid_hash("abc1234"));
-        assert!(valid_hash("0123456789abcdef0123456789abcdef01234567"));
-        for ruim in ["", "abc", "--output=x", "zzzzzzz", "abc1234 ", &"a".repeat(41)] {
-            assert!(!valid_hash(ruim), "deveria recusar {ruim:?}");
         }
     }
 
