@@ -1,4 +1,4 @@
-/* Terminais: abas, cabeçalho, estado vazio e seletores. Neomorfismo com os tokens do neo.css. */
+/* Terminais: abas, cabeçalho, estado vazio e seletores. Usa os tokens do neo.css. */
 
 .term-surface {
   flex: 1;
@@ -77,12 +77,12 @@
 
 .term-aba:hover {
   color: var(--neo-texto);
-  box-shadow: var(--neo-elevado-pequeno);
+  background: var(--neo-fundo-hover);
 }
 
 .term-aba.ativa {
   color: var(--accent);
-  box-shadow: var(--neo-afundado);
+  background: var(--neo-fundo-ativo);
 }
 
 .term-aba-nome {
@@ -350,25 +350,24 @@ button.term-aba-fechar:hover {
 
 /* ----- Modal de novo terminal e seletor do "+" ----- */
 
-.launch-corpo {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.choice-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 4px;
-}
-
-.launch-teclas {
-  align-self: center;
-  margin-right: auto;
-}
-
 .chooser-term {
   padding: 4px 0;
   overflow: hidden;
+}
+
+/* Janela só de terminais: a área deles ocupa tudo. */
+.janela-terminais {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--bg-1);
+}
+
+.janela-terminais > .term-surface {
+  flex: 1;
+  min-height: 0;
+}
+
+.janela-terminais > .statusbar {
+  flex: none;
 }

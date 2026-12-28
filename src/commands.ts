@@ -1,11 +1,13 @@
 // Fonte única dos atalhos: o teclado (App.tsx), as dicas dos botões e a lista de comandos
 // usam estes mesmos valores, para que nada mostre um atalho que não funciona.
 
+import { MOD } from "./platform";
+
 export const SHORTCUTS = {
-  save: "Cmd+S",
+  save: `${MOD}+S`,
   newTerminal: "Ctrl+`",
-  palette: "Cmd+Shift+P",
-} as const;
+  palette: `${MOD}+Shift+P`,
+};
 
 export type ShortcutId = keyof typeof SHORTCUTS;
 
@@ -31,15 +33,18 @@ export type CommandId =
   | "openFolder"
   | "save"
   | "newTerminal"
-  | "newTerminalChoice"
+  | "newTerminalWindow"
   | "viewTerminals"
   | "panelGit"
   | "focusPrs"
   | "viewEditor"
   | "viewGraph"
+  | "viewKanban"
+  | "viewNotas"
   | "panelClaude"
   | "settings"
   | "themes"
+  | "skills"
   | "palette";
 
 export type Command = { id: CommandId; label: string; shortcut?: string };
@@ -53,7 +58,7 @@ export const COMMAND_GROUPS: CommandGroup[] = [
       { id: "openFolder", label: "Abrir pasta" },
       { id: "save", label: "Salvar arquivo aberto", shortcut: SHORTCUTS.save },
       { id: "newTerminal", label: "Novo terminal", shortcut: SHORTCUTS.newTerminal },
-      { id: "newTerminalChoice", label: "Novo terminal com outra escolha..." },
+      { id: "newTerminalWindow", label: "Terminais em outra janela" },
     ],
   },
   {
@@ -70,9 +75,12 @@ export const COMMAND_GROUPS: CommandGroup[] = [
       { id: "viewEditor", label: "Mostrar editor" },
       { id: "viewGraph", label: "Mostrar grafo" },
       { id: "viewTerminals", label: "Mostrar terminais" },
+      { id: "viewKanban", label: "Mostrar kanban" },
+      { id: "viewNotas", label: "Mostrar anotações" },
       { id: "panelClaude", label: "Abrir painel Claude" },
-      { id: "themes", label: "Temas..." },
-      { id: "settings", label: "Ajustes de perguntas ao abrir terminal" },
+      { id: "themes", label: "Temas" },
+      { id: "skills", label: "Skills" },
+      { id: "settings", label: "Configurações" },
     ],
   },
 ];

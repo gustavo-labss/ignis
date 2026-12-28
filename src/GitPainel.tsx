@@ -1,38 +1,30 @@
+import { semGit } from "./semGit";
+import { useLeitura } from "./useLeitura";
 import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { buildLayout, corDaBranch, parseGraph } from "./gitGrafo";
+import { ask } from "@tauri-apps/plugin-dialog";
+import { buildLayout, parseGraph } from "./gitGrafo";
 import { ArvoreGit } from "./ArvoreGit";
 import { DesignIcon } from "./DesignIcon";
-import { Botao, Campo, Cartao, Dica, ItemLista, Lista, MenuSegmentado, TextoCortavel, type ItemMenu } from "./ui";
+import { Botao, Campo, Cartao, Dica, ItemLista, Lista, MenuSegmentado, TextoCortavel, type ItemMenu, useMais } from "./ui";
 import "./GitPainel.css";
 
-/** Painel Git da coluna direita: Status, Branches, Histórico e Diff. Dados reais; nenhum texto cru na tela. */
+/** Painel Git da coluna direita: Status, Histórico e Diff. Dados reais; nenhum texto cru na tela. */
 
-type GitTab = "status" | "branches" | "log" | "diff";
+type GitTab = "status" | "log" | "diff";
 
 const GIT_TABS: ItemMenu<GitTab>[] = [
   { id: "status", rotulo: "Status", icone: <DesignIcon name="ok" size={14} /> },
-  { id: "branches", rotulo: "Branches", icone: <DesignIcon name="git-branches" size={14} /> },
   { id: "log", rotulo: "Histórico", icone: <DesignIcon name="commit" size={14} /> },
   { id: "diff", rotulo: "Diff", icone: <DesignIcon name="git-modificado" size={14} /> },
 ];
 
-/** Uma branch local ou remota, como devolvida por git_branch_info. */
-type BranchInfo = {
-  name: string;
-  remote: boolean;
-  current: boolean;
-  tip: string;
-  ahead: number | null;
-  behind: number | null;
-};
-
 /** Linhas de um arquivo numa branch, contra a main (git_branch_diffs). */
 type BranchDiffFile = { branch: string; path: string; added: number; removed: number };
 
-type Carga =
-  | { tab: GitTab; ok: true; dados: unknown }
-  | { tab: GitTab; ok: false; erro: string };
+/** Caminhos de uma linha do status: um, ou dois quando foi renomeado. O git põe aspas se houver espaço. */
+const caminhos = (texto: string) =>
+  texto.split(" -> ").map((c) => (/^".*"$/.test(c) ? c.slice(1, -1).replace(/\\(["\\])/g, "$1") : c));
 
 /** Lê a saída de `git status --short --branch` em frases e lista de arquivos. */
 export function parseGitStatus(text: string) {
@@ -53,7 +45,7 @@ export function parseGitStatus(text: string) {
   const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
   let sync: string;
   if (branch.startsWith("HEAD")) sync = "sem branch (HEAD solto)";
-  else if (!upstream) sync = "sem origin configurado";
+  else if (!upstream) sync = "branch ainda não enviada ao servidor";
   else if (track.includes("gone")) sync = `a branch remota ${upstream} foi apagada`;
   else if (ahead && behind) sync = `${ahead} ${plural(ahead, "commit", "commits")} à frente e ${behind} atrás de ${upstream}`;
   else if (ahead) sync = `${ahead} ${plural(ahead, "commit", "commits")} à frente de ${upstream}`;
@@ -62,9 +54,12 @@ export function parseGitStatus(text: string) {
 
   const files = body
     .filter((l) => l.trim().length > 0)
-    .map((l) => ({ code: l.slice(0, 2), path: l.slice(3), staged: l[0] !== " " && l[0] !== "?" }));
+    .map((l) => ({ code: l.slice(0, 2), path: caminhos(l.slice(3)).slice(-1)[0], caminhos: caminhos(l.slice(3)), staged: l[0] !== " " && l[0] !== "?" }));
 
-  return { branch: branch || "(sem branch)", sync, upstream, files };
+  // Há o que enviar: commits à frente ou uma branch que ainda não existe no servidor.
+  const enviar = !branch.startsWith("HEAD") && !!branch && !header.startsWith("No commits") && (ahead > 0 || !upstream || track.includes("gone"));
+
+  return { branch: branch || "(sem branch)", sync, upstream, ahead, enviar, files };
 }
 
 type FileKind = "modificado" | "novo" | "apagado";
@@ -89,56 +84,60 @@ const pastaDoArquivo = (p: string) => {
   return i >= 0 ? p.slice(0, i) : "raiz do projeto";
 };
 
+const GIT_CMD: Record<GitTab, string> = {
+  status: "git_status",
+  log: "git_graph",
+  diff: "git_branch_diffs",
+};
+
+/** Commits do Histórico carregados por vez. */
+const HISTORICO_PASSO = 40;
+
 export function GitPainel({
   root,
   version,
+  ativo,
   onStatus,
+  onMudou,
 }: {
   root: string;
   version: number;
+  /** Falso quando o painel está escondido: nada é lido. */
+  ativo: boolean;
+  /** Depois de um commit ou envio: as outras telas releem o Git. */
+  onMudou: () => void;
   onStatus: (msg: string) => void;
 }) {
   const [tab, setTab] = useState<GitTab>("status");
-  const [carga, setCarga] = useState<Carga | null>(null);
-
+  const [quantos, setQuantos] = useState(HISTORICO_PASSO);
+  useEffect(() => setQuantos(HISTORICO_PASSO), [root]);
+  const { dados, erro, lendo } = useLeitura<unknown>(
+    `painel|${root}|${tab}`,
+    () => invoke(GIT_CMD[tab], tab === "log" ? { limit: quantos } : undefined),
+    `${version}|${tab === "log" ? quantos : ""}`,
+    ativo,
+  );
   useEffect(() => {
-    let vivo = true;
-    const cmd = tab === "status" ? "git_status" : tab === "branches" ? "git_branch_info" : tab === "log" ? "git_graph" : "git_branch_diffs";
-    invoke<unknown>(cmd)
-      .then((dados) => {
-        if (vivo) setCarga({ tab, ok: true, dados });
-      })
-      .catch((e) => {
-        if (!vivo) return;
-        setCarga({ tab, ok: false, erro: String(e) });
-        onStatus(String(e));
-      });
-    return () => {
-      vivo = false;
-    };
-    // onStatus muda a cada render da coluna; não deve recarregar o Git.
+    if (erro) onStatus(erro);
+    // onStatus muda a cada render da coluna; só um erro novo interessa.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, version, root]);
-
-  const pronto = carga && carga.tab === tab ? carga : null;
+  }, [erro]);
 
   let corpo;
-  if (!pronto) {
-    corpo = <p className="ui-nota">Lendo o Git…</p>;
-  } else if (!pronto.ok) {
-    corpo = tab === "diff" && pronto.erro.includes("main") ? (
-      <Aviso texto="A comparação precisa de uma branch chamada main." />
+  if (erro) {
+    corpo = tab === "diff" && erro.includes("principal") ? (
+      <Aviso texto="A comparação precisa de uma branch main, master ou develop." />
     ) : (
-      <Aviso texto="Não foi possível ler o Git desta pasta." />
+      <Aviso texto={semGit(erro) ? "Nenhum repositório Git nesta pasta." : "Não foi possível ler o Git desta pasta."} />
     );
+  } else if (dados === undefined) {
+    corpo = <p className="ui-nota">Lendo o Git…</p>;
   } else if (tab === "status") {
-    corpo = <StatusView texto={String(pronto.dados)} />;
-  } else if (tab === "branches") {
-    corpo = <BranchesView lista={pronto.dados as BranchInfo[]} />;
+    corpo = <StatusView key={root} repo={root} texto={String(dados)} onStatus={onStatus} onMudou={onMudou} />;
   } else if (tab === "log") {
-    corpo = <HistoryView texto={String(pronto.dados)} />;
+    corpo = <HistoryView texto={String(dados)} pedidos={quantos} lendo={lendo} onMais={() => setQuantos((n) => n + HISTORICO_PASSO)} />;
   } else {
-    corpo = <DiffView lista={pronto.dados as BranchDiffFile[]} />;
+    corpo = <DiffView key={root} lista={dados as BranchDiffFile[]} />;
   }
 
   return (
@@ -205,17 +204,82 @@ function Selo({ letra }: { letra: "M" | "A" | "D" }) {
   return <span className={`gp-selo gp-selo-${letra.toLowerCase()}`}>{letra}</span>;
 }
 
-function StatusView({ texto }: { texto: string }) {
+function StatusView({
+  repo,
+  texto,
+  onStatus,
+  onMudou,
+}: {
+  repo: string;
+  texto: string;
+  onStatus: (msg: string) => void;
+  onMudou: () => void;
+}) {
   const s = parseGitStatus(texto);
   const [mensagem, setMensagem] = useState("");
+  // Guarda os desmarcados: um arquivo novo na lista já entra marcado.
+  const [fora, setFora] = useState<Set<string>>(new Set());
+  const [ocupado, setOcupado] = useState<"commit" | "envio" | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
   const total = s.files.length;
+  const escolhidos = s.files.filter((f) => !fora.has(f.path));
+  const [vistos, maisArquivos] = useMais(s.files, 50);
+  const nomeRepo = repo.split("/").pop();
+
+  const alternar = (path: string) =>
+    setFora((prev) => {
+      const novo = new Set(prev);
+      if (!novo.delete(path)) novo.add(path);
+      return novo;
+    });
+
+  const executar = async (tipo: "commit" | "envio", tarefa: () => Promise<void>) => {
+    setOcupado(tipo);
+    setErro(null);
+    try {
+      await tarefa();
+    } catch (e) {
+      setErro(String(e));
+    } finally {
+      setOcupado(null);
+      onMudou();
+    }
+  };
+
+  const fazerCommit = async () => {
+    const lista = escolhidos.slice(0, 12).map((f) => `• ${f.path}`);
+    if (escolhidos.length > 12) lista.push(`e mais ${escolhidos.length - 12}`);
+    const sim = await ask(`Fazer commit em ${nomeRepo}, na branch ${s.branch}?\n\n${lista.join("\n")}`, { title: "Commit", kind: "info" });
+    if (!sim) return;
+    await executar("commit", async () => {
+      const feito = await invoke<string>("git_commit", {
+        repo,
+        message: mensagem,
+        paths: escolhidos.flatMap((f) => f.caminhos),
+        all: escolhidos.length === total,
+      });
+      setMensagem("");
+      setFora(new Set());
+      onStatus(`Commit feito: ${feito}`);
+    });
+  };
+
+  const enviar = async () => {
+    const oque = s.ahead ? `${s.ahead} ${s.ahead === 1 ? "commit" : "commits"} da branch ${s.branch}` : `a branch ${s.branch}`;
+    const sim = await ask(`Enviar ${oque} de ${nomeRepo} para ${s.upstream ?? "origin"}?`, { title: "Enviar", kind: "info" });
+    if (!sim) return;
+    await executar("envio", async () => {
+      await invoke("git_push", { repo });
+      onStatus("Enviado.");
+    });
+  };
   const grupos: { kind: FileKind; rotulo: string; cor: string }[] = [
     { kind: "modificado", rotulo: "Modificados", cor: "var(--neo-texto-2)" },
     { kind: "novo", rotulo: "Novos", cor: "var(--success)" },
     { kind: "apagado", rotulo: "Removidos", cor: "var(--error)" },
   ];
   const contagem = (kind: FileKind) => s.files.filter((f) => kindOf(f.code) === kind).length;
-  const commitRotulo = `Fazer commit${total ? ` de ${total} ${total === 1 ? "arquivo" : "arquivos"}` : ""}`;
+  const commitRotulo = `Fazer commit${escolhidos.length ? ` de ${escolhidos.length} ${escolhidos.length === 1 ? "arquivo" : "arquivos"}` : ""}`;
 
   // "em dia com origin/main" vira duas linhas: o estado e o nome remoto, sem quebrar no meio.
   const remoto = s.upstream && s.sync.endsWith(s.upstream) ? s.upstream : null;
@@ -255,16 +319,26 @@ function StatusView({ texto }: { texto: string }) {
       ) : (
         <Cartao className="gp-lista">
           <Lista>
-            {s.files.map((f) => (
+            {vistos.map((f) => (
               <ItemLista
                 key={f.path + f.code}
                 titulo={nomeDoArquivo(f.path)}
                 sub={pastaDoArquivo(f.path)}
                 textoCompleto={f.path}
+                inicio={
+                  <input
+                    type="checkbox"
+                    className="gp-marca"
+                    checked={!fora.has(f.path)}
+                    onChange={() => alternar(f.path)}
+                    aria-label={`Incluir ${f.path} no commit`}
+                  />
+                }
                 fim={<Selo letra={seloDe(kindOf(f.code))} />}
               />
             ))}
           </Lista>
+          {maisArquivos}
         </Cartao>
       )}
 
@@ -277,85 +351,51 @@ function StatusView({ texto }: { texto: string }) {
           value={mensagem}
           onChange={(e) => setMensagem(e.target.value)}
         />
-        <Botao bloco desativado dica="Commit e envio ainda não estão ligados neste painel.">
-          {commitRotulo}
+        <Botao bloco desativado={!!ocupado || !escolhidos.length || !mensagem.trim()} onClick={fazerCommit}>
+          {ocupado === "commit" ? "Fazendo commit…" : commitRotulo}
         </Botao>
-        <p className="ui-nota">Commit ainda não ligado aqui.</p>
+        {s.enviar && (
+          <Botao bloco desativado={!!ocupado} onClick={enviar}>
+            {ocupado === "envio" ? "Enviando…" : s.ahead ? `Enviar ${s.ahead} ${s.ahead === 1 ? "commit" : "commits"}` : "Enviar branch"}
+          </Botao>
+        )}
+        {erro && <p className="ui-nota ui-nota-erro gp-erro">{erro}</p>}
       </div>
     </>
   );
 }
 
-function setaDe(n: number | null) {
-  return n === null ? "—" : String(n);
-}
-
-function BranchesView({ lista }: { lista: BranchInfo[] }) {
-  const locais = lista.filter((b) => !b.remote);
-  const remotas = lista.filter((b) => b.remote);
-  const origem = remotas[0]?.name.split("/")[0] ?? "origin";
-  const [remotasAbertas, setRemotasAbertas] = useState(true);
-
-  const linha = (b: BranchInfo, nome: string) => (
-    <ItemLista
-      key={b.name}
-      titulo={nome}
-      sub={`${b.current ? "atual · " : ""}↑ ${setaDe(b.ahead)} · ↓ ${setaDe(b.behind)}`}
-      textoCompleto={`${b.name}\n${setaDe(b.ahead)} à frente e ${setaDe(b.behind)} atrás da main`}
-      inicio={<span className="gp-bolinha" style={{ background: corDaBranch(b.name) }} aria-hidden="true" />}
-      selecionado={b.current}
-    />
-  );
-
-  return (
-    <>
-      <h3 className="gp-titulo">Locais · {locais.length}</h3>
-      <Cartao className="gp-lista">
-        <Lista>{locais.map((b) => linha(b, b.name))}</Lista>
-      </Cartao>
-
-      {remotas.length > 0 && (
-        <>
-          <Botao
-            variante="fantasma"
-            tamanho="p"
-            bloco
-            className="gp-cabecalho"
-            aria-expanded={remotasAbertas}
-            onClick={() => setRemotasAbertas((v) => !v)}
-          >
-            <span aria-hidden="true">{remotasAbertas ? "▾" : "▸"}</span>
-            <span className="ui-corte">
-              Remotas · {origem} · {remotas.length}
-            </span>
-          </Botao>
-          {remotasAbertas && (
-            <Cartao className="gp-lista">
-              <Lista>{remotas.map((b) => linha(b, b.name.slice(origem.length + 1)))}</Lista>
-            </Cartao>
-          )}
-        </>
-      )}
-
-      <p className="ui-nota">↑ à frente da main, ↓ atrás. A bolinha é a cor da branch no Histórico.</p>
-    </>
-  );
-}
-
-function HistoryView({ texto }: { texto: string }) {
-  const commits = useMemo(() => parseGraph(texto).slice(0, 40), [texto]);
+function HistoryView({
+  texto,
+  pedidos,
+  lendo,
+  onMais,
+}: {
+  texto: string;
+  pedidos: number;
+  lendo: boolean;
+  onMais: () => void;
+}) {
+  const commits = useMemo(() => parseGraph(texto), [texto]);
   const layout = useMemo(() => buildLayout(commits), [commits]);
+  const [legenda, maisLegenda] = useMais(layout.legend, 10);
 
   return (
     <>
       <Cartao className="gp-historico">
         <ArvoreGit layout={layout} />
       </Cartao>
+      {/* Veio menos do que foi pedido: o histórico acabou. */}
+      {(commits.length >= pedidos || lendo) && (
+        <Botao tamanho="p" bloco onClick={onMais}>
+          {commits.length < pedidos ? "Carregando…" : `Mostrar mais ${HISTORICO_PASSO} commits`}
+        </Botao>
+      )}
 
       <h3 className="gp-titulo">Cores por branch</h3>
       <Cartao className="gp-lista">
         <Lista>
-          {layout.legend.map((l) => (
+          {legenda.map((l) => (
             <ItemLista
               key={l.name}
               titulo={l.name}
@@ -363,6 +403,7 @@ function HistoryView({ texto }: { texto: string }) {
             />
           ))}
         </Lista>
+        {maisLegenda}
       </Cartao>
       <p className="ui-nota">
         {commits.length} commits, mais recentes primeiro.
@@ -374,7 +415,8 @@ function HistoryView({ texto }: { texto: string }) {
 function DiffView({ lista }: { lista: BranchDiffFile[] }) {
   const adicionadas = lista.reduce((s, f) => s + f.added, 0);
   const removidas = lista.reduce((s, f) => s + f.removed, 0);
-  const escala = Math.max(10, ...lista.map((f) => f.added + f.removed));
+  const [vistos, mais] = useMais(lista, 30);
+  const escala = Math.max(10, lista.reduce((m, f) => Math.max(m, f.added + f.removed), 0));
 
   return (
     <>
@@ -398,13 +440,13 @@ function DiffView({ lista }: { lista: BranchDiffFile[] }) {
         <p className="ui-nota">Verde entra, vermelho sai.</p>
       </Cartao>
 
-      <h3 className="gp-titulo">Arquivos contra a main</h3>
+      <h3 className="gp-titulo">Arquivos contra a principal</h3>
       {lista.length === 0 ? (
-        <Aviso texto="Nenhuma branch tem mudança contra a main." />
+        <Aviso texto="Nenhuma branch tem mudança contra a branch principal." />
       ) : (
         <Cartao className="gp-lista">
           <ul className="gp-diffs">
-            {lista.map((f) => (
+            {vistos.map((f) => (
               <li key={f.branch + f.path} className="gp-diff-item">
                 <div className="gp-diff-texto">
                   <Dica texto={`${f.path}\n${f.branch}`} soCortado focavel bloco>
@@ -427,6 +469,7 @@ function DiffView({ lista }: { lista: BranchDiffFile[] }) {
               </li>
             ))}
           </ul>
+          {mais}
         </Cartao>
       )}
       <p className="ui-nota">Barra cheia = {escala} linhas. Arquivos sem mudança não aparecem.</p>

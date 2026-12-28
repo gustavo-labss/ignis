@@ -248,7 +248,7 @@
 
 .usage-ring:hover,
 .usage-ring[aria-expanded="true"] {
-  box-shadow: var(--neo-afundado);
+  background: var(--neo-fundo-ativo);
 }
 
 .usage-ring:focus-visible {

@@ -1,11 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
+import { detectEol, withEol } from "./platform";
 
-export type Aberto = { path: string; name: string; content: string; saved: string };
+/** `content` e `saved` usam sempre \n; `disco` é o texto exato lido do arquivo, com a quebra de linha dele. */
+export type Aberto = { path: string; name: string; content: string; saved: string; disco: string };
 export type Conflito = "alterado" | "apagado";
 export type EscolhaConflito = "minha" | "disco" | "cancelar";
 
 export type Gravacao =
-  | { tipo: "salvo"; conteudo: string }
+  | { tipo: "salvo"; conteudo: string; disco: string }
   /** O usuário ficou com o disco; `null` quando o arquivo não existe mais. */
   | { tipo: "disco"; conteudo: string | null }
   | { tipo: "cancelado" }
@@ -28,15 +30,17 @@ export async function gravarArquivo(
   file: Aberto,
   perguntar: (conflito: Conflito, denovo: boolean) => Promise<EscolhaConflito>,
 ): Promise<Gravacao> {
-  const { path, content } = file;
+  const { path } = file;
+  // Um arquivo com quebras do Windows (CRLF) continua assim depois de salvo.
+  const content = withEol(file.content, detectEol(file.disco));
   const lerDisco = () => invoke<string>("read_file", { path });
   // A versão do disco que autoriza a gravação; `null` quando o arquivo não deve existir.
-  let expected: string | null = file.saved;
+  let expected: string | null = file.disco;
   try {
     for (let denovo = false; ; denovo = true) {
       try {
         await invoke("write_file", { path, content, expected });
-        return { tipo: "salvo", conteudo: content };
+        return { tipo: "salvo", conteudo: file.content, disco: content };
       } catch (e) {
         const conflito = conflitoDe(e);
         if (!conflito) throw e;

@@ -49,3 +49,26 @@
   flex: 1;
   min-height: 0;
 }
+
+/* ----- Erros do arquivo aberto, na barra de baixo ----- */
+
+.problemas {
+  display: flex;
+  flex: none;
+  gap: var(--esp-cartao);
+  font-size: var(--ui-texto-p);
+}
+
+.problemas button {
+  color: var(--neo-texto-2);
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.problemas .sinal-erro {
+  color: var(--error);
+}

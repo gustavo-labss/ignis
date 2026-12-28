@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { MOD } from "./platform";
 import { UsageCard } from "./UsagePanel";
 import { DesignIcon } from "./DesignIcon";
 import { PainelIcon } from "./PainelIcone";
@@ -17,9 +18,15 @@ const ABAS: ItemMenu<PanelTab>[] = [
 
 type Props = {
   root: string | null;
+  /** Repositório em uso: a pasta aberta ou uma dentro dela. */
+  pastaGit: string | null;
+  /** Falso quando outra tela cobre o painel. */
+  visivel: boolean;
+  seletor: ReactNode;
   version: number;
   activeFile: ActiveFile | null;
   onStatus: (msg: string) => void;
+  onMudou: () => void;
   tab: PanelTab;
   onTab: (tab: PanelTab) => void;
   /** Painel recolhido: fica uma faixa de 48 px com os ícones Git e Claude. */
@@ -32,9 +39,13 @@ type Props = {
 /** Coluna da direita: Git e Claude. Pull requests ficam na aba Grafo. */
 export function SidePanel({
   root,
+  pastaGit,
+  visivel,
+  seletor,
   version,
   activeFile,
   onStatus,
+  onMudou,
   tab,
   onTab,
   recolhido,
@@ -81,7 +92,8 @@ export function SidePanel({
       </div>
       <div className="panel-body" role="tabpanel" aria-label={tab === "git" ? "Git" : "Claude"}>
         {!root && <p className="ui-nota">Abra uma pasta para usar este painel.</p>}
-        {root && tab === "git" && <GitPainel root={root} version={version} onStatus={onStatus} />}
+        {root && tab === "git" && seletor}
+        {root && tab === "git" && <GitPainel ativo={visivel} root={pastaGit ?? root} version={version} onStatus={onStatus} onMudou={onMudou} />}
         {root && tab === "claude" && (
           <ClaudeView root={root} activeFile={activeFile} onStatus={onStatus} />
         )}
@@ -144,7 +156,7 @@ function ClaudeView({
       const text = [...parts, question].join("\n\n");
       await navigator.clipboard.writeText(text);
       setPrompt("");
-      onStatus("Copiado. Cole no terminal do Claude Code (Cmd+V).");
+      onStatus(`Copiado. Cole no terminal do Claude Code (${MOD}+V).`);
     } catch (e) {
       onStatus(String(e));
     } finally {
@@ -191,7 +203,7 @@ function ClaudeView({
         rows={4}
         rotulo="Pergunta para o Claude Code"
         rotuloOculto
-        placeholder="Pergunta… (Cmd+Enter copia)"
+        placeholder={`Pergunta… (${MOD}+Enter copia)`}
         value={prompt}
         onChange={(e) => setPrompt(e.target.value)}
         onKeyDown={(e) => {

@@ -30,8 +30,22 @@ export const MEDIDAS_HISTORICO: Medidas = {
   tracoMain: 3,
 };
 
+/** Curva só na linha da saída e reta dali em diante: linhas longas não se cruzam pelo caminho. */
+function caminho(x1: number, y1: number, x2: number, y2: number, linha: number): string {
+  if (x1 === x2) return `M ${x1} ${y1} V ${y2}`;
+  // Para a direita sai logo; para a esquerda (encontro) desce na própria coluna e vira no fim.
+  const [a, b] = x2 > x1 ? [y1, y1 + linha] : [y2 - linha, y2];
+  const meio = (a + b) / 2;
+  return `M ${x1} ${y1} V ${a} C ${x1} ${meio}, ${x2} ${meio}, ${x2} ${b} V ${y2}`;
+}
+
+/** Largura máxima das colunas do desenho, em px. */
+const LARGURA_MAX = 112;
+
 export function ArvoreGit({ layout, medidas = MEDIDAS_HISTORICO }: { layout: GraphLayout; medidas?: Medidas }) {
-  const { linha, coluna, margem, raio, raioPonta, traco, tracoMain } = medidas;
+  const { linha, margem, raio, raioPonta, traco, tracoMain } = medidas;
+  // Com muitas branches ao mesmo tempo as colunas se apertam, para sobrar lugar para o texto.
+  const coluna = Math.max(4, Math.min(medidas.coluna, LARGURA_MAX / layout.lanes));
   const agora = Date.now();
   const largura = margem * 2 + layout.lanes * coluna;
   const altura = layout.rows.length * linha;
@@ -46,11 +60,10 @@ export function ArvoreGit({ layout, medidas = MEDIDAS_HISTORICO }: { layout: Gra
           const y1 = y(e.fromRow);
           const x2 = x(e.toLane);
           const y2 = y(e.toRow);
-          const meio = (y1 + y2) / 2;
           return (
             <path
               key={i}
-              d={`M ${x1} ${y1} C ${x1} ${meio}, ${x2} ${meio}, ${x2} ${y2}`}
+              d={caminho(x1, y1, x2, y2, linha)}
               fill="none"
               stroke={e.color}
               strokeWidth={e.main ? tracoMain : traco}

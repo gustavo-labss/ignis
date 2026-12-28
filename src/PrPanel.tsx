@@ -1,13 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { DesignIcon } from "./DesignIcon";
-import { Botao, BotaoIcone, Chip, Dica, ItemLista, Lista, TextoCortavel } from "./ui";
-import { semGit } from "./semGit";
+import { Botao, Chip, Dica, ItemLista, Lista, TextoCortavel, useMais } from "./ui";
+import { useLeitura } from "./useLeitura";
+import type { Ambiente } from "./Ambientes";
 import "./PrPanel.css";
 
-// Pull requests abertos (via GitHub CLI) e o painel de detalhes do PR escolhido.
-// O bloco de PRs fica no canto superior direito do gráfico; os detalhes abrem em painel flutuante.
+// Pull requests (GitHub CLI ou histórico do Azure DevOps) e o painel de detalhes do PR escolhido.
 
 export type Pr = {
   number: number;
@@ -24,15 +24,15 @@ export type Pr = {
 };
 
 /** Estado visível do PR: rascunho e aberto vêm do GitHub; mesclado e fechado são estados próprios. */
-export type PrEstado = "open" | "draft" | "merged" | "closed";
+type PrEstado = "open" | "draft" | "merged" | "closed";
 
-export function prEstado(pr: Pr): PrEstado {
+function prEstado(pr: Pr): PrEstado {
   if (pr.state === "MERGED") return "merged";
   if (pr.state === "CLOSED") return "closed";
   return pr.isDraft ? "draft" : "open";
 }
 
-export const PR_ESTADO: Record<PrEstado, { texto: string; icone: "pr-aberto" | "pr-rascunho" | "pr-mesclado" | "fechar" }> = {
+const PR_ESTADO: Record<PrEstado, { texto: string; icone: "pr-aberto" | "pr-rascunho" | "pr-mesclado" | "fechar" }> = {
   open: { texto: "Aberto", icone: "pr-aberto" },
   draft: { texto: "Rascunho", icone: "pr-rascunho" },
   merged: { texto: "Mesclado", icone: "pr-mesclado" },
@@ -41,89 +41,74 @@ export const PR_ESTADO: Record<PrEstado, { texto: string; icone: "pr-aberto" | "
 
 type PrFile = { path: string; additions?: number; deletions?: number };
 
-/**
- * Bloco compacto de PRs: uma linha por PR. Mostra só o que cabe sem rolagem;
- * o resto vira "+N", que abre a lista completa.
- */
-export function PrCorner({
-  prs,
-  error,
-  loading,
-  selected,
-  onSelect,
-  onRefresh,
-  capacity,
-  open,
-  onToggle,
-}: {
-  prs: Pr[] | null;
-  error: string | null;
-  loading: boolean;
-  selected: number | null;
-  onSelect: (pr: Pr) => void;
-  onRefresh: () => void;
-  capacity: number;
-  open: boolean;
-  onToggle: () => void;
-}) {
-  const list = prs ?? [];
-  // Se não cabe tudo, a última linha dá lugar ao "+N".
-  const fits = list.length <= capacity;
-  const shownCount = open || fits ? list.length : Math.max(1, capacity - 1);
-  const shown = list.slice(0, shownCount);
-  const hidden = list.length - shown.length;
+/** PRs lidos por vez. O backend manda no máximo 300. */
+const PASSO = 30;
+const MAXIMO = 300;
+
+/** Aba PRs: lista por ambiente e, ao lado, o detalhe do escolhido. */
+export function PrsView({ root, ativo, recarga, ambiente }: { root: string; ativo: boolean; recarga: number; ambiente: Ambiente | null }) {
+  const [limite, setLimite] = useState(PASSO);
+  const [escolhido, setEscolhido] = useState<number | null>(null);
+  useEffect(() => {
+    setLimite(PASSO);
+    setEscolhido(null);
+  }, [root]);
+  // Relê só ao trocar de repositório, pedir mais ou clicar em Atualizar: no GitHub isso usa a rede.
+  const { dados, erro, lendo } = useLeitura<string>(`prs|${root}`, () => invoke("pr_list", { limit: limite }), `${limite}|${recarga}`, ativo);
+  const todos = useMemo(() => (dados ? (JSON.parse(dados) as Pr[]) : null), [dados]);
+
+  if (erro) {
+    return (
+      <div className="empty">
+        <p>{/program not found|cannot find|No such file/i.test(erro) ? "Para ver os PRs do GitHub, instale o GitHub CLI (gh)." : "Não consegui ler os PRs."}</p>
+        <p className="muted">{erro}</p>
+      </div>
+    );
+  }
+  if (!todos) return <p className="muted aa-aviso">Lendo os PRs…</p>;
+
+  const lista = ambiente ? todos.filter((pr) => pr.baseRefName === ambiente.name) : todos;
+  const pr = lista.find((p) => p.number === escolhido) ?? null;
+  const temMais = todos.length >= limite && limite < MAXIMO;
 
   return (
-    <section className={`pr-corner${open ? " open" : ""}`} aria-label="Pull requests">
-      <header className="pr-corner-head">
-        <h3 className="pr-corner-titulo">Pull requests{prs ? ` · ${list.length}` : ""}</h3>
-        <BotaoIcone
-          tamanho="p"
-          rotulo={loading ? "Atualizando PRs" : "Atualizar PRs"}
-          icone={<DesignIcon name="atualizar" size={14} />}
-          desativado={loading}
-          onClick={onRefresh}
-        />
-      </header>
-
-      {error && semGit(error) && (
-        <p className="ui-nota">Esta pasta não usa Git, por isso não há pull requests.</p>
+    <div className={`prs${pr ? "" : " sem-detalhe"}`}>
+      <div className="prs-lista">
+        {todos.some((p) => p.url.includes("/_git/")) && (
+          <p className="ui-nota">No Azure DevOps aparecem os PRs já concluídos, lidos do histórico.</p>
+        )}
+        {lista.length === 0 && <p className="muted">Nenhum PR {ambiente ? `para ${ambiente.name} ` : ""}entre os {todos.length} mais recentes.</p>}
+        <Lista>
+          {lista.map((p) => (
+            <ItemLista
+              key={p.number}
+              titulo={`#${p.number} ${p.title}`}
+              sub={[p.headRefName, p.baseRefName && `para ${p.baseRefName}`, p.author?.login].filter(Boolean).join(" · ")}
+              inicio={<DesignIcon name={PR_ESTADO[prEstado(p)].icone} size={16} className={`pr-state ${prEstado(p)}`} />}
+              fim={PR_ESTADO[prEstado(p)].texto}
+              selecionado={p.number === escolhido}
+              onClick={() => setEscolhido((atual) => (atual === p.number ? null : p.number))}
+            />
+          ))}
+        </Lista>
+        {temMais && (
+          <Botao bloco onClick={() => setLimite((n) => Math.min(MAXIMO, n + PASSO))}>
+            {lendo && todos.length < limite ? "Carregando…" : `Mostrar mais ${PASSO}`}
+          </Botao>
+        )}
+        {todos.length >= MAXIMO && <p className="ui-nota">Mostrando os {MAXIMO} mais recentes.</p>}
+      </div>
+      {pr && (
+        <aside className="prs-detalhe" aria-label={`Detalhes do PR ${pr.number}`}>
+          <PrDetails key={pr.number} pr={pr} />
+        </aside>
       )}
-      {error && !semGit(error) && (
-        <Dica texto={error} focavel bloco>
-          <p className="ui-nota ui-nota-erro">PRs indisponíveis. Confira o GitHub CLI (gh).</p>
-        </Dica>
-      )}
-      {!error && prs && list.length === 0 && <p className="ui-nota">Nenhum PR aberto.</p>}
-
-      <Lista className="pr-corner-list">
-        {shown.map((pr) => (
-          <ItemLista
-            key={pr.number}
-            titulo={`#${pr.number} ${pr.title}`}
-            textoCompleto={`#${pr.number} ${pr.title} (${PR_ESTADO[prEstado(pr)].texto.toLowerCase()})\n${pr.headRefName} → ${pr.baseRefName}`}
-            inicio={<DesignIcon name={PR_ESTADO[prEstado(pr)].icone} size={16} className={`pr-state ${prEstado(pr)}`} />}
-            selecionado={selected === pr.number}
-            onClick={() => onSelect(pr)}
-          />
-        ))}
-      </Lista>
-      {hidden > 0 && (
-        <Botao variante="fantasma" tamanho="p" onClick={onToggle}>
-          +{hidden}
-        </Botao>
-      )}
-      {open && list.length > capacity && (
-        <Botao variante="fantasma" tamanho="p" onClick={onToggle}>
-          Recolher
-        </Botao>
-      )}
-    </section>
+    </div>
   );
 }
 
 /** Detalhes de um PR: título, autor, branches de origem e destino e arquivos alterados. */
-export function PrDetails({ pr }: { pr: Pr }) {
+function PrDetails({ pr }: { pr: Pr }) {
   const [files, setFiles] = useState<PrFile[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -131,7 +116,7 @@ export function PrDetails({ pr }: { pr: Pr }) {
     let alive = true;
     setFiles(null);
     setError(null);
-    invoke<string>("github_pr_detail", { number: pr.number })
+    invoke<string>("pr_detail", { number: pr.number })
       .then((raw) => {
         if (alive) setFiles((JSON.parse(raw) as { files?: PrFile[] }).files ?? []);
       })
@@ -143,6 +128,7 @@ export function PrDetails({ pr }: { pr: Pr }) {
     };
   }, [pr.number]);
 
+  const [vistos, mais] = useMais(files ?? [], 30);
   const estado = prEstado(pr);
 
   return (
@@ -155,12 +141,16 @@ export function PrDetails({ pr }: { pr: Pr }) {
         </dd>
         <dt>Origem</dt>
         <dd>
-          <TextoCortavel texto={pr.headRefName} className="pr-ramo" />
+          <TextoCortavel texto={pr.headRefName || "branch já apagada"} className="pr-ramo" />
         </dd>
-        <dt>Destino</dt>
-        <dd>
-          <TextoCortavel texto={pr.baseRefName} className="pr-ramo" />
-        </dd>
+        {pr.baseRefName && (
+          <>
+            <dt>Destino</dt>
+            <dd>
+              <TextoCortavel texto={pr.baseRefName} className="pr-ramo" />
+            </dd>
+          </>
+        )}
         <dt>Estado</dt>
         <dd>
           <Chip
@@ -171,7 +161,7 @@ export function PrDetails({ pr }: { pr: Pr }) {
         </dd>
       </dl>
       <Botao bloco icone={<DesignIcon name="abrir-externo" size={14} />} onClick={() => openUrl(pr.url)}>
-        Abrir no GitHub
+        Abrir no navegador
       </Botao>
 
       <h3 className="pr-corner-titulo">Arquivos alterados{files ? ` · ${files.length}` : ""}</h3>
@@ -183,7 +173,7 @@ export function PrDetails({ pr }: { pr: Pr }) {
       {!error && files === null && <p className="ui-nota">Carregando…</p>}
       {files?.length === 0 && <p className="ui-nota">Nenhum arquivo listado.</p>}
       <Lista>
-        {files?.map((f) => {
+        {vistos.map((f) => {
           const corte = f.path.lastIndexOf("/");
           return (
             <ItemLista
@@ -202,6 +192,7 @@ export function PrDetails({ pr }: { pr: Pr }) {
           );
         })}
       </Lista>
+      {mais}
     </div>
   );
 }

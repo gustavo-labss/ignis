@@ -1,0 +1,97 @@
+[
+  {
+    "id": "dotnet",
+    "nome": ".NET",
+    "marcadores": ["*.sln", "*.slnx", "*.csproj", "*.vbproj", "*.fsproj"],
+    "ignorar": ["bin", "obj", "TestResults"],
+    "extensoes": ["cs", "cshtml", "razor", "vb"],
+    "declara": ["class", "interface", "enum", "struct", "record", "namespace", "delegate"],
+    "verificar": [
+      {
+        "nome": ".NET",
+        "extensoes": ["cs", "cshtml", "razor", "vb"],
+        "quando": ["*.csproj", "*.vbproj"],
+        "comando": ["dotnet", "build", "-t:Compile", "--no-restore", "--nologo", "-v:q", "-clp:NoSummary"],
+        "formato": "msbuild"
+      }
+    ],
+    "comandos": [
+      { "nome": "Rodar", "comando": "dotnet watch run", "quando": "*.csproj" },
+      { "nome": "Compilar", "comando": "dotnet build" },
+      { "nome": "Testar", "comando": "dotnet test" }
+    ]
+  },
+  {
+    "id": "node",
+    "nome": "Node",
+    "marcadores": ["package.json"],
+    "ignorar": ["node_modules", "dist", "build", "coverage", ".next", ".nuxt", ".turbo", ".angular"],
+    "extensoes": ["ts", "tsx", "js", "jsx", "mjs", "cjs", "vue"],
+    "declara": ["class", "interface", "enum", "function", "const", "type", "namespace"],
+    "verificar": [
+      {
+        "nome": "ESLint",
+        "extensoes": ["ts", "tsx", "js", "jsx", "mjs", "cjs", "vue"],
+        "quando": ["eslint.config.js", "eslint.config.mjs", "eslint.config.cjs", "eslint.config.ts", ".eslintrc", ".eslintrc.js", ".eslintrc.cjs", ".eslintrc.json", ".eslintrc.yml"],
+        "comando": ["node", "{modulo:eslint/bin/eslint.js}", "--format", "json", "{arquivo}"],
+        "formato": "eslint"
+      },
+      {
+        "nome": "TypeScript",
+        "extensoes": ["ts", "tsx"],
+        "quando": ["tsconfig.app.json"],
+        "comando": ["node", "{modulo:typescript/bin/tsc}", "--noEmit", "--pretty", "false", "-p", "tsconfig.app.json"],
+        "formato": "msbuild"
+      },
+      {
+        "nome": "TypeScript",
+        "extensoes": ["ts", "tsx"],
+        "quando": ["tsconfig.json"],
+        "exceto": ["tsconfig.app.json"],
+        "comando": ["node", "{modulo:typescript/bin/tsc}", "--noEmit", "--pretty", "false", "-p", "tsconfig.json"],
+        "formato": "msbuild"
+      }
+    ],
+    "scripts": true,
+    "comandos": [{ "nome": "Instalar pacotes", "comando": "{gerenciador} install" }]
+  },
+  {
+    "id": "rust",
+    "nome": "Rust",
+    "marcadores": ["Cargo.toml"],
+    "ignorar": ["target"],
+    "extensoes": ["rs"],
+    "declara": ["struct", "enum", "trait", "fn", "type", "const", "mod"],
+    "verificar": [
+      {
+        "nome": "Rust",
+        "extensoes": ["rs"],
+        "quando": ["Cargo.toml"],
+        "comando": ["cargo", "check", "--message-format", "short", "--quiet"],
+        "formato": "linha"
+      }
+    ],
+    "comandos": [
+      { "nome": "Rodar", "comando": "cargo run" },
+      { "nome": "Testar", "comando": "cargo test" }
+    ]
+  },
+  {
+    "id": "java",
+    "nome": "Java",
+    "marcadores": ["pom.xml", "build.gradle", "build.gradle.kts"],
+    "ignorar": ["target", "build"],
+    "extensoes": ["java", "kt"],
+    "declara": ["class", "interface", "enum", "record", "object", "fun"],
+    "comandos": []
+  },
+  {
+    "id": "python",
+    "nome": "Python",
+    "marcadores": ["pyproject.toml", "requirements.txt", "setup.py"],
+    "ignorar": ["__pycache__", ".venv", "venv"],
+    "extensoes": ["py"],
+    "declara": ["class", "def"],
+    "comandos": []
+  }
+]

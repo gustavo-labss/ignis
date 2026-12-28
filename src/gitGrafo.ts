@@ -1,5 +1,5 @@
 // Dados do painel Git (aba Histórico e cores das branches). Lê a saída de `git_graph` e calcula as colunas
-// do mini-grafo. Não importa nada de BranchGraph.tsx, que é do Dev Icarus; o desenho é parecido de propósito.
+// do mini-grafo.
 
 export type GraphCommit = {
   hash: string;
@@ -27,12 +27,13 @@ export type GraphLayout = {
 /** Cor de cada branch. A main usa o acento (branco-prata); fix/ usa o azul-petróleo; o resto revezia três tons neutros. */
 const PALETA = ["var(--branch-1)", "var(--branch-2)", "var(--branch-3)"];
 
-export const MAIN = "main";
+/** A branch principal: main ou, em projetos mais antigos, master. */
+const ehPrincipal = (nome: string) => nome === "main" || nome === "master";
 
 /** Cor fixa por nome: a mesma branch tem a mesma cor em todas as abas, sem guardar estado. */
 export function corDaBranch(nome: string): string {
   const curto = nome.replace(/^origin\//, "");
-  if (curto === MAIN) return "var(--accent)";
+  if (ehPrincipal(curto)) return "var(--accent)";
   if (curto.startsWith("fix/")) return "var(--branch-porta)";
   let soma = 0;
   for (let i = 0; i < curto.length; i++) soma = (soma + curto.charCodeAt(i)) % 9973;
@@ -64,7 +65,7 @@ export function parseGraph(raw: string): GraphCommit[] {
     .filter((c) => c.hash.length > 0);
 }
 
-/** Coluna por commit e curvas entre pais e filhos, em ordem topológica (mais novo primeiro). */
+/** Coluna por commit e curvas entre pais e filhos, do mais novo ao mais antigo (um filho sempre antes do pai). */
 export function buildLayout(commits: GraphCommit[]): GraphLayout {
   type Slot = { hash: string; color: string } | null;
   const slots: Slot[] = [];
@@ -118,7 +119,21 @@ export function buildLayout(commits: GraphCommit[]): GraphLayout {
   for (const r of rows) {
     r.commit.parents.forEach((pai, i) => {
       const alvo = rowOf.get(pai);
-      if (!alvo || alvo.row < r.row) return;
+      if (!alvo) {
+        // O pai está além do que foi carregado: a linha segue até o fim em vez de sumir no meio.
+        const lane = slots.findIndex((s) => s?.hash === pai);
+        if (lane === -1) return;
+        edges.push({
+          fromRow: r.row,
+          fromLane: r.lane,
+          toRow: commits.length,
+          toLane: lane,
+          color: slots[lane]!.color,
+          main: slots[lane]!.color === "var(--accent)",
+        });
+        return;
+      }
+      if (alvo.row < r.row) return;
       const cor = i === 0 ? r.color : alvo.color;
       edges.push({
         fromRow: r.row,
@@ -133,7 +148,7 @@ export function buildLayout(commits: GraphCommit[]): GraphLayout {
 
   const lanes = rows.reduce((m, r) => Math.max(m, r.lane + 1), 1);
   // A main vem primeiro na legenda; o resto mantém a ordem de aparição.
-  legend.sort((a, b) => (a.name === MAIN ? -1 : b.name === MAIN ? 1 : 0));
+  legend.sort((a, b) => Number(ehPrincipal(b.name)) - Number(ehPrincipal(a.name)));
   return { rows, edges, lanes, legend };
 }
 

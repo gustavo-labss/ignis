@@ -18,15 +18,15 @@ import {
   type Theme,
   type TokenKey,
 } from "./themes";
-import { Botao, Campo, ItemLista, Lista, Modal } from "./ui";
+import { Botao, Campo, ItemLista, Lista } from "./ui";
 
 const TEXT_GROUPS = ["Texto", "Estado", "Sintaxe"];
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
 const fmtRatio = (n: number) => `${n.toFixed(2).replace(".", ",")}:1`;
 
-/** Tela Temas: escolher (com prévia ao passar o mouse), editar cores, criar, importar e exportar. */
-export function ThemesScreen({ onClose }: { onClose: () => void }) {
+/** Seção Temas das configurações: escolher (com prévia ao passar o mouse), editar cores, criar, importar e exportar. */
+export function Temas() {
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const [selectedId, setSelectedId] = useState(getActiveId());
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -158,7 +158,7 @@ export function ThemesScreen({ onClose }: { onClose: () => void }) {
   );
 
   return (
-    <Modal aberto titulo="Temas" largura="g" onFechar={onClose}>
+    <>
       <p className="ui-nota">Passe o mouse sobre um tema para ver antes. Clique para usar.</p>
       <div className="themes-body">
         <div className="theme-list">
@@ -313,6 +313,6 @@ export function ThemesScreen({ onClose }: { onClose: () => void }) {
           </div>
         </section>
       </div>
-    </Modal>
+    </>
   );
 }

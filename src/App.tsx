@@ -2,44 +2,46 @@ import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { ask, open as openDialog } from "@tauri-apps/plugin-dialog";
-import CodeMirror from "@uiw/react-codemirror";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import CodeMirror, { EditorView } from "@uiw/react-codemirror";
 import { FileTree } from "./FileTree";
 import { SidePanel, type PanelTab } from "./SidePanel";
 import { PainelIcon } from "./PainelIcone";
 import { semGit } from "./semGit";
 import { UsageRing } from "./UsagePanel";
-import { BranchGraph } from "./BranchGraph";
-import { TerminalLauncher, TerminalSurface, type TermInfo } from "./Terminals";
-import { formaPadrao } from "./Mascote";
-import { TerminalChooser } from "./TerminalChooser";
-import { SHELL_MODEL, effortName, isShell, loadChoice, modelName, saveChoice } from "./claudeOptions";
-import { forgetTerm } from "./terminalBus";
-import { languageFor } from "./languages";
+import { GrafoView } from "./GrafoView";
+import type { TermInfo } from "./Terminals";
+import { EVENTO_DEVOLVIDOS, useTerminais } from "./useTerminais";
+import { useLinguagem } from "./languages";
 import { editorExtensions } from "./editorTheme";
-import { ThemesScreen } from "./ThemesScreen";
+import { autocompletar, definirArquivosAbertos, esquecerSimbolos } from "./autocompletar";
+import { Configuracoes, type Secao } from "./Configuracoes";
+import { ProblemasDoArquivo, esquecerProblemas, extensaoProblemas, irParaProximo, useProblemas, verificar, type Contagem } from "./problemas";
+import { preferencias, usePreferencias } from "./preferencias";
 import { useThemeState } from "./themes";
-import { IcarusMark } from "./Brand";
+import { Topo } from "./Topo";
+import { esquecerLeituras } from "./useLeitura";
 import { Welcome } from "./Welcome";
 import { FolderIcon, Icon } from "./Icons";
-import { FaixaPasta } from "./FaixaPasta";
 import { isShortcut, type CommandId } from "./commands";
 import { CommandPalette } from "./CommandPalette";
 import { AbasArquivos } from "./AbasArquivos";
-import { RodapeAjustes, type AskMode } from "./RodapeAjustes";
-import { Botao, BotaoIcone, MenuSegmentado, TextoCortavel } from "./ui";
+import { RodapeAjustes } from "./RodapeAjustes";
+import { Botao, BotaoIcone, Dica, TextoCortavel } from "./ui";
 import { gravarArquivo, naoSalvos } from "./arquivosAbertos";
+import { Kanban, useKanban } from "./Kanban";
+import { trazerConteudoAntigo } from "./board";
+import { Anotacoes } from "./Anotacoes";
+import { RepoSelect, prepararRepos, type Repo } from "./Repos";
+import { MOD, isMac, toLf } from "./platform";
 import { useModalNaoSalvo } from "./ModalNaoSalvo";
 import "./App.css";
 import "./Arquivos.css";
 import "./PainelDireito.css";
+import "./Quadros.css";
 
-type OpenFile = { path: string; name: string; content: string; saved: string };
-type View = "editor" | "terminals" | "graph";
-
-const ASK_MODE_KEY = "minicode.askMode";
-// Padrão: perguntas no terminal. Só vira "tela" se o usuário escolher isso em Ajustes.
-const readAskMode = (): AskMode => (localStorage.getItem(ASK_MODE_KEY) === "tela" ? "tela" : "terminal");
+type OpenFile = { path: string; name: string; content: string; saved: string; disco: string };
+type View = "editor" | "terminals" | "graph" | "kanban" | "notas" | "config";
 
 // Colunas laterais: larguras em pixels, guardadas entre aberturas do app.
 const COL_LEFT_KEY = "minicode.colLeft";
@@ -50,8 +52,6 @@ const COL_RIGHT_MIN = 260;
 const CENTER_MIN = 400;
 /** Vão entre as colunas e até a borda da janela (o mesmo de --neo-vao); o vão do meio é a divisória. */
 const DIVIDER_PX = 10;
-/** Abaixo desta largura, a faixa do topo encolhe: "Abrir pasta" só com ícone e menu mais estreito. */
-const FAIXA_ESTREITA = 1100;
 
 // Barras laterais recolhíveis (design v3, telas 12 e 12b): recolhida fica com 48 px, só com ícones.
 const RAIL_PX = 48;
@@ -62,9 +62,6 @@ const readWidth = (key: string, fallback: number, min: number): number => {
   const n = parseInt(localStorage.getItem(key) ?? "", 10);
   return Number.isFinite(n) ? Math.max(n, min) : fallback;
 };
-
-// Id único de terminal (letras e números, aceito pelo backend).
-const makeTermId = () => `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 /** Nome da branch atual, lido da primeira linha de `git status --branch` ("## main...origin/main"). */
 function parseBranch(raw: string): string | null {
@@ -119,17 +116,21 @@ export default function App() {
   // Tela cheia do Grafo: esconde as duas barras só na aba Grafo. Sai sozinha ao trocar de aba.
   const [graphFull, setGraphFull] = useState(false);
   const fullGraph = graphFull && view === "graph";
-  const [terms, setTerms] = useState<TermInfo[]>([]);
-  const [activeTermId, setActiveTermId] = useState<string | null>(null);
-  // Perguntas de modelo e esforço abertas (sem escolha salva, ou quando o usuário pede outra).
-  // O valor diz se o terminal que sair delas vem para a frente.
-  const [asking, setAsking] = useState<"frente" | "fundo" | null>(null);
-  const [askMode, setAskMode] = useState<AskMode>(readAskMode);
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  // Estas telas usam também o espaço do painel da direita. No Grafo, ele só repetiria o que já está na tela.
+  const amplo = view !== "editor" && view !== "terminals";
+  const quadro = useKanban(root ? folderNameOf(root) : "", treeVersion, setStatus);
+  // Repositórios da pasta aberta e o que está em uso no Git, no Grafo e nos PRs.
+  const [repos, setRepos] = useState<Repo[]>([]);
+  const [repo, setRepo] = useState<string | null>(null);
+  const pastaGit = repo ?? root;
+  const [importadas, setImportadas] = useState(0);
+  const [secao, setSecao] = useState<Secao>("temas");
+  // Para onde o "Voltar" das configurações leva.
+  const antesDaConfig = useRef<View>("editor");
   const [palette, setPalette] = useState(false);
-  const [themesOpen, setThemesOpen] = useState(false);
   const theme = useThemeState();
   const editorExt = useMemo(() => editorExtensions(theme.colors), [theme]);
+  const prefs = usePreferencias();
   const [panelTab, setPanelTab] = useState<PanelTab>("git");
   const workspaceRef = useRef<HTMLDivElement>(null);
   const [colLeft, setColLeft] = useState(() => readWidth(COL_LEFT_KEY, 280, COL_LEFT_MIN));
@@ -166,6 +167,25 @@ export default function App() {
   activeRef.current = activePath;
 
   const active = files.find((f) => f.path === activePath) ?? null;
+  const [contagem, setContagem] = useState<Contagem>({ erros: 0, avisos: 0 });
+  const linguagem = useLinguagem(active?.name ?? null);
+  const activeName = active?.name;
+  const extensoes = useMemo(
+    () => [
+      ...linguagem,
+      ...editorExt,
+      EditorView.theme({ "&": { fontSize: `${prefs.editorFonte}px` } }),
+      ...(prefs.editorQuebra ? [EditorView.lineWrapping] : []),
+      ...(activeName ? extensaoProblemas(activeName, setContagem) : []),
+      ...(prefs.editorSugestoes && activeName ? autocompletar(activeName) : []),
+    ],
+    [linguagem, editorExt, prefs.editorFonte, prefs.editorQuebra, prefs.editorSugestoes, activeName],
+  );
+  const basicSetup = useMemo(() => ({ autocompletion: prefs.editorSugestoes }), [prefs.editorSugestoes]);
+  useEffect(() => definirArquivosAbertos(files), [files]);
+  const editorRef = useRef<EditorView | null>(null);
+  useProblemas(editorRef, active?.path ?? null);
+  useEffect(() => setContagem({ erros: 0, avisos: 0 }), [active?.path]);
   const rootName = root ? folderNameOf(root) : null;
 
   // Nome da branch atual, mostrado no topo. Atualiza ao trocar de pasta e quando arquivos mudam.
@@ -178,7 +198,7 @@ export default function App() {
     invoke<string>("git_status")
       .then((raw) => setBranch(parseBranch(raw)))
       .catch(() => setBranch(null));
-  }, [root, treeVersion]);
+  }, [root, repo, treeVersion]);
 
   // Perguntas sobre edições não salvas (trocar de pasta, fechar e conflito com o disco).
   const { perguntar, modal: modalNaoSalvo } = useModalNaoSalvo(root);
@@ -187,13 +207,48 @@ export default function App() {
     if (!(await liberarPendentes("trocar"))) return;
     try {
       const opened = await invoke<string>("open_workspace", { path: picked });
+      const achados = await prepararRepos(opened);
+      // Falhar aqui não impede abrir a pasta: tenta de novo na próxima vez.
+      const trouxe = await trazerConteudoAntigo(folderNameOf(opened)).catch(() => false);
+      esquecerSimbolos();
+      esquecerProblemas();
       setRoot(opened);
+      setRepos(achados.repos);
+      setRepo(achados.repo);
       setFiles([]);
       setActivePath(null);
       setTreeVersion((v) => v + 1);
-      setStatus("Pasta aberta.");
+      setStatus(trouxe ? "Pasta aberta. O kanban e a daily dela agora valem para todos os projetos." : "Pasta aberta.");
     } catch (e) {
       setStatus(String(e));
+    }
+  };
+
+  // Relê tudo da pasta atual, sem fechar arquivos nem terminais. Só o que tem edição pendente não é relido.
+  const [recarregando, setRecarregando] = useState(false);
+  const recarregar = async () => {
+    if (!root || recarregando) return;
+    setRecarregando(true);
+    try {
+      const opened = await invoke<string>("open_workspace", { path: root });
+      const achados = await prepararRepos(opened);
+      esquecerLeituras();
+      esquecerSimbolos();
+      setRepos(achados.repos);
+      setRepo(achados.repo);
+      setTreeVersion((v) => v + 1);
+      for (const f of filesRef.current) {
+        if (f.content !== f.saved) continue;
+        const disco = await invoke<string>("read_file", { path: f.path }).catch(() => null);
+        if (disco === null || disco === f.disco) continue;
+        const texto = toLf(disco);
+        setFiles((prev) => prev.map((x) => (x.path === f.path && x.content === x.saved ? { ...x, content: texto, saved: texto, disco } : x)));
+      }
+      setStatus("Pasta recarregada.");
+    } catch (e) {
+      setStatus(`Não consegui recarregar: ${e}`);
+    } finally {
+      setRecarregando(false);
     }
   };
 
@@ -220,9 +275,10 @@ export default function App() {
       return;
     }
     try {
-      const content = await invoke<string>("read_file", { path });
+      const disco = await invoke<string>("read_file", { path });
+      const content = toLf(disco);
       const name = path.split("/").pop() ?? path;
-      setFiles((prev) => [...prev, { path, name, content, saved: content }]);
+      setFiles((prev) => [...prev, { path, name, content, saved: content, disco }]);
       setActivePath(path);
       setStatus(`Aberto: ${name}`);
     } catch (e) {
@@ -230,9 +286,11 @@ export default function App() {
     }
   };
 
-  const updateContent = (path: string, content: string) => {
-    setFiles((prev) => prev.map((f) => (f.path === path ? { ...f, content } : f)));
-  };
+  // Sempre a mesma função: uma nova a cada tecla faria o editor se reconfigurar, e a lista de sugestões se perderia.
+  // O editor é recriado a cada arquivo (key), então o ativo é o dele.
+  const mudarAtivo = useCallback((content: string) => {
+    setFiles((prev) => prev.map((f) => (f.path === activeRef.current ? { ...f, content } : f)));
+  }, []);
 
   const removeTab = useCallback((path: string) => {
     setFiles((prev) => prev.filter((f) => f.path !== path));
@@ -251,14 +309,15 @@ export default function App() {
       if (!file) return true;
       const result = await gravarArquivo(file, (conflito, denovo) => perguntar.conflito(file, conflito, denovo));
       if (result.tipo === "salvo") {
-        setFiles((prev) => prev.map((f) => (f.path === path ? { ...f, saved: result.conteudo } : f)));
+        setFiles((prev) => prev.map((f) => (f.path === path ? { ...f, saved: result.conteudo, disco: result.disco } : f)));
         setStatus(`Salvo: ${file.name}`);
+        if (preferencias().editorVerificar) verificar(path);
         return true;
       }
       if (result.tipo === "disco") {
         const disco = result.conteudo;
         if (disco === null) removeTab(path);
-        else setFiles((prev) => prev.map((f) => (f.path === path ? { ...f, content: disco, saved: disco } : f)));
+        else setFiles((prev) => prev.map((f) => (f.path === path ? { ...f, content: toLf(disco), saved: toLf(disco), disco } : f)));
         setStatus(`Ficou a versão do disco: ${file.name}`);
         return true;
       }
@@ -293,6 +352,17 @@ export default function App() {
     };
   }, []);
 
+  // Salvamento automático: um segundo sem digitar. Um arquivo que não salvou só tenta de novo na próxima edição.
+  useEffect(() => {
+    if (!prefs.editorSalvarSozinho) return;
+    const pendentes = naoSalvos(files);
+    if (!pendentes.length) return;
+    const t = window.setTimeout(async () => {
+      for (const f of pendentes) await saveFile(f.path);
+    }, 1000);
+    return () => window.clearTimeout(t);
+  }, [files, prefs.editorSalvarSozinho, saveFile]);
+
   const closeFile = async (path: string) => {
     const file = filesRef.current.find((f) => f.path === path);
     if (!file) return;
@@ -306,186 +376,41 @@ export default function App() {
 
   // ----- Terminais -----
 
-  // Abre um terminal ao lado do editor, com o modelo e o esforço dados.
-  const openTerminal = useCallback(async (model: string, effort: string, naFrente = false) => {
-    const id = makeTermId();
-    const forma = formaPadrao(isShell(model) ? "shell" : "claude");
-    try {
-      await invoke("term_open", { id, model, effort });
-      setTerms((prev) => [...prev, { id, model, effort, ended: false, forma, pasta: root ?? "" }]);
-      // Na frente, a aba nova vira a ativa e o TerminalPane pega o foco ao montar.
-      // Sem isso (só no "+" das abas), ela entra ao lado e só vira ativa se não houver outra.
-      setActiveTermId((cur) => (naFrente ? id : (cur ?? id)));
+  const abrirVisaoTerminais = useCallback(() => setView("terminals"), []);
+  const paletteRef = useRef(palette);
+  paletteRef.current = palette;
+  const fecharComandos = useCallback(() => {
+    const aberta = paletteRef.current;
+    setPalette(false);
+    return aberta;
+  }, []);
+  const terminais = useTerminais({ root, onStatus: setStatus, onMostrar: abrirVisaoTerminais, fecharComandos });
+  const { terms, novoTerminal, emOutraJanela, receber } = terminais;
+
+  // Com os terminais na janela deles, a visão daqui deixa de existir.
+  useEffect(() => {
+    if (emOutraJanela) setView((v) => (v === "terminals" ? "editor" : v));
+  }, [emOutraJanela]);
+
+  const abrirConfig = (s?: Secao) => {
+    if (s) setSecao(s);
+    if (view === "config") return;
+    antesDaConfig.current = view;
+    setView("config");
+  };
+  const fecharConfig = () => setView(antesDaConfig.current === "terminals" && emOutraJanela ? "editor" : antesDaConfig.current);
+
+  // A janela de terminais fechou: os que estavam nela continuam aqui, sem parar.
+  useEffect(() => {
+    const unlisten = listen<TermInfo[]>(EVENTO_DEVOLVIDOS, (e) => {
+      receber(e.payload);
       setView("terminals");
-      setStatus(
-        isShell(model) ? "Terminal simples aberto." : `Terminal aberto com Claude ${modelName(model)} · ${effortName(effort)}.`,
-      );
-    } catch (e) {
-      setStatus(String(e));
-    }
-  }, [root]);
-
-  // Usa a escolha salva. Sem escolha salva, pergunta antes de abrir.
-  const abrirComEscolha = useCallback(
-    (naFrente: boolean) => {
-      if (!root) return;
-      const choice = loadChoice();
-      if (choice) openTerminal(choice.model, choice.effort, naFrente);
-      else setAsking(naFrente ? "frente" : "fundo");
-    },
-    [root, openTerminal],
-  );
-  // "+" das abas, dentro de Terminais. Sem argumentos: são usadas direto como onClick.
-  const requestTerminal = useCallback(() => abrirComEscolha(false), [abrirComEscolha]);
-  // Ctrl+`, "+" da barra lateral e "Novo terminal" dos Comandos.
-  const novoTerminalNaFrente = useCallback(() => abrirComEscolha(true), [abrirComEscolha]);
-
-  // Pergunta de novo (comando "Novo terminal com outra escolha..." e tela Terminais vazia).
-  // O terminal que sair daqui vem para a frente.
-  const askNewChoice = useCallback(() => {
-    if (root) setAsking("frente");
-  }, [root]);
-
-  // Resposta das perguntas: guarda a escolha e abre o terminal.
-  const confirmChoice = useCallback(
-    (model: string, effort: string) => {
-      saveChoice({ model, effort });
-      setAsking(null);
-      openTerminal(model, effort, asking === "frente");
-    },
-    [openTerminal, asking],
-  );
-
-  const chooseMode = (mode: AskMode) => {
-    localStorage.setItem(ASK_MODE_KEY, mode);
-    setAskMode(mode);
-  };
-
-  // Atalho: Ctrl+` (o mesmo de VS Code) abre um terminal novo na frente.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (isShortcut(e, "newTerminal")) {
-        e.preventDefault();
-        // Com os Comandos abertos, eles fecham. Com outra janela aberta, o atalho espera:
-        // o terminal não deve pegar o foco atrás dela.
-        if (palette) setPalette(false);
-        else if (document.querySelector('[aria-modal="true"]')) return;
-        novoTerminalNaFrente();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [novoTerminalNaFrente, palette]);
-
-  // Terminais sendo reabertos. A trava vale na hora (o estado só chega na próxima renderização)
-  // e impede dois processos para a mesma aba.
-  const reabrindoRef = useRef(new Set<string>());
-  // Abas fechadas enquanto reabriam: o processo novo precisa ser fechado junto.
-  const fechadosRef = useRef(new Set<string>());
-
-  const marcarTerm = (id: string, dados: Partial<TermInfo>) =>
-    setTerms((prev) => prev.map((t) => (t.id === id ? { ...t, ...dados } : t)));
-
-  const comTrava = async (id: string, tarefa: () => Promise<void>) => {
-    if (reabrindoRef.current.has(id)) return;
-    reabrindoRef.current.add(id);
-    marcarTerm(id, { reabrindo: true });
-    try {
-      await tarefa();
-    } finally {
-      reabrindoRef.current.delete(id);
-      fechadosRef.current.delete(id);
-      marcarTerm(id, { reabrindo: false });
-    }
-  };
-
-  // Fecha a sessão e tira da lista. Se era a ativa, a última que sobrou vira a ativa.
-  const closeTerminal = async (id: string) => {
-    if (reabrindoRef.current.has(id)) fechadosRef.current.add(id);
-    await invoke("term_close", { id }).catch(() => {});
-    forgetTerm(id);
-    const rest = terms.filter((t) => t.id !== id);
-    setTerms((prev) => prev.filter((t) => t.id !== id));
-    setActiveTermId((cur) => (cur === id ? rest[rest.length - 1]?.id ?? null : cur));
-  };
-
-  // Fecha o terminal e abre outro com a configuração nova, no mesmo lugar da lista.
-  const reopenTerminal = async (term: TermInfo, model: string, effort: string) => {
-    const newId = makeTermId();
-    await invoke("term_close", { id: term.id }).catch(() => {});
-    forgetTerm(term.id);
-    try {
-      await invoke("term_open", { id: newId, model, effort });
-    } catch (e) {
-      // A aba fica, como encerrada, para reabrir de novo ou fechar. O processo antigo já foi fechado.
-      setStatus(String(e));
-      marcarTerm(term.id, { ended: true, erro: String(e) });
-      return;
-    }
-    if (fechadosRef.current.has(term.id)) {
-      await invoke("term_close", { id: newId }).catch(() => {});
-      forgetTerm(newId);
-      return;
-    }
-    setTerms((prev) =>
-      prev.map((t) =>
-        t.id === term.id
-          ? { ...t, id: newId, model, effort, ended: false, erro: undefined, reabrindo: false, pasta: root ?? t.pasta }
-          : t,
-      ),
-    );
-    setActiveTermId((cur) => (cur === term.id ? newId : cur));
-    setStatus(
-      isShell(model) ? "Terminal simples reaberto." : `Terminal reaberto com Claude ${modelName(model)} · ${effortName(effort)}.`,
-    );
-  };
-
-  // Troca o modelo. Com a sessão aberta, envia "/model <id>": a conversa continua.
-  const changeModel = async (id: string, model: string) => {
-    const term = terms.find((t) => t.id === id);
-    if (!term || term.model === model) return;
-    if (term.ended) return comTrava(id, () => reopenTerminal(term, model, term.effort));
-    try {
-      await invoke("term_write", { id, data: `/model ${model}\r` });
-      setTerms((prev) => prev.map((t) => (t.id === id ? { ...t, model } : t)));
-      setStatus(`Modelo trocado para ${modelName(model)}.`);
-    } catch (e) {
-      setStatus(String(e));
-    }
-  };
-
-  // Troca o esforço. Esta versão do Claude Code não tem comando de barra confirmado para isso,
-  // então o terminal é reaberto com --effort. A conversa atual se perde: pede confirmação.
-  const changeEffort = async (id: string, effort: string) => {
-    const term = terms.find((t) => t.id === id);
-    if (!term || term.effort === effort) return;
-    await comTrava(id, async () => {
-      if (!term.ended) {
-        const sure = await ask(
-          `Trocar o esforço para ${effortName(effort)} reabre este terminal${term.pasta !== root ? " na pasta aberta agora" : ""}. A conversa atual será perdida. Continuar?`,
-          { title: "Icarus", kind: "warning" },
-        );
-        if (!sure) return;
-      }
-      await reopenTerminal(term, term.model, effort);
-    });
-  };
-
-  // Terminal encerrado: abre de novo, com o mesmo modelo e esforço, no mesmo lugar.
-  const reopenEnded = (id: string) => {
-    const term = terms.find((t) => t.id === id);
-    if (term?.ended) comTrava(id, () => reopenTerminal(term, term.model, term.effort));
-  };
-
-  // Marca o terminal como encerrado quando o processo do Claude Code termina.
-  useEffect(() => {
-    const unlisten = listen<string>("term-exit", (e) => {
-      setTerms((prev) => prev.map((t) => (t.id === e.payload ? { ...t, ended: true } : t)));
+      setStatus("Os terminais da outra janela voltaram para cá.");
     });
     return () => {
       unlisten.then((fn) => fn());
     };
-  }, []);
+  }, [receber]);
 
   // Divisórias entre as colunas: arrastar muda a largura, respeitando os mínimos
   // e deixando o centro com pelo menos CENTER_MIN. A largura final é guardada.
@@ -546,19 +471,26 @@ export default function App() {
         if (activeRef.current) saveFile(activeRef.current);
         break;
       case "newTerminal":
-        novoTerminalNaFrente();
+        if (root) novoTerminal();
         break;
-      case "newTerminalChoice":
-        askNewChoice();
+      case "newTerminalWindow":
+        if (root) terminais.levarParaJanela();
         break;
       case "viewTerminals":
-        setView("terminals");
+        if (emOutraJanela) terminais.levarParaJanela(false);
+        else setView("terminals");
         break;
       case "viewEditor":
         setView("editor");
         break;
       case "viewGraph":
         setView("graph");
+        break;
+      case "viewKanban":
+        setView("kanban");
+        break;
+      case "viewNotas":
+        setView("notas");
         break;
       case "panelGit":
         abrirAbaDoPainel("git");
@@ -567,14 +499,17 @@ export default function App() {
         abrirAbaDoPainel("claude");
         break;
       case "focusPrs":
-        // Os PRs ficam na aba Grafo, à direita do gráfico.
+        // Os PRs são uma das visões da aba Grafo.
         setView("graph");
         break;
       case "settings":
-        setSettingsOpen(true);
+        abrirConfig();
         break;
       case "themes":
-        setThemesOpen(true);
+        abrirConfig("temas");
+        break;
+      case "skills":
+        abrirConfig("skills");
         break;
       case "palette":
         break;
@@ -629,12 +564,13 @@ export default function App() {
         if (!event.payload.includes(file.path)) continue;
         if (file.content !== file.saved) continue;
         try {
-          const fresh = await invoke<string>("read_file", { path: file.path });
-          if (fresh !== file.content) {
+          const disco = await invoke<string>("read_file", { path: file.path });
+          if (disco !== file.disco) {
+            const fresh = toLf(disco);
             setFiles((prev) =>
               prev.map((f) =>
                 f.path === file.path && f.content === file.saved
-                  ? { ...f, content: fresh, saved: fresh }
+                  ? { ...f, content: fresh, saved: fresh, disco }
                   : f,
               ),
             );
@@ -654,10 +590,10 @@ export default function App() {
   const [leftPx, rightPx] = encolherColunas(
     larguraJanela - DIVIDER_PX * 2,
     sidebarCollapsed ? RAIL_PX : colLeft,
-    panelCollapsed ? RAIL_PX : colRight,
+    amplo ? 0 : panelCollapsed ? RAIL_PX : colRight,
     sidebarCollapsed ? 0 : colLeft - COL_LEFT_MIN,
-    panelCollapsed ? 0 : colRight - COL_RIGHT_MIN,
-    DIVIDER_PX * 2,
+    amplo || panelCollapsed ? 0 : colRight - COL_RIGHT_MIN,
+    amplo ? DIVIDER_PX : DIVIDER_PX * 2,
     arrastada,
   );
 
@@ -669,75 +605,66 @@ export default function App() {
       icone: <Icon name="terminal" />,
     },
     { id: "graph", rotulo: "Grafo", icone: <Icon name="graph" /> },
+    { id: "kanban", rotulo: "Kanban", icone: <Icon name="kanban" /> },
+    { id: "notas", rotulo: "Anotações", icone: <Icon name="notas" /> },
   ];
+  const menu = emOutraJanela ? views.filter((v) => v.id !== "terminals") : views;
 
-  // Ajustes na base da barra lateral; em tela cheia do Grafo, que oculta a barra, na base da própria aba.
-  // O popover abre só na faixa que está à vista.
+  const seletorRepo =
+    root && repo && repos.length > 1 ? (
+      <RepoSelect root={root} repos={repos} valor={repo} onMudar={setRepo} onStatus={setStatus} />
+    ) : null;
+
+  // Comandos e configurações na base da barra lateral; em tela cheia do Grafo, que oculta a barra, na base da própria aba.
   const rodape = (naTelaCheia: boolean) => (
     <RodapeAjustes
       className={naTelaCheia ? "graph-foot" : undefined}
       compacta={!naTelaCheia && sidebarCollapsed}
-      aberto={settingsOpen && naTelaCheia === fullGraph && !!(root || !naTelaCheia)}
-      onAlternar={() => setSettingsOpen((v) => !v)}
-      onFechar={() => setSettingsOpen(false)}
       podeTerminal={!!root}
       onComandos={() => setPalette(true)}
-      onNovoTerminal={novoTerminalNaFrente}
-      modo={askMode}
-      onModo={chooseMode}
-      onTemas={() => {
-        setSettingsOpen(false);
-        setThemesOpen(true);
-      }}
+      onNovoTerminal={novoTerminal}
+      configAberta={view === "config"}
+      onConfig={() => (view === "config" ? fecharConfig() : abrirConfig())}
     />
   );
 
   return (
-    <div className="app">
-      {/* Faixa única: é a barra da janela (Overlay), então arrasta a janela; os botões continuam clicáveis. */}
-      <header className={`topbar${telaCheiaDoMac ? " topbar-cheia" : ""}`} data-tauri-drag-region="deep">
-        <div className="topbar-inicio">
-          <strong className="brand">
-            <IcarusMark size={24} />
-            Icarus
-          </strong>
-          {larguraJanela < FAIXA_ESTREITA ? (
-            <BotaoIcone
-              rotulo="Abrir pasta"
-              dica={root ? `Abrir pasta (aberta: ${rootName})` : "Abrir pasta"}
-              tamanho="p"
-              icone={<FolderIcon open />}
-              onClick={openFolder}
-            />
-          ) : (
-            <Botao tamanho="p" onClick={openFolder}>
-              Abrir pasta
-            </Botao>
-          )}
-          <FaixaPasta root={root} nome={rootName ?? ""} branch={branch} />
-        </div>
-        {root && (
-          <div className="view-switch">
-            <MenuSegmentado rotulo="Visões" itens={views} valor={view} onMudar={setView} />
-          </div>
-        )}
-      </header>
+    <div className={isMac ? "app" : "app fora-do-mac"}>
+      <Topo
+        itens={menu}
+        valor={view}
+        onMudar={setView}
+        antes={2}
+        comMenu={!!root}
+        comBotoesDoMac={isMac && !telaCheiaDoMac}
+        projeto={root ? { pasta: root, branch, repositorios: repos.length } : null}
+        recarregando={recarregando}
+        onRecarregar={recarregar}
+      />
 
       {!root && <Welcome onOpenFolder={openFolder} onOpenPalette={() => setPalette(true)} />}
 
       <div
-        className={`${root ? "workspace" : "workspace hidden"}${fullGraph ? " workspace-full" : ""}`}
+        className={`${root ? "workspace" : "workspace hidden"}${fullGraph ? " workspace-full" : ""}${amplo ? " workspace-amplo" : ""}`}
         ref={workspaceRef}
         style={{
           gridTemplateColumns:
             fullGraph
               ? "minmax(0, 1fr)"
+              : amplo
+                ? `${leftPx}px ${DIVIDER_PX}px minmax(${CENTER_MIN}px, 1fr)`
               : `${leftPx}px ${DIVIDER_PX}px minmax(${CENTER_MIN}px, 1fr) ${DIVIDER_PX}px ${rightPx}px`,
         }}
       >
         <aside className={`sidebar${sidebarCollapsed ? " collapsed" : ""}`}>
           <div className="sidebar-top">
-            {!sidebarCollapsed && <div className="pane-title">Arquivos</div>}
+            {!sidebarCollapsed && (
+              <span className="projeto-nome">
+                <Dica texto={root ?? ""} bloco>
+                  <span className="ui-corte">{rootName}</span>
+                </Dica>
+              </span>
+            )}
             <BotaoIcone
               rotulo={sidebarCollapsed ? "Abrir barra de arquivos" : "Minimizar barra de arquivos"}
               icone={<PainelIcon />}
@@ -745,19 +672,37 @@ export default function App() {
               onClick={toggleSidebar}
             />
           </div>
-          {!sidebarCollapsed && (
-            <div className="files-pane">
-              {root ? (
-                <FileTree
-                  root={root}
-                  version={treeVersion}
-                  activePath={activePath}
-                  onOpenFile={openFile}
-                />
-              ) : (
-                <p className="muted">Abra uma pasta para ver os arquivos.</p>
-              )}
+          {sidebarCollapsed ? (
+            // Igual à barra da direita: recolhida, sobram os ícones, e cada um já faz a sua ação.
+            <div className="panel-rail">
+              <BotaoIcone className="panel-rail-btn" rotulo="Arquivos" icone={<Icon name="editor" />} onClick={toggleSidebar} />
+              <BotaoIcone
+                className="panel-rail-btn"
+                rotulo="Abrir pasta"
+                dica={`Abrir pasta (aberta: ${rootName})`}
+                icone={<FolderIcon open />}
+                onClick={openFolder}
+              />
             </div>
+          ) : (
+            <>
+              <div className="projeto">
+                <Botao tamanho="p" bloco icone={<FolderIcon open />} onClick={openFolder}>
+                  Abrir pasta
+                </Botao>
+              </div>
+              <div className="files-pane">
+                {root && (
+                  <FileTree
+                    root={root}
+                    pastaGit={pastaGit ?? root}
+                    version={treeVersion}
+                    activePath={activePath}
+                    onOpenFile={openFile}
+                  />
+                )}
+              </div>
+            </>
           )}
           {rodape(false)}
         </aside>
@@ -783,37 +728,32 @@ export default function App() {
                   value={active.content}
                   height="100%"
                   theme="none"
-                  extensions={[...languageFor(active.name), ...editorExt]}
-                  onChange={(value) => updateContent(active.path, value)}
+                  basicSetup={basicSetup}
+                  extensions={extensoes}
+                  onCreateEditor={(view) => {
+                    editorRef.current = view;
+                  }}
+                  onChange={mudarAtivo}
                 />
               ) : (
                 <div className="empty">
                   <p>Escolha um arquivo na árvore para editar.</p>
-                  <p className="muted">Cmd+S salva o arquivo aberto.</p>
+                  <p className="muted">{MOD}+S salva o arquivo aberto.</p>
                 </div>
               )}
             </div>
 
             <div className={`view ${view === "terminals" ? "" : "hidden"}`}>
-              <TerminalSurface
-                sessions={terms}
-                activeId={activeTermId}
-                onSelect={setActiveTermId}
-                onAdd={requestTerminal}
-                onClose={closeTerminal}
-                onChangeModel={changeModel}
-                onChangeEffort={changeEffort}
-                onNovoComEscolha={askNewChoice}
-                onOpenSimples={() => openTerminal(SHELL_MODEL, "")}
-                onReopen={reopenEnded}
-                pastaAtual={root}
-              />
+              {terminais.superficie}
             </div>
 
             <div className={`view ${view === "graph" ? "" : "hidden"}`}>
               {root ? (
-                <BranchGraph
-                  root={root}
+                <GrafoView
+                  root={pastaGit ?? root}
+                  seletor={seletorRepo}
+                  ativo={view === "graph"}
+                  onStatus={setStatus}
                   version={treeVersion}
                   full={fullGraph}
                   onToggleFull={() => setGraphFull((v) => !v)}
@@ -825,6 +765,25 @@ export default function App() {
               )}
               {root && fullGraph && rodape(true)}
             </div>
+
+            {view === "config" && (
+              <div className="view">
+                <Configuracoes secao={secao} onSecao={setSecao} onFechar={fecharConfig} root={root} version={treeVersion} onPerfis={recarregar} onImportou={() => setImportadas((n) => n + 1)} />
+              </div>
+            )}
+
+            {root && (
+              <>
+                <div className={`view ${view === "kanban" ? "" : "hidden"}`}>
+                  <Kanban
+                    board={quadro}
+                  />
+                </div>
+                <div className={`view ${view === "notas" ? "" : "hidden"}`}>
+                  <Anotacoes version={treeVersion} importadas={importadas} onStatus={setStatus} />
+                </div>
+              </>
+            )}
           </div>
 
         </main>
@@ -839,10 +798,14 @@ export default function App() {
 
         <SidePanel
           root={root}
+          pastaGit={pastaGit}
+          visivel={!amplo && !fullGraph}
+          seletor={seletorRepo}
+          onMudou={() => setTreeVersion((v) => v + 1)}
           version={treeVersion}
           activeFile={active}
           // Pasta sem repositório: o erro cru do git não vai para a barra de baixo.
-          onStatus={(msg) => setStatus(semGit(msg) ? "Esta pasta não usa Git." : msg)}
+          onStatus={(msg) => setStatus(semGit(msg) ? "Nenhum repositório Git nesta pasta." : msg)}
           tab={panelTab}
           onTab={setPanelTab}
           recolhido={panelCollapsed}
@@ -851,7 +814,6 @@ export default function App() {
         />
       </div>
 
-      {themesOpen && <ThemesScreen onClose={() => setThemesOpen(false)} />}
       {palette && <CommandPalette onRun={runCommand} onClose={() => setPalette(false)} />}
       {modalNaoSalvo}
 
@@ -859,15 +821,13 @@ export default function App() {
         <div className="statusbar-text">
           <TextoCortavel texto={status} />
         </div>
+        {active && view === "editor" && (
+          <ProblemasDoArquivo contagem={contagem} onIr={() => editorRef.current && irParaProximo(editorRef.current)} />
+        )}
         <UsageRing />
       </footer>
 
-      {asking &&
-        (askMode === "tela" ? (
-          <TerminalLauncher onCancel={() => setAsking(null)} onConfirm={confirmChoice} />
-        ) : (
-          <TerminalChooser onCancel={() => setAsking(null)} onDone={confirmChoice} />
-        ))}
+      {terminais.modal}
     </div>
   );
 }

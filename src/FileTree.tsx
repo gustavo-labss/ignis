@@ -11,6 +11,8 @@ export type GitStates = (path: string) => GitState | null;
 
 type Props = {
   root: string;
+  /** Repositório em uso: a pasta aberta ou uma dentro dela. */
+  pastaGit: string;
   version: number;
   activePath: string | null;
   onOpenFile: (path: string) => void;
@@ -60,8 +62,8 @@ function useGitStates(root: string, version: number): GitStates {
   return states;
 }
 
-export function FileTree({ root, version, activePath, onOpenFile }: Props) {
-  const states = useGitStates(root, version);
+export function FileTree({ root, pastaGit, version, activePath, onOpenFile }: Props) {
+  const states = useGitStates(pastaGit, version);
   return (
     <div className="tree">
       <DirList dirPath={root} depth={0} version={version} activePath={activePath} onOpenFile={onOpenFile} states={states} />

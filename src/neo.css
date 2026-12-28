@@ -1,4 +1,5 @@
-/* Kit neomórfico escuro (icarus-design/design-v3/mudancas.md, itens 43 a 52).
+/* Visual liso: superfícies planas separadas por bordas finas, sem relevo.
+   Os nomes --neo-* vêm do visual antigo e foram mantidos para não mexer em todas as telas.
    Tokens em variáveis CSS, importados em main.tsx depois do App.css. */
 
 :root {
@@ -8,12 +9,15 @@
   --neo-texto-2: var(--text-2);
   --neo-desativado: var(--text-muted);
 
-  /* Sombras (item 51). Deslocamento e desfoque em px. Luz no alto e à esquerda, sombra embaixo e à direita.
-     As cores --neo-luz e --neo-sombra são escritas por themes.ts, conforme o fundo do tema. */
-  --neo-elevado: 6px 6px 12px var(--neo-sombra), -6px -6px 12px var(--neo-luz);
-  --neo-elevado-pequeno: 3px 3px 6px var(--neo-sombra), -3px -3px 6px var(--neo-luz);
-  --neo-hover: 8px 8px 16px var(--neo-sombra), -8px -8px 16px var(--neo-luz);
-  --neo-afundado: inset 4px 4px 8px var(--neo-sombra), inset -4px -4px 8px var(--neo-luz);
+  /* Contornos. São sombras internas, e não border, para não mudar as medidas. */
+  --neo-elevado-pequeno: inset 0 0 0 1px var(--border);
+  --neo-afundado: inset 0 0 0 1px var(--border);
+  --neo-hover: inset 0 0 0 1px var(--text-muted);
+  /* Só o que flutua (modal, menu, dica) tem sombra, para se separar do que está atrás. */
+  --neo-elevado: inset 0 0 0 1px var(--border), 0 8px 24px rgba(0, 0, 0, 0.3);
+  /* Item sob o mouse e item escolhido. */
+  --neo-fundo-hover: var(--bg-2);
+  --neo-fundo-ativo: var(--bg-3);
 
   /* Espaços: a única escala de padding, gap e margin. O nome diz o uso. */
   --esp-dentro: 4px; /* dentro de um controle: ícone e rótulo, opções coladas, linhas de um mesmo item */
@@ -22,31 +26,31 @@
   --esp-blocos: 16px; /* entre blocos */
   --esp-folga: 24px; /* telas vazias, modal e boas-vindas */
 
-  /* Raios (item 52) e alturas dos componentes. */
-  --neo-r-pilula: 20px;
+  /* Raios e alturas dos componentes. */
+  --neo-r-pilula: 10px;
   --neo-h-pilula: 40px;
-  --neo-r-quadrado: 12px;
+  --neo-r-quadrado: 8px;
   --neo-tam-quadrado: 40px;
-  --neo-r-campo: 12px;
+  --neo-r-campo: 8px;
   --neo-h-campo: 36px;
-  --neo-r-busca: 18px;
+  --neo-r-busca: 8px;
   --neo-h-busca: 36px;
-  --neo-r-chip: 14px;
+  --neo-r-chip: 8px;
   --neo-h-chip: 28px;
-  --neo-r-chip-letra: 9px;
-  --neo-r-aba: 23px;
+  --neo-r-chip-letra: 6px;
+  --neo-r-aba: 10px;
   --neo-h-aba: 46px;
-  --neo-r-card: 16px;
-  --neo-r-modal: 24px;
-  --neo-r-menu: 16px;
-  --neo-r-item-menu: 12px;
-  --neo-r-balao: 13px;
+  --neo-r-card: 10px;
+  --neo-r-modal: 14px;
+  --neo-r-menu: 10px;
+  --neo-r-item-menu: 6px;
+  --neo-r-balao: 8px;
   --neo-r-trilho-progresso: 6px;
   --neo-r-trilho-grafico: 14px;
 
   /* Colunas em cartões: mesmo raio, mesma sombra e o mesmo vão entre elas e até a borda da janela.
      O vão entre colunas é a própria área de arrastar (DIVIDER_PX no App.tsx repete o valor). */
-  --neo-r-coluna: 20px;
+  --neo-r-coluna: 10px;
   --neo-vao: 10px;
   --neo-sombra-coluna: var(--neo-elevado-pequeno);
   /* Altura da faixa do topo e dos cabeçalhos das três colunas. */
@@ -68,6 +72,6 @@
   --branch-2: var(--lane-2);
   --branch-3: var(--text-muted);
 
-  /* Trilho apagado de anéis e barras de progresso (sobre o fundo neomórfico). */
+  /* Trilho apagado de anéis e barras de progresso (sobre o fundo da tela). */
   --neo-trilho: var(--bg-0);
 }

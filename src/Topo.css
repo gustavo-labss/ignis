@@ -1,0 +1,165 @@
+/* Faixa do topo: só o menu, com o logo no centro. É também a barra da janela no macOS. */
+
+.topbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  height: var(--alt-cabecalho);
+  padding: 0 var(--neo-vao);
+  background: var(--bg-neo);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Mesmo respiro dos dois lados dos botões do macOS (terminam em 76 px): o logo segue no centro. */
+.topbar-mac {
+  padding: 0 84px;
+}
+
+/* As duas metades têm a mesma largura, então o logo fica no meio exato. */
+.topo-menu {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--esp-itens);
+  width: min(760px, 100%);
+  height: var(--ui-alt-g);
+  padding: 0 4px;
+  border-radius: var(--neo-r-pilula);
+  box-shadow: var(--neo-elevado-pequeno);
+}
+
+.topo-menu.so-logo {
+  display: block;
+  width: auto;
+  container-type: normal;
+  padding: 0;
+  box-shadow: none;
+}
+
+.topo-metade {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}
+
+.topo-item {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--neo-r-pilula);
+  background: transparent;
+  color: var(--neo-texto-2);
+  white-space: nowrap;
+}
+
+.topo-item:hover:not(.ativo) {
+  background: var(--neo-fundo-hover);
+  color: var(--neo-texto);
+}
+
+.topo-item.ativo {
+  background: var(--neo-fundo-ativo);
+  color: var(--accent);
+}
+
+.topo-item:focus-visible,
+.topo-logo:focus-visible {
+  outline: var(--neo-foco-largura) solid var(--accent);
+  outline-offset: -2px;
+}
+
+.topo-icone {
+  display: inline-flex;
+  flex: none;
+}
+
+/* Sem largura para os nomes, ficam os ícones (o nome aparece na dica). */
+@container (max-width: 619px) {
+  .topo-rotulo {
+    display: none;
+  }
+}
+
+.topo-logo-caixa {
+  position: relative;
+  display: flex;
+}
+
+.topo-logo {
+  display: flex;
+  padding: 3px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+}
+
+.topo-logo:hover {
+  background: var(--neo-fundo-hover);
+}
+
+.topo-cartao {
+  position: fixed;
+  z-index: 1100;
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-dentro);
+  width: 300px;
+  padding: var(--esp-cartao);
+  border-radius: var(--neo-r-menu);
+  background: var(--neo-cartao);
+  box-shadow: var(--neo-elevado);
+  transform: translateX(-50%);
+  outline: none;
+  cursor: auto;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.topo-nome {
+  font-size: var(--ui-texto-titulo);
+}
+
+.topo-dado,
+.topo-dados {
+  font-size: var(--ui-texto-p);
+  color: var(--neo-texto-2);
+}
+
+.topo-dados {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px var(--esp-itens);
+  margin: var(--esp-dentro) 0 var(--esp-itens);
+}
+
+.topo-dados dd {
+  margin: 0;
+  color: var(--neo-texto);
+  overflow-wrap: anywhere;
+}
+
+/* ----- Barra esquerda: pasta ----- */
+
+.projeto {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--esp-itens);
+  padding: 0 var(--esp-cartao) var(--esp-cartao);
+}
+
+.sidebar-top .projeto-nome {
+  flex: 1;
+  min-width: 0;
+  padding: 0 4px;
+  font-weight: 600;
+}

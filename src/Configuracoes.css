@@ -1,0 +1,142 @@
+/* Página de configurações: seções à esquerda, conteúdo à direita. */
+
+.config {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.config-menu {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--esp-cartao);
+  width: 200px;
+  padding: var(--esp-blocos);
+  overflow-y: auto;
+  border-right: 1px solid var(--border);
+}
+
+.config-corpo {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--esp-cartao);
+  min-width: 0;
+  padding: var(--esp-blocos) var(--esp-folga) var(--esp-folga);
+  overflow-y: auto;
+}
+
+/* Linhas de texto e controles não esticam numa tela larga; os temas usam o espaço todo. */
+.config-corpo > * {
+  flex: none;
+  width: 100%;
+  max-width: 760px;
+}
+
+.config-corpo > .themes-body {
+  flex: 1;
+  height: auto;
+  min-height: 320px;
+  max-width: 1100px;
+}
+
+.config-corpo h2,
+.config-corpo h3,
+.config-menu h2 {
+  margin: 0;
+}
+
+.config-corpo .ui-nota {
+  margin: 0;
+}
+
+.config-cartao {
+  padding: 0 var(--esp-cartao);
+}
+
+.config-linha {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--esp-blocos);
+  min-height: 48px;
+  padding: var(--esp-itens) 0;
+}
+
+.config-linha + .config-linha {
+  border-top: 1px solid var(--border);
+}
+
+.config-linha-texto {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.config-linha .seletor {
+  flex: none;
+  width: auto;
+}
+
+.config-liga {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+
+.config-valor {
+  color: var(--neo-texto-2);
+  text-align: right;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.config-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--esp-itens);
+}
+
+.config-json textarea,
+.config-padrao {
+  font-family: ui-monospace, Menlo, "SF Mono", "Cascadia Mono", Consolas, monospace;
+  font-size: var(--ui-texto-p);
+}
+
+.config-padrao {
+  margin: 0;
+  padding: var(--esp-cartao);
+  overflow-x: auto;
+  border-radius: var(--neo-r-card);
+  background: var(--bg-0);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* ----- Skills: lista à esquerda, texto à direita ----- */
+
+.config-corpo > .skills {
+  max-width: 1100px;
+}
+
+.skills {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) minmax(0, 2fr);
+  align-items: start;
+  gap: var(--esp-blocos);
+}
+
+.skills-editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-itens);
+  min-width: 0;
+}
+
+.skills-nome {
+  flex: 1;
+}

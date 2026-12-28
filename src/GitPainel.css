@@ -43,7 +43,7 @@
   font-weight: 600;
 }
 
-/* Barra afundada com trechos de cor. */
+/* Barra com trechos de cor. */
 .gp-barra {
   display: flex;
   height: 8px;
@@ -234,4 +234,15 @@
 }
 .gp-diff-item .gp-barra {
   flex: 0 0 100%;
+}
+
+.gp-marca {
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.gp-erro {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

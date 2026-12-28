@@ -1,7 +1,11 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { abrirPrDaBranch, descricaoDoAmbiente, type Ambiente } from "./Ambientes";
+import { ArvoreAmbiente } from "./ArvoreAmbiente";
+import { DesignIcon } from "./DesignIcon";
 import { semGit } from "./semGit";
-import { Botao, Campo, Cartao } from "./ui";
+import { Botao, Campo } from "./ui";
+import { useLeitura } from "./useLeitura";
 
 /** Uma worktree como o backend (`git_worktrees`) devolve. */
 export type WorktreeStatus = {
@@ -14,137 +18,118 @@ export type WorktreeStatus = {
   locked: boolean;
   prunable: boolean;
   is_current: boolean;
-  changes: number;
-  ahead_of_main: number | null;
+  env: string | null;
   terminals: string[];
 };
+
+/** Parte lenta de cada worktree, pedida só para a página à vista. */
+type Detalhe = { path: string; changes: number; base: string | null; ahead: number | null };
+
+/** Worktrees acrescentadas ao desenho por vez e o máximo mostrado. */
+const PASSO = 6;
+const MAXIMO = 60;
 
 type Tone = "ok" | "warn" | "muted";
 
 /** Estado mostrado no cartão. Só usa dados que o app realmente tem (sem "trabalhando" inventado). */
-function stateOf(w: WorktreeStatus): { label: string; tone: Tone } {
+function stateOf(w: WorktreeStatus, d?: Detalhe): { label: string; tone: Tone } {
   if (w.prunable) return { label: "Pasta sumida", tone: "warn" };
   if (w.locked) return { label: "Travada", tone: "warn" };
-  if (w.changes > 0) return { label: "Alterações sem commit", tone: "warn" };
+  if (d && d.changes > 0) return { label: "Alterações sem commit", tone: "warn" };
   if (w.terminals.length > 0) return { label: "Terminal aberto", tone: "ok" };
   return { label: "Parada", tone: "muted" };
 }
 
-function aheadText(w: WorktreeStatus): string {
-  if (w.ahead_of_main === null) return "main não encontrada";
-  if (w.ahead_of_main === 0) return "sem commits à frente da main";
-  return `${w.ahead_of_main} ${w.ahead_of_main === 1 ? "commit" : "commits"} à frente da main`;
+function aheadText(w: Detalhe): string {
+  if (w.ahead === null || !w.base) return "sem branch de ambiente para comparar";
+  if (w.ahead === 0) return `nada fora da ${w.base}`;
+  return `${w.ahead} ${w.ahead === 1 ? "commit" : "commits"} fora da ${w.base}`;
 }
 
-function changesText(w: WorktreeStatus): string {
+function changesText(w: Detalhe): string {
   if (w.changes === 0) return "sem alterações";
   return `${w.changes} ${w.changes === 1 ? "arquivo alterado" : "arquivos alterados"}`;
 }
 
-/** Mapa à esquerda: a main como linha vertical, cada worktree extra como braço saindo dela. */
-function WorktreeMap({ items }: { items: WorktreeStatus[] }) {
-  const W = 300;
-  const ROW = 84;
-  const X_MAIN = 150;
-  const SIDE = 80;
-  const arms = items.slice(1);
-  const H = 110 + arms.length * ROW + 30;
-  // Os nomes são HTML por cima do desenho: aparecem inteiros e descem de linha quando não cabem.
-  const pos = (i: number) => ({ x: i % 2 === 0 ? X_MAIN + SIDE : X_MAIN - SIDE, y: 120 + i * ROW });
+/** Cartão de uma worktree, usado no tronco e nos galhos. */
+function Cartao({ w, d, onAbrir, abrindo }: { w: WorktreeStatus; d?: Detalhe; abrindo: boolean; onAbrir?: (w: WorktreeStatus) => void }) {
+  const estado = stateOf(w, d);
+  const terminais = w.terminals.length;
   return (
-    <div className="wt-map" style={{ width: W, height: H }}>
-      <svg width={W} height={H} aria-hidden="true">
-        <line x1={X_MAIN} y1={24} x2={X_MAIN} y2={H} style={{ stroke: "var(--accent)" }} strokeWidth={5} />
-        <circle cx={X_MAIN} cy={50} r={8} fill="none" style={{ stroke: "var(--accent)" }} strokeWidth={3} />
-        {arms.map((w, i) => {
-          const { x, y } = pos(i);
-          const cor = `var(--lane-${(i + 1) % 6})`;
-          return (
-            <g key={w.path}>
-              <path
-                d={`M ${X_MAIN} 50 C ${X_MAIN} ${y}, ${x} ${y - 30}, ${x} ${y}`}
-                fill="none"
-                style={{ stroke: cor }}
-                strokeWidth={3}
-              />
-              <circle cx={x} cy={y} r={5} style={{ fill: cor }} />
-            </g>
-          );
-        })}
-      </svg>
-      <div className="wt-map-label" style={{ left: X_MAIN + 18, top: 40, width: W - X_MAIN - 20 }}>
-        {items[0]?.branch ?? "sem branch"}
-      </div>
-      {arms.map((w, i) => {
-        const { x, y } = pos(i);
-        return (
-          <div key={w.path} className="wt-map-label centro" style={{ left: x - 70, top: y + 10, width: 140 }}>
-            {w.name}
-          </div>
-        );
-      })}
-    </div>
+    <>
+      <strong className="aa-nome">{w.name}</strong>
+      <span className="aa-assunto">{w.branch ?? `sem branch (em ${w.head})`}</span>
+      <span className="aa-linha">
+        <span className={`aa-situacao ${estado.tone === "ok" ? "juntada" : estado.tone === "warn" ? "atencao" : ""}`}>{estado.label}</span>
+        {w.is_current && <span className="aa-dado">em uso no Icarus</span>}
+        {terminais > 0 && <span className="aa-dado">{terminais === 1 ? "1 terminal" : `${terminais} terminais`}</span>}
+      </span>
+      <span className="aa-dado">{d ? `${changesText(d)} · ${aheadText(d)}` : w.prunable ? "a pasta não existe mais" : "Lendo…"}</span>
+      {onAbrir && w.branch && (
+        <span>
+          <Botao
+            tamanho="p"
+            icone={<DesignIcon name="abrir-externo" size={14} />}
+            desativado={abrindo}
+            onClick={() => onAbrir(w)}
+            aria-label={`Abrir o PR de ${w.name}`}
+          >
+            {abrindo ? "Procurando o PR…" : "Abrir PR"}
+          </Botao>
+        </span>
+      )}
+    </>
   );
 }
 
-function WorktreeCard({ w, isMain }: { w: WorktreeStatus; isMain: boolean }) {
-  const state = stateOf(w);
-  return (
-    <li>
-      <Cartao className={`wt-card${w.is_current ? " current" : ""}`}>
-        <div className="wt-card-head">
-          <span className="wt-name">{w.name}</span>
-          <span className={`wt-state ${state.tone}`}>{state.label}</span>
-        </div>
-        <div>
-          <span className="wt-branch">{w.branch ?? `sem branch (em ${w.head})`}</span>
-        </div>
-        <div className="wt-line">
-          {w.terminals.length > 0
-            ? `${w.terminals.length} ${w.terminals.length === 1 ? "terminal aberto" : "terminais abertos"} aqui`
-            : "Sem terminal aberto"}
-        </div>
-        <div className="wt-line muted">
-          {isMain ? (
-            <span>branch principal</span>
-          ) : (
-            <>
-              <span>{changesText(w)}</span>
-              <span>{aheadText(w)}</span>
-            </>
-          )}
-        </div>
-        {w.locked && <div className="wt-line warn">Git travou esta worktree.</div>}
-      </Cartao>
-    </li>
-  );
-}
-
-export function WorktreesView({ root, version }: { root: string; version: number }) {
-  const [items, setItems] = useState<WorktreeStatus[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+export function WorktreesView({
+  root,
+  version,
+  ativo,
+  onStatus,
+  ambiente,
+  principal,
+}: {
+  root: string;
+  version: number;
+  ativo: boolean;
+  onStatus: (msg: string) => void;
+  /** Só as worktrees deste ambiente; null mostra todas. */
+  ambiente: Ambiente | null;
+  /** Nome da branch principal, para o meio do desenho. */
+  principal: string | null;
+}) {
+  const [quantas, setQuantas] = useState(PASSO);
   const [creating, setCreating] = useState(false);
   const [branch, setBranch] = useState("");
   const [busy, setBusy] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  const [abrindo, setAbrindo] = useState<string | null>(null);
+  useEffect(() => setQuantas(PASSO), [root, ambiente?.id]);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      setItems(await invoke<WorktreeStatus[]>("git_worktrees"));
-      setError(null);
-    } catch (e) {
-      setItems([]);
-      setError(String(e));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const lista = useLeitura<WorktreeStatus[]>(`worktrees|${root}`, () => invoke("git_worktrees"), version, ativo);
+  const { erro: error, lendo: loading, reler: load } = lista;
+  const items = lista.dados ?? [];
+  // A primeira é a pasta do próprio repositório: fica no tronco. As outras são os galhos.
+  const [casa, ...outras] = items;
+  const galhos = ambiente ? outras.filter((w) => w.env === ambiente.id) : outras;
+  const visiveis = galhos.slice(0, Math.min(quantas, MAXIMO));
+  const faltam = Math.min(galhos.length, MAXIMO) - visiveis.length;
+  const caminhos = [casa, ...visiveis].filter(Boolean).map((w) => w.path);
+  const detalhes = useLeitura<Detalhe[]>(
+    `detalhes|${root}`,
+    () => invoke("git_worktree_details", { paths: caminhos }),
+    `${version}|${caminhos.join("|")}`,
+    ativo && caminhos.length > 0,
+  );
+  const detalheDe = (w: WorktreeStatus) => detalhes.dados?.find((d) => d.path === w.path);
 
-  useEffect(() => {
-    load();
-  }, [root, version, load]);
+  const abrirPr = async (w: WorktreeStatus) => {
+    if (!w.branch) return;
+    setAbrindo(w.path);
+    await abrirPrDaBranch(root, w.branch, onStatus);
+    setAbrindo(null);
+  };
 
   const create = async (e: FormEvent) => {
     e.preventDefault();
@@ -164,7 +149,7 @@ export function WorktreesView({ root, version }: { root: string; version: number
     }
   };
 
-  const count = items.length;
+  const count = galhos.length;
 
   if (error && semGit(error)) {
     return (
@@ -179,7 +164,8 @@ export function WorktreesView({ root, version }: { root: string; version: number
     <div className="wt-view">
       <div className="wt-toolbar">
         <span className="muted small">
-          {count === 1 ? "1 pasta de trabalho" : `${count} pastas de trabalho`}
+          {count === 1 ? "1 worktree" : `${count} worktrees`}
+          {ambiente ? ` de ${ambiente.name}` : ""}
         </span>
         <Botao variante="primario" onClick={() => setCreating((v) => !v)} aria-expanded={creating}>
           Nova worktree
@@ -215,19 +201,43 @@ export function WorktreesView({ root, version }: { root: string; version: number
       )}
 
       {error && <p className="error">Não consegui ler as worktrees: {error}</p>}
-      {!error && loading && count === 0 && <p className="muted">Carregando worktrees…</p>}
+      {!error && loading && items.length === 0 && <p className="muted">Carregando worktrees…</p>}
 
-      <div className="wt-body">
-        <div className="wt-map-wrap">
-          <div className="muted small">Onde cada worktree está no grafo</div>
-          {count > 0 && <WorktreeMap items={items} />}
-        </div>
-        <ul className="wt-list">
-          {items.map((w, i) => (
-            <WorktreeCard key={w.path} w={w} isMain={i === 0} />
-          ))}
-        </ul>
-      </div>
+      {casa && (
+        <ArvoreAmbiente
+          tronco={
+            ambiente && ambiente.name !== casa.branch ? (
+              <>
+                <strong className="aa-nome">{ambiente.name}</strong>
+                <span className="aa-dado">{descricaoDoAmbiente(ambiente.id)}</span>
+              </>
+            ) : (
+              <>
+                <span className="aa-dado">{principal && casa.branch !== principal ? `principal: ${principal}` : "pasta do repositório"}</span>
+                <Cartao w={casa} d={detalheDe(casa)} abrindo={false} />
+              </>
+            )
+          }
+          galhos={visiveis.map((w) => ({
+            id: w.path,
+            conteudo: <Cartao w={w} d={detalheDe(w)} abrindo={abrindo === w.path} onAbrir={abrirPr} />,
+          }))}
+          continua={faltam > 0}
+          rodape={
+            faltam > 0 ? (
+              <Botao onClick={() => setQuantas((n) => n + PASSO)}>
+                Mostrar mais {Math.min(PASSO, faltam)} de {faltam}
+              </Botao>
+            ) : galhos.length > MAXIMO ? (
+              <p className="muted">
+                Mostrando {MAXIMO} de {galhos.length} worktrees.
+              </p>
+            ) : galhos.length === 0 ? (
+              <p className="muted">Nenhuma worktree{ambiente ? ` de ${ambiente.name}` : " além da pasta do repositório"}.</p>
+            ) : null
+          }
+        />
+      )}
 
       <p className="muted small wt-note">Cada branch só pode estar em uma worktree.</p>
     </div>

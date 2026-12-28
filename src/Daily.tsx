@@ -1,0 +1,177 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { ask } from "@tauri-apps/plugin-dialog";
+import {
+  SECTIONS,
+  emptyDaily,
+  formatDaily,
+  isoDate,
+  longDate,
+  parseDaily,
+  readBoard,
+  shiftDate,
+  writeBoard,
+} from "./board";
+import { Botao } from "./ui";
+import type { DailyDoc, SectionId } from "./board";
+
+type Props = { version: number; onStatus: (msg: string) => void };
+
+const fileOf = (date: string) => `daily/${date}.md`;
+
+/** Quadro da daily: um arquivo por dia, salvo sozinho enquanto você digita. */
+export function Daily({ version, onStatus }: Props) {
+  const [date, setDate] = useState(() => isoDate(new Date()));
+  const [doc, setDoc] = useState<DailyDoc>(emptyDaily);
+  const [loaded, setLoaded] = useState<string | null>(null);
+  const [days, setDays] = useState<string[]>([]);
+  const pending = useRef<{ date: string; doc: DailyDoc } | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const edits = useRef(0);
+
+  const flush = useCallback(() => {
+    window.clearTimeout(timer.current);
+    const work = pending.current;
+    if (!work) return;
+    pending.current = null;
+    writeBoard(fileOf(work.date), formatDaily(work.date, work.doc)).catch((e) => {
+      pending.current ??= work;
+      onStatus(`Não consegui salvar a daily: ${e}`);
+    });
+  }, [onStatus]);
+
+  useEffect(() => {
+    let stale = false;
+    const seen = edits.current;
+    invoke<string[]>("daily_dates")
+      .then((list) => !stale && setDays(list))
+      .catch(() => {});
+    readBoard(fileOf(date))
+      .then((raw) => {
+        if (stale || pending.current || seen !== edits.current) return;
+        setDoc(parseDaily(raw));
+        setLoaded(date);
+      })
+      .catch((e) => !stale && onStatus(`Não consegui ler a daily: ${e}`));
+    return () => {
+      stale = true;
+    };
+  }, [date, version, onStatus]);
+
+  // Salva o que falta ao sair da janela.
+  useEffect(() => {
+    window.addEventListener("blur", flush);
+    window.addEventListener("beforeunload", flush);
+    return () => {
+      window.removeEventListener("blur", flush);
+      window.removeEventListener("beforeunload", flush);
+      flush();
+    };
+  }, [flush]);
+
+  const change = (next: DailyDoc) => {
+    edits.current += 1;
+    setDoc(next);
+    pending.current = { date, doc: next };
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(flush, 500);
+  };
+
+  const go = (next: string) => {
+    if (next === date) return;
+    flush();
+    setLoaded(null);
+    setDoc(emptyDaily());
+    setDate(next);
+  };
+
+  const ready = loaded === date;
+  const today = isoDate(new Date());
+  const previous = days.find((d) => d < date);
+
+  const bringPrevious = async () => {
+    if (!previous) return;
+    try {
+      const last = parseDaily(await readBoard(fileOf(previous))).hoje.trim();
+      if (!last) onStatus(`O "Hoje" de ${longDate(previous)} está vazio.`);
+      else change({ ...doc, ontem: doc.ontem.trim() ? `${doc.ontem.trimEnd()}\n${last}` : last });
+    } catch (e) {
+      onStatus(String(e));
+    }
+  };
+
+  const removeDay = async () => {
+    if (!(await ask(`Excluir a daily de ${longDate(date)}? Não dá para desfazer.`, { title: "Daily", kind: "warning" }))) return;
+    window.clearTimeout(timer.current);
+    pending.current = null;
+    try {
+      await invoke("daily_delete", { date });
+      edits.current += 1;
+      setDoc(emptyDaily());
+      setDays((prev) => prev.filter((d) => d !== date));
+      onStatus("Daily excluída.");
+    } catch (e) {
+      onStatus(`Não consegui excluir a daily: ${e}`);
+    }
+  };
+
+  const copy = async () => {
+    const text = SECTIONS.map((s) => `${s.label}:\n${doc[s.id].trim() || "-"}`).join("\n\n");
+    try {
+      await navigator.clipboard.writeText(text);
+      onStatus("Daily copiada.");
+    } catch (e) {
+      onStatus(String(e));
+    }
+  };
+
+  return (
+    <div className="daily">
+      <header className="daily-head">
+        <Botao tamanho="p" onClick={() => go(shiftDate(date, -1))} aria-label="Dia anterior">
+          ←
+        </Botao>
+        <input type="date" className="seletor" value={date} onChange={(e) => e.target.value && go(e.target.value)} aria-label="Data" />
+        <Botao tamanho="p" onClick={() => go(shiftDate(date, 1))} aria-label="Próximo dia">
+          →
+        </Botao>
+        {date !== today && <Botao tamanho="p" onClick={() => go(today)}>Hoje</Botao>}
+        <strong className="daily-date">{longDate(date)}</strong>
+        <span className="espaco" />
+        <Botao tamanho="p" onClick={bringPrevious} desativado={!ready || !previous} title='Copia o "Hoje" da última daily para "Ontem"'>
+          Trazer da última daily
+        </Botao>
+        <Botao tamanho="p" onClick={copy} desativado={!ready}>
+          Copiar
+        </Botao>
+        {days.includes(date) && (
+          <Botao tamanho="p" variante="perigo" onClick={removeDay} desativado={!ready}>
+            Excluir
+          </Botao>
+        )}
+      </header>
+      <div className="daily-board">
+        {SECTIONS.map((s) => (
+          <label key={s.id} className={`daily-col ${s.id}`}>
+            <strong>{s.label}</strong>
+            <textarea
+              value={doc[s.id]}
+              disabled={!ready}
+              placeholder={s.hint}
+              onChange={(e) => change({ ...doc, [s.id as SectionId]: e.target.value })}
+            />
+          </label>
+        ))}
+      </div>
+      {days.length > 0 && (
+        <nav className="daily-days" aria-label="Dias anotados">
+          {days.slice(0, 10).map((d) => (
+            <button key={d} className={d === date ? "active" : ""} onClick={() => go(d)}>
+              {d.slice(8)}/{d.slice(5, 7)}
+            </button>
+          ))}
+        </nav>
+      )}
+    </div>
+  );
+}

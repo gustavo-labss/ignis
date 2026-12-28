@@ -1,6 +1,6 @@
 # Icarus
 
-Editor de código minimalista para quem trabalha com Git e com o Claude Code. Feito com Tauri (Rust) e React.
+Editor de código minimalista, para macOS e Windows, para quem trabalha com Git e com o Claude Code. Feito com Tauri (Rust) e React.
 
 ![Editor do Icarus: arquivos à esquerda, código no meio e painel do Git à direita](docs/fotos/editor.png)
 
@@ -11,7 +11,7 @@ Editor de código minimalista para quem trabalha com Git e com o Claude Code. Fe
 | Coluna | O que tem |
 | --- | --- |
 | Esquerda | Arquivos da pasta aberta |
-| Meio | Editor, Terminais ou Grafo |
+| Meio | Editor, Terminais, Grafo, Kanban ou Anotações |
 | Direita | Git ou Claude |
 
 ## O que já funciona
@@ -19,26 +19,38 @@ Editor de código minimalista para quem trabalha com Git e com o Claude Code. Fe
 ### Arquivos e editor
 
 - Árvore de arquivos que se atualiza sozinha quando algo muda no disco (inclusive quando um agente cria ou edita arquivos), com as cores do Git.
-- Abas, realce de sintaxe e salvamento com `Cmd+S`.
+- Abas, realce de sintaxe e salvamento com `Cmd+S` (`Ctrl+S` no Windows).
+- Realce para C#, TypeScript, Java, SCSS, YAML, XML (`.csproj`, `.slnx`) e dezenas de outras linguagens. A codificação do arquivo (UTF-8 com ou sem BOM, UTF-16, ANSI) é mantida ao salvar.
+- Autocompletar com palavras da linguagem, trechos prontos, nomes declarados no projeto e palavras dos arquivos abertos. Não entende tipos: não lista os membros de um objeto depois do ponto.
+- Verificação de erros a cada salvamento com a ferramenta do próprio projeto (ESLint, TypeScript, compilador do .NET ou Cargo), sublinhada em vermelho. Em TypeScript, JavaScript e JSON, erros de sintaxe aparecem ao digitar.
+- Salvamento automático, opcional.
 - Aviso antes de perder texto não salvo.
 
-### Git (somente leitura)
+### Tipos de projeto
 
-- Status, branches, histórico e diff da worktree ou do arquivo aberto.
+O Icarus reconhece .NET, Node, Rust, Java e Python. O tipo define as pastas geradas que somem da árvore (`bin`, `obj`, `dist`), os nomes do autocompletar, a verificação de erros e os comandos oferecidos ao abrir um terminal. Tudo isso está em [`src-tauri/src/perfis.json`](src-tauri/src/perfis.json), e dá para acrescentar ou substituir tipos em Configurações, Tipos de projeto.
+
+### Git
+
+- Commit dos arquivos escolhidos e envio (push) pela tela, com confirmação antes de cada um.
+- Status, histórico e diff da worktree ou do arquivo aberto.
 - Histórico em árvore, com uma linha para cada branch.
-- Pull requests pelo GitHub CLI (`gh`), com link para abrir no navegador.
+- Pasta com vários repositórios dentro (ex.: `back` e `front`): o Icarus os encontra e você escolhe qual ver.
+- Aba Grafo com três visões: Branches (o ambiente dev, stage, homologação, release ou main no meio e as filhas dos lados), PRs e Worktrees, com busca, filtro e limites para repositórios grandes.
+- Pull requests do GitHub (pelo `gh`) e do Azure DevOps (os concluídos, lidos do histórico, sem login), com link para abrir no navegador.
 
 ![Histórico do Git em árvore, no painel da direita](docs/fotos/historico.png)
 
 ### Worktrees
 
-- Lista das worktrees (cópias de trabalho do mesmo repositório) e criação de uma nova pela tela.
+- Lista das worktrees (cópias de trabalho do mesmo repositório) e criação de uma nova pela tela. Clicar numa worktree abre o PR dela no navegador.
 
 ![Lista de worktrees](docs/fotos/worktrees.png)
 
 ### Terminais com o Claude Code
 
-- Terminais dentro do app: com o Claude Code, escolhendo o modelo ao abrir, ou um terminal simples.
+- Terminais dentro do app: com o Claude Code, um terminal simples ou um comando do projeto. Cada terminal novo pergunta modelo, esforço e pasta, só pelo teclado, com favoritos e recentes no topo (Tab favorita).
+- Os terminais podem ir para uma janela só deles. Enquanto ela está aberta, o item Terminais some do menu; ao fechá-la, eles voltam para a principal sem parar.
 
 ![Tela de terminais](docs/fotos/terminais.png)
 
@@ -49,9 +61,21 @@ Editor de código minimalista para quem trabalha com Git e com o Claude Code. Fe
 
 ![Painel de uso do Claude](docs/fotos/claude.png)
 
+### Kanban e Anotações
+
+- **Kanban** das tarefas de código: A fazer, Fazendo, Em revisão e Concluído, com tipo, descrição e branch. Dá para arquivar e excluir tarefas.
+- **Anotações**: a daily (Ontem, Hoje e Impedimentos, um arquivo por dia) e as suas anotações livres, que podem ser arquivadas ou excluídas.
+
+Kanban, daily e anotações são os mesmos em qualquer projeto aberto. Cada tarefa mostra de qual projeto é, e dá para filtrar. Ficam em `~/.config/minicode`, na sua pasta de usuário, e nunca vão junto num commit. O que existia na pasta `.icarus/` de um projeto é trazido na primeira vez que ele é aberto.
+
+### Skills, exportar e importar
+
+- Em Configurações, Skills: um arquivo `.md` por skill, em `~/.config/minicode/skills`, no formato do Claude Code.
+- Skills, anotações e dailies podem ser exportadas (uma ou todas) e importadas em `.md`. Importar nunca apaga nem substitui.
+
 ### Temas
 
-- Três temas prontos: Dracula (padrão), Icarus Grafite e Nord.
+- Quatro temas prontos: Oceano (padrão), Icarus Grafite, Dracula e Nord. O Oceano tem fundo negro com tons de verde-água. Um tema novo pode ser feito de seis cores (`temaDaPaleta`, em `src/themes.ts`).
 - Dá para duplicar, editar as cores, importar e exportar em JSON.
 
 ![Tela de temas](docs/fotos/temas.png)
@@ -66,9 +90,10 @@ Editor de código minimalista para quem trabalha com Git e com o Claude Code. Fe
 
 ![Lista de comandos](docs/fotos/comandos.png)
 
+No Windows, use `Ctrl` no lugar de `Cmd`.
+
 ## Em andamento
 
-- Fazer commit e enviar pela tela, com confirmação antes do envio.
 - Trocar de branch clicando no nome dela, no topo.
 - Pesquisa geral (arquivos, texto, comandos, branches e pull requests).
 - Caminho do arquivo no topo do editor.
@@ -76,7 +101,7 @@ Editor de código minimalista para quem trabalha com Git e com o Claude Code. Fe
 
 ## Limites da versão atual
 
-- Sem commit, push, merge ou troca de branch pela tela.
+- Sem pull, merge ou troca de branch pela tela.
 - Arquivos acima de 2 MB não abrem no editor.
 - Sem pesquisa no projeto.
 
@@ -85,6 +110,7 @@ Editor de código minimalista para quem trabalha com Git e com o Claude Code. Fe
 - Node.js 20+ e npm
 - Rust (via [rustup](https://rustup.rs))
 - No macOS: Xcode Command Line Tools (`xcode-select --install`)
+- No Windows: [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) e [Git](https://git-scm.com)
 - Opcional: `gh` logado (`gh auth login`) para ver os pull requests
 - Opcional: Claude Code instalado (`~/.local/bin/claude` ou no PATH) para abrir terminais com o Claude
 
@@ -102,6 +128,19 @@ npm run tauri build
 ```
 
 O instalador fica em `src-tauri/target/release/bundle/`.
+
+O GitHub Actions também gera os dois instaladores a cada push na `main` e em cada pull request. Uma tag como `v0.2.0` os publica em Releases.
+
+## Lançar uma versão
+
+Na `main`, com as mudanças prontas (não precisa fazer commit antes):
+
+```bash
+npm run versao -- "o que mudou"          # próxima versão: 0.3.0 vira 0.3.1
+npm run versao -- 0.4.0 "o que mudou"    # versão escolhida
+```
+
+O comando confere se compila, troca o número em todos os arquivos, faz o commit, envia e cria a tag. A tag faz o GitHub Actions gerar os instaladores de Windows e Mac e publicá-los em Releases.
 
 ## Filosofia
 

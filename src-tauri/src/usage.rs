@@ -26,8 +26,41 @@ pub struct Sample {
     pub seven_day: f64,
 }
 
+/// Escreve o script do statusline na pasta e devolve a linha de comando que o Claude Code roda.
+#[cfg(not(windows))]
+pub fn instalar_statusline(dir: &Path) -> std::io::Result<String> {
+    use std::os::unix::fs::PermissionsExt;
+    let script = dir.join("statusline.sh");
+    fs::write(&script, statusline_script(&dir.join(USAGE_FILE)))?;
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755))?;
+    Ok(format!("'{}'", script.display()))
+}
+
+/// O Claude Code usa Git Bash ou PowerShell no Windows; esta linha funciona nos dois.
+/// O script grava os bytes como vieram, para não estragar acentos nem pôr BOM.
+#[cfg(windows)]
+pub fn instalar_statusline(dir: &Path) -> std::io::Result<String> {
+    let script = dir.join("statusline.ps1");
+    fs::write(&script, STATUSLINE_PS1.replace("__USAGE__", USAGE_FILE))?;
+    let caminho = crate::platform::shown(&script);
+    Ok(format!("powershell -NoProfile -ExecutionPolicy Bypass -File \"{caminho}\""))
+}
+
+#[cfg(windows)]
+const STATUSLINE_PS1: &str = r#"# Icarus: grava o uso do plano so quando o Claude Code envia rate_limits.
+$entrada = New-Object IO.MemoryStream
+[Console]::OpenStandardInput().CopyTo($entrada)
+$bytes = $entrada.ToArray()
+if ([Text.Encoding]::UTF8.GetString($bytes) -match '"rate_limits"\s*:\s*\{') {
+  $destino = Join-Path $PSScriptRoot '__USAGE__'
+  [IO.File]::WriteAllBytes("$destino.tmp", $bytes)
+  Move-Item -LiteralPath "$destino.tmp" -Destination $destino -Force
+}
+"#;
+
 /// Script do statusline: grava o JSON só se `rate_limits` for um objeto (não null, não ausente).
-pub fn statusline_script(usage: &Path) -> String {
+#[cfg(not(windows))]
+fn statusline_script(usage: &Path) -> String {
     let path = usage.display().to_string();
     r#"#!/bin/sh
 # Icarus: grava o uso do plano só quando o Claude Code envia rate_limits.
@@ -122,17 +155,17 @@ mod tests {
 
     #[test]
     fn script_so_grava_quando_ha_rate_limits() {
-        let dir = scratch("script");
+        let dir = scratch("José da Silva");
         let usage = dir.join(USAGE_FILE);
-        let script = dir.join("statusline.sh");
-        fs::write(&script, statusline_script(&usage)).unwrap();
+        let linha = instalar_statusline(&dir).unwrap();
 
         let rodar = |entrada: &str| {
-            let mut filho = Command::new("sh")
-                .arg(&script)
+            let (shell, opcao) = if cfg!(windows) { ("powershell", "-Command") } else { ("sh", "-c") };
+            let mut filho = Command::new(shell)
+                .args([opcao, linha.as_str()])
                 .stdin(Stdio::piped())
                 .spawn()
-                .expect("sh deve existir");
+                .expect("o shell deve existir");
             filho.stdin.take().unwrap().write_all(entrada.as_bytes()).unwrap();
             assert!(filho.wait().unwrap().success());
         };
