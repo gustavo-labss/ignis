@@ -14,6 +14,7 @@ use tauri::menu::{Menu, MenuEvent, MenuItem, MenuItemKind};
 
 mod board;
 mod platform;
+mod pr;
 mod usage;
 
 /// Pastas e arquivos que nunca aparecem na árvore nem disparam atualização.
@@ -115,6 +116,18 @@ fn run_cmd(cmd: &mut Command) -> Result<String, String> {
     }
 }
 
+/// Junta as mudanças que chegam em rajada (um build, um checkout) num aviso só: espera 300 ms de
+/// calma, por no máximo 1,5 s. Devolve None quando a pasta deixa de ser vigiada.
+fn next_batch(rx: &std::sync::mpsc::Receiver<PathBuf>) -> Option<Vec<String>> {
+    use std::time::{Duration, Instant};
+    let mut seen = HashSet::from([rx.recv().ok()?]);
+    let end = Instant::now() + Duration::from_millis(1500);
+    while let Ok(p) = rx.recv_timeout(Duration::from_millis(300).min(end.saturating_duration_since(Instant::now()))) {
+        seen.insert(p);
+    }
+    Some(seen.iter().map(|p| platform::shown(p)).collect())
+}
+
 #[tauri::command]
 fn open_workspace(path: String, app: AppHandle, state: State<AppState>) -> Result<String, String> {
     let root = PathBuf::from(&path)
@@ -129,18 +142,20 @@ fn open_workspace(path: String, app: AppHandle, state: State<AppState>) -> Resul
     *state.repo.lock().map_err(|e| e.to_string())? = None;
 
     // Vigia a pasta: qualquer mudança (sua ou de um agente) avisa a interface.
+    let (tx, rx) = std::sync::mpsc::channel::<PathBuf>();
     let handle = app.clone();
+    std::thread::spawn(move || {
+        while let Some(changed) = next_batch(&rx) {
+            let _ = handle.emit("fs-changed", changed);
+        }
+    });
     let vigiada = root.clone();
     let mut watcher = notify::recommended_watcher(move |res: notify::Result<Event>| {
         if let Ok(event) = res {
-            let changed: Vec<String> = event
-                .paths
-                .iter()
-                .filter(|p| !is_ignored(p.strip_prefix(&vigiada).unwrap_or(p)))
-                .map(|p| platform::shown(p))
-                .collect();
-            if !changed.is_empty() {
-                let _ = handle.emit("fs-changed", changed);
+            for p in event.paths {
+                if !is_ignored(p.strip_prefix(&vigiada).unwrap_or(&p)) {
+                    let _ = tx.send(p);
+                }
             }
         }
     })
@@ -260,6 +275,30 @@ fn write_file(
 }
 
 // ---------- Git (comandos fixos; só commit e envio mudam algo) ----------
+// Os comandos são `async` para rodar fora da linha de execução da janela: um repositório
+// grande pode demorar, e a tela não pode travar enquanto isso.
+
+/// Quantos processos do git rodam ao mesmo tempo quando há um por branch ou por worktree.
+const PARALLEL: usize = 8;
+
+/// Aplica `f` a cada item em paralelo, mantendo a ordem.
+fn par_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let done = Mutex::new(Vec::with_capacity(items.len()));
+    std::thread::scope(|scope| {
+        for _ in 0..PARALLEL.min(items.len()) {
+            scope.spawn(|| loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(item) = items.get(i) else { return };
+                let result = f(item);
+                done.lock().unwrap_or_else(|e| e.into_inner()).push((i, result));
+            });
+        }
+    });
+    let mut done = done.into_inner().unwrap_or_else(|e| e.into_inner());
+    done.sort_by_key(|(i, _)| *i);
+    done.into_iter().map(|(_, result)| result).collect()
+}
 
 /// Até onde procurar repositórios dentro da pasta aberta.
 const REPO_DEPTH: usize = 3;
@@ -336,19 +375,19 @@ fn git_select_repo(path: String, state: State<AppState>) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn git_status(state: State<AppState>) -> Result<String, String> {
     let root = repo_of(&state)?;
     run_cmd(platform::background("git").arg("-C").arg(&root).args(["-c", "core.quotePath=false", "status", "--short", "--branch"]))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn git_branches(state: State<AppState>) -> Result<String, String> {
     let root = repo_of(&state)?;
     run_cmd(platform::background("git").arg("-C").arg(&root).args(["branch", "--no-color", "-a"]))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn git_log(state: State<AppState>) -> Result<String, String> {
     let root = repo_of(&state)?;
     run_cmd(platform::background("git")
@@ -357,7 +396,7 @@ fn git_log(state: State<AppState>) -> Result<String, String> {
         .args(["log", "--oneline", "--decorate", "--no-color", "-n", "30"]))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn git_diff(path: Option<String>, state: State<AppState>) -> Result<String, String> {
     let root = repo_of(&state)?;
     let mut cmd = platform::background("git");
@@ -369,23 +408,25 @@ fn git_diff(path: Option<String>, state: State<AppState>) -> Result<String, Stri
     run_cmd(&mut cmd)
 }
 
-/// Histórico de todas as branches, em ordem topológica, para desenhar o grafo.
-#[tauri::command]
-fn git_graph(state: State<AppState>) -> Result<String, String> {
+/// Histórico de todas as branches, do mais novo ao mais antigo, para desenhar o grafo.
+#[tauri::command(async)]
+fn git_graph(limit: Option<u32>, state: State<AppState>) -> Result<String, String> {
     let root = repo_of(&state)?;
+    let limit = limit.unwrap_or(300).clamp(1, 5000).to_string();
     run_cmd(platform::background("git").arg("-C").arg(&root).args([
         "log",
         "--all",
-        "--topo-order",
+        // Por data, sem mostrar um pai antes do filho: cada página traz o que há de mais novo.
+        "--date-order",
         "--no-color",
         "-n",
-        "300",
+        limit.as_str(),
         "--format=%H%x1f%P%x1f%D%x1f%an%x1f%aI%x1f%s",
     ]))
 }
 
 /// Arquivos de um commit (estado e caminho), sem diff: só para o painel de detalhes.
-#[tauri::command]
+#[tauri::command(async)]
 fn git_commit_files(hash: String, state: State<AppState>) -> Result<String, String> {
     if !valid_hash(&hash) {
         return Err("Commit inválido.".to_string());
@@ -407,6 +448,8 @@ const MAIN_BRANCHES: &[&str] = &["main", "master", "develop"];
 
 /// Limite de refs lidas, para o painel continuar rápido em repositórios grandes.
 const MAX_BRANCHES: usize = 100;
+/// A comparação de arquivos é mais pesada: só as branches mexidas por último.
+const MAX_DIFF_BRANCHES: usize = 20;
 
 /// Uma branch local ou remota, com a distância até a main.
 #[derive(Debug, Serialize, PartialEq, Clone)]
@@ -499,65 +542,82 @@ fn list_refs(root: &Path, patterns: &[&str]) -> Result<Vec<RawRef>, String> {
     let mut cmd = platform::background("git");
     cmd.arg("-C")
         .arg(root)
-        .args(["for-each-ref", "--format=%(refname) %(objectname:short) %(HEAD)"])
+        .args(["for-each-ref", "--sort=-committerdate", "--format=%(refname) %(objectname:short) %(HEAD)"])
         .args(patterns);
     Ok(parse_refs(&run_cmd(&mut cmd)?))
+}
+
+/// Commits atrás e à frente da principal, de todas as branches num comando só.
+/// Exige git 2.41; num mais antigo devolve None, e cada branch é contada à parte.
+fn ahead_behind(root: &Path, base: &str) -> Option<HashMap<String, (u32, u32)>> {
+    let format = format!("--format=%(refname) %(ahead-behind:{base})");
+    let count = format!("--count={}", MAX_BRANCHES * 2);
+    let mut cmd = platform::background("git");
+    cmd.arg("-C").arg(root).args(["for-each-ref", "--sort=-committerdate", &count, &format, "refs/heads", "refs/remotes"]);
+    let text = run_cmd(&mut cmd).ok()?;
+    Some(
+        text.lines()
+            .filter_map(|line| {
+                let mut p = line.split(' ');
+                let name = p.next()?;
+                let name = name.strip_prefix("refs/heads/").or_else(|| name.strip_prefix("refs/remotes/"))?;
+                let (ahead, behind) = (p.next()?.parse().ok()?, p.next()?.parse().ok()?);
+                Some((name.to_string(), (behind, ahead)))
+            })
+            .collect(),
+    )
 }
 
 fn branch_info_at(root: &Path) -> Result<Vec<BranchInfo>, String> {
     let refs = list_refs(root, &["refs/heads", "refs/remotes"])?;
     let base = main_branch(root);
-    let mut out = Vec::new();
-    for r in refs.into_iter().take(MAX_BRANCHES) {
-        let (ahead, behind) = if let Some(base) = &base {
+    let refs: Vec<RawRef> = refs.into_iter().take(MAX_BRANCHES).collect();
+    let quick = base.as_ref().and_then(|b| ahead_behind(root, b)).unwrap_or_default();
+    Ok(par_map(&refs, |r| {
+        let counts = quick.get(&r.name).copied().or_else(|| {
+            let base = base.as_ref()?;
             let spec = format!("{base}...{}", r.name);
-            let counts = run_cmd(platform::background("git").arg("-C").arg(root).args([
+            let text = run_cmd(platform::background("git").arg("-C").arg(root).args([
                 "rev-list",
                 "--left-right",
                 "--count",
                 spec.as_str(),
-            ]))
-            .ok()
-            .and_then(|c| parse_left_right(&c));
-            match counts {
-                Some((left, right)) => (Some(right), Some(left)),
-                None => (None, None),
-            }
-        } else {
-            (None, None)
-        };
-        out.push(BranchInfo {
-            name: r.name,
+            ]));
+            parse_left_right(&text.ok()?)
+        });
+        BranchInfo {
+            name: r.name.clone(),
             remote: r.remote,
             current: r.current,
-            tip: r.tip,
-            ahead,
-            behind,
-        });
-    }
-    Ok(out)
+            tip: r.tip.clone(),
+            ahead: counts.map(|(_, right)| right),
+            behind: counts.map(|(left, _)| left),
+        }
+    }))
 }
 
 fn branch_diffs_at(root: &Path) -> Result<Vec<BranchDiffFile>, String> {
-    let refs = list_refs(root, &["refs/heads"])?;
     let Some(base) = main_branch(root) else {
         return Err("Sem branch principal para comparar as outras branches.".to_string());
     };
-    let mut out = Vec::new();
-    for r in refs
-        .into_iter()
-        .filter(|r| r.name != base)
-        .take(MAX_BRANCHES)
-    {
+    // As já juntadas na principal não têm diferença: ocupariam as vagas à toa.
+    let pending = format!("--no-merged={base}");
+    let refs = list_refs(root, &[pending.as_str(), "refs/heads"])?;
+    let branches: Vec<RawRef> = refs.into_iter().filter(|r| r.name != base).take(MAX_DIFF_BRANCHES).collect();
+    let texts = par_map(&branches, |r| {
         let spec = format!("{base}...{}", r.name);
-        let text = run_cmd(platform::background("git").arg("-C").arg(root).args([
+        run_cmd(platform::background("git").arg("-C").arg(root).args([
             "diff",
             "--numstat",
             "--no-renames",
             "--no-color",
             spec.as_str(),
-        ]))?;
-        for (path, added, removed) in parse_numstat(&text) {
+        ]))
+    });
+    let mut out = Vec::new();
+    for (r, text) in branches.iter().zip(texts) {
+        // Branch sem nada em comum com a principal não tem comparação; as outras continuam.
+        for (path, added, removed) in parse_numstat(&text.unwrap_or_default()) {
             out.push(BranchDiffFile { branch: r.name.clone(), path, added, removed });
         }
     }
@@ -565,13 +625,13 @@ fn branch_diffs_at(root: &Path) -> Result<Vec<BranchDiffFile>, String> {
 }
 
 /// Branches locais e remotas, com commits à frente e atrás da main.
-#[tauri::command]
+#[tauri::command(async)]
 fn git_branch_info(state: State<AppState>) -> Result<Vec<BranchInfo>, String> {
     branch_info_at(&repo_of(&state)?)
 }
 
 /// Arquivos que cada branch local muda em relação à main (merge-base), com linhas somadas e removidas.
-#[tauri::command]
+#[tauri::command(async)]
 fn git_branch_diffs(state: State<AppState>) -> Result<Vec<BranchDiffFile>, String> {
     branch_diffs_at(&repo_of(&state)?)
 }
@@ -640,17 +700,13 @@ pub struct WorktreeStatus {
     prunable: bool,
     /// A worktree da pasta aberta no app.
     is_current: bool,
-    /// Arquivos alterados ou novos, sem commit.
-    changes: u32,
-    /// Commits que estão na worktree e não estão na main (None se a main não existir).
-    ahead_of_main: Option<u32>,
     /// Ids dos terminais abertos dentro desta worktree.
     terminals: Vec<String>,
 }
 
-/// Lista as worktrees do repo com branch, alterações, commits à frente da main e terminais.
+/// Lista as worktrees do repo com branch e terminais. Rápida: um comando só.
 /// Só leitura: não cria nem remove worktree.
-#[tauri::command]
+#[tauri::command(async)]
 fn git_worktrees(state: State<AppState>) -> Result<Vec<WorktreeStatus>, String> {
     let root = repo_of(&state)?;
     let list = run_cmd(platform::background("git").arg("-C").arg(&root).args(["worktree", "list", "--porcelain"]))?;
@@ -667,28 +723,12 @@ fn git_worktrees(state: State<AppState>) -> Result<Vec<WorktreeStatus>, String> 
             == b.canonicalize().unwrap_or_else(|_| b.to_path_buf())
     };
 
-    let base = main_branch(&root);
     let mut out = Vec::new();
     for w in parse_worktree_porcelain(&list) {
         if w.bare {
             continue;
         }
         let path = PathBuf::from(&w.path);
-        // Pasta sumida (prunable) não tem como rodar git nela.
-        let (changes, ahead) = if w.prunable {
-            (0, None)
-        } else {
-            let changes = run_cmd(platform::background("git").arg("-C").arg(&path).args(["status", "--porcelain"]))
-                .map(|s| count_changes(&s))
-                .unwrap_or(0);
-            let ahead = base.as_ref().and_then(|base| {
-                let range = format!("{base}..HEAD");
-                run_cmd(platform::background("git").arg("-C").arg(&path).args(["rev-list", "--count", range.as_str()]))
-                    .ok()
-                    .and_then(|s| parse_count(&s))
-            });
-            (changes, ahead)
-        };
         let terminals = sessions
             .iter()
             .filter(|(_, cwd)| same_dir(cwd, &path))
@@ -703,13 +743,46 @@ fn git_worktrees(state: State<AppState>) -> Result<Vec<WorktreeStatus>, String> 
             bare: w.bare,
             locked: w.locked,
             prunable: w.prunable,
-            changes,
-            ahead_of_main: ahead,
             terminals,
             path: w.path,
         });
     }
     Ok(out)
+}
+
+#[derive(Serialize)]
+pub struct WorktreeDetail {
+    path: String,
+    /// Arquivos alterados ou novos, sem commit.
+    changes: u32,
+    /// Commits que estão na worktree e não estão na principal (None se ela não existir).
+    ahead_of_main: Option<u32>,
+}
+
+/// Alterações e commits à frente das worktrees pedidas. É a parte lenta, por isso a tela pede
+/// só as da página que está à vista.
+#[tauri::command(async)]
+fn git_worktree_details(paths: Vec<String>, state: State<AppState>) -> Result<Vec<WorktreeDetail>, String> {
+    let root = repo_of(&state)?;
+    let list = run_cmd(platform::background("git").arg("-C").arg(&root).args(["worktree", "list", "--porcelain"]))?;
+    let base = main_branch(&root);
+    let known: Vec<String> = parse_worktree_porcelain(&list)
+        .into_iter()
+        // Pasta sumida (prunable) não tem como rodar git nela.
+        .filter(|w| !w.bare && !w.prunable && paths.contains(&w.path))
+        .map(|w| w.path)
+        .collect();
+    Ok(par_map(&known, |path| {
+        let changes = run_cmd(platform::background("git").arg("-C").arg(path).args(["status", "--porcelain"]))
+            .map(|s| count_changes(&s))
+            .unwrap_or(0);
+        let ahead_of_main = base.as_ref().and_then(|base| {
+            let range = format!("{base}..HEAD");
+            let text = run_cmd(platform::background("git").arg("-C").arg(path).args(["rev-list", "--count", range.as_str()]));
+            parse_count(&text.ok()?)
+        });
+        WorktreeDetail { path: path.clone(), changes, ahead_of_main }
+    }))
 }
 
 /// Nome de branch seguro para `git worktree add -b`: sem opções (não começa com "-"), sem "..",
@@ -728,7 +801,7 @@ fn valid_branch(s: &str) -> bool {
 }
 
 /// Cria uma worktree com branch nova, a partir da main, numa pasta `wt-<branch>` ao lado do repo.
-#[tauri::command]
+#[tauri::command(async)]
 fn git_worktree_add(branch: String, state: State<AppState>) -> Result<String, String> {
     if !valid_branch(&branch) {
         return Err("Nome de branch inválido. Use letras, números, -, _, . e /.".into());
@@ -743,37 +816,6 @@ fn git_worktree_add(branch: String, state: State<AppState>) -> Result<String, St
     }
     run_cmd(platform::background("git").arg("-C").arg(&root).args(["worktree", "add", "-b", branch.as_str()]).arg(&path).arg(&base))?;
     Ok(platform::shown(&path))
-}
-
-// Consulta a rede: roda fora da thread da janela para não congelar a interface.
-#[tauri::command(async)]
-fn github_prs(state: State<AppState>) -> Result<String, String> {
-    let root = repo_of(&state)?;
-    run_cmd(platform::background("gh").current_dir(&root).args([
-        "pr",
-        "list",
-        "--state",
-        "all",
-        "--limit",
-        "30",
-        "--json",
-        "number,title,headRefName,baseRefName,author,isDraft,state,url",
-    ]))
-}
-
-/// Detalhes de um PR aberto: branches de origem e destino e arquivos alterados.
-// Consulta a rede: roda fora da thread da janela para não congelar a interface.
-#[tauri::command(async)]
-fn github_pr_detail(number: u32, state: State<AppState>) -> Result<String, String> {
-    let root = repo_of(&state)?;
-    let num = number.to_string();
-    run_cmd(platform::background("gh").current_dir(&root).args([
-        "pr",
-        "view",
-        num.as_str(),
-        "--json",
-        "number,title,author,headRefName,baseRefName,url,isDraft,state,files",
-    ]))
 }
 
 /// Commit dos arquivos escolhidos. `all` indica que são todos os alterados.
@@ -1159,8 +1201,10 @@ pub fn run() {
             git_branch_diffs,
             git_worktrees,
             git_worktree_add,
-            github_prs,
-            github_pr_detail,
+            git_worktree_details,
+            pr::pr_list,
+            pr::pr_detail,
+            pr::pr_link,
             term_open,
             term_write,
             term_resize,
@@ -1450,6 +1494,25 @@ worktree /repo.git\nbare\n";
     fn count_changes_conta_linhas_nao_vazias_do_status() {
         assert_eq!(super::count_changes(""), 0);
         assert_eq!(super::count_changes(" M src/a.ts\n?? novo.txt\n"), 2);
+    }
+
+    #[test]
+    fn rajada_de_mudancas_vira_um_aviso() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        for _ in 0..50 {
+            tx.send(PathBuf::from("a.txt")).unwrap();
+        }
+        tx.send(PathBuf::from("b.txt")).unwrap();
+        assert_eq!(super::next_batch(&rx).unwrap().len(), 2);
+        drop(tx);
+        assert!(super::next_batch(&rx).is_none());
+    }
+
+    #[test]
+    fn par_map_mantem_a_ordem() {
+        let itens: Vec<u32> = (0..100).collect();
+        assert_eq!(super::par_map(&itens, |n| n * 2), itens.iter().map(|n| n * 2).collect::<Vec<_>>());
+        assert!(super::par_map(&[] as &[u32], |n| *n).is_empty());
     }
 
     #[test]

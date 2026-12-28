@@ -1,7 +1,10 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { DesignIcon } from "./DesignIcon";
 import { semGit } from "./semGit";
-import { Botao, Campo, Cartao } from "./ui";
+import { Botao, Campo, Cartao, Paginas } from "./ui";
+import { useLeitura } from "./useLeitura";
 
 /** Uma worktree como o backend (`git_worktrees`) devolve. */
 export type WorktreeStatus = {
@@ -14,40 +17,43 @@ export type WorktreeStatus = {
   locked: boolean;
   prunable: boolean;
   is_current: boolean;
-  changes: number;
-  ahead_of_main: number | null;
   terminals: string[];
 };
+
+/** Parte lenta de cada worktree, pedida só para a página à vista. */
+type Detalhe = { path: string; changes: number; ahead_of_main: number | null };
+
+/** Worktrees por página. */
+const POR_PAGINA = 6;
 
 type Tone = "ok" | "warn" | "muted";
 
 /** Estado mostrado no cartão. Só usa dados que o app realmente tem (sem "trabalhando" inventado). */
-function stateOf(w: WorktreeStatus): { label: string; tone: Tone } {
+function stateOf(w: WorktreeStatus, d?: Detalhe): { label: string; tone: Tone } {
   if (w.prunable) return { label: "Pasta sumida", tone: "warn" };
   if (w.locked) return { label: "Travada", tone: "warn" };
-  if (w.changes > 0) return { label: "Alterações sem commit", tone: "warn" };
+  if (d && d.changes > 0) return { label: "Alterações sem commit", tone: "warn" };
   if (w.terminals.length > 0) return { label: "Terminal aberto", tone: "ok" };
   return { label: "Parada", tone: "muted" };
 }
 
-function aheadText(w: WorktreeStatus): string {
+function aheadText(w: Detalhe): string {
   if (w.ahead_of_main === null) return "branch principal não encontrada";
   if (w.ahead_of_main === 0) return "sem commits à frente da principal";
   return `${w.ahead_of_main} ${w.ahead_of_main === 1 ? "commit" : "commits"} à frente da principal`;
 }
 
-function changesText(w: WorktreeStatus): string {
+function changesText(w: Detalhe): string {
   if (w.changes === 0) return "sem alterações";
   return `${w.changes} ${w.changes === 1 ? "arquivo alterado" : "arquivos alterados"}`;
 }
 
-/** Mapa à esquerda: a main como linha vertical, cada worktree extra como braço saindo dela. */
-function WorktreeMap({ items }: { items: WorktreeStatus[] }) {
+/** Mapa à esquerda: a principal como linha vertical e as worktrees da página como braços saindo dela. */
+function WorktreeMap({ tronco, arms, onAbrir }: { tronco: string; arms: WorktreeStatus[]; onAbrir: (w: WorktreeStatus) => void }) {
   const W = 300;
   const ROW = 84;
   const X_MAIN = 150;
   const SIDE = 80;
-  const arms = items.slice(1);
   const H = 110 + arms.length * ROW + 30;
   // Os nomes são HTML por cima do desenho: aparecem inteiros e descem de linha quando não cabem.
   const pos = (i: number) => ({ x: i % 2 === 0 ? X_MAIN + SIDE : X_MAIN - SIDE, y: 120 + i * ROW });
@@ -61,8 +67,9 @@ function WorktreeMap({ items }: { items: WorktreeStatus[] }) {
           const cor = `var(--lane-${(i + 1) % 6})`;
           return (
             <g key={w.path}>
+              {/* Cada braço sai da altura dele: se todos saíssem do topo, passariam um por cima do outro. */}
               <path
-                d={`M ${X_MAIN} 50 C ${X_MAIN} ${y}, ${x} ${y - 30}, ${x} ${y}`}
+                d={`M ${X_MAIN} ${y - 52} C ${X_MAIN} ${y - 20}, ${x} ${y - 40}, ${x} ${y}`}
                 fill="none"
                 style={{ stroke: cor }}
                 strokeWidth={3}
@@ -73,22 +80,42 @@ function WorktreeMap({ items }: { items: WorktreeStatus[] }) {
         })}
       </svg>
       <div className="wt-map-label" style={{ left: X_MAIN + 18, top: 40, width: W - X_MAIN - 20 }}>
-        {items[0]?.branch ?? "sem branch"}
+        {tronco}
       </div>
       {arms.map((w, i) => {
         const { x, y } = pos(i);
         return (
-          <div key={w.path} className="wt-map-label centro" style={{ left: x - 70, top: y + 10, width: 140 }}>
+          <button
+            key={w.path}
+            type="button"
+            className="wt-map-label centro wt-map-botao"
+            style={{ left: x - 70, top: y - 10, width: 140 }}
+            disabled={!w.branch}
+            onClick={() => onAbrir(w)}
+            aria-label={`Abrir o PR de ${w.name}`}
+          >
             {w.name}
-          </div>
+          </button>
         );
       })}
     </div>
   );
 }
 
-function WorktreeCard({ w, isMain }: { w: WorktreeStatus; isMain: boolean }) {
-  const state = stateOf(w);
+function WorktreeCard({
+  w,
+  d,
+  isMain,
+  abrindo,
+  onAbrir,
+}: {
+  w: WorktreeStatus;
+  d?: Detalhe;
+  isMain: boolean;
+  abrindo: boolean;
+  onAbrir: (w: WorktreeStatus) => void;
+}) {
+  const state = stateOf(w, d);
   return (
     <li>
       <Cartao className={`wt-card${w.is_current ? " current" : ""}`}>
@@ -107,44 +134,82 @@ function WorktreeCard({ w, isMain }: { w: WorktreeStatus; isMain: boolean }) {
         <div className="wt-line muted">
           {isMain ? (
             <span>branch principal</span>
-          ) : (
+          ) : d ? (
             <>
-              <span>{changesText(w)}</span>
-              <span>{aheadText(w)}</span>
+              <span>{changesText(d)}</span>
+              <span>{aheadText(d)}</span>
             </>
+          ) : (
+            !w.prunable && <span>Lendo…</span>
           )}
         </div>
+        {!isMain && w.branch && (
+          <div>
+            <Botao
+              tamanho="p"
+              icone={<DesignIcon name="abrir-externo" size={14} />}
+              desativado={abrindo}
+              onClick={() => onAbrir(w)}
+              aria-label={`Abrir o PR de ${w.name}`}
+            >
+              {abrindo ? "Procurando o PR…" : "Abrir PR"}
+            </Botao>
+          </div>
+        )}
         {w.locked && <div className="wt-line warn">Git travou esta worktree.</div>}
       </Cartao>
     </li>
   );
 }
 
-export function WorktreesView({ root, version }: { root: string; version: number }) {
-  const [items, setItems] = useState<WorktreeStatus[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+export function WorktreesView({
+  root,
+  version,
+  ativo,
+  onStatus,
+}: {
+  root: string;
+  version: number;
+  ativo: boolean;
+  onStatus: (msg: string) => void;
+}) {
+  const [pagina, setPagina] = useState(0);
   const [creating, setCreating] = useState(false);
   const [branch, setBranch] = useState("");
   const [busy, setBusy] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  const [abrindo, setAbrindo] = useState<string | null>(null);
+  useEffect(() => setPagina(0), [root]);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const lista = useLeitura<WorktreeStatus[]>(`worktrees|${root}`, () => invoke("git_worktrees"), version, ativo);
+  const { erro: error, lendo: loading, reler: load } = lista;
+  const items = lista.dados ?? [];
+  const paginas = Math.max(1, Math.ceil(items.length / POR_PAGINA));
+  const atual = Math.min(pagina, paginas - 1);
+  const visiveis = items.slice(atual * POR_PAGINA, (atual + 1) * POR_PAGINA);
+  const caminhos = visiveis.map((w) => w.path);
+  const detalhes = useLeitura<Detalhe[]>(
+    `detalhes|${root}|${caminhos.join("|")}`,
+    () => invoke("git_worktree_details", { paths: caminhos }),
+    version,
+    ativo && caminhos.length > 0,
+  );
+  const detalheDe = (w: WorktreeStatus) => detalhes.dados?.find((d) => d.path === w.path);
+
+  // Abre no navegador o PR da branch ou, sem PR conhecido, a página da branch no servidor.
+  const abrirPrDaWorktree = async (w: WorktreeStatus) => {
+    if (!w.branch || abrindo) return;
+    setAbrindo(w.path);
     try {
-      setItems(await invoke<WorktreeStatus[]>("git_worktrees"));
-      setError(null);
+      const link = await invoke<{ url: string; number: number | null }>("pr_link", { repo: root, branch: w.branch });
+      await openUrl(link.url);
+      onStatus(link.number ? `PR ${link.number} aberto no navegador.` : `Não achei um PR concluído de ${w.branch}. Abri a branch no servidor.`);
     } catch (e) {
-      setItems([]);
-      setError(String(e));
+      onStatus(String(e));
     } finally {
-      setLoading(false);
+      setAbrindo(null);
     }
-  }, []);
-
-  useEffect(() => {
-    load();
-  }, [root, version, load]);
+  };
 
   const create = async (e: FormEvent) => {
     e.preventDefault();
@@ -181,6 +246,7 @@ export function WorktreesView({ root, version }: { root: string; version: number
         <span className="muted small">
           {count === 1 ? "1 pasta de trabalho" : `${count} pastas de trabalho`}
         </span>
+        <Paginas pagina={atual} total={paginas} onMudar={setPagina} />
         <Botao variante="primario" onClick={() => setCreating((v) => !v)} aria-expanded={creating}>
           Nova worktree
         </Botao>
@@ -219,12 +285,25 @@ export function WorktreesView({ root, version }: { root: string; version: number
 
       <div className="wt-body">
         <div className="wt-map-wrap">
-          <div className="muted small">Onde cada worktree está no grafo</div>
-          {count > 0 && <WorktreeMap items={items} />}
+          <div className="muted small">Clique numa worktree para abrir o PR dela</div>
+          {count > 0 && (
+            <WorktreeMap
+              tronco={items[0].branch ?? "sem branch"}
+              arms={visiveis.filter((w) => w !== items[0])}
+              onAbrir={abrirPrDaWorktree}
+            />
+          )}
         </div>
         <ul className="wt-list">
-          {items.map((w, i) => (
-            <WorktreeCard key={w.path} w={w} isMain={i === 0} />
+          {visiveis.map((w) => (
+            <WorktreeCard
+              key={w.path}
+              w={w}
+              d={detalheDe(w)}
+              isMain={w === items[0]}
+              abrindo={abrindo === w.path}
+              onAbrir={abrirPrDaWorktree}
+            />
           ))}
         </ul>
       </div>

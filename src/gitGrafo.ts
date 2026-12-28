@@ -65,7 +65,7 @@ export function parseGraph(raw: string): GraphCommit[] {
     .filter((c) => c.hash.length > 0);
 }
 
-/** Coluna por commit e curvas entre pais e filhos, em ordem topológica (mais novo primeiro). */
+/** Coluna por commit e curvas entre pais e filhos, do mais novo ao mais antigo (um filho sempre antes do pai). */
 export function buildLayout(commits: GraphCommit[]): GraphLayout {
   type Slot = { hash: string; color: string } | null;
   const slots: Slot[] = [];
@@ -119,7 +119,21 @@ export function buildLayout(commits: GraphCommit[]): GraphLayout {
   for (const r of rows) {
     r.commit.parents.forEach((pai, i) => {
       const alvo = rowOf.get(pai);
-      if (!alvo || alvo.row < r.row) return;
+      if (!alvo) {
+        // O pai está além do que foi carregado: a linha segue até o fim em vez de sumir no meio.
+        const lane = slots.findIndex((s) => s?.hash === pai);
+        if (lane === -1) return;
+        edges.push({
+          fromRow: r.row,
+          fromLane: r.lane,
+          toRow: commits.length,
+          toLane: lane,
+          color: slots[lane]!.color,
+          main: slots[lane]!.color === "var(--accent)",
+        });
+        return;
+      }
+      if (alvo.row < r.row) return;
       const cor = i === 0 ? r.color : alvo.color;
       edges.push({
         fromRow: r.row,

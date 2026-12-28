@@ -6,7 +6,7 @@ import { Botao, BotaoIcone, Chip, Dica, ItemLista, Lista, TextoCortavel } from "
 import { semGit } from "./semGit";
 import "./PrPanel.css";
 
-// Pull requests abertos (via GitHub CLI) e o painel de detalhes do PR escolhido.
+// Pull requests (GitHub CLI ou histórico do Azure DevOps) e o painel de detalhes do PR escolhido.
 // O bloco de PRs fica no canto superior direito do gráfico; os detalhes abrem em painel flutuante.
 
 export type Pr = {
@@ -72,6 +72,7 @@ export function PrCorner({
   const shownCount = open || fits ? list.length : Math.max(1, capacity - 1);
   const shown = list.slice(0, shownCount);
   const hidden = list.length - shown.length;
+  const doAzure = list.some((pr) => pr.url.includes("/_git/"));
 
   return (
     <section className={`pr-corner${open ? " open" : ""}`} aria-label="Pull requests">
@@ -91,17 +92,18 @@ export function PrCorner({
       )}
       {error && !semGit(error) && (
         <Dica texto={error} focavel bloco>
-          <p className="ui-nota ui-nota-erro">PRs indisponíveis. Confira o GitHub CLI (gh).</p>
+          <p className="ui-nota ui-nota-erro">{/program not found|não encontrad|cannot find|No such file/i.test(error) ? "Para ver os PRs do GitHub, instale o GitHub CLI (gh)." : "Não consegui ler os PRs."}</p>
         </Dica>
       )}
-      {!error && prs && list.length === 0 && <p className="ui-nota">Nenhum PR aberto.</p>}
+      {doAzure && <p className="ui-nota">Só os já concluídos: no Azure, vêm do histórico.</p>}
+      {!error && prs && list.length === 0 && <p className="ui-nota">Nenhum PR encontrado.</p>}
 
       <Lista className="pr-corner-list">
         {shown.map((pr) => (
           <ItemLista
             key={pr.number}
             titulo={`#${pr.number} ${pr.title}`}
-            textoCompleto={`#${pr.number} ${pr.title} (${PR_ESTADO[prEstado(pr)].texto.toLowerCase()})\n${pr.headRefName} → ${pr.baseRefName}`}
+            textoCompleto={`#${pr.number} ${pr.title} (${PR_ESTADO[prEstado(pr)].texto.toLowerCase()})${pr.headRefName ? `\n${pr.headRefName}${pr.baseRefName ? ` → ${pr.baseRefName}` : ""}` : ""}`}
             inicio={<DesignIcon name={PR_ESTADO[prEstado(pr)].icone} size={16} className={`pr-state ${prEstado(pr)}`} />}
             selecionado={selected === pr.number}
             onClick={() => onSelect(pr)}
@@ -131,7 +133,7 @@ export function PrDetails({ pr }: { pr: Pr }) {
     let alive = true;
     setFiles(null);
     setError(null);
-    invoke<string>("github_pr_detail", { number: pr.number })
+    invoke<string>("pr_detail", { number: pr.number })
       .then((raw) => {
         if (alive) setFiles((JSON.parse(raw) as { files?: PrFile[] }).files ?? []);
       })
@@ -155,12 +157,16 @@ export function PrDetails({ pr }: { pr: Pr }) {
         </dd>
         <dt>Origem</dt>
         <dd>
-          <TextoCortavel texto={pr.headRefName} className="pr-ramo" />
+          <TextoCortavel texto={pr.headRefName || "branch já apagada"} className="pr-ramo" />
         </dd>
-        <dt>Destino</dt>
-        <dd>
-          <TextoCortavel texto={pr.baseRefName} className="pr-ramo" />
-        </dd>
+        {pr.baseRefName && (
+          <>
+            <dt>Destino</dt>
+            <dd>
+              <TextoCortavel texto={pr.baseRefName} className="pr-ramo" />
+            </dd>
+          </>
+        )}
         <dt>Estado</dt>
         <dd>
           <Chip
@@ -171,7 +177,7 @@ export function PrDetails({ pr }: { pr: Pr }) {
         </dd>
       </dl>
       <Botao bloco icone={<DesignIcon name="abrir-externo" size={14} />} onClick={() => openUrl(pr.url)}>
-        Abrir no GitHub
+        Abrir no navegador
       </Botao>
 
       <h3 className="pr-corner-titulo">Arquivos alterados{files ? ` · ${files.length}` : ""}</h3>

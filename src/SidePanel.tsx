@@ -20,6 +20,8 @@ type Props = {
   root: string | null;
   /** Repositório em uso: a pasta aberta ou uma dentro dela. */
   pastaGit: string | null;
+  /** Falso quando outra tela cobre o painel. */
+  visivel: boolean;
   seletor: ReactNode;
   version: number;
   activeFile: ActiveFile | null;
@@ -38,6 +40,7 @@ type Props = {
 export function SidePanel({
   root,
   pastaGit,
+  visivel,
   seletor,
   version,
   activeFile,
@@ -90,7 +93,7 @@ export function SidePanel({
       <div className="panel-body" role="tabpanel" aria-label={tab === "git" ? "Git" : "Claude"}>
         {!root && <p className="ui-nota">Abra uma pasta para usar este painel.</p>}
         {root && tab === "git" && seletor}
-        {root && tab === "git" && <GitPainel root={pastaGit ?? root} version={version} onStatus={onStatus} onMudou={onMudou} />}
+        {root && tab === "git" && <GitPainel ativo={visivel} root={pastaGit ?? root} version={version} onStatus={onStatus} onMudou={onMudou} />}
         {root && tab === "claude" && (
           <ClaudeView root={root} activeFile={activeFile} onStatus={onStatus} />
         )}

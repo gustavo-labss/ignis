@@ -28,13 +28,13 @@ Editor de código minimalista, para macOS e Windows, para quem trabalha com Git 
 - Status, branches, histórico e diff da worktree ou do arquivo aberto.
 - Histórico em árvore, com uma linha para cada branch.
 - Pasta com vários repositórios dentro (ex.: `back` e `front`): o Icarus os encontra e você escolhe qual ver.
-- Pull requests pelo GitHub CLI (`gh`), com link para abrir no navegador.
+- Pull requests do GitHub (pelo `gh`) e do Azure DevOps (os concluídos, lidos do histórico, sem login), com link para abrir no navegador.
 
 ![Histórico do Git em árvore, no painel da direita](docs/fotos/historico.png)
 
 ### Worktrees
 
-- Lista das worktrees (cópias de trabalho do mesmo repositório) e criação de uma nova pela tela.
+- Lista das worktrees (cópias de trabalho do mesmo repositório) e criação de uma nova pela tela. Clicar numa worktree abre o PR dela no navegador.
 
 ![Lista de worktrees](docs/fotos/worktrees.png)
 

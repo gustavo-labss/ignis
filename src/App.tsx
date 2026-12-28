@@ -848,6 +848,8 @@ export default function App() {
                 <BranchGraph
                   root={pastaGit ?? root}
                   seletor={seletorRepo}
+                  ativo={view === "graph"}
+                  onStatus={setStatus}
                   version={treeVersion}
                   full={fullGraph}
                   onToggleFull={() => setGraphFull((v) => !v)}
@@ -887,6 +889,7 @@ export default function App() {
         <SidePanel
           root={root}
           pastaGit={pastaGit}
+          visivel={!amplo && !fullGraph}
           seletor={seletorRepo}
           onMudou={() => setTreeVersion((v) => v + 1)}
           version={treeVersion}

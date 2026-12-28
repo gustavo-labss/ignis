@@ -426,3 +426,13 @@
   background: var(--bg-3);
   color: var(--accent);
 }
+
+/* No topo do Grafo o lugar é pouco: fica só a lista, com o nome para leitor de tela. */
+.graph-head-lado .repo-select .ui-rotulo {
+  display: none;
+}
+
+.graph-head-lado .repo-select .seletor {
+  min-width: 90px;
+  max-width: 180px;
+}

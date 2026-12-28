@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { PR_ESTADO, PrCorner, PrDetails, prEstado, type Pr } from "./PrPanel";
 import { WorktreesView } from "./WorktreesView";
 import { semGit } from "./semGit";
+import { useLeitura } from "./useLeitura";
 import { DesignIcon } from "./DesignIcon";
 import { Icon } from "./Icons";
 import { Botao, BotaoIcone, Dica, MenuSegmentado, TextoCortavel } from "./ui";
@@ -45,6 +46,12 @@ type Graph = {
   mainTop: number | null;
   mainBottom: number | null;
 };
+
+/** Commits lidos por vez e, no máximo, quantos PRs viram braços: mais que isso não cabe legível. */
+const GRAFO_PASSO = 150;
+const MAX_ARMS = 8;
+/** Linhas do bloco de PRs fechado. O resto fica no "+N", para a lista não tomar o lugar do grafo. */
+const MAX_PR_LINHAS = 4;
 
 const ROW = 50;
 /** Espaço entre o texto da esquerda e a linha da main. */
@@ -257,7 +264,10 @@ function buildGraph(commits: Commit[], prs: Pr[]): Graph {
 
   const arms: Arm[] = [];
   for (const pr of prs) {
-    const tip = commits.find((c) => c.refs.some((r) => branchName(r) === pr.headRefName));
+    if (arms.length >= MAX_ARMS) break;
+    const tip =
+      (pr.headRefOid && byHash.get(pr.headRefOid)) ||
+      commits.find((c) => pr.headRefName && c.refs.some((r) => branchName(r) === pr.headRefName));
     if (!tip) continue;
     // Ponta já usada por outro braço: não desenha de novo.
     if (laneOf.has(tip.hash) && !main.has(tip.hash)) continue;
@@ -505,6 +515,8 @@ function CommitDetails({ commit }: { commit: Commit }) {
 export function BranchGraph({
   root,
   seletor,
+  ativo,
+  onStatus,
   version,
   full,
   onToggleFull,
@@ -512,6 +524,9 @@ export function BranchGraph({
   root: string;
   /** Escolha do repositório, quando a pasta aberta tem mais de um. */
   seletor?: ReactNode;
+  /** Falso quando outra aba está na frente: nada é lido. */
+  ativo: boolean;
+  onStatus: (msg: string) => void;
   version: number;
   /** Tela cheia: a aba esconde as duas barras (controlado pelo App). */
   full: boolean;
@@ -519,13 +534,7 @@ export function BranchGraph({
 }) {
   const themeColors = useThemeState().colors;
   const laneColor = (lane: number) => (lane === 0 ? MAIN_COLOR : themeColors[`lane${lane % 6}` as TokenKey]);
-  const [commits, setCommits] = useState<Commit[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
   const [selection, setSelection] = useState<Selection>(null);
-  const [prs, setPrs] = useState<Pr[] | null>(null);
-  const [prError, setPrError] = useState<string | null>(null);
-  const [prLoading, setPrLoading] = useState(false);
   const [prOpen, setPrOpen] = useState(false);
   const [stageH, setStageH] = useState(0);
   const [stageW, setStageW] = useState(0);
@@ -545,45 +554,26 @@ export function BranchGraph({
     setStageEl(el);
   }, []);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const raw = await invoke<string>("git_graph");
-      setCommits(parse(raw));
-      setError(null);
-    } catch (e) {
-      setCommits([]);
-      setError(String(e));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const [quantos, setQuantos] = useState(GRAFO_PASSO);
+  const historico = useLeitura<string>(
+    `grafo|${root}`,
+    () => invoke<string>("git_graph", { limit: quantos }),
+    `${version}|${quantos}`,
+    ativo && sub === "grafo",
+  );
+  const { erro: error, lendo: loading, reler: load } = historico;
+  const commits = useMemo(() => (historico.dados ? parse(historico.dados) : []), [historico.dados]);
 
-  const loadPrs = useCallback(async () => {
-    setPrLoading(true);
-    try {
-      const raw = await invoke<string>("github_prs");
-      setPrs(JSON.parse(raw) as Pr[]);
-      setPrError(null);
-    } catch (e) {
-      setPrs(null);
-      setPrError(String(e));
-    } finally {
-      setPrLoading(false);
-    }
-  }, []);
+  // Os PRs mudam só ao trocar de repositório (ou pelo botão): evita chamar o servidor a cada arquivo salvo.
+  const leituraPrs = useLeitura<string>(`prs|${root}`, () => invoke<string>("pr_list"), 0, ativo && sub === "grafo");
+  const { erro: prError, lendo: prLoading, reler: loadPrs } = leituraPrs;
+  const prs = useMemo(() => (leituraPrs.dados ? (JSON.parse(leituraPrs.dados) as Pr[]) : null), [leituraPrs.dados]);
 
-  // Recarrega o histórico ao trocar de pasta e quando algum arquivo muda.
-  useEffect(() => {
-    load();
-  }, [root, version, load]);
-
-  // Os PRs mudam só ao trocar de pasta (ou pelo botão): evita chamar o GitHub a cada arquivo salvo.
   useEffect(() => {
     setSelection(null);
     setPrOpen(false);
-    loadPrs();
-  }, [root, loadPrs]);
+    setQuantos(GRAFO_PASSO);
+  }, [root]);
 
   // Mede a área do gráfico para saber quantos PRs cabem no bloco do canto sem rolagem.
   useEffect(() => {
@@ -676,14 +666,14 @@ export function BranchGraph({
     if (tip) document.getElementById(`row-${tip}`)?.scrollIntoView({ block: "nearest" });
   };
 
-  const capacity = Math.max(1, Math.floor((stageH - PR_OVERHEAD) / PR_ROW));
+  const capacity = Math.min(MAX_PR_LINHAS, Math.max(1, Math.floor((stageH - PR_OVERHEAD) / PR_ROW)));
 
   // Distribuição da largura. A decisão sobre os blocos do canto usa a largura do palco, sem a barra
   // de rolagem, para uma não ficar ligando e desligando a outra.
   const need = useMemo(() => measureGraph(graph), [graph]);
   const layout = layoutOf(viewW || 720, graph.arms.length, need);
   const rightEdge = layoutOf(stageW || 720, graph.arms.length, need).rightEdge;
-  const topBandH = rightEdge > stageW - CORNER_W ? prBandH : 0;
+  const topBandH = rightEdge > stageW - CORNER_W && !prOpen ? prBandH : 0;
   const sideCrowded = rightEdge > stageW - RIGHT_COL_W;
 
   // Detalhe de PR: canto inferior direito. Se ele cruzar o grafo, rolam as linhas acima de uma faixa
@@ -745,7 +735,7 @@ export function BranchGraph({
     return (
       <div className="graph-view">
         {head}
-        <WorktreesView root={root} version={version} />
+        <WorktreesView root={root} version={version} ativo={ativo} onStatus={onStatus} />
       </div>
     );
   }
@@ -863,6 +853,13 @@ export function BranchGraph({
                   </div>
                 );
               })}
+            </div>
+          )}
+          {(commits.length >= quantos || (loading && commits.length > 0 && commits.length % GRAFO_PASSO === 0)) && (
+            <div className="graph-mais">
+              <Botao tamanho="p" onClick={() => setQuantos((n) => n + GRAFO_PASSO)}>
+                {commits.length < quantos ? "Carregando…" : `Mostrar mais ${GRAFO_PASSO} commits`}
+              </Botao>
             </div>
           )}
         </div>

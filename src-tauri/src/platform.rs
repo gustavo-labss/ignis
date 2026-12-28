@@ -49,6 +49,8 @@ pub fn search_path() -> OsString {
 pub fn background(program: impl AsRef<std::ffi::OsStr>) -> Command {
     let mut cmd = Command::new(program);
     cmd.env("PATH", search_path());
+    // Ler o status não deve disputar o repositório com o git que você usa no terminal.
+    cmd.env("GIT_OPTIONAL_LOCKS", "0");
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

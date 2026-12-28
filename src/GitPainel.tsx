@@ -1,11 +1,12 @@
 import { semGit } from "./semGit";
+import { useLeitura } from "./useLeitura";
 import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { buildLayout, corDaBranch, parseGraph } from "./gitGrafo";
 import { ArvoreGit } from "./ArvoreGit";
 import { DesignIcon } from "./DesignIcon";
-import { Botao, Campo, Cartao, Dica, ItemLista, Lista, MenuSegmentado, TextoCortavel, type ItemMenu } from "./ui";
+import { Botao, Campo, Cartao, Dica, ItemLista, Lista, MenuSegmentado, TextoCortavel, type ItemMenu, useMais } from "./ui";
 import "./GitPainel.css";
 
 /** Painel Git da coluna direita: Status, Branches, Histórico e Diff. Dados reais; nenhum texto cru na tela. */
@@ -32,10 +33,6 @@ type BranchInfo = {
 /** Linhas de um arquivo numa branch, contra a main (git_branch_diffs). */
 type BranchDiffFile = { branch: string; path: string; added: number; removed: number };
 
-type Carga =
-  | { tab: GitTab; ok: true; dados: unknown }
-  | { tab: GitTab; ok: false; erro: string };
-
 /** Caminhos de uma linha do status: um, ou dois quando foi renomeado. O git põe aspas se houver espaço. */
 const caminhos = (texto: string) =>
   texto.split(" -> ").map((c) => (/^".*"$/.test(c) ? c.slice(1, -1).replace(/\\(["\\])/g, "$1") : c));
@@ -59,7 +56,7 @@ export function parseGitStatus(text: string) {
   const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
   let sync: string;
   if (branch.startsWith("HEAD")) sync = "sem branch (HEAD solto)";
-  else if (!upstream) sync = "sem origin configurado";
+  else if (!upstream) sync = "branch ainda não enviada ao servidor";
   else if (track.includes("gone")) sync = `a branch remota ${upstream} foi apagada`;
   else if (ahead && behind) sync = `${ahead} ${plural(ahead, "commit", "commits")} à frente e ${behind} atrás de ${upstream}`;
   else if (ahead) sync = `${ahead} ${plural(ahead, "commit", "commits")} à frente de ${upstream}`;
@@ -98,59 +95,63 @@ const pastaDoArquivo = (p: string) => {
   return i >= 0 ? p.slice(0, i) : "raiz do projeto";
 };
 
+const GIT_CMD: Record<GitTab, string> = {
+  status: "git_status",
+  branches: "git_branch_info",
+  log: "git_graph",
+  diff: "git_branch_diffs",
+};
+
+/** Commits do Histórico carregados por vez. */
+const HISTORICO_PASSO = 40;
+
 export function GitPainel({
   root,
   version,
+  ativo,
   onStatus,
   onMudou,
 }: {
   root: string;
   version: number;
+  /** Falso quando o painel está escondido: nada é lido. */
+  ativo: boolean;
   /** Depois de um commit ou envio: as outras telas releem o Git. */
   onMudou: () => void;
   onStatus: (msg: string) => void;
 }) {
   const [tab, setTab] = useState<GitTab>("status");
-  const [carga, setCarga] = useState<Carga | null>(null);
-
+  const [quantos, setQuantos] = useState(HISTORICO_PASSO);
+  useEffect(() => setQuantos(HISTORICO_PASSO), [root]);
+  const { dados, erro, lendo } = useLeitura<unknown>(
+    `painel|${root}|${tab}`,
+    () => invoke(GIT_CMD[tab], tab === "log" ? { limit: quantos } : undefined),
+    `${version}|${tab === "log" ? quantos : ""}`,
+    ativo,
+  );
   useEffect(() => {
-    let vivo = true;
-    const cmd = tab === "status" ? "git_status" : tab === "branches" ? "git_branch_info" : tab === "log" ? "git_graph" : "git_branch_diffs";
-    invoke<unknown>(cmd)
-      .then((dados) => {
-        if (vivo) setCarga({ tab, ok: true, dados });
-      })
-      .catch((e) => {
-        if (!vivo) return;
-        setCarga({ tab, ok: false, erro: String(e) });
-        onStatus(String(e));
-      });
-    return () => {
-      vivo = false;
-    };
-    // onStatus muda a cada render da coluna; não deve recarregar o Git.
+    if (erro) onStatus(erro);
+    // onStatus muda a cada render da coluna; só um erro novo interessa.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, version, root]);
-
-  const pronto = carga && carga.tab === tab ? carga : null;
+  }, [erro]);
 
   let corpo;
-  if (!pronto) {
-    corpo = <p className="ui-nota">Lendo o Git…</p>;
-  } else if (!pronto.ok) {
-    corpo = tab === "diff" && pronto.erro.includes("principal") ? (
+  if (erro) {
+    corpo = tab === "diff" && erro.includes("principal") ? (
       <Aviso texto="A comparação precisa de uma branch main, master ou develop." />
     ) : (
-      <Aviso texto={semGit(pronto.erro) ? "Nenhum repositório Git nesta pasta." : "Não foi possível ler o Git desta pasta."} />
+      <Aviso texto={semGit(erro) ? "Nenhum repositório Git nesta pasta." : "Não foi possível ler o Git desta pasta."} />
     );
+  } else if (dados === undefined) {
+    corpo = <p className="ui-nota">Lendo o Git…</p>;
   } else if (tab === "status") {
-    corpo = <StatusView key={root} repo={root} texto={String(pronto.dados)} onStatus={onStatus} onMudou={onMudou} />;
+    corpo = <StatusView key={root} repo={root} texto={String(dados)} onStatus={onStatus} onMudou={onMudou} />;
   } else if (tab === "branches") {
-    corpo = <BranchesView lista={pronto.dados as BranchInfo[]} />;
+    corpo = <BranchesView key={root} lista={dados as BranchInfo[]} />;
   } else if (tab === "log") {
-    corpo = <HistoryView texto={String(pronto.dados)} />;
+    corpo = <HistoryView texto={String(dados)} pedidos={quantos} lendo={lendo} onMais={() => setQuantos((n) => n + HISTORICO_PASSO)} />;
   } else {
-    corpo = <DiffView lista={pronto.dados as BranchDiffFile[]} />;
+    corpo = <DiffView key={root} lista={dados as BranchDiffFile[]} />;
   }
 
   return (
@@ -236,6 +237,7 @@ function StatusView({
   const [erro, setErro] = useState<string | null>(null);
   const total = s.files.length;
   const escolhidos = s.files.filter((f) => !fora.has(f.path));
+  const [vistos, maisArquivos] = useMais(s.files, 50);
   const nomeRepo = repo.split("/").pop();
 
   const alternar = (path: string) =>
@@ -331,7 +333,7 @@ function StatusView({
       ) : (
         <Cartao className="gp-lista">
           <Lista>
-            {s.files.map((f) => (
+            {vistos.map((f) => (
               <ItemLista
                 key={f.path + f.code}
                 titulo={nomeDoArquivo(f.path)}
@@ -350,6 +352,7 @@ function StatusView({
               />
             ))}
           </Lista>
+          {maisArquivos}
         </Cartao>
       )}
 
@@ -384,6 +387,8 @@ function BranchesView({ lista }: { lista: BranchInfo[] }) {
   const locais = lista.filter((b) => !b.remote);
   const remotas = lista.filter((b) => b.remote);
   const origem = remotas[0]?.name.split("/")[0] ?? "origin";
+  const [locaisVistas, maisLocais] = useMais(locais, 20);
+  const [remotasVistas, maisRemotas] = useMais(remotas, 20);
   const [remotasAbertas, setRemotasAbertas] = useState(true);
 
   const linha = (b: BranchInfo, nome: string) => (
@@ -401,7 +406,8 @@ function BranchesView({ lista }: { lista: BranchInfo[] }) {
     <>
       <h3 className="gp-titulo">Locais · {locais.length}</h3>
       <Cartao className="gp-lista">
-        <Lista>{locais.map((b) => linha(b, b.name))}</Lista>
+        <Lista>{locaisVistas.map((b) => linha(b, b.name))}</Lista>
+        {maisLocais}
       </Cartao>
 
       {remotas.length > 0 && (
@@ -421,7 +427,8 @@ function BranchesView({ lista }: { lista: BranchInfo[] }) {
           </Botao>
           {remotasAbertas && (
             <Cartao className="gp-lista">
-              <Lista>{remotas.map((b) => linha(b, b.name.slice(origem.length + 1)))}</Lista>
+              <Lista>{remotasVistas.map((b) => linha(b, b.name.slice(origem.length + 1)))}</Lista>
+              {maisRemotas}
             </Cartao>
           )}
         </>
@@ -432,20 +439,37 @@ function BranchesView({ lista }: { lista: BranchInfo[] }) {
   );
 }
 
-function HistoryView({ texto }: { texto: string }) {
-  const commits = useMemo(() => parseGraph(texto).slice(0, 40), [texto]);
+function HistoryView({
+  texto,
+  pedidos,
+  lendo,
+  onMais,
+}: {
+  texto: string;
+  pedidos: number;
+  lendo: boolean;
+  onMais: () => void;
+}) {
+  const commits = useMemo(() => parseGraph(texto), [texto]);
   const layout = useMemo(() => buildLayout(commits), [commits]);
+  const [legenda, maisLegenda] = useMais(layout.legend, 10);
 
   return (
     <>
       <Cartao className="gp-historico">
         <ArvoreGit layout={layout} />
       </Cartao>
+      {/* Veio menos do que foi pedido: o histórico acabou. */}
+      {(commits.length >= pedidos || lendo) && (
+        <Botao tamanho="p" bloco onClick={onMais}>
+          {commits.length < pedidos ? "Carregando…" : `Mostrar mais ${HISTORICO_PASSO} commits`}
+        </Botao>
+      )}
 
       <h3 className="gp-titulo">Cores por branch</h3>
       <Cartao className="gp-lista">
         <Lista>
-          {layout.legend.map((l) => (
+          {legenda.map((l) => (
             <ItemLista
               key={l.name}
               titulo={l.name}
@@ -453,6 +477,7 @@ function HistoryView({ texto }: { texto: string }) {
             />
           ))}
         </Lista>
+        {maisLegenda}
       </Cartao>
       <p className="ui-nota">
         {commits.length} commits, mais recentes primeiro.
@@ -464,7 +489,8 @@ function HistoryView({ texto }: { texto: string }) {
 function DiffView({ lista }: { lista: BranchDiffFile[] }) {
   const adicionadas = lista.reduce((s, f) => s + f.added, 0);
   const removidas = lista.reduce((s, f) => s + f.removed, 0);
-  const escala = Math.max(10, ...lista.map((f) => f.added + f.removed));
+  const [vistos, mais] = useMais(lista, 30);
+  const escala = Math.max(10, lista.reduce((m, f) => Math.max(m, f.added + f.removed), 0));
 
   return (
     <>
@@ -494,7 +520,7 @@ function DiffView({ lista }: { lista: BranchDiffFile[] }) {
       ) : (
         <Cartao className="gp-lista">
           <ul className="gp-diffs">
-            {lista.map((f) => (
+            {vistos.map((f) => (
               <li key={f.branch + f.path} className="gp-diff-item">
                 <div className="gp-diff-texto">
                   <Dica texto={`${f.path}\n${f.branch}`} soCortado focavel bloco>
@@ -517,6 +543,7 @@ function DiffView({ lista }: { lista: BranchDiffFile[] }) {
               </li>
             ))}
           </ul>
+          {mais}
         </Cartao>
       )}
       <p className="ui-nota">Barra cheia = {escala} linhas. Arquivos sem mudança não aparecem.</p>

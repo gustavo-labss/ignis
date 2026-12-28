@@ -487,3 +487,13 @@
 .ui-popover:focus {
   outline: none;
 }
+
+/* ----- Páginas ----- */
+.ui-paginas {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--neo-texto-2);
+  font-size: var(--ui-texto-p);
+  white-space: nowrap;
+}
