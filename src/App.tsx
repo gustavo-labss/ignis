@@ -10,6 +10,7 @@ import { PainelIcon } from "./PainelIcone";
 import { semGit } from "./semGit";
 import { UsageRing } from "./UsagePanel";
 import { GrafoView } from "./GrafoView";
+import { BotaoAtualizar } from "./BotaoAtualizar";
 import type { TermInfo } from "./Terminals";
 import { EVENTO_DEVOLVIDOS, useTerminais } from "./useTerminais";
 import { useLinguagem } from "./languages";
@@ -817,6 +818,7 @@ export default function App() {
         {active && view === "editor" && (
           <ProblemasDoArquivo contagem={contagem} onIr={() => editorRef.current && irParaProximo(editorRef.current)} />
         )}
+        <BotaoAtualizar antes={() => liberarRef.current("janela")} onStatus={setStatus} />
         <UsageRing />
       </footer>
 
