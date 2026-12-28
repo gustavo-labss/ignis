@@ -45,6 +45,11 @@ pub fn search_path() -> OsString {
     std::env::join_paths(dirs).unwrap_or(current)
 }
 
+/// Procura um programa no PATH.
+pub fn find(name: &str) -> Option<PathBuf> {
+    std::env::split_paths(&search_path()).map(|dir| dir.join(name)).find(|p| p.is_file())
+}
+
 /// Comando em segundo plano. No Windows, evita que uma janela preta pisque a cada chamada.
 pub fn background(program: impl AsRef<std::ffi::OsStr>) -> Command {
     let mut cmd = Command::new(program);

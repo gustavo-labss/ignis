@@ -1,0 +1,244 @@
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ACESSOS, pararBot, restaurarBot, salvarConfig, sessaoDe, useBots, type Acesso, type Bot, type Execucao } from "./robos";
+import { BotAvatar } from "./BotAvatar";
+import { DesignIcon } from "./DesignIcon";
+import { Marcado } from "./Marcado";
+import { tempoRelativo } from "./gitGrafo";
+import { Botao, BotaoIcone } from "./ui";
+import "./ConversaBot.css";
+
+export type Rodando = ReturnType<typeof useBots>["rodando"][string] | undefined;
+export const andamento = (r: NonNullable<Rodando>) => (r.esperando ? `Esperando ${r.esperando}…` : "Trabalhando…");
+
+const duracao = (ms: number) => (ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`);
+
+/** O que foi escrito e não enviado, por bot: trocar de bot ou de aba não apaga. */
+const rascunhos = new Map<string, string>();
+
+type Props = {
+  bot: Bot;
+  rodando: Rodando;
+  /** Manda a mensagem; vazia faz a função dele. */
+  onEnviar: (texto: string) => void;
+  onStatus: (msg: string) => void;
+};
+
+/** A conversa com um bot: as mensagens no meio, da mais antiga para a mais nova, e o campo embaixo. */
+export function ConversaBot({ bot, rodando, onEnviar, onStatus }: Props) {
+  const { historico, config } = bot;
+  const rolagem = useRef<HTMLDivElement>(null);
+  const ultima = historico[0];
+  useLayoutEffect(() => {
+    const el = rolagem.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [ultima?.em, !!rodando]);
+
+  // Quem estava no fim continua no fim quando a área encolhe (painel do navegador, campo com mais linhas).
+  useEffect(() => {
+    const el = rolagem.current!;
+    let altura = el.clientHeight;
+    const o = new ResizeObserver(() => {
+      const estavaNoFim = el.scrollHeight - el.scrollTop - altura < 80;
+      altura = el.clientHeight;
+      if (estavaNoFim) el.scrollTop = el.scrollHeight;
+    });
+    o.observe(el);
+    return () => o.disconnect();
+  }, []);
+
+  const tentar = (e: Execucao) => onEnviar(e.pedido ?? "");
+  const liberar = async (e: Execucao) => {
+    try {
+      await salvarConfig(bot.id, { ...config, acesso: ACESSOS[0].id });
+      tentar(e);
+    } catch (erro) {
+      onStatus(`Não liberei: ${erro}`);
+    }
+  };
+
+  return (
+    <div className="conversa">
+      <div className="conversa-rolagem" ref={rolagem}>
+        <div className="conversa-meio">
+          {!ultima && !rodando && (
+            <div className="conversa-vazia">
+              <BotAvatar {...config} tamanho={56} />
+              <p className="muted">{config.papel ? `${config.nome}, ${config.papel.toLowerCase()}.` : config.nome} O que você precisa?</p>
+              {config.funcao.trim() && <Botao onClick={() => onEnviar("")}>Fazer a função dele agora</Botao>}
+            </div>
+          )}
+          {[...historico].reverse().map((e, i) => (
+            <Troca
+              key={e.em}
+              bot={bot}
+              e={e}
+              separar={!!e.nova && i > 0}
+              onTentar={e === ultima && !e.ok && !rodando ? () => tentar(e) : undefined}
+              onLiberar={e === ultima && !rodando && config.acesso !== ACESSOS[0].id ? () => void liberar(e) : undefined}
+              onStatus={onStatus}
+            />
+          ))}
+          {rodando ? (
+            <>
+              <Minha pedido={rodando.pedido} gatilho={rodando.gatilho} />
+              <Andamento rodando={rodando} />
+            </>
+          ) : (
+            ultima && !sessaoDe(bot) && <Divisoria />
+          )}
+        </div>
+      </div>
+      <Compositor bot={bot} rodando={!!rodando} onEnviar={onEnviar} onStatus={onStatus} />
+    </div>
+  );
+}
+
+const Divisoria = () => <p className="conversa-divisoria">Nova conversa</p>;
+
+/** O lado de quem pediu: o texto do usuário, ou o que disparou. */
+function Minha({ pedido, gatilho }: { pedido?: string; gatilho: string }) {
+  if (pedido) return <p className="conversa-minha">{pedido}</p>;
+  return <p className="conversa-gatilho">{gatilho === "manual" ? "Fazer a função" : gatilho}</p>;
+}
+
+type TrocaProps = { bot: Bot; e: Execucao; separar: boolean; onTentar?: () => void; onLiberar?: () => void; onStatus: (m: string) => void };
+
+/** Um pedido e a resposta dele. */
+function Troca({ bot, e, separar, onTentar, onLiberar, onStatus }: TrocaProps) {
+  const excluidos = e.passos?.filter((p) => p.desfazer) ?? [];
+  const copiar = () =>
+    navigator.clipboard.writeText(e.texto).then(
+      () => onStatus("Resposta copiada."),
+      () => onStatus("Não consegui copiar."),
+    );
+  const desfazer = (id: string) => restaurarBot(bot.id, e.em, id).catch((erro) => onStatus(`Não trouxe de volta: ${erro}`));
+  return (
+    <>
+      {separar && <Divisoria />}
+      <Minha pedido={e.pedido} gatilho={e.gatilho} />
+      <article className="conversa-resposta">
+        {e.passos && (
+          <details className="conversa-equipe">
+            <summary>Equipe: {[...new Set(e.passos.map((p) => p.quem))].join(", ")}</summary>
+            <ul>
+              {e.passos.map((p, n) => (
+                <li key={n} className={p.ok ? "" : "bots-erro"}>
+                  <b>{p.quem}</b> <span>{p.texto}</span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+        {e.ok ? <Marcado texto={e.texto} /> : <p className="bots-erro">{e.texto}</p>}
+        {excluidos.map((p) => (
+          <p key={p.desfazer} className="conversa-excluido">
+            <span className="ui-corte">{p.quem} foi excluído.</span>
+            <Botao tamanho="p" onClick={() => desfazer(p.desfazer!)}>
+              Desfazer
+            </Botao>
+          </p>
+        ))}
+        {e.negados && (
+          <details className="conversa-negados">
+            <summary>{e.negados.length === 1 ? "1 ação foi barrada" : `${e.negados.length} ações foram barradas`}</summary>
+            <ul>
+              {e.negados.map((n) => (
+                <li key={n}>{n}</li>
+              ))}
+            </ul>
+          </details>
+        )}
+        <footer>
+          <span>
+            {tempoRelativo(new Date(e.em).toISOString())} · {duracao(e.ms)}
+          </span>
+          {e.ok && <BotaoIcone rotulo="Copiar resposta" tamanho="p" icone={<DesignIcon name="duplicar" size={14} />} onClick={copiar} />}
+          {e.negados && onLiberar && (
+            <Botao tamanho="p" onClick={onLiberar}>
+              Liberar tudo e tentar de novo
+            </Botao>
+          )}
+          {onTentar && (
+            <Botao tamanho="p" onClick={onTentar}>
+              Tentar de novo
+            </Botao>
+          )}
+        </footer>
+      </article>
+    </>
+  );
+}
+
+function Andamento({ rodando }: { rodando: NonNullable<Rodando> }) {
+  const [, setAgora] = useState(0);
+  useEffect(() => {
+    const t = window.setInterval(() => setAgora((n) => n + 1), 1000);
+    return () => window.clearInterval(t);
+  }, []);
+  return (
+    <p className="bots-rodando">
+      <span role="status">{andamento(rodando)}</span> {duracao(Date.now() - rodando.desde)}
+    </p>
+  );
+}
+
+function Compositor({ bot, rodando, onEnviar, onStatus }: Omit<Props, "rodando"> & { rodando: boolean }) {
+  const [texto, setTexto] = useState(rascunhos.get(bot.id) ?? "");
+  const campo = useRef<HTMLTextAreaElement>(null);
+  const escrever = (t: string) => {
+    setTexto(t);
+    rascunhos.set(bot.id, t);
+  };
+  // Cresce com o texto até o limite do CSS.
+  useLayoutEffect(() => {
+    const el = campo.current!;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [texto]);
+  useEffect(() => campo.current?.focus(), []);
+
+  const podeEnviar = !rodando && !!texto.trim();
+  const enviar = () => {
+    if (!podeEnviar) return;
+    onEnviar(texto);
+    escrever("");
+  };
+
+  return (
+    <div className="compositor">
+      <textarea
+        ref={campo}
+        rows={1}
+        aria-label={`Mensagem para ${bot.config.nome}`}
+        placeholder={`Mensagem para ${bot.config.nome}`}
+        value={texto}
+        onChange={(e) => escrever(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+          e.preventDefault();
+          enviar();
+        }}
+      />
+      <div className="compositor-pe">
+        <select
+          className="seletor"
+          aria-label="Permissão"
+          value={bot.config.acesso}
+          onChange={(e) => salvarConfig(bot.id, { ...bot.config, acesso: e.target.value as Acesso }).catch((erro) => onStatus(`Não salvei o bot: ${erro}`))}
+        >
+          {ACESSOS.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.nome}
+            </option>
+          ))}
+        </select>
+        <span className="espaco" />
+        {rodando ? (
+          <BotaoIcone className="compositor-enviar" rotulo="Parar" icone={<i className="compositor-parar" />} onClick={() => void pararBot(bot.id)} />
+        ) : (
+          <BotaoIcone className="compositor-enviar" rotulo="Enviar" desativado={!podeEnviar} icone={<DesignIcon name="enviar" size={16} />} onClick={enviar} />
+        )}
+      </div>
+    </div>
+  );
+}

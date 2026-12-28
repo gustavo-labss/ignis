@@ -2,7 +2,7 @@
 //! Uma execução usa o Claude Code em modo não interativo (`claude -p`), com o login e o plano do usuário.
 //! O que é um bot e quando ele roda fica em src/robos.ts; aqui é o disco e o processo.
 
-use crate::{inside_root, platform, root_of, safe_token, status_dir, valid_effort, AppState};
+use crate::{inside_root, navegador, platform, root_of, safe_token, status_dir, valid_effort, AppState};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
@@ -16,10 +16,14 @@ use tauri::State;
 
 /// Arquivos que a interface lê e grava na pasta do bot.
 const FILES: &[&str] = &["bot.md", "memoria.md", "historico.json", "estado.json", "sistema.md"];
-const TIMEOUT: Duration = Duration::from_secs(30 * 60);
+const TIMEOUT: Duration = Duration::from_secs(2 * 60 * 60);
 
 fn bots_dir() -> Result<PathBuf, String> {
     Ok(status_dir()?.join("bots"))
+}
+
+fn trash_dir() -> Result<PathBuf, String> {
+    Ok(status_dir()?.join("bots-excluidos"))
 }
 
 fn bot_dir(base: &Path, id: &str) -> Result<PathBuf, String> {
@@ -84,6 +88,45 @@ pub fn bot_delete(id: String) -> Result<(), String> {
     fs::remove_dir_all(bot_dir(&bots_dir()?, &id)?).map_err(|e| e.to_string())
 }
 
+fn move_bot(from: &Path, to: &Path, id: &str) -> Result<(), String> {
+    let (source, target) = (bot_dir(from, id)?, bot_dir(to, id)?);
+    fs::create_dir_all(to).map_err(|e| e.to_string())?;
+    fs::rename(source, target).map_err(|e| e.to_string())
+}
+
+/// Tira um bot da lista sem apagar: é o que acontece quando outro bot o exclui, e dá para desfazer.
+#[tauri::command]
+pub fn bot_trash(id: String) -> Result<(), String> {
+    move_bot(&bots_dir()?, &trash_dir()?, &id)
+}
+
+#[tauri::command]
+pub fn bot_restore(id: String) -> Result<(), String> {
+    move_bot(&trash_dir()?, &bots_dir()?, &id)
+}
+
+/// Mostra o navegador do bot: a janela em que ele está trabalhando ou, com ele parado, uma para entrar nos sites.
+#[tauri::command(async)]
+pub fn bot_browser(id: String) -> Result<(), String> {
+    let dir = bot_dir(&bots_dir()?, &id)?;
+    if !dir.join("bot.md").is_file() {
+        return Err("Bot não encontrado".into());
+    }
+    if navegador::show(&dir) {
+        return Ok(());
+    }
+    if RUNNING.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|r| r.contains_key(&id)) {
+        return Err("Ele está trabalhando e ainda não abriu o navegador.".into());
+    }
+    navegador::open(&id, &dir)
+}
+
+/// O que aparece no navegador do bot agora.
+#[tauri::command(async)]
+pub fn bot_screen(id: String) -> Result<Option<navegador::Tela>, String> {
+    Ok(navegador::screen(&bot_dir(&bots_dir()?, &id)?))
+}
+
 /// Commit em que a pasta está, para perceber um commit novo. None fora de um repositório.
 #[tauri::command(async)]
 pub fn bot_head(folder: String) -> Option<String> {
@@ -96,6 +139,8 @@ pub fn bot_head(folder: String) -> Option<String> {
 #[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum Access {
+    /// Modo automático do Claude Code: todas as ferramentas, e ele mesmo barra o que for perigoso.
+    Tudo,
     /// Só lê arquivos e o histórico do Git.
     Leitura,
     /// Lê e altera arquivos da pasta dele.
@@ -113,6 +158,8 @@ pub struct Job {
     model: String,
     effort: String,
     acesso: Access,
+    /// Com o navegador dele. Só no automático.
+    navegador: bool,
     /// Função, memória, skills e regras, já montadas.
     sistema: String,
     pedido: String,
@@ -124,6 +171,8 @@ pub struct Job {
 pub struct Reply {
     texto: String,
     sessao: Option<String>,
+    /// O que ele tentou fazer e a permissão não deixou.
+    negados: Vec<String>,
 }
 
 struct Running {
@@ -132,19 +181,32 @@ struct Running {
 }
 static RUNNING: Mutex<Option<HashMap<String, Running>>> = Mutex::new(None);
 
-fn tools(access: Access) -> &'static str {
+/// Ferramentas que existem para o bot. None: todas.
+fn tools(access: Access) -> Option<&'static str> {
     match access {
-        Access::Leitura => "Read,Glob,Grep,Bash",
-        Access::Editar | Access::Comandos => "Read,Glob,Grep,Edit,Write,Bash",
+        Access::Tudo => None,
+        Access::Leitura => Some("Read,Glob,Grep,Bash"),
+        Access::Editar | Access::Comandos => Some("Read,Glob,Grep,Edit,Write,Bash"),
     }
 }
 
-/// Permissões de uma execução sem ninguém olhando: o que não está liberado é negado, e enviar código nunca é liberado.
+/// Permissões de uma execução sem ninguém olhando: o que não está liberado é negado.
+/// Enviar código só é possível no automático, e ali nunca reescrevendo o que já está no servidor.
 fn settings(access: Access) -> serde_json::Value {
+    if access == Access::Tudo {
+        return serde_json::json!({
+            "permissions": {
+                "defaultMode": "auto",
+                // Olhar a página não muda nada; navegar, clicar e digitar passam pela avaliação do modo automático.
+                "allow": ["mcp__navegador__browser_snapshot", "mcp__navegador__browser_take_screenshot", "mcp__navegador__browser_wait_for", "mcp__navegador__browser_mouse_move_xy", "mcp__navegador__browser_console_messages"],
+                "deny": ["Bash(git push --force*)", "Bash(git push -f*)", "Bash(git push * --force*)", "Bash(git push * -f*)"],
+            }
+        });
+    }
     // Sem comandos liberados, o Bash só serve para consultar o Git.
     let allow: &[&str] = match access {
-        Access::Comandos => &["Bash"],
-        _ => &["Bash(git log:*)", "Bash(git show:*)", "Bash(git diff:*)", "Bash(git status:*)", "Bash(git blame:*)"],
+        Access::Comandos => &["Read", "Glob", "Grep", "Bash"],
+        _ => &["Read", "Glob", "Grep", "Bash(git log:*)", "Bash(git show:*)", "Bash(git diff:*)", "Bash(git status:*)", "Bash(git blame:*)"],
     };
     serde_json::json!({
         "permissions": {
@@ -181,29 +243,51 @@ fn parse_reply(stdout: &str, stderr: &str) -> Result<Reply, String> {
     if json["is_error"].as_bool().unwrap_or(false) || texto.is_empty() {
         return Err(if texto.is_empty() { "O Claude Code terminou sem uma resposta".into() } else { texto });
     }
-    Ok(Reply { texto, sessao: json["session_id"].as_str().map(String::from) })
+    let negados = json["permission_denials"].as_array().into_iter().flatten().map(describe_denial).collect();
+    Ok(Reply { texto, sessao: json["session_id"].as_str().map(String::from), negados })
+}
+
+/// "Bash: npm test", para mostrar em uma linha.
+fn describe_denial(denial: &serde_json::Value) -> String {
+    let input = &denial["tool_input"];
+    let target = ["command", "file_path", "url", "pattern", "query"].iter().find_map(|k| input[k].as_str()).unwrap_or_default();
+    let tool = denial["tool_name"].as_str().unwrap_or("Ação");
+    let line: String = target.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(160).collect();
+    if line.is_empty() { tool.to_string() } else { format!("{tool}: {line}") }
 }
 
 fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
     let system = write(base, &job.id, "sistema.md", &job.sistema)?;
     let config = bot_dir(base, &job.id)?.join("permissoes.json");
     fs::write(&config, settings(job.acesso).to_string()).map_err(|e| e.to_string())?;
-    let locks = write_locks(base)?;
 
     let line = platform::claude_command();
     let mut cmd = platform::background(&line[0]);
     cmd.args(&line[1..])
-        .args(["-p", "--output-format", "json", "--model", &job.model, "--effort", &job.effort, "--tools", tools(job.acesso)])
+        .args(["-p", "--output-format", "json", "--model", &job.model, "--effort", &job.effort])
         .arg("--settings")
         .arg(&config)
         .arg("--append-system-prompt-file")
         .arg(&system);
+    match tools(job.acesso) {
+        Some(list) => cmd.args(["--tools", list]),
+        None => cmd.args(["--permission-mode", "auto"]),
+    };
+    if job.navegador && job.acesso == Access::Tudo {
+        if navegador::is_open(&job.id) {
+            return Err("Feche a janela do navegador deste bot antes: ele usa a mesma.".into());
+        }
+        // Na primeira vez o Playwright é baixado, e isso passa do tempo que o Claude Code espera.
+        cmd.arg("--mcp-config").arg(navegador::mcp_config(&bot_dir(base, &job.id)?)?).env("MCP_TIMEOUT", "120000");
+    }
     if let Some(s) = &job.sessao {
         cmd.args(["--resume", s]);
     }
-    cmd.envs([("GIT_CONFIG_COUNT", "1"), ("GIT_CONFIG_KEY_0", "core.hooksPath"), ("GH_TOKEN", "bloqueado"), ("GITHUB_TOKEN", "bloqueado")])
-        .env("GIT_CONFIG_VALUE_0", platform::shown(&locks))
-        .current_dir(platform::plain(cwd))
+    if job.acesso != Access::Tudo {
+        cmd.envs([("GIT_CONFIG_COUNT", "1"), ("GIT_CONFIG_KEY_0", "core.hooksPath"), ("GH_TOKEN", "bloqueado"), ("GITHUB_TOKEN", "bloqueado")])
+            .env("GIT_CONFIG_VALUE_0", platform::shown(&write_locks(base)?));
+    }
+    cmd.current_dir(platform::plain(cwd))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -251,7 +335,7 @@ fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
         return Err("Parado por você".into());
     }
     if late.load(Ordering::Relaxed) {
-        return Err("Passou de 30 minutos e foi interrompido".into());
+        return Err("Passou de 2 horas e foi interrompido".into());
     }
     let out = out.map_err(|e| e.to_string())?;
     parse_reply(&String::from_utf8_lossy(&out.stdout), &String::from_utf8_lossy(&out.stderr))
@@ -329,7 +413,9 @@ mod tests {
     #[test]
     fn le_resposta_e_erros() {
         let ok = parse_reply("aviso qualquer\n{\"result\":\"oi\\n\",\"session_id\":\"abc\",\"is_error\":false}\n", "").unwrap();
-        assert_eq!(ok, Reply { texto: "oi".into(), sessao: Some("abc".into()) });
+        assert_eq!(ok, Reply { texto: "oi".into(), sessao: Some("abc".into()), negados: vec![] });
+        let barrado = parse_reply(r#"{"result":"x","permission_denials":[{"tool_name":"Bash","tool_input":{"command":"npm\n test"}},{"tool_name":"Y"}]}"#, "").unwrap();
+        assert_eq!(barrado.negados, ["Bash: npm test", "Y"]);
         assert_eq!(parse_reply(r#"{"result":"sem login","is_error":true}"#, ""), Err("sem login".into()));
         assert_eq!(parse_reply("", "falhou\n"), Err("falhou".into()));
         assert!(parse_reply("", "").is_err());
@@ -347,11 +433,16 @@ mod tests {
         write_locks(&base).unwrap();
         let all = list(&base);
         assert_eq!((all.len(), all[0].bot.as_str(), all[0].memoria.as_str()), (1, "função", "x"));
+        let lixo = base.join("lixo");
+        move_bot(&base, &lixo, "b1").unwrap();
+        assert!(list(&base).is_empty() && move_bot(&base, &lixo, "..").is_err());
+        move_bot(&lixo, &base, "b1").unwrap();
+        assert_eq!(list(&base)[0].memoria, "x");
         let _ = fs::remove_dir_all(&base);
     }
 
     #[test]
-    fn enviar_codigo_nunca_e_liberado() {
+    fn enviar_codigo_so_no_automatico() {
         for a in [Access::Leitura, Access::Editar, Access::Comandos] {
             let config = settings(a);
             let deny = config["permissions"]["deny"].to_string();
@@ -359,8 +450,11 @@ mod tests {
             assert_eq!(allow.contains("\"Bash\""), a == Access::Comandos);
             assert!(deny.contains("git push") && deny.contains("git commit") && deny.contains("mcp__"));
         }
-        assert!(!tools(Access::Leitura).contains("Edit"));
+        assert!(!tools(Access::Leitura).unwrap().contains("Edit"));
         assert_eq!(settings(Access::Leitura)["permissions"]["defaultMode"], "dontAsk");
+        let auto = settings(Access::Tudo);
+        assert_eq!((auto["permissions"]["defaultMode"].as_str(), tools(Access::Tudo)), (Some("auto"), None));
+        assert!(auto["permissions"]["deny"].to_string().contains("--force"));
     }
 
     #[cfg(unix)]

@@ -24,7 +24,7 @@ type Props<T extends string> = {
   onRecarregar: () => void;
 };
 
-const FORMA = { altura: 42, onda: 18, meia: 76, raio: 18, orelha: 12, disco: 40 };
+const FORMA = { altura: 36, onda: 14, meia: 50, raio: 16, orelha: 10, disco: 36 };
 
 /** Contorno do menu: preso à borda de cima, cantos redondos embaixo e uma onda em volta de `c`. */
 function contorno(largura: number, c: number, onda: number, meia: number): string {
@@ -143,7 +143,6 @@ export function Topo<T extends string>({ itens, valor, onMudar, antes, comMenu, 
           <Dica texto={i.rotulo} className="topo-icone">
             {i.icone}
           </Dica>
-          <span className="topo-rotulo">{i.rotulo}</span>
         </button>
       ))}
     </div>
@@ -228,7 +227,7 @@ function Logo({ projeto, recarregando, onRecarregar, noDisco }: Pick<Props<strin
       }}
     >
       <button type="button" className={noDisco ? "topo-logo no-disco" : "topo-logo"} aria-label="Sobre o Icarus" aria-expanded={aberto} onClick={() => mudar(true, 0)}>
-        <IcarusMark size={26} />
+        <IcarusMark size={22} />
       </button>
       {/* Fora da faixa do topo: ali, arrastar move a janela em vez de selecionar o texto. */}
       {aberto &&

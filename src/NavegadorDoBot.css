@@ -1,0 +1,119 @@
+/* Painel do navegador: à direita da conversa; sem largura para os dois, em cima dela. */
+
+.bots-conversa {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.bots-conversa > .conversa {
+  min-width: 0;
+}
+
+.navegador {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--esp-itens);
+  box-sizing: border-box;
+  width: clamp(240px, 32%, 420px);
+  overflow-y: auto;
+  padding: 0 var(--esp-cartao) var(--esp-cartao);
+  border-left: 1px solid var(--linha);
+}
+
+.navegador header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--esp-itens);
+}
+
+.navegador header .ui-botao {
+  background: transparent;
+}
+
+.navegador-tela {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 6px 6px 8px;
+  border: 0;
+  border-radius: var(--neo-r-card);
+  background: var(--bg-2);
+  color: inherit;
+}
+
+.navegador-tela > .ui-corte {
+  max-width: 100%;
+}
+
+.navegador-imagem {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  /* Fixa: a conversa não pula enquanto a imagem carrega. */
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border-radius: var(--neo-r-campo);
+}
+
+.navegador-imagem img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+
+.navegador-abrir {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 16px;
+  background: #000d;
+  color: #fff;
+  font-weight: 600;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.navegador-tela:hover .navegador-abrir,
+.navegador-tela:focus-visible .navegador-abrir {
+  opacity: 1;
+}
+
+.navegador-dono,
+.navegador-vazio {
+  color: var(--neo-texto-2);
+  font-size: var(--ui-texto-p);
+}
+
+.navegador-vazio p {
+  margin: var(--esp-itens) 0;
+}
+
+@container (max-width: 640px) {
+  .bots-conversa {
+    flex-direction: column-reverse;
+  }
+
+  .navegador {
+    width: 100%;
+    max-height: 45%;
+    padding: var(--esp-itens) var(--esp-blocos);
+    border-bottom: 1px solid var(--linha);
+    border-left: 0;
+  }
+
+  .navegador-tela {
+    align-self: center;
+    width: min(100%, 260px);
+  }
+}

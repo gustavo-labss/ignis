@@ -1,9 +1,11 @@
 // A língua em que um coordenador manda na equipe: blocos na resposta dele, que o Icarus executa.
 // Não depende de comando nenhum na máquina, então vale também para um bot só de leitura.
 
-export type PedidoDeBot = { tipo: "delegar" | "criar"; nome: string; papel: string; texto: string };
+export type PedidoDeBot = { tipo: "delegar" | "criar" | "excluir"; nome: string; papel: string; texto: string };
 
 const BLOCO = /<(delegar|criar-bot)\s+([^>]*)>([\s\S]*?)<\/\1>/g;
+/** Sem corpo: `<excluir-bot nome="X"/>`, ou aberto e fechado. */
+const EXCLUIR = /<excluir-bot\s+([^>]*?)\/?>(?:[^<]*<\/excluir-bot>)?/g;
 const atributo = (s: string, nome: string) => s.match(new RegExp(`(?:^|\\s)${nome}\\s*=\\s*"([^"]*)"`))?.[1].trim() ?? "";
 
 /** Separa os pedidos do texto que sobra. Bloco sem nome ou vazio é ignorado. */
@@ -14,11 +16,15 @@ export function lerPedidos(resposta: string): { pedidos: PedidoDeBot[]; texto: s
     const nome = atributo(attrs, criar ? "nome" : "para");
     if (nome && corpo.trim()) pedidos.push({ tipo: criar ? "criar" : "delegar", nome, papel: atributo(attrs, "papel"), texto: corpo.trim() });
     return "";
+  }).replace(EXCLUIR, (_, attrs: string) => {
+    const nome = atributo(attrs, "nome");
+    if (nome) pedidos.push({ tipo: "excluir", nome, papel: "", texto: "Excluir o bot" });
+    return "";
   });
   return { pedidos, texto: texto.trim() };
 }
 
-export type Vaga = { nome: string; papel: string; funcao: string; coordena?: boolean; fixado?: boolean; acesso?: "editar" };
+export type Vaga = { nome: string; papel: string; funcao: string; coordena?: boolean; fixado?: boolean };
 
 /** Equipe pronta de um projeto. O nome do projeto entra no nome de cada um. */
 export const EQUIPE: Vaga[] = [
@@ -33,7 +39,6 @@ export const EQUIPE: Vaga[] = [
   {
     nome: "Dev",
     papel: "Desenvolvedor",
-    acesso: "editar",
     funcao: "Você implementa o que foi pedido, no padrão que o projeto já usa. Mude só o necessário. No fim, diga que arquivos mudou, por quê e o que testar.",
   },
   {

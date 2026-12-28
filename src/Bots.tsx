@@ -4,36 +4,41 @@ import {
   ACESSOS,
   GATILHOS,
   HORAS,
+  abrirNavegador,
   carregarBots,
   comMemoria,
   configNova,
   criarBot,
   descreverGatilho,
+  estadoDoNavegador,
   excluirBot,
   formatarBot,
   marcarVisto,
-  pararBot,
+  novaConversa,
   rodarBot,
   salvarConfig,
   salvarMemoria,
+  sessaoDe,
   useBots,
   type Bot,
   type Config,
 } from "./robos";
 import { BotAvatar, CORES } from "./BotAvatar";
+import { ConversaBot, andamento, type Rodando } from "./ConversaBot";
+import { semMarcas } from "./Marcado";
+import { NavegadorDoBot } from "./NavegadorDoBot";
 import { FORMAS } from "./Mascote";
 import { EQUIPE } from "./equipe";
 import { EFFORTS, MODELS } from "./claudeOptions";
 import { COLECOES, listarSkills, nomeLivre, nomeSeguro, type ArquivoMd } from "./colecoes";
-import { tempoRelativo } from "./gitGrafo";
 import { DesignIcon } from "./DesignIcon";
 import { Botao, BotaoIcone, Campo, MenuSegmentado } from "./ui";
 import { useTroca } from "./useTroca";
 import "./Bots.css";
 
-type Aba = "resultado" | "configurar" | "memoria";
+type Aba = "conversa" | "configurar" | "memoria";
 const ABAS: { id: Aba; rotulo: string }[] = [
-  { id: "resultado", rotulo: "Resultado" },
+  { id: "conversa", rotulo: "Conversa" },
   { id: "configurar", rotulo: "Configurar" },
   { id: "memoria", rotulo: "Memória" },
 ];
@@ -57,38 +62,44 @@ type Props = {
   onStatus: (msg: string) => void;
 };
 
-/** Página dos bots: a lista à esquerda e, à direita, o resultado, a configuração e a memória do escolhido. */
+/** Página dos bots: a lista à esquerda e, à direita, a conversa, a configuração e a memória do escolhido. */
 export function Bots({ root, onTerminal, onNovaJanela, onStatus }: Props) {
   const projeto = root?.split("/").filter(Boolean).pop() ?? "";
   const { bots, rodando } = useBots();
   const [aberto, setAberto] = useState<string | null>(null);
-  const [aba, setAba] = useState<Aba>("resultado");
+  const [aba, setAba] = useState<Aba>("conversa");
   const { botoes, nota, exportarUm } = useTroca(COLECOES.bots, () => void carregarBots());
   const bot = bots?.find((b) => b.id === aberto) ?? null;
 
-  const abrir = (id: string, nova: Aba = "resultado") => {
+  const abrir = (id: string, nova: Aba = "conversa") => {
     setAberto(id);
     setAba(nova);
   };
   const novos = bot?.estado.novos ?? 0;
   useEffect(() => {
-    if (aberto && aba === "resultado" && novos) void marcarVisto(aberto).catch(() => {});
+    if (aberto && aba === "conversa" && novos) void marcarVisto(aberto).catch(() => {});
   }, [aberto, aba, novos]);
 
   const criar = async (nome: string, funcao: string) => {
     try {
-      const livre = nomeLivre(nome, (bots ?? []).map((b) => b.config.nome));
+      const livre = nomeLivre(
+        nome,
+        (bots ?? []).map((b) => b.config.nome),
+      );
       abrir(await criarBot({ ...configNova(livre), funcao }), "configurar");
     } catch (e) {
       onStatus(`Não criei o bot: ${e}`);
     }
   };
 
+  // Só as vagas que o projeto ainda não tem: clicar de novo não cria uma segunda equipe.
+  const vagas = EQUIPE.filter((v) => !bots?.some((b) => b.config.grupo === projeto && b.config.papel === v.papel));
+  const nomeDaEquipe = vagas.length === EQUIPE.length ? "Nova equipe" : "Completar equipe";
   const criarEquipe = async () => {
     try {
       const usados = (bots ?? []).map((b) => b.config.nome);
       let primeiro = "";
-      for (const v of EQUIPE) {
+      for (const v of vagas) {
         const nome = nomeLivre(`${v.nome} ${projeto}`, usados);
         usados.push(nome);
         const id = await criarBot({
@@ -100,7 +111,6 @@ export function Bots({ root, onTerminal, onNovaJanela, onStatus }: Props) {
           pasta: root ?? "",
           coordena: !!v.coordena,
           fixado: !!v.fixado,
-          acesso: v.acesso ?? "leitura",
         });
         primeiro ||= id;
       }
@@ -121,12 +131,14 @@ export function Bots({ root, onTerminal, onNovaJanela, onStatus }: Props) {
           <Botao tamanho="p" desativado={!bots} onClick={() => criar("Novo bot", "")}>
             Novo bot
           </Botao>
-          {projeto && (
-            <Botao tamanho="p" desativado={!bots} dica={`CTO que coordena, Dev, DBA e QA para ${projeto}`} onClick={criarEquipe}>
-              Nova equipe
+          {projeto && vagas.length > 0 && (
+            <Botao tamanho="p" desativado={!bots} dica={`Cria ${vagas.map((v) => v.nome).join(", ")} para ${projeto}`} onClick={criarEquipe}>
+              {nomeDaEquipe}
             </Botao>
           )}
-          {onNovaJanela && <BotaoIcone rotulo="Abrir os bots em outra janela" tamanho="p" icone={<DesignIcon name="abrir-externo" size={14} />} onClick={onNovaJanela} />}
+          {onNovaJanela && (
+            <BotaoIcone rotulo="Abrir os bots em outra janela" tamanho="p" icone={<DesignIcon name="abrir-externo" size={14} />} onClick={onNovaJanela} />
+          )}
         </div>
         {fixados.length > 0 && (
           <div className="bots-fixados">
@@ -158,13 +170,24 @@ export function Bots({ root, onTerminal, onNovaJanela, onStatus }: Props) {
         {nota}
       </nav>
       {bot ? (
-        <Detalhe key={bot.id} bot={bot} aba={aba} onAba={setAba} rodando={rodando[bot.id]} temPasta={!!root} onTerminal={onTerminal} onStatus={onStatus} onExportar={exportarUm} onExcluido={() => setAberto(null)} />
+        <Detalhe
+          key={bot.id}
+          bot={bot}
+          aba={aba}
+          onAba={setAba}
+          rodando={rodando[bot.id]}
+          temPasta={!!root}
+          onTerminal={onTerminal}
+          onStatus={onStatus}
+          onExportar={exportarUm}
+          onExcluido={() => setAberto(null)}
+        />
       ) : (
         <div className="bots-vazio">
           <h2 className="ui-titulo">Bots</h2>
           <p className="muted">Um agente do Claude Code com uma função, memória própria e hora para rodar.</p>
           <div className="config-acoes">
-            {projeto && (
+            {projeto && vagas.length === EQUIPE.length && (
               <Botao variante="primario" desativado={!bots} dica="Um CTO que coordena, mais Dev, DBA e QA" onClick={criarEquipe}>
                 Criar equipe {projeto}
               </Botao>
@@ -197,9 +220,6 @@ const quandoFoi = (ms: number) => {
     : d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
 };
 
-type Rodando = ReturnType<typeof useBots>["rodando"][string] | undefined;
-const andamento = (r: NonNullable<Rodando>) => (r.esperando ? `Esperando ${r.esperando}…` : "Rodando…");
-
 /** Linha da lista: rosto, nome, papel, hora e o começo do último resultado. */
 function ItemBot({ bot, ativo, rodando, onAbrir }: { bot: Bot; ativo: boolean; rodando: Rodando; onAbrir: () => void }) {
   const { config: c, historico, estado } = bot;
@@ -216,27 +236,54 @@ function ItemBot({ bot, ativo, rodando, onAbrir }: { bot: Bot; ativo: boolean; r
           {c.papel && <span className="bots-papel ui-corte">{c.papel}</span>}
           {ultima && <span className="bots-hora">{quandoFoi(ultima.em)}</span>}
         </span>
-        <span className="ui-corte bots-previa">{rodando ? andamento(rodando) : (ultima?.texto ?? descreverGatilho(c))}</span>
+        <span className="ui-corte bots-previa">{rodando ? andamento(rodando) : ultima ? semMarcas(ultima.texto) : descreverGatilho(c)}</span>
       </span>
     </button>
   );
 }
 
-const duracao = (ms: number) => (ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`);
+const PAINEL = "icarus.bots.navegador";
+/** O painel do navegador fica como o usuário deixou. */
+const lerPainel = () => {
+  try {
+    return localStorage.getItem(PAINEL) === "1";
+  } catch {
+    return false;
+  }
+};
+const guardarPainel = (aberto: boolean) => {
+  try {
+    localStorage.setItem(PAINEL, aberto ? "1" : "0");
+  } catch {
+    // Sem armazenamento, só não lembra na próxima vez.
+  }
+};
 
-type DetalheProps = Omit<Props, "root" | "onNovaJanela"> & { temPasta: boolean; bot: Bot; aba: Aba; onAba: (a: Aba) => void; rodando: Rodando; onExportar: (a: ArquivoMd) => void; onExcluido: () => void };
+type DetalheProps = Omit<Props, "root" | "onNovaJanela"> & {
+  temPasta: boolean;
+  bot: Bot;
+  aba: Aba;
+  onAba: (a: Aba) => void;
+  rodando: Rodando;
+  onExportar: (a: ArquivoMd) => void;
+  onExcluido: () => void;
+};
 
 function Detalhe({ bot, aba, onAba, rodando, temPasta, onTerminal, onStatus, onExportar, onExcluido }: DetalheProps) {
   const { config } = bot;
-  const [pedido, setPedido] = useState("");
-  const semFuncao = !config.funcao.trim();
+  const [navegador, setNavegador] = useState(() => lerPainel());
+  const comNavegador = config.navegador && config.acesso === "tudo";
+  const mostrarNavegador = (abrir: boolean) => {
+    setNavegador(abrir);
+    guardarPainel(abrir);
+  };
 
-  const rodar = async () => {
-    onAba("resultado");
-    const texto = pedido;
-    setPedido("");
-    const e = await rodarBot(bot.id, "manual", { pedido: texto });
-    if (e) onStatus(e.ok ? `${config.nome} terminou.` : `${config.nome} não terminou: ${e.texto}`);
+  const enviar = async (pedido: string) => {
+    onAba("conversa");
+    // Deixa Configurar guardar o que faltava antes de ele começar.
+    await new Promise((r) => window.setTimeout(r));
+    const e = await rodarBot(bot.id, "manual", { pedido });
+    if (e) onStatus(e.ok ? `${config.nome} respondeu.` : `${config.nome} não terminou: ${e.texto}`);
   };
 
   return (
@@ -248,90 +295,48 @@ function Detalhe({ bot, aba, onAba, rodando, temPasta, onTerminal, onStatus, onE
         <BotAvatar {...config} tamanho={30} rodando={!!rodando} />
         <h2 className="ui-titulo ui-corte">{config.nome}</h2>
         <span className="espaco" />
-        <Botao desativado={!temPasta || semFuncao} dica={temPasta ? "Conversar com ele num terminal, com confirmação a cada ação" : "Abra uma pasta primeiro"} onClick={() => onTerminal(bot)}>
-          Abrir no terminal
-        </Botao>
-        {rodando ? (
-          <Botao variante="perigo" onClick={() => pararBot(bot.id)}>
-            Parar
+        {aba === "conversa" && !rodando && sessaoDe(bot) && (
+          <Botao tamanho="p" dica="A próxima mensagem começa do zero. A memória dele continua." onClick={() => void novaConversa(bot.id)}>
+            Nova conversa
           </Botao>
-        ) : (
-          <Botao variante="primario" desativado={semFuncao} dica={semFuncao ? "Escreva a função dele em Configurar" : undefined} onClick={rodar}>
-            Rodar
-          </Botao>
+        )}
+        {aba === "conversa" && comNavegador && (
+          <BotaoIcone rotulo="Navegador" tamanho="p" ativo={navegador} icone={<DesignIcon name="navegador" size={14} />} onClick={() => mostrarNavegador(!navegador)} />
         )}
       </header>
       <div className="bots-abas">
         <MenuSegmentado rotulo="Partes do bot" itens={ABAS} valor={aba} onMudar={onAba} />
       </div>
-      <div className="bots-corpo">
-        {aba === "resultado" && (
-          <>
-            <Campo
-              rotulo="Pedido para esta vez"
-              rotuloOculto
-              placeholder="Pedido só para esta vez (vazio: faz a função dele)"
-              value={pedido}
-              onChange={(e) => setPedido(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && !rodando && !semFuncao && rodar()}
+      {aba === "conversa" ? (
+        <div className="bots-conversa">
+          <ConversaBot bot={bot} rodando={rodando} onEnviar={(t) => void enviar(t)} onStatus={onStatus} />
+          {comNavegador && navegador && <NavegadorDoBot bot={bot} onFechar={() => mostrarNavegador(false)} onStatus={onStatus} />}
+        </div>
+      ) : (
+        <div className="bots-corpo">
+          {aba === "configurar" && (
+            <Configurar
+              bot={bot}
+              onStatus={onStatus}
+              onFazer={rodando ? undefined : () => void enviar("")}
+              onTerminal={temPasta ? () => onTerminal(bot) : undefined}
+              onExportar={() => onExportar({ nome: nomeSeguro(config.nome), texto: comMemoria(formatarBot(config), bot.memoria) })}
+              onExcluido={onExcluido}
             />
-            {rodando && <Andamento rodando={rodando} />}
-            {!rodando && bot.historico.length === 0 && <p className="muted">Ainda não rodou.</p>}
-            {bot.historico.map((e, i) => (
-              <details key={e.em} className="bots-exec" open={i === 0}>
-                <summary>
-                  <span className={e.ok ? "" : "bots-erro"}>{e.ok ? "Terminou" : "Não terminou"}</span>
-                  <span className="nota-data">
-                    {tempoRelativo(new Date(e.em).toISOString())} · {e.gatilho} · {duracao(e.ms)}
-                  </span>
-                </summary>
-                {e.passos && (
-                  <ul className="bots-passos">
-                    {e.passos.map((p, n) => (
-                      <li key={n} className={p.ok ? "" : "bots-erro"}>
-                        <b>{p.quem}</b> <span>{p.texto}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                <pre>{e.texto}</pre>
-              </details>
-            ))}
-          </>
-        )}
-        {aba === "configurar" && (
-          <Configurar
-            bot={bot}
-            onStatus={onStatus}
-            onExportar={() => onExportar({ nome: nomeSeguro(config.nome), texto: comMemoria(formatarBot(config), bot.memoria) })}
-            onExcluido={onExcluido}
-          />
-        )}
-        {aba === "memoria" && (
-          <>
-            <Memoria bot={bot} onStatus={onStatus} />
-            <div className="config-acoes">
-              <Botao desativado={!bot.memoria.trim()} onClick={() => onExportar({ nome: `${nomeSeguro(config.nome)} - memória`, texto: bot.memoria })}>
-                Exportar memória
-              </Botao>
-            </div>
-          </>
-        )}
-      </div>
+          )}
+          {aba === "memoria" && (
+            <>
+              <Memoria bot={bot} onStatus={onStatus} />
+              <div className="config-acoes">
+                <Botao desativado={!bot.memoria.trim()} onClick={() => onExportar({ nome: `${nomeSeguro(config.nome)} - memória`, texto: bot.memoria })}>
+                  Exportar memória
+                </Botao>
+              </div>
+            </>
+          )}
+        </div>
+      )}
     </section>
-  );
-}
-
-function Andamento({ rodando }: { rodando: NonNullable<Rodando> }) {
-  const [, setAgora] = useState(0);
-  useEffect(() => {
-    const t = window.setInterval(() => setAgora((n) => n + 1), 1000);
-    return () => window.clearInterval(t);
-  }, []);
-  return (
-    <p className="bots-rodando" role="status">
-      {andamento(rodando)} {duracao(Date.now() - rodando.desde)}
-    </p>
   );
 }
 
@@ -372,7 +377,11 @@ function Memoria({ bot, onStatus }: { bot: Bot; onStatus: (m: string) => void })
 }
 
 function CampoMemoria({ bot, onStatus }: { bot: Bot; onStatus: (m: string) => void }) {
-  const [texto, mudar] = useRascunho(bot.memoria, (v) => salvarMemoria(bot.id, v), (e) => onStatus(`Não salvei a memória: ${e}`));
+  const [texto, mudar] = useRascunho(
+    bot.memoria,
+    (v) => salvarMemoria(bot.id, v),
+    (e) => onStatus(`Não salvei a memória: ${e}`),
+  );
   return (
     <>
       <p className="ui-nota">O que ele aprendeu e leva para a próxima vez. Você pode escrever e apagar.</p>
@@ -406,19 +415,46 @@ function Escolha({ nome, valor, itens, onMudar }: { nome: string; valor: string;
 }
 
 const NOTA_ACESSO: Record<Config["acesso"], string> = {
+  tudo: "Arquivos, comandos, internet, Azure e Git, sem perguntar. O modo automático do Claude Code barra o que parecer perigoso. Commit, push e PR só quando você pedir.",
   leitura: "Lê os arquivos e o histórico do Git, e responde. Não muda nada.",
   editar: "Altera arquivos da pasta sem perguntar. De comandos, só consulta o Git.",
   comandos: "Altera arquivos e roda comandos sem perguntar. Use só em projetos seus.",
 };
 
-function Configurar({ bot, onStatus, onExportar, onExcluido }: { bot: Bot; onStatus: (m: string) => void; onExportar: () => void; onExcluido: () => void }) {
-  const [c, setC] = useRascunho(bot.config, (v) => salvarConfig(bot.id, { ...v, nome: v.nome.trim() || "Bot" }), (e) => onStatus(`Não salvei o bot: ${e}`));
+type ConfigurarProps = {
+  bot: Bot;
+  onStatus: (m: string) => void;
+  /** Ausente enquanto ele trabalha. */
+  onFazer?: () => void;
+  /** Ausente sem uma pasta aberta. */
+  onTerminal?: () => void;
+  onExportar: () => void;
+  onExcluido: () => void;
+};
+
+function Configurar({ bot, onStatus, onFazer, onTerminal, onExportar, onExcluido }: ConfigurarProps) {
+  const [c, setC] = useRascunho(
+    bot.config,
+    (v) => salvarConfig(bot.id, { ...v, nome: v.nome.trim() || "Bot" }),
+    (e) => onStatus(`Não salvei o bot: ${e}`),
+  );
   const [skills, setSkills] = useState<string[]>([]);
   useEffect(() => {
     listarSkills()
       .then(([, l]) => setSkills(l.map((s) => s.nome)))
       .catch(() => {});
   }, []);
+  const [navegador, setNavegador] = useState({ nome: "", falta: "" });
+  useEffect(() => void estadoDoNavegador().then(setNavegador), []);
+  const entrarNosSites = () =>
+    abrirNavegador(bot.id).then(
+      () => onStatus("Entre nos sites e feche a janela quando terminar."),
+      (e) => onStatus(String(e)),
+    );
+  const notaNavegador =
+    c.acesso !== "tudo"
+      ? "Só no Automático."
+      : navegador.falta || `Um ${navegador.nome || "navegador"} só dele, com clique, teclado e mouse. Entre uma vez nos sites que ele vai usar; o login fica guardado.`;
   const mudar = (parte: Partial<Config>) => setC({ ...c, ...parte });
 
   const escolherPasta = async () => {
@@ -452,11 +488,30 @@ function Configurar({ bot, onStatus, onExportar, onExcluido }: { bot: Bot; onSta
         onChange={(e) => mudar({ funcao: e.target.value })}
       />
       <div>
-        <Linha nome="Coordena outros bots" nota={c.coordena ? `Cria bots e passa tarefas ${c.grupo ? `para os do projeto ${c.grupo}` : "para todos"}. Cada tarefa gasta do seu plano.` : "Cria bots e passa tarefas para eles."}>
-          <input type="checkbox" className="config-liga" aria-label="Coordena outros bots" checked={c.coordena} onChange={(e) => mudar({ coordena: e.target.checked })} />
+        <Linha
+          nome="Coordena outros bots"
+          nota={
+            c.coordena
+              ? `Cria bots e passa tarefas ${c.grupo ? `para os do projeto ${c.grupo}` : "para todos"}. Cada tarefa gasta do seu plano.`
+              : "Cria bots e passa tarefas para eles."
+          }
+        >
+          <input
+            type="checkbox"
+            className="config-liga"
+            aria-label="Coordena outros bots"
+            checked={c.coordena}
+            onChange={(e) => mudar({ coordena: e.target.checked })}
+          />
         </Linha>
         <Linha nome="Fixar no alto da lista">
-          <input type="checkbox" className="config-liga" aria-label="Fixar no alto da lista" checked={c.fixado} onChange={(e) => mudar({ fixado: e.target.checked })} />
+          <input
+            type="checkbox"
+            className="config-liga"
+            aria-label="Fixar no alto da lista"
+            checked={c.fixado}
+            onChange={(e) => mudar({ fixado: e.target.checked })}
+          />
         </Linha>
         <Linha nome="Quando roda" nota={c.gatilho === "manual" ? undefined : "Só com o Icarus aberto. Um horário perdido ainda roda em até 4 horas."}>
           <span className="bots-controles">
@@ -465,12 +520,37 @@ function Configurar({ bot, onStatus, onExportar, onExcluido }: { bot: Bot; onSta
               <input type="time" className="seletor" aria-label="Hora" value={c.hora} onChange={(e) => e.target.value && mudar({ hora: e.target.value })} />
             )}
             {c.gatilho === "horas" && (
-              <Escolha nome="Intervalo" valor={String(c.cada)} itens={HORAS.map((h) => ({ id: String(h), nome: `${h} h` }))} onMudar={(v) => mudar({ cada: Number(v) })} />
+              <Escolha
+                nome="Intervalo"
+                valor={String(c.cada)}
+                itens={HORAS.map((h) => ({ id: String(h), nome: `${h} h` }))}
+                onMudar={(v) => mudar({ cada: Number(v) })}
+              />
             )}
           </span>
         </Linha>
-        <Linha nome="O que pode fazer" nota={`${NOTA_ACESSO[c.acesso]} Commit, push e PR ficam bloqueados.`}>
+        <Linha nome="Fazer a função agora" nota="Sem esperar a hora marcada. A resposta aparece na conversa.">
+          <Botao tamanho="p" desativado={!onFazer || !c.funcao.trim()} onClick={onFazer}>
+            Fazer agora
+          </Botao>
+        </Linha>
+        <Linha nome="Continuar num terminal" nota="A mesma conversa no Claude Code, onde ele pede sua confirmação a cada ação.">
+          <Botao tamanho="p" desativado={!onTerminal} dica={onTerminal ? undefined : "Abra uma pasta primeiro"} onClick={onTerminal}>
+            Abrir no terminal
+          </Botao>
+        </Linha>
+        <Linha nome="O que pode fazer" nota={c.acesso === "tudo" ? NOTA_ACESSO.tudo : `${NOTA_ACESSO[c.acesso]} Commit, push e PR ficam bloqueados.`}>
           <Escolha nome="O que pode fazer" valor={c.acesso} itens={[...ACESSOS]} onMudar={(v) => mudar({ acesso: v as Config["acesso"] })} />
+        </Linha>
+        <Linha nome="Navegador" nota={notaNavegador}>
+          <span className="bots-controles">
+            {c.navegador && c.acesso === "tudo" && !navegador.falta && (
+              <Botao tamanho="p" onClick={entrarNosSites}>
+                Entrar nos sites
+              </Botao>
+            )}
+            <input type="checkbox" className="config-liga" aria-label="Navegador" checked={c.navegador} onChange={(e) => mudar({ navegador: e.target.checked })} />
+          </span>
         </Linha>
         <Linha nome="Pasta" nota={c.pasta || "A que estiver aberta no Icarus"}>
           <span className="bots-controles">
@@ -504,8 +584,17 @@ function Configurar({ bot, onStatus, onExportar, onExcluido }: { bot: Bot; onSta
             ))}
           </span>
         </Linha>
-        <Linha nome="Retomar a última conversa" nota="Ele lembra de tudo o que foi dito, mas gasta mais do plano. A memória vai junto dos dois jeitos.">
-          <input type="checkbox" className="config-liga" aria-label="Retomar a última conversa" checked={c.retomar} onChange={(e) => mudar({ retomar: e.target.checked })} />
+        <Linha
+          nome="Continuar a conversa nos horários"
+          nota="Quando roda sozinho, ele lembra do que foi dito, mas gasta mais do plano. A memória vai junto dos dois jeitos."
+        >
+          <input
+            type="checkbox"
+            className="config-liga"
+            aria-label="Continuar a conversa nos horários"
+            checked={c.retomar}
+            onChange={(e) => mudar({ retomar: e.target.checked })}
+          />
         </Linha>
         {skills.length > 0 && (
           <Linha nome="Skills">

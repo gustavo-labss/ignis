@@ -77,7 +77,13 @@ const SHAPES: Record<DesignIconName, Shape[]> = {
     { t: "path", a: {"d":"m6 6 12 12"} },
   ],
   "duplicar": [
+    { t: "path", a: {"d":"M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z"} },
     { t: "path", a: {"d":"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"} },
+  ],
+  "navegador": [
+    { t: "path", a: {"d":"M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"} },
+    { t: "path", a: {"d":"M8 21h8"} },
+    { t: "path", a: {"d":"M12 17v4"} },
   ],
   "renomear": [
     { t: "path", a: {"d":"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"} },
@@ -110,7 +116,7 @@ const SHAPES: Record<DesignIconName, Shape[]> = {
   ],
 };
 
-export type DesignIconName = "buscar" | "atualizar" | "git-branches" | "git-modificado" | "git-novo" | "git-apagado" | "ok" | "commit" | "enviar" | "pr-aberto" | "pr-rascunho" | "pr-mesclado" | "abrir-externo" | "fechar" | "duplicar" | "renomear" | "excluir" | "importar" | "exportar" | "aviso" | "aplicar";
+export type DesignIconName = "buscar" | "atualizar" | "git-branches" | "git-modificado" | "git-novo" | "git-apagado" | "ok" | "commit" | "enviar" | "pr-aberto" | "pr-rascunho" | "pr-mesclado" | "abrir-externo" | "fechar" | "duplicar" | "navegador" | "renomear" | "excluir" | "importar" | "exportar" | "aviso" | "aplicar";
 
 /** Ícone de linha na grade de 24 px. Em 16 px o traço vira 2 na grade (cerca de 1,33 px real). */
 export function DesignIcon({

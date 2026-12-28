@@ -17,6 +17,8 @@ mod ambientes;
 mod arquivos_md;
 mod board;
 mod bot;
+mod chrome;
+mod navegador;
 mod perfis;
 mod platform;
 mod pr;
@@ -1340,6 +1342,11 @@ pub fn run() {
             bot::bots_list,
             bot::bot_write,
             bot::bot_delete,
+            bot::bot_trash,
+            bot::bot_restore,
+            bot::bot_browser,
+            bot::bot_screen,
+            navegador::navegador_estado,
             bot::bot_head,
             bot::bot_run,
             bot::bot_stop,

@@ -1,0 +1,209 @@
+/* Conversa com um bot: só as mensagens rolam; o campo fica embaixo. */
+
+.conversa {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.conversa-rolagem {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.conversa-meio,
+.compositor {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 800px;
+  margin: 0 auto;
+}
+
+.conversa-meio {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-blocos);
+  min-height: 100%;
+  padding: var(--esp-blocos);
+}
+
+.conversa-meio > p {
+  margin: 0;
+}
+
+.conversa-vazia {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--esp-cartao);
+  text-align: center;
+}
+
+.conversa-vazia p {
+  margin: 0;
+}
+
+.conversa-minha {
+  align-self: flex-end;
+  max-width: 80%;
+  padding: 9px 14px;
+  border-radius: 16px 16px 4px;
+  background: var(--accent);
+  color: var(--on-accent);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.conversa-gatilho {
+  align-self: flex-end;
+  color: var(--neo-texto-2);
+  font-size: var(--ui-texto-p);
+}
+
+.conversa-divisoria {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-cartao);
+  color: var(--neo-texto-2);
+  font-size: var(--ui-texto-p);
+}
+
+.conversa-divisoria::before,
+.conversa-divisoria::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--linha);
+}
+
+.conversa-resposta {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-itens);
+  align-self: flex-start;
+  box-sizing: border-box;
+  max-width: 92%;
+  min-width: 0;
+  padding: 11px 14px 6px;
+  border-radius: 4px 16px 16px;
+  background: var(--bg-2);
+}
+
+.conversa-resposta > p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.conversa-resposta summary {
+  color: var(--neo-texto-2);
+  font-size: var(--ui-texto-p);
+  cursor: pointer;
+}
+
+.conversa-resposta details ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-dentro);
+  margin: var(--esp-itens) 0 0;
+  padding: 0 0 0 var(--esp-cartao);
+  border-left: 2px solid var(--linha);
+  color: var(--neo-texto-2);
+  list-style: none;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.conversa-equipe b {
+  color: var(--neo-texto);
+}
+
+.conversa-excluido {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-itens);
+}
+
+.conversa-resposta footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--esp-itens);
+  color: var(--neo-texto-2);
+  font-size: var(--ui-texto-p);
+}
+
+.conversa-resposta footer .ui-botao-icone-so {
+  background: transparent;
+}
+
+.compositor {
+  flex: none;
+  width: calc(100% - 2 * var(--esp-blocos));
+  max-width: calc(800px - 2 * var(--esp-blocos));
+  margin-bottom: var(--esp-blocos);
+  padding: 10px;
+  border: 1px solid var(--linha);
+  border-radius: 16px;
+  background: var(--bg-2);
+}
+
+.compositor:focus-within {
+  border-color: var(--accent);
+}
+
+.compositor textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-height: 200px;
+  padding: 4px 6px 8px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--neo-texto);
+  font: inherit;
+  line-height: 1.5;
+  resize: none;
+}
+
+.compositor textarea::placeholder {
+  color: var(--neo-texto-2);
+}
+
+.compositor-pe {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-itens);
+}
+
+.compositor-pe .seletor {
+  background-color: transparent;
+  box-shadow: none;
+  color: var(--neo-texto-2);
+  font-size: var(--ui-texto-p);
+}
+
+.compositor .compositor-enviar.ui-botao {
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.compositor .compositor-enviar.ui-botao[aria-disabled="true"] {
+  background: var(--neo-fundo-ativo);
+  color: var(--neo-texto-2);
+}
+
+.compositor-parar {
+  display: block;
+  width: 11px;
+  height: 11px;
+  border-radius: 2px;
+  background: currentColor;
+}

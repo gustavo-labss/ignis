@@ -89,9 +89,11 @@ Kanban, daily e anotações são os mesmos em qualquer projeto aberto. Cada tare
 ### Bots
 
 - Um bot é um agente do Claude Code com uma função, memória própria, skills e hora para rodar: por botão, em horário marcado, a cada algumas horas ou a cada commit novo na pasta.
-- Roda com o Icarus aberto, usando o login e o plano do Claude Code. Começa em "só leitura" (arquivos e histórico do Git); dá para liberar edição e comandos. Commit, push e PR ficam bloqueados nas execuções sozinhas.
+- Roda com o Icarus aberto, usando o login e o plano do Claude Code. Começa no modo automático do Claude Code: arquivos, comandos, internet, Azure e Git, sem perguntar, com o próprio Claude Code barrando o que parecer perigoso. Commit, push e PR só quando você pedir. Dá para limitar a "só leitura", a editar ou a comandos sem enviar código.
+- Cada bot tem um Chrome só dele (precisa do Chrome e do Node.js), com clique, teclado e mouse. O botão **Navegador** mostra ao lado da conversa o que ele está vendo; **Abrir** traz a janela. **Entrar nos sites** abre esse Chrome para você fazer login uma vez.
+- A aba **Conversa** é um chat: cada mensagem continua a anterior, até você clicar em **Nova conversa**.
 - O que ele aprende fica na memória, que você lê e edita. Dá para continuar a conversa num terminal, com confirmação a cada ação.
-- Um bot marcado como coordenador passa tarefas para os outros do mesmo projeto, recebe os resultados e continua até concluir. Também pode criar bots, que nascem só com leitura. Há limites de idas e voltas, de tarefas e de bots criados por execução.
+- Um bot marcado como coordenador passa tarefas para os outros do mesmo projeto, recebe os resultados e continua até concluir. Também pode criar bots, com as permissões dele, e excluir; a exclusão pode ser desfeita na conversa. Há limites de idas e voltas, de tarefas e de bots criados por execução.
 - "Criar equipe" monta um CTO que coordena, um Dev, um DBA e um QA para o projeto aberto.
 - A página dos bots pode ir para uma janela só dela; eles continuam rodando na principal.
 - Cada bot é uma pasta em `~/.config/minicode/bots`, com memória só dele. Dá para exportar um bot, só a memória dele ou todos (uma pasta por projeto), em `.md`, e importar de volta.

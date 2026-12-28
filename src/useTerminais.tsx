@@ -9,7 +9,7 @@ import type { Recado } from "./JanelaTerminais";
 import { suporRascunho } from "./contexto";
 import { useJanelaAberta } from "./janelas";
 import { lembrar, type Combinacao } from "./recentes";
-import { montarSistema, type Bot } from "./robos";
+import { montarSistema, sessaoDe, type Bot } from "./robos";
 import { TerminalChooser, descrever } from "./TerminalChooser";
 import { TerminalSurface, telaDe, type TermInfo } from "./Terminals";
 import { forgetTerm, ultimaSaidaDe } from "./terminalBus";
@@ -90,10 +90,10 @@ export function useTerminais({ root, onStatus, naJanela = false, onMostrar, onVa
     const id = makeTermId();
     const { modelo: model, esforco: effort, nome } = b.config;
     const pasta = b.config.pasta || (root ?? "");
-    const sessao = b.estado.pastaDaSessao === b.config.pasta ? (b.estado.sessao ?? null) : null;
+    const sessao = sessaoDe(b);
     try {
       const [pastaDosBots] = await invoke<[string, unknown]>("bots_list");
-      await invoke("bot_write", { id: b.id, file: "sistema.md", text: await montarSistema(b, true, pastaDosBots) });
+      await invoke("bot_write", { id: b.id, file: "sistema.md", text: await montarSistema(b, "terminal", pastaDosBots) });
       await invoke("term_open", { id, model, effort, cwd: pasta, bot: { id: b.id, sessao } });
       setTerms((prev) => [...prev, { id, model, effort, ended: false, forma: formaPadrao("claude"), pasta, bot: { id: b.id, nome, sessao } }]);
       setActiveTermId(id);

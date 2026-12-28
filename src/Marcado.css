@@ -1,0 +1,90 @@
+.marcado {
+  min-width: 0;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.marcado :is(p, ul, ol, pre, blockquote, .marcado-tabela) {
+  margin: 0 0 10px;
+}
+
+.marcado :is(ul, ol) {
+  padding-left: 22px;
+}
+
+.marcado li + li,
+.marcado li > :is(ul, ol) {
+  margin-top: 4px;
+}
+
+.marcado :is(h1, h2, h3, h4, h5, h6) {
+  margin: 18px 0 6px;
+  font-size: var(--ui-texto-titulo);
+  font-weight: 600;
+}
+
+.marcado :is(h3, h4, h5, h6) {
+  font-size: inherit;
+}
+
+.marcado code {
+  padding: 1px 5px;
+  border-radius: var(--neo-r-chip-letra);
+  background: var(--bg-1);
+  font-family: ui-monospace, Menlo, "Cascadia Mono", Consolas, monospace;
+  font-size: 0.93em;
+}
+
+.marcado pre {
+  overflow-x: auto;
+  padding: 10px 12px;
+  border-radius: var(--neo-r-campo);
+  background: var(--bg-1);
+  overflow-wrap: normal;
+}
+
+.marcado pre code {
+  padding: 0;
+  background: none;
+}
+
+.marcado blockquote {
+  padding-left: 12px;
+  border-left: 2px solid var(--linha);
+  color: var(--neo-texto-2);
+}
+
+.marcado a {
+  color: var(--accent);
+}
+
+.marcado hr {
+  border: 0;
+  border-top: 1px solid var(--linha);
+}
+
+.marcado-tabela {
+  overflow-x: auto;
+}
+
+.marcado table {
+  border-collapse: collapse;
+}
+
+.marcado :is(th, td) {
+  padding: 5px 10px;
+  border-bottom: 1px solid var(--linha);
+  overflow-wrap: normal;
+  text-align: left;
+  vertical-align: top;
+}
+
+.marcado > :first-child:first-child {
+  margin-top: 0;
+}
+
+.marcado > :last-child:last-child {
+  margin-bottom: 0;
+}

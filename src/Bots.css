@@ -243,20 +243,6 @@
   border-radius: 50%;
 }
 
-.bots-passos {
-  display: flex;
-  flex-direction: column;
-  gap: var(--esp-dentro);
-  margin: var(--esp-dentro) 0 var(--esp-cartao);
-  padding: 0 0 0 var(--esp-cartao);
-  border-left: 2px solid var(--linha);
-  list-style: none;
-}
-
-.bots-passos span {
-  color: var(--neo-texto-2);
-}
-
 .bots-troca {
   display: flex;
   flex-direction: column;
@@ -359,29 +345,6 @@
 
 .bots-rodando {
   color: var(--accent);
-}
-
-.bots-exec summary {
-  display: flex;
-  align-items: baseline;
-  gap: var(--esp-itens);
-  padding: var(--esp-dentro) 0;
-  cursor: pointer;
-}
-
-.bots-exec + .bots-exec {
-  border-top: 1px solid var(--linha);
-}
-
-.bots-exec pre {
-  margin: 0;
-  padding: var(--esp-dentro) 0 var(--esp-blocos);
-  font: inherit;
-  line-height: 1.6;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  user-select: text;
-  -webkit-user-select: text;
 }
 
 .bots-erro {
