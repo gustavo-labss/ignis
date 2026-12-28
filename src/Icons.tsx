@@ -86,6 +86,7 @@ const ALIAS = {
   editor: "aba-editor",
   kanban: "aba-kanban",
   notas: "aba-notas",
+  bots: "aba-bots",
   arquivar: "arquivar",
   excluir: "excluir",
   gear: "ajustes",

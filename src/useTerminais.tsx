@@ -7,6 +7,7 @@ import { isShortcut } from "./commands";
 import { formaPadrao } from "./Mascote";
 import type { Recado } from "./JanelaTerminais";
 import { lembrar, type Combinacao } from "./recentes";
+import { montarSistema, type Bot } from "./robos";
 import { TerminalChooser, descrever } from "./TerminalChooser";
 import { TerminalSurface, type TermInfo } from "./Terminals";
 import { forgetTerm, ultimaSaidaDe } from "./terminalBus";
@@ -73,6 +74,33 @@ export function useTerminais({ root, onStatus, naJanela = false, onMostrar, onVa
       onStatus(String(e));
     }
   }, [root, onStatus]);
+
+  /** Abre um bot num terminal, continuando a última conversa dele se houver. */
+  const abrirBot = useCallback(async (b: Bot) => {
+    if (emOutraJanela) {
+      try {
+        await invoke("term_window_open", { message: { tipo: "bot", bot: b } satisfies Recado });
+      } catch (e) {
+        onStatus(`Não abri a janela de terminais: ${e}`);
+      }
+      return;
+    }
+    const id = makeTermId();
+    const { modelo: model, esforco: effort, nome } = b.config;
+    const pasta = b.config.pasta || (root ?? "");
+    const sessao = b.estado.pastaDaSessao === b.config.pasta ? (b.estado.sessao ?? null) : null;
+    try {
+      const [pastaDosBots] = await invoke<[string, unknown]>("bots_list");
+      await invoke("bot_write", { id: b.id, file: "sistema.md", text: await montarSistema(b, true, pastaDosBots) });
+      await invoke("term_open", { id, model, effort, cwd: pasta, bot: { id: b.id, sessao } });
+      setTerms((prev) => [...prev, { id, model, effort, ended: false, forma: formaPadrao("claude"), pasta, bot: { id: b.id, nome, sessao } }]);
+      setActiveTermId(id);
+      mostrarRef.current?.();
+      onStatus(`${nome} aberto no terminal.`);
+    } catch (e) {
+      onStatus(String(e));
+    }
+  }, [root, emOutraJanela, onStatus]);
 
   const perguntar = useCallback(() => setAsking(true), []);
 
@@ -164,9 +192,9 @@ export function useTerminais({ root, onStatus, naJanela = false, onMostrar, onVa
     await invoke("term_close", { id: term.id }).catch(() => {});
     forgetTerm(term.id);
     // A pasta que era dele, se ainda faz parte da que está aberta.
-    const pasta = root && term.pasta.startsWith(`${root}/`) ? term.pasta : (root ?? term.pasta);
+    const pasta = term.bot ? term.pasta : root && term.pasta.startsWith(`${root}/`) ? term.pasta : (root ?? term.pasta);
     try {
-      await invoke("term_open", { id: newId, model, effort, cwd: pasta });
+      await invoke("term_open", { id: newId, model, effort, cwd: pasta, bot: term.bot && { id: term.bot.id, sessao: term.bot.sessao } });
     } catch (e) {
       // A aba fica, como encerrada, para reabrir de novo ou fechar. O processo antigo já foi fechado.
       onStatus(String(e));
@@ -274,5 +302,5 @@ export function useTerminais({ root, onStatus, naJanela = false, onMostrar, onVa
     />
   );
 
-  return { terms, perguntar, novoTerminal, levarParaJanela, emOutraJanela, receber, superficie, modal };
+  return { terms, abrirBot, perguntar, novoTerminal, levarParaJanela, emOutraJanela, receber, superficie, modal };
 }

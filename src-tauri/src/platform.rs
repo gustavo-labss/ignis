@@ -88,6 +88,16 @@ fn launch_line(program: &Path) -> Vec<OsString> {
     }
 }
 
+/// Encerra um processo e, no Windows, também os filhos dele.
+pub fn kill_tree(pid: u32) {
+    let pid = pid.to_string();
+    let _ = if cfg!(windows) {
+        background("taskkill").args(["/PID", &pid, "/T", "/F"]).output()
+    } else {
+        background("kill").arg(&pid).output()
+    };
+}
+
 /// PowerShell do Windows: o 7 se estiver instalado, senão o que vem no sistema.
 pub fn windows_shell() -> PathBuf {
     std::env::split_paths(&search_path())

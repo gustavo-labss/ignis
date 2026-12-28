@@ -1,0 +1,376 @@
+//! Bots: cada um é uma pasta em `~/.config/minicode/bots/<id>` com a função (bot.md), a memória e o histórico.
+//! Uma execução usa o Claude Code em modo não interativo (`claude -p`), com o login e o plano do usuário.
+//! O que é um bot e quando ele roda fica em src/robos.ts; aqui é o disco e o processo.
+
+use crate::{inside_root, platform, root_of, safe_token, status_dir, valid_effort, AppState};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tauri::State;
+
+/// Arquivos que a interface lê e grava na pasta do bot.
+const FILES: &[&str] = &["bot.md", "memoria.md", "historico.json", "estado.json", "sistema.md"];
+const TIMEOUT: Duration = Duration::from_secs(30 * 60);
+
+fn bots_dir() -> Result<PathBuf, String> {
+    Ok(status_dir()?.join("bots"))
+}
+
+fn bot_dir(base: &Path, id: &str) -> Result<PathBuf, String> {
+    // Sem ponto: "." e ".." também passariam por safe_token.
+    if !safe_token(id, 40) || id.contains('.') {
+        return Err("Bot inválido".into());
+    }
+    Ok(base.join(id))
+}
+
+#[derive(Serialize)]
+pub struct BotFiles {
+    id: String,
+    bot: String,
+    memoria: String,
+    historico: String,
+    estado: String,
+}
+
+fn list(base: &Path) -> Vec<BotFiles> {
+    let read = |dir: &Path, name: &str| fs::read_to_string(dir.join(name)).unwrap_or_default();
+    fs::read_dir(base)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let id = e.file_name().to_str()?.to_string();
+            let dir = bot_dir(base, &id).ok()?;
+            let bot = fs::read_to_string(dir.join("bot.md")).ok()?;
+            Some(BotFiles { bot, memoria: read(&dir, "memoria.md"), historico: read(&dir, "historico.json"), estado: read(&dir, "estado.json"), id })
+        })
+        .collect()
+}
+
+fn write(base: &Path, id: &str, file: &str, text: &str) -> Result<PathBuf, String> {
+    if !FILES.contains(&file) {
+        return Err("Arquivo de bot inválido".into());
+    }
+    let dir = bot_dir(base, id)?;
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path = dir.join(file);
+    let tmp = dir.join(format!("{file}.tmp"));
+    fs::write(&tmp, text).map_err(|e| e.to_string())?;
+    fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
+    Ok(path)
+}
+
+/// Os bots e a pasta em que ficam.
+#[tauri::command]
+pub fn bots_list() -> Result<(String, Vec<BotFiles>), String> {
+    let base = bots_dir()?;
+    Ok((platform::shown(&base), list(&base)))
+}
+
+#[tauri::command]
+pub fn bot_write(id: String, file: String, text: String) -> Result<(), String> {
+    write(&bots_dir()?, &id, &file, &text).map(|_| ())
+}
+
+#[tauri::command]
+pub fn bot_delete(id: String) -> Result<(), String> {
+    fs::remove_dir_all(bot_dir(&bots_dir()?, &id)?).map_err(|e| e.to_string())
+}
+
+/// Commit em que a pasta está, para perceber um commit novo. None fora de um repositório.
+#[tauri::command(async)]
+pub fn bot_head(folder: String) -> Option<String> {
+    let out = platform::background("git").arg("-C").arg(folder).args(["rev-parse", "HEAD"]).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+// ---------- Execução ----------
+
+#[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum Access {
+    /// Só lê arquivos.
+    Leitura,
+    /// Lê e altera arquivos da pasta dele.
+    Editar,
+    /// Também roda comandos.
+    Comandos,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Job {
+    id: String,
+    /// Pasta em que trabalha; vazia usa a que está aberta.
+    pasta: String,
+    model: String,
+    effort: String,
+    acesso: Access,
+    /// Função, memória, skills e regras, já montadas.
+    sistema: String,
+    pedido: String,
+    /// Conversa a retomar.
+    sessao: Option<String>,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Reply {
+    texto: String,
+    sessao: Option<String>,
+}
+
+struct Running {
+    pid: u32,
+    stopped: Arc<AtomicBool>,
+}
+static RUNNING: Mutex<Option<HashMap<String, Running>>> = Mutex::new(None);
+
+fn tools(access: Access) -> &'static str {
+    match access {
+        Access::Leitura => "Read,Glob,Grep",
+        Access::Editar => "Read,Glob,Grep,Edit,Write",
+        Access::Comandos => "Read,Glob,Grep,Edit,Write,Bash",
+    }
+}
+
+/// Permissões de uma execução sem ninguém olhando: o que não está liberado é negado, e enviar código nunca é liberado.
+fn settings(access: Access) -> serde_json::Value {
+    let allow: &[&str] = if access == Access::Comandos { &["Bash"] } else { &[] };
+    serde_json::json!({
+        "permissions": {
+            "defaultMode": if access == Access::Leitura { "dontAsk" } else { "acceptEdits" },
+            "allow": allow,
+            "deny": ["mcp__*", "Bash(git commit:*)", "Bash(git push:*)", "Bash(gh:*)", "Bash(az:*)"],
+        }
+    })
+}
+
+/// Travas do Git que recusam commit e push, mesmo que o comando escape das permissões.
+fn write_locks(base: &Path) -> Result<PathBuf, String> {
+    let dir = base.join("travas.git");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    for hook in ["pre-commit", "pre-push", "pre-merge-commit"] {
+        let path = dir.join(hook);
+        fs::write(&path, "#!/bin/sh\necho 'Bloqueado: um bot do Icarus nao faz commit nem push sozinho.' >&2\nexit 1\n").map_err(|e| e.to_string())?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(dir)
+}
+
+fn parse_reply(stdout: &str, stderr: &str) -> Result<Reply, String> {
+    let json = stdout.lines().rev().find_map(|l| serde_json::from_str::<serde_json::Value>(l.trim()).ok().filter(|j| j.is_object()));
+    let Some(json) = json else {
+        let detail = [stderr.trim(), stdout.trim()].into_iter().find(|s| !s.is_empty());
+        return Err(detail.unwrap_or("O Claude Code não respondeu").to_string());
+    };
+    let texto = json["result"].as_str().unwrap_or_default().trim().to_string();
+    if json["is_error"].as_bool().unwrap_or(false) || texto.is_empty() {
+        return Err(if texto.is_empty() { "O Claude Code terminou sem uma resposta".into() } else { texto });
+    }
+    Ok(Reply { texto, sessao: json["session_id"].as_str().map(String::from) })
+}
+
+fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
+    let system = write(base, &job.id, "sistema.md", &job.sistema)?;
+    let config = bot_dir(base, &job.id)?.join("permissoes.json");
+    fs::write(&config, settings(job.acesso).to_string()).map_err(|e| e.to_string())?;
+    let locks = write_locks(base)?;
+
+    let line = platform::claude_command();
+    let mut cmd = platform::background(&line[0]);
+    cmd.args(&line[1..])
+        .args(["-p", "--output-format", "json", "--model", &job.model, "--effort", &job.effort, "--tools", tools(job.acesso)])
+        .arg("--settings")
+        .arg(&config)
+        .arg("--append-system-prompt-file")
+        .arg(&system);
+    if let Some(s) = &job.sessao {
+        cmd.args(["--resume", s]);
+    }
+    cmd.envs([("GIT_CONFIG_COUNT", "1"), ("GIT_CONFIG_KEY_0", "core.hooksPath"), ("GH_TOKEN", "bloqueado"), ("GITHUB_TOKEN", "bloqueado")])
+        .env("GIT_CONFIG_VALUE_0", platform::shown(&locks))
+        .current_dir(platform::plain(cwd))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    let stopped = Arc::new(AtomicBool::new(false));
+    let mut child = {
+        let mut guard = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+        let running = guard.get_or_insert_with(HashMap::new);
+        if running.contains_key(&job.id) {
+            return Err("Este bot já está rodando".into());
+        }
+        let child = cmd.spawn().map_err(|e| format!("Não consegui abrir o Claude Code. Ele está instalado? ({e})"))?;
+        running.insert(job.id.clone(), Running { pid: child.id(), stopped: stopped.clone() });
+        child
+    };
+    // O pedido vai pela entrada padrão: sem limite de tamanho e sem problema com aspas.
+    if let Some(mut stdin) = child.stdin.take() {
+        let text = job.pedido.clone();
+        std::thread::spawn(move || {
+            let _ = stdin.write_all(text.as_bytes());
+        });
+    }
+    // Quem demora demais é encerrado por fora, enquanto a saída é lida aqui.
+    let pid = child.id();
+    let done = Arc::new(AtomicBool::new(false));
+    let (late, ended) = (Arc::new(AtomicBool::new(false)), done.clone());
+    let late_flag = late.clone();
+    std::thread::spawn(move || {
+        let start = Instant::now();
+        while !ended.load(Ordering::Relaxed) {
+            if start.elapsed() > TIMEOUT {
+                late_flag.store(true, Ordering::Relaxed);
+                platform::kill_tree(pid);
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    });
+    let out = child.wait_with_output();
+    done.store(true, Ordering::Relaxed);
+    if let Some(running) = RUNNING.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        running.remove(&job.id);
+    }
+    if stopped.load(Ordering::Relaxed) {
+        return Err("Parado por você".into());
+    }
+    if late.load(Ordering::Relaxed) {
+        return Err("Passou de 30 minutos e foi interrompido".into());
+    }
+    let out = out.map_err(|e| e.to_string())?;
+    parse_reply(&String::from_utf8_lossy(&out.stdout), &String::from_utf8_lossy(&out.stderr))
+}
+
+/// Pasta de trabalho: a do bot, que pode ser de outro projeto, ou a que está aberta.
+fn folder(pasta: &str, state: &State<AppState>) -> Result<PathBuf, String> {
+    if pasta.trim().is_empty() {
+        return root_of(state).map_err(|_| "Abra uma pasta ou escolha a pasta do bot".to_string());
+    }
+    let path = Path::new(pasta);
+    if !path.is_absolute() || !path.is_dir() {
+        return Err(format!("A pasta do bot não existe: {pasta}"));
+    }
+    path.canonicalize().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn bot_run(job: Job, state: State<'_, AppState>) -> Result<Reply, String> {
+    let base = bots_dir()?;
+    bot_dir(&base, &job.id)?;
+    if !safe_token(&job.model, 64) || !valid_effort(&job.effort) || job.sessao.as_deref().is_some_and(|s| !safe_token(s, 64)) {
+        return Err("Configuração do bot inválida".into());
+    }
+    let cwd = folder(&job.pasta, &state)?;
+    tauri::async_runtime::spawn_blocking(move || run(&base, &cwd, &job)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn bot_stop(id: String) {
+    if let Some(r) = RUNNING.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|r| r.get(&id)) {
+        r.stopped.store(true, Ordering::Relaxed);
+        platform::kill_tree(r.pid);
+    }
+}
+
+/// Encerra o que estiver rodando, quando o app fecha.
+pub fn stop_all() {
+    if let Some(running) = RUNNING.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        running.values().for_each(|r| platform::kill_tree(r.pid));
+    }
+}
+
+/// Bot aberto num terminal: ali o Claude Code pede confirmação normalmente.
+#[derive(Deserialize)]
+pub struct BotTerm {
+    id: String,
+    sessao: Option<String>,
+}
+
+/// Argumentos extras e pasta do terminal de um bot.
+pub fn terminal(bot: &BotTerm, cwd: Option<&str>, state: &State<AppState>) -> Result<(Vec<String>, PathBuf), String> {
+    let system = bot_dir(&bots_dir()?, &bot.id)?.join("sistema.md");
+    if !system.is_file() {
+        return Err("Bot não encontrado".into());
+    }
+    let mut args = vec!["--append-system-prompt-file".to_string(), system.display().to_string()];
+    if let Some(s) = &bot.sessao {
+        if !safe_token(s, 64) {
+            return Err("Conversa inválida".into());
+        }
+        args.extend(["--resume".to_string(), s.clone()]);
+    }
+    let cwd = match cwd {
+        Some(c) if inside_root(&root_of(state)?, c).is_err() => folder(c, state)?,
+        other => folder(other.unwrap_or(""), state)?,
+    };
+    Ok((args, cwd))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn le_resposta_e_erros() {
+        let ok = parse_reply("aviso qualquer\n{\"result\":\"oi\\n\",\"session_id\":\"abc\",\"is_error\":false}\n", "").unwrap();
+        assert_eq!(ok, Reply { texto: "oi".into(), sessao: Some("abc".into()) });
+        assert_eq!(parse_reply(r#"{"result":"sem login","is_error":true}"#, ""), Err("sem login".into()));
+        assert_eq!(parse_reply("", "falhou\n"), Err("falhou".into()));
+        assert!(parse_reply("", "").is_err());
+    }
+
+    #[test]
+    fn guarda_e_lista_so_o_que_e_de_bot() {
+        let base = std::env::temp_dir().join(format!("icarus-bots-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        write(&base, "b1", "bot.md", "função").unwrap();
+        write(&base, "b1", "memoria.md", "x").unwrap();
+        for (id, file) in [("..", "bot.md"), ("a/b", "bot.md"), ("b1", "../x"), ("b1", "outro.md")] {
+            assert!(write(&base, id, file, "").is_err(), "{id} {file}");
+        }
+        write_locks(&base).unwrap();
+        let all = list(&base);
+        assert_eq!((all.len(), all[0].bot.as_str(), all[0].memoria.as_str()), (1, "função", "x"));
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn enviar_codigo_nunca_e_liberado() {
+        for a in [Access::Leitura, Access::Editar, Access::Comandos] {
+            let deny = settings(a)["permissions"]["deny"].to_string();
+            assert!(deny.contains("git push") && deny.contains("git commit") && deny.contains("mcp__"));
+        }
+        assert!(!tools(Access::Leitura).contains("Edit") && !tools(Access::Editar).contains("Bash"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn trava_do_git_recusa_commit() {
+        let base = std::env::temp_dir().join(format!("icarus-trava-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let repo = base.join("repo");
+        fs::create_dir_all(&repo).unwrap();
+        let locks = write_locks(&base).unwrap();
+        let git = |args: &[&str]| {
+            std::process::Command::new("git").arg("-C").arg(&repo).args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(args)
+                .env("GIT_CONFIG_COUNT", "1").env("GIT_CONFIG_KEY_0", "core.hooksPath").env("GIT_CONFIG_VALUE_0", &locks).output().unwrap()
+        };
+        assert!(git(&["init"]).status.success());
+        let out = git(&["commit", "--allow-empty", "-m", "x"]);
+        assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("Bloqueado"));
+        let _ = fs::remove_dir_all(&base);
+    }
+}

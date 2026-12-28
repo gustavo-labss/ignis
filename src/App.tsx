@@ -31,6 +31,8 @@ import { BotaoIcone, Dica, TextoCortavel } from "./ui";
 import { gravarArquivo, naoSalvos } from "./arquivosAbertos";
 import { Kanban, useKanban } from "./Kanban";
 import { trazerConteudoAntigo } from "./board";
+import { Bots } from "./Bots";
+import { carregarBots, conferirGatilhos } from "./robos";
 import { Anotacoes } from "./Anotacoes";
 import { RepoSelect, prepararRepos, type Repo } from "./Repos";
 import { MOD, isMac, toLf } from "./platform";
@@ -41,7 +43,7 @@ import "./PainelDireito.css";
 import "./Quadros.css";
 
 type OpenFile = { path: string; name: string; content: string; saved: string; disco: string };
-type View = "editor" | "terminals" | "graph" | "kanban" | "notas" | "config";
+type View = "editor" | "terminals" | "graph" | "kanban" | "notas" | "bots" | "config";
 
 // Colunas laterais: larguras em pixels, guardadas entre aberturas do app.
 const COL_LEFT_KEY = "minicode.colLeft";
@@ -410,6 +412,19 @@ export default function App() {
     };
   }, [receber]);
 
+  // Relógio dos bots: roda com o Icarus aberto, em qualquer tela.
+  const rootRef = useRef(root);
+  rootRef.current = root;
+  useEffect(() => {
+    const conferir = () =>
+      conferirGatilhos(rootRef.current, (b, e) => setStatus(e.ok ? `${b.config.nome} terminou.` : `${b.config.nome} não terminou: ${e.texto}`)).catch(() => {});
+    carregarBots()
+      .then(conferir)
+      .catch((e) => setStatus(`Não consegui ler os bots: ${e}`));
+    const t = window.setInterval(conferir, 20_000);
+    return () => window.clearInterval(t);
+  }, []);
+
   // Divisórias entre as colunas: arrastar muda a largura, respeitando os mínimos
   // e deixando o centro com pelo menos CENTER_MIN. A largura final é guardada.
   const startColDrag = (side: "left" | "right") => (e: ReactPointerEvent) => {
@@ -489,6 +504,9 @@ export default function App() {
         break;
       case "viewNotas":
         setView("notas");
+        break;
+      case "viewBots":
+        setView("bots");
         break;
       case "panelGit":
         abrirAbaDoPainel("git");
@@ -605,6 +623,7 @@ export default function App() {
     { id: "graph", rotulo: "Grafo", icone: <Icon name="graph" /> },
     { id: "kanban", rotulo: "Kanban", icone: <Icon name="kanban" /> },
     { id: "notas", rotulo: "Anotações", icone: <Icon name="notas" /> },
+    { id: "bots", rotulo: "Bots", icone: <Icon name="bots" /> },
   ];
   const menu = emOutraJanela ? views.filter((v) => v.id !== "terminals") : views;
 
@@ -632,7 +651,7 @@ export default function App() {
         itens={menu}
         valor={view}
         onMudar={setView}
-        antes={2}
+        antes={3}
         comMenu={!!root}
         comBotoesDoMac={isMac && !telaCheiaDoMac}
         projeto={root ? { pasta: root, branch, repositorios: repos.length } : null}
@@ -774,6 +793,9 @@ export default function App() {
                 </div>
                 <div className={`view ${view === "notas" ? "" : "hidden"}`}>
                   <Anotacoes version={treeVersion} importadas={importadas} onStatus={setStatus} />
+                </div>
+                <div className={`view ${view === "bots" ? "" : "hidden"}`}>
+                  <Bots temPasta={!!root} onStatus={setStatus} onTerminal={terminais.abrirBot} />
                 </div>
               </>
             )}

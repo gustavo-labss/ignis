@@ -15,6 +15,7 @@ use tauri::menu::{Menu, MenuEvent, MenuItem, MenuItemKind};
 mod ambientes;
 mod arquivos_md;
 mod board;
+mod bot;
 mod perfis;
 mod platform;
 mod pr;
@@ -970,13 +971,16 @@ fn term_open(
     effort: String,
     // Pasta em que o terminal começa, dentro da que está aberta.
     cwd: Option<String>,
+    // Terminal de um bot: a função dele entra junto, e a pasta pode ser de outro projeto.
+    bot: Option<bot::BotTerm>,
     app: AppHandle,
     state: State<AppState>,
 ) -> Result<(), String> {
-    let root = root_of(&state)?;
-    let cwd = match cwd.filter(|c| !c.is_empty()) {
-        Some(c) => inside_root(&root, &c)?,
-        None => root,
+    let cwd = cwd.filter(|c| !c.is_empty());
+    let (bot_args, cwd) = match (&bot, cwd) {
+        (Some(b), cwd) => bot::terminal(b, cwd.as_deref(), &state)?,
+        (None, Some(c)) => (Vec::new(), inside_root(&root_of(&state)?, &c)?),
+        (None, None) => (Vec::new(), root_of(&state)?),
     };
     if !safe_token(&id, 64) {
         return Err("Identificador de terminal inválido".into());
@@ -1010,6 +1014,7 @@ fn term_open(
     } else {
         let mut c = CommandBuilder::from_argv(platform::claude_command());
         c.args(["--model", model.as_str(), "--effort", effort.as_str()]);
+        c.args(bot_args);
         if let Ok(settings) = ensure_statusline() {
             c.arg("--settings");
             c.arg(settings);
@@ -1198,6 +1203,7 @@ pub fn run() {
                 return;
             }
             if window.label() == "main" {
+                bot::stop_all();
                 window.app_handle().exit(0);
             } else if window.label() == TERM_WINDOW {
                 // O item Terminais volta para o menu da principal.
@@ -1235,6 +1241,12 @@ pub fn run() {
             term_history,
             simbolos::project_symbols,
             perfis::project_tasks,
+            bot::bots_list,
+            bot::bot_write,
+            bot::bot_delete,
+            bot::bot_head,
+            bot::bot_run,
+            bot::bot_stop,
             arquivos_md::skills_list,
             arquivos_md::skill_save,
             arquivos_md::skill_rename,

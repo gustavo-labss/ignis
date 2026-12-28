@@ -11,7 +11,7 @@ Editor de código minimalista, para macOS e Windows, para quem trabalha com Git 
 | Coluna | O que tem |
 | --- | --- |
 | Esquerda | Arquivos da pasta aberta |
-| Meio | Editor, Terminais, Grafo, Kanban ou Anotações |
+| Meio | Editor, Terminais, Grafo, Kanban, Anotações ou Bots |
 | Direita | Git ou Claude |
 
 ## O que já funciona
@@ -67,6 +67,13 @@ O Icarus reconhece .NET, Node, Rust, Java e Python. O tipo define as pastas gera
 - **Anotações**: a daily (Ontem, Hoje e Impedimentos, um arquivo por dia) e as suas anotações livres, que podem ser arquivadas ou excluídas.
 
 Kanban, daily e anotações são os mesmos em qualquer projeto aberto. Cada tarefa mostra de qual projeto é, e dá para filtrar. Ficam em `~/.config/minicode`, na sua pasta de usuário, e nunca vão junto num commit. O que existia na pasta `.icarus/` de um projeto é trazido na primeira vez que ele é aberto.
+
+### Bots
+
+- Um bot é um agente do Claude Code com uma função, memória própria, skills e hora para rodar: por botão, em horário marcado, a cada algumas horas ou a cada commit novo na pasta.
+- Roda com o Icarus aberto, usando o login e o plano do Claude Code. Começa em "só leitura"; dá para liberar edição e comandos. Commit, push e PR ficam bloqueados nas execuções sozinhas.
+- O que ele aprende fica na memória, que você lê e edita. Dá para continuar a conversa num terminal, com confirmação a cada ação.
+- Cada bot é uma pasta em `~/.config/minicode/bots`, e pode ser exportado e importado em `.md`.
 
 ### Skills, exportar e importar
 

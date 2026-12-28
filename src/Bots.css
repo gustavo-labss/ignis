@@ -1,0 +1,148 @@
+/* Página dos bots. A lista usa o mesmo desenho das anotações. */
+
+.bots {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 200px minmax(0, 1fr);
+  min-height: 0;
+}
+
+.bots-novo {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: middle;
+}
+
+.bots-troca {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-dentro);
+}
+
+.bots-troca .ui-botao {
+  background: transparent;
+  color: var(--neo-texto-2);
+  height: var(--ui-alt-p);
+  font-size: var(--ui-texto-p);
+}
+
+.bots-vazio {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--esp-cartao);
+  padding: var(--esp-folga);
+  text-align: center;
+}
+
+.bots-vazio p {
+  margin: 0;
+}
+
+.bots-vazio .config-acoes {
+  justify-content: center;
+}
+
+.bots-detalhe {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.bots-topo {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--esp-itens);
+  padding: var(--esp-cartao) var(--esp-blocos) var(--esp-itens);
+}
+
+.bots-abas {
+  display: flex;
+  flex: none;
+  padding: 0 var(--esp-cartao);
+}
+
+.bots-abas .ui-seg-caixa {
+  justify-content: flex-start;
+}
+
+.bots-corpo {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--esp-cartao);
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--esp-cartao) var(--esp-blocos) var(--esp-folga);
+}
+
+.bots-corpo > * {
+  flex: none;
+  width: 100%;
+  max-width: 820px;
+  margin: 0;
+}
+
+.bots-rodando {
+  color: var(--accent);
+}
+
+.bots-exec summary {
+  display: flex;
+  align-items: baseline;
+  gap: var(--esp-itens);
+  padding: var(--esp-dentro) 0;
+  cursor: pointer;
+}
+
+.bots-exec + .bots-exec {
+  border-top: 1px solid var(--linha);
+}
+
+.bots-exec pre {
+  margin: 0;
+  padding: var(--esp-dentro) 0 var(--esp-blocos);
+  font: inherit;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.bots-erro {
+  color: var(--error);
+}
+
+.bots-controles {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--esp-itens);
+}
+
+.bots-controles input[type="time"] {
+  padding-right: var(--esp-itens);
+  background: var(--bg-neo);
+}
+
+.bots-skills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--esp-dentro) var(--esp-cartao);
+}
+
+.bots-skills label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}

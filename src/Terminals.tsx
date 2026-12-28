@@ -27,18 +27,21 @@ export type TermInfo = {
   reabrindo?: boolean;
   /** Comando do projeto digitado ao abrir. */
   comando?: string;
+  /** Terminal de um bot. */
+  bot?: { id: string; nome: string; sessao: string | null };
   /** Por que a última reabertura falhou. */
   erro?: string;
 };
 
 /** Nome do terminal na aba e no cabeçalho, com a pasta quando não é a que está aberta. */
 export function nomeDo(s: TermInfo, pastaAtual: string | null): string {
+  if (s.bot) return s.bot.nome;
   const nome = s.comando ?? sessionName(s.model);
   return s.pasta === pastaAtual ? nome : `${nome} · ${nomePasta(s.pasta)}`;
 }
 
 /** O processo roda fora da pasta aberta (ela foi trocada depois)? */
-const foraDaPasta = (s: TermInfo, pastaAtual: string | null) => s.pasta !== pastaAtual && !s.pasta.startsWith(`${pastaAtual}/`);
+const foraDaPasta = (s: TermInfo, pastaAtual: string | null) => !s.bot && s.pasta !== pastaAtual && !s.pasta.startsWith(`${pastaAtual}/`);
 
 export function TerminalPane({ id, active }: { id: string; active: boolean }) {
   const hostRef = useRef<HTMLDivElement>(null);

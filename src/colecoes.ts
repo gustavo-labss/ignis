@@ -2,6 +2,7 @@
 // Cada coleção diz como listar o que tem e como receber um arquivo; a tela e os botões são os mesmos
 // para todas (useTroca.tsx). Uma coleção nova é um item a mais em COLECOES.
 import { invoke } from "@tauri-apps/api/core";
+import { criarBot, lerBot } from "./robos";
 import { juntarDaily, longDate, newId, readBoard, tituloDaNota, writeBoard } from "./board";
 
 export type ArquivoMd = { nome: string; texto: string };
@@ -10,7 +11,7 @@ export type ItemMd = ArquivoMd & { titulo: string; sub?: string };
 export type Recebido = "novo" | "igual" | "juntado" | "ignorado";
 
 export type Colecao = {
-  id: "skills" | "notas" | "daily";
+  id: "skills" | "notas" | "daily" | "bots";
   nome: string;
   listar: () => Promise<ItemMd[]>;
   /** Guarda um arquivo importado, sem apagar nem substituir o que já existe. */
@@ -107,4 +108,28 @@ const DAILY: Colecao = {
   },
 };
 
-export const COLECOES = { skills: SKILLS, notas: NOTAS, daily: DAILY };
+const BOTS: Colecao = {
+  id: "bots",
+  nome: "Bots",
+  listar: async () => {
+    const usados: string[] = [];
+    const [, lista] = await invoke<[string, { bot: string }[]]>("bots_list");
+    return lista.map(({ bot }) => {
+      const config = lerBot(bot, "Bot");
+      const nome = nomeLivre(nomeSeguro(config.nome), usados);
+      usados.push(nome);
+      return { nome, titulo: config.nome, texto: bot };
+    });
+  },
+  receber: async ({ nome, texto }) => {
+    if (!texto.trim()) return "ignorado";
+    const [, lista] = await invoke<[string, { bot: string }[]]>("bots_list");
+    if (lista.some((b) => mesmoTexto(b.bot, texto))) return "igual";
+    const c = lerBot(texto, semPasta(nome));
+    // Um bot que veio de fora não começa rodando sozinho nem mexendo em nada: quem importa liga.
+    await criarBot({ ...c, nome: nomeLivre(c.nome, lista.map((b) => lerBot(b.bot, "Bot").nome)), gatilho: "manual", acesso: "leitura" });
+    return "novo";
+  },
+};
+
+export const COLECOES = { skills: SKILLS, notas: NOTAS, daily: DAILY, bots: BOTS };
