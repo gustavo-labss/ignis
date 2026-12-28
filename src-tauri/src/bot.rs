@@ -96,7 +96,7 @@ pub fn bot_head(folder: String) -> Option<String> {
 #[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum Access {
-    /// Só lê arquivos.
+    /// Só lê arquivos e o histórico do Git.
     Leitura,
     /// Lê e altera arquivos da pasta dele.
     Editar,
@@ -134,20 +134,23 @@ static RUNNING: Mutex<Option<HashMap<String, Running>>> = Mutex::new(None);
 
 fn tools(access: Access) -> &'static str {
     match access {
-        Access::Leitura => "Read,Glob,Grep",
-        Access::Editar => "Read,Glob,Grep,Edit,Write",
-        Access::Comandos => "Read,Glob,Grep,Edit,Write,Bash",
+        Access::Leitura => "Read,Glob,Grep,Bash",
+        Access::Editar | Access::Comandos => "Read,Glob,Grep,Edit,Write,Bash",
     }
 }
 
 /// Permissões de uma execução sem ninguém olhando: o que não está liberado é negado, e enviar código nunca é liberado.
 fn settings(access: Access) -> serde_json::Value {
-    let allow: &[&str] = if access == Access::Comandos { &["Bash"] } else { &[] };
+    // Sem comandos liberados, o Bash só serve para consultar o Git.
+    let allow: &[&str] = match access {
+        Access::Comandos => &["Bash"],
+        _ => &["Bash(git log:*)", "Bash(git show:*)", "Bash(git diff:*)", "Bash(git status:*)", "Bash(git blame:*)"],
+    };
     serde_json::json!({
         "permissions": {
             "defaultMode": if access == Access::Leitura { "dontAsk" } else { "acceptEdits" },
             "allow": allow,
-            "deny": ["mcp__*", "Bash(git commit:*)", "Bash(git push:*)", "Bash(gh:*)", "Bash(az:*)"],
+            "deny": ["mcp__*", "Bash(git commit:*)", "Bash(git push:*)", "Bash(gh:*)", "Bash(az:*)", "Bash(git * --output*)", "Bash(git * --ext-diff*)"],
         }
     })
 }
@@ -350,10 +353,14 @@ mod tests {
     #[test]
     fn enviar_codigo_nunca_e_liberado() {
         for a in [Access::Leitura, Access::Editar, Access::Comandos] {
-            let deny = settings(a)["permissions"]["deny"].to_string();
+            let config = settings(a);
+            let deny = config["permissions"]["deny"].to_string();
+            let allow = config["permissions"]["allow"].to_string();
+            assert_eq!(allow.contains("\"Bash\""), a == Access::Comandos);
             assert!(deny.contains("git push") && deny.contains("git commit") && deny.contains("mcp__"));
         }
-        assert!(!tools(Access::Leitura).contains("Edit") && !tools(Access::Editar).contains("Bash"));
+        assert!(!tools(Access::Leitura).contains("Edit"));
+        assert_eq!(settings(Access::Leitura)["permissions"]["defaultMode"], "dontAsk");
     }
 
     #[cfg(unix)]

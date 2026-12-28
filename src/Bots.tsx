@@ -267,8 +267,8 @@ function Escolha({ nome, valor, itens, onMudar }: { nome: string; valor: string;
 }
 
 const NOTA_ACESSO: Record<Config["acesso"], string> = {
-  leitura: "Lê os arquivos da pasta e responde. Não muda nada.",
-  editar: "Altera arquivos da pasta sem perguntar. Não roda comandos.",
+  leitura: "Lê os arquivos e o histórico do Git, e responde. Não muda nada.",
+  editar: "Altera arquivos da pasta sem perguntar. De comandos, só consulta o Git.",
   comandos: "Altera arquivos e roda comandos sem perguntar. Use só em projetos seus.",
 };
 

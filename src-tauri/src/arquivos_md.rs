@@ -12,8 +12,8 @@ const MAX_FILES: usize = 2000;
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
 pub struct MdFile {
     /// Nome sem a extensão. Pode ter uma subpasta: "arquivadas/ideia".
-    nome: String,
-    texto: String,
+    pub(crate) nome: String,
+    pub(crate) texto: String,
 }
 
 /// Nome que funciona no Windows e no Mac e não sai da pasta.
@@ -54,7 +54,7 @@ fn skills_dir() -> Result<PathBuf, String> {
     Ok(status_dir()?.join("skills"))
 }
 
-fn list(dir: &Path) -> Vec<MdFile> {
+pub(crate) fn list(dir: &Path) -> Vec<MdFile> {
     let mut out: Vec<MdFile> = fs::read_dir(dir)
         .into_iter()
         .flatten()

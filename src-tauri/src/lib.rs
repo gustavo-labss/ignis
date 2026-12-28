@@ -12,6 +12,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 #[cfg(target_os = "macos")]
 use tauri::menu::{Menu, MenuEvent, MenuItem, MenuItemKind};
 
+mod agentes;
 mod ambientes;
 mod arquivos_md;
 mod board;
@@ -45,6 +46,8 @@ pub struct AppState {
     pending_terms: Mutex<Vec<serde_json::Value>>,
     /// Repositório escolhido, quando a pasta aberta tem repositórios dentro dela.
     repo: Mutex<Option<PathBuf>>,
+    /// Pedidos de texto da tela esperando a interface responder (ver agentes.rs).
+    telas: Mutex<HashMap<u64, std::sync::mpsc::Sender<String>>>,
 }
 
 /// Quanto da saída de cada terminal fica guardado, para outra janela poder mostrá-lo.
@@ -55,6 +58,8 @@ const MAX_HISTORY: usize = 1024 * 1024;
 struct TermHistory {
     data: Vec<u8>,
     end: u64,
+    /// Quando escreveu pela última vez.
+    last: Option<std::time::Instant>,
 }
 
 impl TermHistory {
@@ -63,6 +68,7 @@ impl TermHistory {
         let start = self.end;
         self.data.extend_from_slice(chunk);
         self.end += chunk.len() as u64;
+        self.last = Some(std::time::Instant::now());
         // Corta com folga, para não mover a memória a cada pedaço.
         if self.data.len() > MAX_HISTORY * 2 {
             self.data.drain(..self.data.len() - MAX_HISTORY);
@@ -79,6 +85,11 @@ pub struct TermSession {
     /// Pasta em que o terminal foi aberto (usada para ligar terminal e worktree).
     cwd: PathBuf,
     history: Arc<Mutex<TermHistory>>,
+    model: String,
+    /// Nome dado por quem abriu o terminal.
+    nome: Option<String>,
+    /// Terminal que abriu este; `None` quando foi a pessoa.
+    pai: Option<String>,
 }
 
 #[derive(Serialize, Clone)]
@@ -983,6 +994,25 @@ fn term_open(
         (None, Some(c)) => (Vec::new(), inside_root(&root_of(&state)?, &c)?),
         (None, None) => (Vec::new(), root_of(&state)?),
     };
+    abrir_terminal(&app, &state, Abertura { id, model, effort, cwd, prompt: None, nome: None, pai: None, extra: bot_args })
+}
+
+/// O que abrir: pela pessoa na interface, ou por um agente (ver agentes.rs).
+struct Abertura {
+    id: String,
+    model: String,
+    effort: String,
+    /// Já conferida como sendo de dentro da pasta aberta.
+    cwd: PathBuf,
+    prompt: Option<String>,
+    nome: Option<String>,
+    pai: Option<String>,
+    /// Argumentos a mais para o Claude Code (o terminal de um bot).
+    extra: Vec<String>,
+}
+
+fn abrir_terminal(app: &AppHandle, state: &AppState, abertura: Abertura) -> Result<(), String> {
+    let Abertura { id, model, effort, cwd, prompt, nome, pai, extra } = abertura;
     if !safe_token(&id, 64) {
         return Err("Identificador de terminal inválido".into());
     }
@@ -1013,18 +1043,41 @@ fn term_open(
         c.arg(if cfg!(windows) { "-NoLogo" } else { "-l" });
         c
     } else {
-        let mut c = CommandBuilder::from_argv(platform::claude_command());
+        let linha = platform::claude_command();
+        // Passando pelo cmd.exe (instalação por npm), um texto livre poderia virar comando.
+        if linha.len() > 1 && prompt.is_some() {
+            return Err("Com o Claude Code instalado por npm, abra sem --prompt e mande a tarefa com icarus term send".into());
+        }
+        let mut c = CommandBuilder::from_argv(linha);
         c.args(["--model", model.as_str(), "--effort", effort.as_str()]);
-        c.args(bot_args);
+        c.args(extra);
         if let Ok(settings) = ensure_statusline() {
             c.arg("--settings");
             c.arg(settings);
+        }
+        match agentes::preparar_plugin() {
+            Ok(plugin) => {
+                c.arg("--plugin-dir");
+                c.arg(plugin);
+                c.arg("--append-system-prompt");
+                c.arg(agentes::aviso_de_sistema(pai.as_deref()));
+            }
+            Err(e) => eprintln!("Sem a skill de orquestração: {e}"),
+        }
+        if let Some(prompt) = &prompt {
+            c.arg("--");
+            c.arg(prompt);
         }
         c
     };
     cmd.cwd(&cwd);
     cmd.env("TERM", "xterm-256color");
     cmd.env("PATH", platform::search_path());
+    if !is_shell {
+        for (chave, valor) in agentes::ambiente(&id) {
+            cmd.env(chave, valor);
+        }
+    }
 
     let child = pair
         .slave
@@ -1045,7 +1098,7 @@ fn term_open(
             let _ = child.wait();
             return Err("Já existe um terminal com este identificador".into());
         }
-        terms.insert(id.clone(), TermSession { master: pair.master, writer, child, cwd, history: history.clone() });
+        terms.insert(id.clone(), TermSession { master: pair.master, writer, child, cwd, history: history.clone(), model, nome, pai });
     }
 
     // No Windows a leitura não termina quando o processo sai, só quando o terminal é fechado.
@@ -1100,8 +1153,12 @@ fn term_history(id: String, state: State<AppState>) -> Result<(Vec<u8>, u64), St
 
 #[tauri::command]
 fn term_write(id: String, data: String, state: State<AppState>) -> Result<(), String> {
+    escrever(&state, &id, &data)
+}
+
+fn escrever(state: &AppState, id: &str, data: &str) -> Result<(), String> {
     let mut terms = state.terms.lock().map_err(|e| e.to_string())?;
-    let session = terms.get_mut(&id).ok_or("Terminal não encontrado")?;
+    let session = terms.get_mut(id).ok_or("Terminal não encontrado")?;
     session.writer.write_all(data.as_bytes()).map_err(|e| e.to_string())?;
     session.writer.flush().map_err(|e| e.to_string())
 }
@@ -1118,7 +1175,11 @@ fn term_resize(id: String, cols: u16, rows: u16, state: State<AppState>) -> Resu
 
 #[tauri::command]
 fn term_close(id: String, state: State<AppState>) -> Result<(), String> {
-    let removed = state.terms.lock().map_err(|e| e.to_string())?.remove(&id);
+    fechar(&state, &id)
+}
+
+fn fechar(state: &AppState, id: &str) -> Result<(), String> {
+    let removed = state.terms.lock().map_err(|e| e.to_string())?.remove(id);
     if let Some(mut session) = removed {
         let _ = session.child.kill();
         let _ = session.child.wait();
@@ -1185,6 +1246,11 @@ fn ao_escolher_menu(app: &AppHandle, event: MenuEvent) {
     }
 }
 
+/// `icarus term ...`, rodado de dentro de um terminal do app (ver agentes.rs).
+pub fn comando_term(args: &[String]) -> i32 {
+    agentes::comando(args)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -1194,8 +1260,9 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(AppState::default())
-        .setup(|_app| {
+        .setup(|app| {
             start_usage_sampler();
+            agentes::iniciar(app.handle().clone());
             Ok(())
         })
         // Fechar a janela principal encerra o app, mesmo com a de terminais aberta.
@@ -1243,6 +1310,7 @@ pub fn run() {
             term_window_take,
             term_open,
             term_history,
+            agentes::agente_tela,
             simbolos::project_symbols,
             perfis::project_tasks,
             bot::bots_list,

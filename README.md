@@ -54,6 +54,19 @@ O Icarus reconhece .NET, Node, Rust, Java e Python. O tipo define as pastas gera
 
 ![Tela de terminais](docs/fotos/terminais.png)
 
+### Agentes que orquestram outros terminais
+
+Todo terminal do Claude Code aberto pelo Icarus já vem com a skill `icarus:orquestrar` e o comando `icarus term`:
+
+```
+icarus term list | open | send | read | close
+```
+
+- O agente pode abrir outros terminais do Claude (até 6), passar uma tarefa, mandar recados, ler a tela e fechar o que abriu. Os novos aparecem como abas.
+- O terminal simples fica de fora. Nenhum recado é enviado a um terminal que está esperando a sua resposta, e um agente aberto por outro não abre mais.
+- O app só ouve em `127.0.0.1` e exige um token que apenas os terminais do Claude dele recebem.
+- As skills do Icarus que não existem (ou estão diferentes) em `~/.claude/skills` vão junto, com o prefixo `icarus:`.
+
 ### Painel do Claude
 
 - Quanto resta da sessão e da semana do plano, com gráficos de 24 horas e de 7 dias.
@@ -71,7 +84,7 @@ Kanban, daily e anotações são os mesmos em qualquer projeto aberto. Cada tare
 ### Bots
 
 - Um bot é um agente do Claude Code com uma função, memória própria, skills e hora para rodar: por botão, em horário marcado, a cada algumas horas ou a cada commit novo na pasta.
-- Roda com o Icarus aberto, usando o login e o plano do Claude Code. Começa em "só leitura"; dá para liberar edição e comandos. Commit, push e PR ficam bloqueados nas execuções sozinhas.
+- Roda com o Icarus aberto, usando o login e o plano do Claude Code. Começa em "só leitura" (arquivos e histórico do Git); dá para liberar edição e comandos. Commit, push e PR ficam bloqueados nas execuções sozinhas.
 - O que ele aprende fica na memória, que você lê e edita. Dá para continuar a conversa num terminal, com confirmação a cada ação.
 - Cada bot é uma pasta em `~/.config/minicode/bots`, e pode ser exportado e importado em `.md`.
 
