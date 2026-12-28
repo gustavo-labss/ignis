@@ -1,22 +1,118 @@
-# minicode
+# Icarus
 
-Editor de código minimalista e focado em produtividade, feito com Tauri (Rust) e React.
+Editor de código minimalista, para macOS e Windows, para quem trabalha com Git e com o Claude Code. Feito com Tauri (Rust) e React.
+
+![Editor do Icarus: arquivos à esquerda, código no meio e painel do Git à direita](docs/fotos/editor.png)
+
+<sub>As fotos usam um projeto de exemplo ("loja-api") com dados fictícios.</sub>
+
+## Como a tela é organizada
+
+| Coluna | O que tem |
+| --- | --- |
+| Esquerda | Arquivos da pasta aberta |
+| Meio | Editor, Terminais, Grafo, Kanban ou Anotações |
+| Direita | Git ou Claude |
 
 ## O que já funciona
 
-- **Árvore de arquivos** da pasta aberta, atualizada sozinha quando algo muda no disco (inclusive quando um agente cria ou edita arquivos).
-- **Editor** com abas, realce de sintaxe e salvamento com `Cmd+S`.
-- **Git** (somente leitura): status, branches, histórico e diff da worktree ou do arquivo aberto.
-- **Pull requests** via GitHub CLI (`gh`), com link para abrir no navegador.
-- **Claude** (API da Anthropic): envia o arquivo aberto e/ou o diff do Git e mostra a resposta. `Cmd+Enter` envia.
+### Arquivos e editor
+
+- Árvore de arquivos que se atualiza sozinha quando algo muda no disco (inclusive quando um agente cria ou edita arquivos), com as cores do Git.
+- Abas, realce de sintaxe e salvamento com `Cmd+S` (`Ctrl+S` no Windows).
+- Realce para C#, TypeScript, Java, SCSS, YAML, XML (`.csproj`, `.slnx`) e dezenas de outras linguagens. A codificação do arquivo (UTF-8 com ou sem BOM, UTF-16, ANSI) é mantida ao salvar.
+- Autocompletar com palavras da linguagem, trechos prontos, nomes declarados no projeto e palavras dos arquivos abertos. Não entende tipos: não lista os membros de um objeto depois do ponto.
+- Verificação de erros a cada salvamento com a ferramenta do próprio projeto (ESLint, TypeScript, compilador do .NET ou Cargo), sublinhada em vermelho. Em TypeScript, JavaScript e JSON, erros de sintaxe aparecem ao digitar.
+- Salvamento automático, opcional.
+- Aviso antes de perder texto não salvo.
+
+### Tipos de projeto
+
+O Icarus reconhece .NET, Node, Rust, Java e Python. O tipo define as pastas geradas que somem da árvore (`bin`, `obj`, `dist`), os nomes do autocompletar, a verificação de erros e os comandos oferecidos ao abrir um terminal. Tudo isso está em [`src-tauri/src/perfis.json`](src-tauri/src/perfis.json), e dá para acrescentar ou substituir tipos em Configurações, Tipos de projeto.
+
+### Git
+
+- Commit dos arquivos escolhidos e envio (push) pela tela, com confirmação antes de cada um.
+- Status, histórico e diff da worktree ou do arquivo aberto.
+- Histórico em árvore, com uma linha para cada branch.
+- Pasta com vários repositórios dentro (ex.: `back` e `front`): o Icarus os encontra e você escolhe qual ver.
+- Aba Grafo em árvore, que rola, arrasta e tem zoom (`Ctrl` e a roda do mouse), com três visões: Branches (o ambiente dev, stage, homologação, release ou main no meio e as filhas dos lados), PRs e Worktrees, com busca, filtro e limites para repositórios grandes.
+- Pull requests do GitHub (pelo `gh`) e do Azure DevOps (os concluídos, lidos do histórico, sem login), com link para abrir no navegador.
+
+![Histórico do Git em árvore, no painel da direita](docs/fotos/historico.png)
+
+### Worktrees
+
+- Lista das worktrees (cópias de trabalho do mesmo repositório) e criação de uma nova pela tela. Clicar numa worktree abre o PR dela no navegador.
+
+![Lista de worktrees](docs/fotos/worktrees.png)
+
+### Terminais com o Claude Code
+
+- Terminais dentro do app: com o Claude Code, um terminal simples ou um comando do projeto. Cada terminal novo pergunta modelo, esforço e pasta, só pelo teclado, com favoritos e recentes no topo (Tab favorita).
+- Os terminais podem ir para uma janela só deles. Enquanto ela está aberta, o item Terminais some do menu; ao fechá-la, eles voltam para a principal sem parar.
+
+![Tela de terminais](docs/fotos/terminais.png)
+
+### Painel do Claude
+
+- Quanto resta da sessão e da semana do plano, com gráficos de 24 horas e de 7 dias.
+- Monta uma pergunta com o arquivo aberto e o diff, e copia o texto para colar no terminal.
+
+![Painel de uso do Claude](docs/fotos/claude.png)
+
+### Kanban e Anotações
+
+- **Kanban** das tarefas de código: A fazer, Fazendo, Em revisão e Concluído, com tipo, descrição e branch. Dá para arquivar e excluir tarefas.
+- **Anotações**: a daily (Ontem, Hoje e Impedimentos, um arquivo por dia) e as suas anotações livres, que podem ser arquivadas ou excluídas.
+
+Kanban, daily e anotações são os mesmos em qualquer projeto aberto. Cada tarefa mostra de qual projeto é, e dá para filtrar. Ficam em `~/.config/minicode`, na sua pasta de usuário, e nunca vão junto num commit. O que existia na pasta `.icarus/` de um projeto é trazido na primeira vez que ele é aberto.
+
+### Skills, exportar e importar
+
+- Em Configurações, Skills: um arquivo `.md` por skill, em `~/.config/minicode/skills`, no formato do Claude Code.
+- Skills, anotações e dailies podem ser exportadas (uma ou todas) e importadas em `.md`. Importar nunca apaga nem substitui.
+
+### Temas
+
+- Cinco temas prontos: Dracula Dark (padrão, fundo negro), Oceano, Icarus Grafite, Dracula e Nord. O Oceano tem fundo negro com tons de verde-água. Um tema novo pode ser feito de seis cores (`temaDaPaleta`, em `src/themes.ts`).
+- Dá para duplicar, editar as cores, importar e exportar em JSON.
+
+![Tela de temas](docs/fotos/temas.png)
+
+### Atalhos
+
+| Atalho | O que faz |
+| --- | --- |
+| `Cmd+S` | Salva o arquivo aberto |
+| `Cmd+Shift+P` | Abre a lista de comandos |
+| `` Ctrl+` `` | Abre um terminal novo |
+
+![Lista de comandos](docs/fotos/comandos.png)
+
+No Windows, use `Ctrl` no lugar de `Cmd`.
+
+## Em andamento
+
+- Trocar de branch clicando no nome dela, no topo.
+- Pesquisa geral (arquivos, texto, comandos, branches e pull requests).
+- Caminho do arquivo no topo do editor.
+- Nova página do Grafo, com a mesma árvore do Histórico.
+
+## Limites da versão atual
+
+- Sem pull, merge ou troca de branch pela tela.
+- Arquivos acima de 2 MB não abrem no editor.
+- Sem pesquisa no projeto.
 
 ## Requisitos
 
 - Node.js 20+ e npm
 - Rust (via [rustup](https://rustup.rs))
 - No macOS: Xcode Command Line Tools (`xcode-select --install`)
-- Opcional: `gh` logado (`gh auth login`) para a aba de PRs
-- Opcional: chave da API da Anthropic (veja abaixo)
+- No Windows: [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) e [Git](https://git-scm.com)
+- Opcional: `gh` logado (`gh auth login`) para ver os pull requests
+- Opcional: Claude Code instalado (`~/.local/bin/claude` ou no PATH) para abrir terminais com o Claude
 
 ## Rodar em desenvolvimento
 
@@ -31,27 +127,25 @@ npm run tauri dev
 npm run tauri build
 ```
 
-O instalador fica em `src-tauri/target/release/bundle/`.
+O instalador fica em `src-tauri/target/release/bundle/`. No Windows ele instala só para o seu usuário, sem pedir administrador, e cria o atalho no menu Iniciar.
 
-## Chave da Anthropic
+O GitHub Actions também gera os dois instaladores a cada push na `main` e em cada pull request. Uma tag como `v0.2.0` os publica em Releases.
 
-Você pode:
+## Lançar uma versão
 
-1. Colar a chave no painel **Claude** do app (ela é salva em `~/.config/minicode/anthropic_api_key`, com permissão só para o seu usuário), ou
-2. Exportar a variável `ANTHROPIC_API_KEY` antes de abrir o app pelo terminal.
+Na `main`, com as mudanças prontas (não precisa fazer commit antes):
 
-O modelo padrão é `claude-sonnet-5-6` e pode ser trocado no próprio painel.
+```bash
+npm run versao -- "o que mudou"          # próxima versão: 0.3.0 vira 0.3.1
+npm run versao -- 0.4.0 "o que mudou"    # versão escolhida
+```
+
+O comando confere se compila, troca o número em todos os arquivos, faz o commit, envia e cria a tag. A tag faz o GitHub Actions gerar os instaladores de Windows e Mac e publicá-los em Releases.
 
 ## Filosofia
 
 Cada função nova precisa responder: "isso é essencial para o fluxo de código ou é ruído?". Se for ruído, fica de fora.
 
-## Limites da versão atual
-
-- Só leitura no Git (sem commit, push ou merge pela interface).
-- Arquivos acima de 2 MB não abrem no editor.
-- Sem busca no projeto, sem terminal integrado e sem paleta de comandos ainda.
-
 ## Licença
 
-A definir antes da publicação.
+Ainda não definida.

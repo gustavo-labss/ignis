@@ -1,0 +1,465 @@
+/* Kanban, Anotações e escolha do repositório. Cores e espaços só pelos tokens (tema e neo.css). */
+
+.espaco {
+  flex: 1;
+}
+
+.seletor {
+  height: var(--ui-alt-p);
+  padding: 0 var(--esp-itens);
+  border: 0;
+  border-radius: var(--neo-r-campo);
+  box-shadow: var(--neo-afundado);
+  color: var(--neo-texto);
+  font: inherit;
+  /* Setas e fundo próprios: os do sistema não seguem o tema. */
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 28px;
+  background: linear-gradient(45deg, transparent 50%, currentColor 50%) right 14px center / 5px 5px no-repeat,
+    linear-gradient(-45deg, transparent 50%, currentColor 50%) right 9px center / 5px 5px no-repeat, var(--bg-neo);
+}
+
+.seletor option {
+  background: var(--bg-1);
+}
+
+.seletor:focus-visible {
+  outline: var(--neo-foco-largura) solid var(--accent);
+  outline-offset: var(--neo-foco-largura);
+}
+
+.repo-select {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-itens);
+  min-width: 0;
+}
+
+.repo-select .seletor {
+  min-width: 0;
+  max-width: 240px;
+}
+
+.panel-body > .repo-select {
+  margin-bottom: var(--esp-cartao);
+}
+
+.panel-body > .repo-select .seletor {
+  flex: 1;
+  max-width: none;
+}
+
+/* ----- Kanban ----- */
+
+.kanban-tela {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.kanban-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--esp-itens);
+  padding: var(--esp-itens) var(--esp-cartao) 0;
+}
+
+.arquivadas {
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
+.kanban {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(150px, 1fr));
+  gap: var(--esp-itens);
+  padding: var(--esp-cartao);
+  overflow-x: auto;
+}
+
+.kb-column {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-radius: var(--neo-r-card);
+}
+
+.kb-column.over {
+  outline: 2px solid var(--accent);
+}
+
+.kb-head {
+  display: flex;
+  justify-content: space-between;
+  padding: var(--esp-cartao) var(--esp-cartao) var(--esp-itens);
+}
+
+.kb-cards {
+  flex: 1;
+  min-height: 40px;
+  overflow-y: auto;
+  padding: var(--esp-dentro) var(--esp-itens);
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-itens);
+}
+
+/* As colunas se separam por uma linha; só o cartão tem fundo. */
+.kb-column + .kb-column {
+  border-radius: 0;
+  border-left: 1px solid var(--linha);
+}
+
+.kb-card {
+  flex: none;
+  border-radius: var(--neo-r-campo);
+  background: var(--bg-2);
+  cursor: grab;
+}
+
+.kb-card.dragging {
+  opacity: 0.45;
+}
+
+.kb-open {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--esp-dentro);
+  width: 100%;
+  padding: var(--esp-itens) var(--esp-cartao) var(--esp-dentro);
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.kb-open:focus-visible,
+.kb-actions button:focus-visible,
+.daily-days button:focus-visible {
+  outline: var(--neo-foco-largura) solid var(--accent);
+  outline-offset: -2px;
+}
+
+.kb-kind {
+  font-size: var(--ui-texto-p);
+  color: var(--accent);
+}
+.kb-kind.bug {
+  color: var(--error);
+}
+.kb-kind.refactor {
+  color: var(--info);
+}
+.kb-kind.docs {
+  color: var(--success);
+}
+
+.kb-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.kb-desc {
+  color: var(--text-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.kb-branch {
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.kb-actions {
+  display: flex;
+  gap: 2px;
+  padding: 0 var(--esp-dentro) var(--esp-dentro);
+}
+
+.kb-actions button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 2px var(--esp-itens);
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--ui-texto-p);
+}
+
+.kb-actions button:hover:not(:disabled) {
+  color: var(--text-strong);
+}
+
+.kb-actions button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.kb-actions .kb-excluir:hover:not(:disabled) {
+  color: var(--error);
+}
+
+.kb-add {
+  padding: var(--esp-itens);
+}
+
+.kb-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-cartao);
+}
+
+.kb-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--esp-cartao);
+}
+
+.kb-tipo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-dentro);
+}
+
+.kb-tipo .seletor {
+  height: var(--ui-alt-m);
+}
+
+/* ----- Anotações ----- */
+
+.notas {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+}
+
+.notas-lista {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-dentro);
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--esp-cartao) var(--esp-itens);
+  border-right: 1px solid var(--linha);
+}
+
+.notas-lista h3 {
+  margin: var(--esp-cartao) var(--esp-itens) 0;
+  font-size: var(--ui-texto-p);
+  font-weight: 500;
+  color: var(--text-2);
+}
+
+.notas-lista .nota-item {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 100%;
+  padding: 6px var(--esp-itens);
+  border: 0;
+  border-radius: var(--neo-r-item-menu);
+  background: transparent;
+  text-align: left;
+}
+
+.notas-lista .nota-item:hover {
+  background: var(--neo-fundo-hover);
+}
+
+.notas-lista .nota-item.ativa {
+  background: var(--neo-fundo-ativo);
+}
+
+.notas-arquivadas {
+  margin-top: var(--esp-cartao);
+}
+
+.notas-arquivadas summary {
+  padding: 6px var(--esp-itens);
+  border-radius: var(--neo-r-item-menu);
+  font-size: var(--ui-texto-p);
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.notas-arquivadas summary:hover {
+  color: var(--text-strong);
+}
+
+.nota-item:focus-visible {
+  outline: var(--neo-foco-largura) solid var(--accent);
+  outline-offset: -2px;
+}
+
+.nota-item span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nota-data {
+  font-size: var(--ui-texto-p);
+  color: var(--text-2);
+}
+
+.nota {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: var(--esp-cartao);
+}
+
+.nota-topo {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-itens);
+}
+
+.nota textarea {
+  flex: 1;
+  width: 100%;
+  max-width: 80ch;
+  padding: var(--esp-cartao) 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  resize: none;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+@media (max-width: 1099px) {
+  .notas {
+    grid-template-columns: 160px minmax(0, 1fr);
+  }
+}
+
+/* ----- Daily ----- */
+
+.daily {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-cartao);
+  padding: var(--esp-cartao);
+}
+
+.daily-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--esp-itens);
+}
+
+.daily-date {
+  display: inline-block;
+}
+
+.daily-date::first-letter {
+  text-transform: uppercase;
+}
+
+.daily-board {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--esp-itens);
+}
+
+.daily-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-itens);
+  min-height: 0;
+  padding: var(--esp-cartao);
+  border-radius: var(--neo-r-card);
+}
+
+.daily-col + .daily-col {
+  border-radius: 0;
+  border-left: 1px solid var(--linha);
+}
+
+.daily-col:focus-within {
+  background: var(--bg-2);
+}
+
+.daily-col.hoje strong {
+  color: var(--accent);
+}
+.daily-col.impedimentos strong {
+  color: var(--error);
+}
+
+.daily-col textarea {
+  flex: 1;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  resize: none;
+  line-height: 1.6;
+}
+
+.daily-col textarea::placeholder {
+  color: var(--text-muted);
+}
+
+.daily-days {
+  display: flex;
+  gap: var(--esp-dentro);
+  overflow-x: auto;
+}
+
+.daily-days button {
+  flex: none;
+  padding: 2px var(--esp-itens);
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+}
+
+.daily-days button.active {
+  background: var(--bg-3);
+  color: var(--accent);
+}
+
+/* No topo do Grafo o lugar é pouco: fica só a lista, com o nome para leitor de tela. */
+.graph-head-lado .repo-select .ui-rotulo {
+  display: none;
+}
+
+.graph-head-lado .repo-select .seletor {
+  min-width: 90px;
+  max-width: 180px;
+}
+
+.kanban-filtro {
+  display: flex;
+  min-width: 0;
+}
+
+.kb-etiquetas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--esp-itens);
+}
+
+.kb-projeto {
+  font-size: var(--ui-texto-p);
+  color: var(--text-2);
+}

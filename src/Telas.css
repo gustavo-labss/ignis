@@ -1,0 +1,460 @@
+/* Telas do Dev Icarus: barra superior, rodapé e Ajustes, seletor de visões, abas, árvore de arquivos,
+   Grafo, Worktrees, Comandos e Temas. Cores e raios só pelos tokens (tema e neo.css); tamanhos pela
+   escala de src/ui/escala.css. */
+
+:root {
+  --fonte-mono: ui-monospace, Menlo, "SF Mono", "Cascadia Mono", Consolas, monospace;
+}
+
+/* ----- Barra de estado (a faixa do topo fica em Topo.css) ----- */
+
+.statusbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: var(--ui-alt-p);
+  padding: 0 calc(var(--neo-vao) * 2);
+  background: var(--bg-neo);
+  color: var(--text-muted);
+  font-size: var(--ui-texto-p);
+  white-space: nowrap;
+}
+
+.statusbar-text {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+/* ----- Rodapé: Comandos, Novo terminal e Ajustes ----- */
+
+.sidebar-foot {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  margin-top: auto;
+  padding: 6px 0 10px;
+}
+
+.sidebar-foot.compact {
+  flex-direction: column;
+}
+
+.sidebar-foot .ui-botao[aria-expanded="true"] {
+  color: var(--accent);
+  background: var(--neo-fundo-ativo);
+}
+
+/* Aba Grafo em tela cheia: os três botões ficam no canto inferior esquerdo. */
+.graph-foot {
+  align-self: flex-start;
+  margin-top: 0;
+  padding: 6px 14px 10px;
+}
+
+/* ----- Abas dos arquivos: a mesma pílula do menu principal ----- */
+
+.abas {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-width: 0;
+  height: var(--alt-cabecalho);
+  padding: 0 10px;
+}
+
+.abas-trilho {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  height: var(--ui-alt-g);
+  padding: 0 6px;
+  border-radius: var(--neo-r-pilula);
+  background: var(--bg-neo);
+  box-shadow: var(--neo-elevado-pequeno);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.aba {
+  display: flex;
+  flex: none;
+  align-items: center;
+  max-width: min(260px, 100%);
+  height: 32px;
+  border-radius: var(--neo-r-pilula);
+}
+
+.aba-ativa {
+  background: var(--neo-fundo-ativo);
+}
+
+.aba > .ui-dica-ancora {
+  flex: 0 1 auto;
+}
+
+.aba .ui-botao.aba-nome {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.aba-suja,
+.aba .aba-fechar {
+  flex: none;
+}
+
+.aba .ui-botao {
+  border-radius: var(--neo-r-pilula);
+  background: transparent;
+  box-shadow: none;
+  color: var(--neo-texto-2);
+}
+
+.aba .ui-botao:hover:not(:disabled) {
+  color: var(--neo-texto);
+}
+
+.aba-ativa .ui-botao.aba-nome {
+  color: var(--accent);
+}
+
+.aba .ui-botao:focus-visible {
+  outline-offset: -2px; /* por dentro: o trilho rola e cortaria o contorno externo */
+}
+
+/* ----- Árvore de arquivos ----- */
+
+.ui-botao.tree-row {
+  position: relative;
+  flex: 1 1 auto;
+  justify-content: flex-start;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  height: var(--ui-alt-p);
+  padding-right: 8px;
+  border-radius: var(--neo-r-item-menu);
+  color: var(--text);
+  font-size: var(--ui-texto);
+  text-align: left;
+}
+
+.ui-botao.tree-row.folder {
+  font-weight: 500;
+}
+
+.ui-botao.tree-row.ui-ativo {
+  color: var(--accent);
+}
+
+.tree-marca {
+  flex: none;
+  font-weight: 600;
+}
+
+.tree-row.git-new .tree-name {
+  color: var(--success);
+}
+
+.tree-row.git-del .tree-name {
+  color: var(--error);
+}
+
+/* ----- Lista de comandos ----- */
+
+.palette {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: min(520px, calc(100vh - 130px));
+}
+
+.palette-list {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 4px;
+}
+
+.palette-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 8px;
+}
+
+.palette-group-title {
+  padding: 4px 10px 6px;
+}
+
+.ui-botao.palette-item {
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+}
+
+.palette-empty {
+  margin: 0;
+  padding: 18px 10px;
+  color: var(--text-muted);
+}
+
+.palette-foot {
+  flex: none;
+}
+
+/* ----- Temas ----- */
+
+.themes-body {
+  display: grid;
+  grid-template-columns: minmax(200px, 240px) minmax(0, 1fr);
+  gap: 14px;
+  height: min(520px, calc(100vh - 170px));
+  margin-top: 8px;
+}
+
+.theme-list,
+.theme-detail {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  /* Respiro interno: a sombra dos cartões não corta nas bordas. O pé de 32 px é a faixa que esmaece,
+     então no fim da rolagem o último item aparece inteiro. */
+  padding: 8px 10px 32px 8px;
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent);
+}
+
+.theme-list {
+  gap: 14px;
+}
+
+.theme-detail {
+  gap: 10px;
+}
+
+.theme-list > *,
+.theme-detail > * {
+  flex: none;
+}
+
+.theme-group {
+  display: grid;
+  gap: 6px;
+}
+
+.theme-swatch {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  width: 64px;
+  height: var(--ui-alt-p);
+  padding: 0 6px;
+  border: 1px solid;
+  border-radius: var(--neo-r-chip-letra);
+}
+
+.theme-swatch i {
+  display: block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+}
+
+.theme-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.theme-nome {
+  flex: 1 1 160px;
+}
+
+.contrast-warn {
+  padding: 10px 12px;
+  border-radius: var(--neo-r-card);
+  box-shadow: var(--neo-afundado);
+  color: var(--warning);
+  font-size: var(--ui-texto-p);
+}
+
+.contrast-warn ul {
+  display: grid;
+  gap: 12px;
+  margin: 8px 0 0;
+  padding: 0;
+  color: var(--text);
+  list-style: none;
+}
+
+.contrast-warn li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.token-table,
+.token-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.token-table {
+  gap: 10px;
+}
+
+.token-group {
+  gap: 8px;
+}
+
+.token-row {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) 108px 36px 56px;
+  align-items: center;
+  gap: 8px;
+}
+
+.token-sample,
+.token-chip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: var(--ui-alt-p);
+  border: 1px solid var(--linha);
+  border-radius: var(--neo-r-chip-letra);
+  font-weight: 600;
+}
+
+.token-label {
+  color: var(--text);
+  font-size: var(--ui-texto-p);
+}
+
+.token-hex .ui-campo {
+  font-family: var(--fonte-mono);
+}
+
+.token-cor {
+  width: 36px;
+  height: var(--ui-alt-p);
+  padding: 0;
+  border: 0;
+  border-radius: var(--neo-r-chip-letra);
+  background: transparent;
+  cursor: pointer;
+}
+
+.token-ratio {
+  color: var(--text-muted);
+  font-family: var(--fonte-mono);
+  font-size: var(--ui-texto-p);
+  text-align: right;
+}
+
+.token-ratio.ok {
+  color: var(--success);
+}
+
+.token-ratio.low {
+  color: var(--warning);
+}
+
+.token-error {
+  margin-left: 42px;
+}
+
+.theme-io {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.theme-io textarea {
+  font-family: var(--fonte-mono);
+}
+
+/* ----- Grafo: linha de cima ----- */
+
+.graph-head {
+  display: flex;
+  flex: none;
+  height: var(--alt-cabecalho);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* Os dois lados têm a mesma base, para o menu ficar no centro da aba. */
+.graph-head-lado {
+  display: flex;
+  flex: 1 0 88px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.graph-head-lado.fim {
+  justify-content: flex-end;
+}
+
+.graph-head-centro {
+  display: flex;
+  flex: 0 1 350px;
+  min-width: 0;
+}
+
+.graph-count {
+  white-space: nowrap;
+}
+
+/* ----- Worktrees ----- */
+
+.wt-view {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+}
+
+.wt-toolbar,
+.wt-create {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.wt-toolbar {
+  justify-content: space-between;
+  padding: 2px;
+}
+
+.wt-create {
+  padding: 10px;
+  border-radius: var(--neo-r-card);
+  box-shadow: var(--neo-afundado);
+}
+
+.wt-create-campo {
+  flex: 1 1 220px;
+}
+
+.wt-create-campo .ui-campo {
+  font-family: var(--fonte-mono);
+}
+
+.wt-create-error {
+  width: 100%;
+  margin: 0;
+}
+

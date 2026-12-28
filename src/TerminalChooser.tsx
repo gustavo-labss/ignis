@@ -1,26 +1,43 @@
 import { useEffect, useRef } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { MODELS, type Place } from "./Terminals";
+import { DEFAULT_EFFORT, EFFORTS, MODELS, SHELL_MODEL, effortName, isShell, modelName } from "./claudeOptions";
+import { alternarFavorito, lerRecentes, type Combinacao } from "./recentes";
+import type { Repo } from "./Repos";
+import { currentTheme, terminalTheme } from "./themes";
+import { Modal } from "./ui";
+import "./Terminais.css";
 
-// Modo "perguntas no terminal": as perguntas aparecem numa janela de terminal,
-// e você responde digitando. Não abre o Claude Code até as três respostas estarem certas.
-// Não é um processo real: é só uma tela que lê o que você digita.
+// Perguntas de um terminal novo, só pelo teclado, como num terminal: setas, Enter, e digitar filtra.
+// Não é um processo real: é uma tela que lê as teclas.
 
-type Props = {
-  onDone: (model: string, place: Place) => void;
+export type PropsPerguntas = {
+  onDone: (c: Combinacao) => void;
   onCancel: () => void;
 };
 
-const CYAN = "\x1b[36m";
+type Projeto = { pasta: string; perfil: string; comandos: { nome: string; comando: string }[] };
+type Linha = { grupo: string; texto: string; nota?: string; recente?: Combinacao; escolher: () => void };
+type Etapa = "inicio" | "esforco" | "pasta" | "comando";
+
+const COLS = 74;
+const LINHAS = 14; // opções à vista; o resto rola
 const DIM = "\x1b[90m";
 const BOLD = "\x1b[1m";
 const RESET = "\x1b[0m";
-const RED = "\x1b[31m";
+const REVERSE = "\x1b[7m";
+const RECENTES = 6;
 
-export function TerminalChooser({ onDone, onCancel }: Props) {
+const cortar = (t: string, max: number) => (t.length > max ? `${t.slice(0, max - 1)}…` : t);
+const nomeDaPasta = (p: string) => p || "pasta aberta";
+
+export const descrever = (c: Combinacao) =>
+  isShell(c.model) ? (c.comando ?? "Terminal simples") : `Claude ${modelName(c.model)} · ${effortName(c.effort)}`;
+
+export function TerminalChooser({ onDone, onCancel }: PropsPerguntas) {
   const hostRef = useRef<HTMLDivElement>(null);
-  // Callbacks em ref: o terminal não deve ser recriado (e a conversa apagada) a cada render.
+  // Callbacks em ref: a tela não deve ser recriada a cada render.
   const cbRef = useRef({ onDone, onCancel });
   cbRef.current = { onDone, onCancel };
 
@@ -28,108 +45,193 @@ export function TerminalChooser({ onDone, onCancel }: Props) {
     const host = hostRef.current;
     if (!host) return;
 
+    // Mesmo fundo do modal. O xterm precisa de um valor literal, então lê a variável do tema.
+    const tema = terminalTheme(currentTheme().colors);
+    const solido = getComputedStyle(host).getPropertyValue("--neo-cartao").trim() || tema.background;
     const term = new Terminal({
-      cursorBlink: true,
-      fontFamily: 'ui-monospace, Menlo, "SF Mono", monospace',
+      cursorBlink: false,
+      fontFamily: 'ui-monospace, Menlo, "SF Mono", "Cascadia Mono", Consolas, monospace',
       fontSize: 13,
-      theme: { background: "#16181d", foreground: "#d7dae0", cursor: "#7aa2f7", selectionBackground: "#3a4150" },
+      cols: COLS,
+      rows: LINHAS + 5,
+      theme: { ...tema, background: solido, cursorAccent: solido },
     });
     term.open(host);
     term.focus();
 
-    // Estado da conversa, guardado fora do React para o handler de teclas.
-    const st = { step: 0, line: "", model: "" as string, lastError: false };
+    let vivo = true;
+    let etapa: Etapa = "inicio";
+    let indice = 0;
+    let topo = 0;
+    let filtro = "";
+    let pronto = false;
+    let pastas: string[] = [""];
+    let projetos: Projeto[] = [];
+    const feito: Combinacao = { model: "", effort: "", pasta: "" };
 
-    const write = (s: string) => term.write(s.replace(/\n/g, "\r\n"));
+    const terminar = (c: Combinacao) => {
+      pronto = true;
+      cbRef.current.onDone(c);
+    };
+    const ir = (nova: Etapa, posicao = 0) => {
+      etapa = nova;
+      indice = posicao;
+      topo = 0;
+      filtro = "";
+      desenhar();
+    };
+    // Com uma pasta só não há o que perguntar.
+    const perguntarPasta = () => (pastas.length > 1 ? ir("pasta") : terminar({ ...feito, pasta: "" }));
 
-    const ask = () => {
-      if (st.step === 0) {
-        write(`${BOLD}Abrir um terminal com o Claude Code?${RESET} ${DIM}(s/n)${RESET}\n`);
-      } else if (st.step === 1) {
-        write(`\n${BOLD}Qual modelo?${RESET} ${DIM}Digite o número.${RESET}\n`);
-        MODELS.forEach((m, i) => write(`  ${CYAN}${i + 1}${RESET}  ${m.name}  ${DIM}${m.id}${RESET}\n`));
-      } else {
-        write(`\n${BOLD}Onde abrir?${RESET} ${DIM}Digite o número.${RESET}\n`);
-        write(`  ${CYAN}1${RESET}  Nova aba (terminais em pontinhos)\n`);
-        write(`  ${CYAN}2${RESET}  Painel embaixo (como o VS Code)\n`);
+    const opcoes = (): Linha[] => {
+      if (etapa === "esforco") {
+        return EFFORTS.map((e) => ({
+          grupo: "",
+          texto: e.name,
+          nota: e.id === DEFAULT_EFFORT ? "predefinido" : undefined,
+          escolher: () => {
+            feito.effort = e.id;
+            perguntarPasta();
+          },
+        }));
       }
-      write(`${CYAN}›${RESET} `);
+      if (etapa === "pasta") {
+        return pastas.map((p) => ({ grupo: "", texto: nomeDaPasta(p), escolher: () => terminar({ ...feito, pasta: p }) }));
+      }
+      if (etapa === "comando") {
+        return projetos.flatMap((p) =>
+          p.comandos.map((c) => ({
+            grupo: `${nomeDaPasta(p.pasta)} · ${p.perfil}`,
+            texto: c.nome,
+            nota: c.comando,
+            escolher: () => terminar({ model: SHELL_MODEL, effort: "", pasta: p.pasta, comando: c.comando }),
+          })),
+        );
+      }
+      const recentes = lerRecentes()
+        .filter((r) => pastas.includes(r.pasta) || projetos.some((p) => p.pasta === r.pasta))
+        .slice(0, RECENTES)
+        .map((r) => ({
+          grupo: "Favoritos e recentes",
+          texto: `${r.favorito ? "★" : " "} ${descrever(r)}`,
+          nota: r.pasta || undefined,
+          recente: r,
+          escolher: () => terminar({ model: r.model, effort: r.effort, pasta: r.pasta, comando: r.comando }),
+        }));
+      const novos: Linha[] = [
+        ...MODELS.map((m) => ({
+          grupo: "Novo",
+          texto: `Claude ${m.name}`,
+          escolher: () => {
+            feito.model = m.id;
+            ir("esforco", Math.max(0, EFFORTS.findIndex((e) => e.id === DEFAULT_EFFORT)));
+          },
+        })),
+        {
+          grupo: "Novo",
+          texto: "Terminal simples",
+          escolher: () => {
+            Object.assign(feito, { model: SHELL_MODEL, effort: "" });
+            perguntarPasta();
+          },
+        },
+      ];
+      if (projetos.length) novos.push({ grupo: "Novo", texto: "Comando do projeto…", nota: "rodar, compilar, testar", escolher: () => ir("comando") });
+      return [...recentes, ...novos];
     };
 
-    const fail = (msg: string) => {
-      write(`${RED}${msg}${RESET}\n`);
-      ask();
+    const visiveis = () => {
+      const termos = filtro.toLowerCase().split(" ").filter(Boolean);
+      return opcoes().filter((o) => termos.every((t) => `${o.grupo} ${o.texto} ${o.nota ?? ""}`.toLowerCase().includes(t)));
     };
 
-    const submit = () => {
-      if (st.step === 3) return; // já respondeu tudo
-      const answer = st.line.trim().toLowerCase();
-      st.line = "";
-      write("\n");
-      if (st.step === 0) {
-        if (answer === "s" || answer === "sim") {
-          st.step = 1;
-          return ask();
-        }
-        if (answer === "n" || answer === "não" || answer === "nao") return cbRef.current.onCancel();
-        return fail("Digite s para continuar ou n para cancelar.");
-      }
-      if (st.step === 1) {
-        const idx = Number(answer) - 1;
-        if (!Number.isInteger(idx) || idx < 0 || idx >= MODELS.length) {
-          return fail(`Digite um número de 1 a ${MODELS.length}.`);
-        }
-        st.model = MODELS[idx].id;
-        st.step = 2;
-        return ask();
-      }
-      if (answer === "1" || answer === "2") {
-        st.step = 3;
-        cbRef.current.onDone(st.model, answer === "1" ? "tab" : "bottom");
-        return;
-      }
-      fail("Digite 1 para nova aba ou 2 para o painel embaixo.");
+    const titulo = () => {
+      if (etapa === "esforco") return `Esforço para Claude ${modelName(feito.model)}`;
+      if (etapa === "pasta") return `Em que pasta abrir ${descrever(feito)}`;
+      if (etapa === "comando") return "Comando do projeto";
+      return "Novo terminal";
+    };
+
+    // Redesenha a tela inteira a cada tecla: simples e sem resíduos de linhas anteriores.
+    function desenhar() {
+      const lista = visiveis();
+      indice = Math.max(0, Math.min(indice, lista.length - 1));
+      // Os títulos de grupo ocupam linhas: monta tudo e mostra a janela em volta da escolhida.
+      const linhas: { texto: string; opcao: number }[] = [];
+      lista.forEach((o, i) => {
+        if (o.grupo && o.grupo !== lista[i - 1]?.grupo) linhas.push({ texto: `${DIM}${cortar(o.grupo, COLS)}${RESET}`, opcao: -1 });
+        const nota = o.nota ? cortar(o.nota, 34) : "";
+        const texto = cortar(o.texto, COLS - nota.length - 6);
+        linhas.push({ texto: `${i === indice ? `${REVERSE}  ${texto}  ${RESET}` : `  ${texto}  `}${nota ? ` ${DIM}${nota}${RESET}` : ""}`, opcao: i });
+      });
+      const atual = linhas.findIndex((l) => l.opcao === indice);
+      if (atual < topo + 1) topo = Math.max(0, atual - 1);
+      if (atual >= topo + LINHAS) topo = atual - LINHAS + 1;
+      const parte = linhas.slice(topo, topo + LINHAS);
+      let out = `\x1b[?25l\x1b[2J\x1b[H${BOLD}${cortar(titulo(), COLS)}${RESET}\r\n`;
+      out += `${DIM}> ${RESET}${filtro || `${DIM}digite para filtrar${RESET}`}\r\n\r\n`;
+      out += parte.length ? parte.map((l) => l.texto).join("\r\n") : `${DIM}Nada com esse nome.${RESET}`;
+      const favoritar = lista[indice]?.recente ? " · Tab favorita" : "";
+      const resto = linhas.length > topo + LINHAS ? " · ↓ tem mais" : "";
+      out += `\x1b[${LINHAS + 5};1H${DIM}↑ ↓ escolhem · Enter abre · Esc ${etapa === "inicio" ? "cancela" : "volta"}${favoritar}${resto}${RESET}`;
+      term.write(out);
+    }
+
+    const mover = (passo: number) => {
+      const n = visiveis().length;
+      if (n) indice = (indice + passo + n) % n;
+      desenhar();
     };
 
     const input = term.onData((data) => {
-      // Esc sozinho cancela; setas e outras teclas começam com Esc e são ignoradas.
-      if (data === "\x1b") return cbRef.current.onCancel();
-      for (const ch of data) {
-        if (st.step === 3) return;
-        if (ch === "\r" || ch === "\n") {
-          submit();
-        } else if (ch === "\x7f") {
-          if (st.line.length) {
-            st.line = st.line.slice(0, -1);
-            write("\b \b");
-          }
-        } else if (ch >= " ") {
-          st.line += ch;
-          write(ch);
+      if (pronto) return;
+      if (data === "\x1b") {
+        // Esc desfaz um passo por vez: o filtro, a etapa e, por fim, a janela.
+        if (filtro) {
+          filtro = "";
+          return desenhar();
         }
+        return etapa === "inicio" ? cbRef.current.onCancel() : ir("inicio");
       }
+      if (data === "\x1b[A" || data === "\x1bOA") return mover(-1);
+      if (data === "\x1b[B" || data === "\x1bOB") return mover(1);
+      if (data === "\r" || data === "\n") return visiveis()[indice]?.escolher();
+      if (data === "\t") {
+        const r = visiveis()[indice]?.recente;
+        if (r) alternarFavorito(r);
+        return desenhar();
+      }
+      if (data === "\x7f" || data === "\b") filtro = filtro.slice(0, -1);
+      else if (/^[^\x00-\x1f\x7f]+$/.test(data)) filtro += data;
+      else return;
+      indice = 0;
+      topo = 0;
+      desenhar();
+    });
+    desenhar();
+    // As pastas e os comandos chegam logo depois; a lista já pode ser usada antes disso.
+    Promise.all([
+      invoke<Repo[]>("git_repos").catch(() => []),
+      invoke<Projeto[]>("project_tasks").catch(() => []),
+      invoke<string | null>("current_workspace").catch(() => null),
+    ]).then(([repos, lista, root]) => {
+      if (!vivo || pronto) return;
+      projetos = lista;
+      const relativas = repos.filter((r) => root && r.path.startsWith(`${root}/`)).map((r) => r.path.slice(root!.length + 1));
+      pastas = [...new Set(["", ...relativas, ...lista.map((p) => p.pasta)])];
+      desenhar();
     });
 
-    write(`${BOLD}minicode${RESET} ${DIM}· Esc cancela a qualquer momento${RESET}\n\n`);
-    ask();
-
     return () => {
+      vivo = false;
       input.dispose();
       term.dispose();
     };
   }, []);
 
   return (
-    <div className="scrim chooser-scrim" onMouseDown={(e) => e.target === e.currentTarget && onCancel()}>
-      <div className="chooser glass">
-        <div className="chooser-head">
-          <span className="muted small">Novo terminal · responda no teclado</span>
-          <button className="pill-close" onClick={onCancel} aria-label="Cancelar">
-            ×
-          </button>
-        </div>
-        <div className="chooser-term" ref={hostRef} />
-      </div>
-    </div>
+    <Modal aberto titulo="Novo terminal" onFechar={onCancel} largura="g">
+      <div className="chooser-term" data-teclas-proprias ref={hostRef} />
+    </Modal>
   );
 }
