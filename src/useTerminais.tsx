@@ -6,6 +6,8 @@ import { SHELL_MODEL, effortName, isShell, modelName } from "./claudeOptions";
 import { isShortcut } from "./commands";
 import { formaPadrao } from "./Mascote";
 import type { Recado } from "./JanelaTerminais";
+import { suporRascunho } from "./contexto";
+import { useJanelaAberta } from "./janelas";
 import { lembrar, type Combinacao } from "./recentes";
 import { montarSistema, type Bot } from "./robos";
 import { TerminalChooser, descrever } from "./TerminalChooser";
@@ -47,7 +49,7 @@ export function useTerminais({ root, onStatus, naJanela = false, onMostrar, onVa
   // Perguntas do terminal novo na tela.
   const [asking, setAsking] = useState(false);
   // Os terminais estão na janela deles (só interessa à principal).
-  const [emOutraJanela, setEmOutraJanela] = useState(false);
+  const emOutraJanela = useJanelaAberta("term-window") && !naJanela;
   const vazioRef = useRef(onVazio);
   vazioRef.current = onVazio;
   const mostrarRef = useRef(onMostrar);
@@ -103,14 +105,6 @@ export function useTerminais({ root, onStatus, naJanela = false, onMostrar, onVa
   }, [root, emOutraJanela, onStatus]);
 
   const perguntar = useCallback(() => setAsking(true), []);
-
-  useEffect(() => {
-    if (naJanela) return;
-    const unlisten = listen<boolean>("term-window", (e) => setEmOutraJanela(e.payload));
-    return () => {
-      unlisten.then((fn) => fn());
-    };
-  }, [naJanela]);
 
   const termsRef = useRef(terms);
   termsRef.current = terms;
@@ -270,6 +264,7 @@ export function useTerminais({ root, onStatus, naJanela = false, onMostrar, onVa
   /** Recebe terminais que já estão rodando, vindos de outra janela. */
   const receber = useCallback((novos: TermInfo[]) => {
     if (!novos.length) return;
+    for (const n of novos) suporRascunho(n.id);
     setTerms((prev) => [...prev, ...novos.filter((n) => !prev.some((t) => t.id === n.id))]);
     setActiveTermId((cur) => cur ?? novos[0].id);
   }, []);
@@ -323,6 +318,7 @@ export function useTerminais({ root, onStatus, naJanela = false, onMostrar, onVa
       onChangeEffort={changeEffort}
       onOpenSimples={() => openTerminal({ model: SHELL_MODEL, effort: "", pasta: "" })}
       onReopen={reopenEnded}
+      onStatus={onStatus}
       pastaAtual={root}
     />
   );

@@ -27,13 +27,14 @@ import { FolderIcon, Icon } from "./Icons";
 import { isShortcut, type CommandId } from "./commands";
 import { CommandPalette } from "./CommandPalette";
 import { AbasArquivos } from "./AbasArquivos";
-import { RodapeAjustes } from "./RodapeAjustes";
 import { BotaoIcone, Dica, TextoCortavel } from "./ui";
 import { gravarArquivo, naoSalvos } from "./arquivosAbertos";
 import { Kanban, useKanban } from "./Kanban";
 import { trazerConteudoAntigo } from "./board";
 import { Bots } from "./Bots";
-import { carregarBots, conferirGatilhos } from "./robos";
+import { EVENTO_BOT_NO_TERMINAL } from "./JanelaBots";
+import { useJanelaAberta } from "./janelas";
+import { carregarBots, conferirGatilhos, type Bot } from "./robos";
 import { Anotacoes } from "./Anotacoes";
 import { RepoSelect, prepararRepos, type Repo } from "./Repos";
 import { MOD, isMac, toLf } from "./platform";
@@ -393,13 +394,30 @@ export default function App() {
     if (emOutraJanela) setView((v) => (v === "terminals" ? "editor" : v));
   }, [emOutraJanela]);
 
+  // O mesmo vale para os bots. Eles continuam rodando aqui; a outra janela só mostra.
+  const botsForaDaqui = useJanelaAberta("bots-window");
+  useEffect(() => {
+    if (botsForaDaqui) setView((v) => (v === "bots" ? "editor" : v));
+  }, [botsForaDaqui]);
+  const abrirJanelaDosBots = () => void invoke("bots_window_open").catch((e) => setStatus(`Não abri a janela dos bots: ${e}`));
+  const { abrirBot } = terminais;
+  useEffect(() => {
+    const unlisten = listen<Bot>(EVENTO_BOT_NO_TERMINAL, (e) => void abrirBot(e.payload));
+    return () => {
+      unlisten.then((fn) => fn());
+    };
+  }, [abrirBot]);
+
   const abrirConfig = (s?: Secao) => {
     if (s) setSecao(s);
     if (view === "config") return;
     antesDaConfig.current = view;
     setView("config");
   };
-  const fecharConfig = () => setView(antesDaConfig.current === "terminals" && emOutraJanela ? "editor" : antesDaConfig.current);
+  const fecharConfig = () => {
+    const antes = antesDaConfig.current;
+    setView((antes === "terminals" && emOutraJanela) || (antes === "bots" && botsForaDaqui) ? "editor" : antes);
+  };
 
   // A janela de terminais fechou: os que estavam nela continuam aqui, sem parar.
   useEffect(() => {
@@ -507,7 +525,8 @@ export default function App() {
         setView("notas");
         break;
       case "viewBots":
-        setView("bots");
+        if (botsForaDaqui) abrirJanelaDosBots();
+        else setView("bots");
         break;
       case "panelGit":
         abrirAbaDoPainel("git");
@@ -626,25 +645,12 @@ export default function App() {
     { id: "notas", rotulo: "Anotações", icone: <Icon name="notas" /> },
     { id: "bots", rotulo: "Bots", icone: <Icon name="bots" /> },
   ];
-  const menu = emOutraJanela ? views.filter((v) => v.id !== "terminals") : views;
+  const menu = views.filter((v) => !(v.id === "terminals" && emOutraJanela) && !(v.id === "bots" && botsForaDaqui));
 
   const seletorRepo =
     root && repo && repos.length > 1 ? (
       <RepoSelect root={root} repos={repos} valor={repo} onMudar={setRepo} onStatus={setStatus} />
     ) : null;
-
-  // Comandos e configurações na base da barra lateral; em tela cheia do Grafo, que oculta a barra, na base da própria aba.
-  const rodape = (naTelaCheia: boolean) => (
-    <RodapeAjustes
-      className={naTelaCheia ? "graph-foot" : undefined}
-      compacta={!naTelaCheia && sidebarCollapsed}
-      podeTerminal={!!root}
-      onComandos={() => setPalette(true)}
-      onNovoTerminal={novoTerminal}
-      configAberta={view === "config"}
-      onConfig={() => (view === "config" ? fecharConfig() : abrirConfig())}
-    />
-  );
 
   return (
     <div className={isMac ? "app" : "app fora-do-mac"}>
@@ -716,7 +722,6 @@ export default function App() {
               </div>
             </>
           )}
-          {rodape(false)}
         </aside>
 
         <div
@@ -776,7 +781,6 @@ export default function App() {
                   <p className="muted">Abra uma pasta para ver o grafo.</p>
                 </div>
               )}
-              {root && fullGraph && rodape(true)}
             </div>
 
             {view === "config" && (
@@ -796,7 +800,7 @@ export default function App() {
                   <Anotacoes version={treeVersion} importadas={importadas} onStatus={setStatus} />
                 </div>
                 <div className={`view ${view === "bots" ? "" : "hidden"}`}>
-                  <Bots root={root} onStatus={setStatus} onTerminal={terminais.abrirBot} />
+                  <Bots root={root} onNovaJanela={abrirJanelaDosBots} onStatus={setStatus} onTerminal={terminais.abrirBot} />
                 </div>
               </>
             )}
@@ -834,6 +838,14 @@ export default function App() {
       {modalNaoSalvo}
 
       <footer className="statusbar">
+        <BotaoIcone
+          className="statusbar-config"
+          rotulo="Configurações"
+          tamanho="p"
+          icone={<Icon name="gear" size={14} />}
+          ativo={view === "config"}
+          onClick={() => (view === "config" ? fecharConfig() : abrirConfig())}
+        />
         <div className="statusbar-text">
           <TextoCortavel texto={status} />
         </div>

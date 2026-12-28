@@ -1,12 +1,17 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
-import { JanelaTerminais, souJanelaDeTerminais } from "./JanelaTerminais";
 import App from "./App";
+import { JanelaBots } from "./JanelaBots";
+import { JanelaTerminais } from "./JanelaTerminais";
+import { janelaAtual, type NomeDaJanela } from "./janelas";
 import "./neo.css";
 import "./Telas.css";
 
+const JANELAS: Record<NomeDaJanela, () => React.JSX.Element> = { main: App, terminais: JanelaTerminais, bots: JanelaBots };
+const Janela = JANELAS[janelaAtual()] ?? App;
+
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    {souJanelaDeTerminais() ? <JanelaTerminais /> : <App />}
+    <Janela />
   </React.StrictMode>,
 );

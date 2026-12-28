@@ -54,6 +54,11 @@ O Icarus reconhece .NET, Node, Rust, Java e Python. O tipo define as pastas gera
 
 ![Tela de terminais](docs/fotos/terminais.png)
 
+### Contexto
+
+- Uma barra no cabeçalho de cada terminal do Claude mostra quanto do contexto está ocupado.
+- Passando do limite (75%, ajustável em Configurações, Terminal), o Icarus manda compactar sozinho, pedindo para guardar o objetivo, as decisões, os arquivos e o que falta. Só faz isso com o Claude parado e sem nada escrito por você no campo.
+
 ### Agentes que orquestram outros terminais
 
 Todo terminal do Claude Code aberto pelo Icarus já vem com a skill `icarus:orquestrar` e o comando `icarus term`:
@@ -88,6 +93,7 @@ Kanban, daily e anotações são os mesmos em qualquer projeto aberto. Cada tare
 - O que ele aprende fica na memória, que você lê e edita. Dá para continuar a conversa num terminal, com confirmação a cada ação.
 - Um bot marcado como coordenador passa tarefas para os outros do mesmo projeto, recebe os resultados e continua até concluir. Também pode criar bots, que nascem só com leitura. Há limites de idas e voltas, de tarefas e de bots criados por execução.
 - "Criar equipe" monta um CTO que coordena, um Dev, um DBA e um QA para o projeto aberto.
+- A página dos bots pode ir para uma janela só dela; eles continuam rodando na principal.
 - Cada bot é uma pasta em `~/.config/minicode/bots`, com memória só dele. Dá para exportar um bot, só a memória dele ou todos (uma pasta por projeto), em `.md`, e importar de volta.
 
 ### Skills, exportar e importar
@@ -101,7 +107,7 @@ Kanban, daily e anotações são os mesmos em qualquer projeto aberto. Cada tare
 
 ### Temas
 
-- Cinco temas prontos: Dracula Dark (padrão, fundo negro), Oceano, Icarus Grafite, Dracula e Nord. O Oceano tem fundo negro com tons de verde-água. Um tema novo pode ser feito de seis cores (`temaDaPaleta`, em `src/themes.ts`).
+- Seis temas prontos: VS Code (padrão, cinza e azul), Dracula Dark (fundo negro), Oceano, Icarus Grafite, Dracula e Nord. O Oceano tem fundo negro com tons de verde-água. Um tema novo pode ser feito de seis cores (`temaDaPaleta`, em `src/themes.ts`).
 - Dá para duplicar, editar as cores, importar e exportar em JSON.
 
 ![Tela de temas](docs/fotos/temas.png)

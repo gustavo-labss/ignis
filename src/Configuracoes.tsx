@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { COMMAND_GROUPS, SHORTCUTS, rotuloAtalho } from "./commands";
 import { MOD } from "./platform";
-import { FONTES, LINHAS, mudarPreferencias, usePreferencias } from "./preferencias";
+import { FONTES, LIMITES, LINHAS, mudarPreferencias, usePreferencias } from "./preferencias";
 import { descrever } from "./TerminalChooser";
 import { alternarFavorito, esquecerRecente, lerRecentes } from "./recentes";
 import { TelaSkills } from "./TelaSkills";
@@ -144,6 +144,14 @@ function TelaTerminal() {
         <Linha nome="Linhas guardadas" nota="Quanto dá para rolar para cima.">
           <Numero valor={p.termLinhas} opcoes={LINHAS} unidade="linhas" onMudar={(termLinhas) => mudarPreferencias({ termLinhas })} />
         </Linha>
+        <Linha nome="Compactar o contexto sozinho" nota="Resume a conversa do Claude antes de encher, guardando o objetivo, as decisões e o que falta. Espera ele terminar o que está fazendo.">
+          <Liga valor={p.compactar} onMudar={(compactar) => mudarPreferencias({ compactar })} />
+        </Linha>
+        {p.compactar && (
+          <Linha nome="Compactar a partir de">
+            <Numero valor={p.compactarEm} opcoes={LIMITES} unidade="%" onMudar={(compactarEm) => mudarPreferencias({ compactarEm })} />
+          </Linha>
+        )}
       </Cartao>
       <h3 className="section-title">Favoritos e recentes</h3>
       <p className="ui-nota">Aparecem no topo ao abrir um terminal. Ali, Tab marca ou desmarca o favorito.</p>

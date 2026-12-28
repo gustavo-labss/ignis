@@ -7,6 +7,9 @@ import "@xterm/xterm/css/xterm.css";
 import { saiuComErro, subscribeTerm, ultimaSaidaDe } from "./terminalBus";
 import { currentTheme, subscribeTheme, terminalTheme } from "./themes";
 import { isShell, sessionName } from "./claudeOptions";
+import { BarraContexto } from "./BarraContexto";
+import { anotarTeclas } from "./contexto";
+import { useContextos, type Contexto } from "./useContextos";
 import { ouvirPreferencias, preferencias } from "./preferencias";
 import { ModelPicker } from "./ModelPicker";
 import { DesignIcon } from "./DesignIcon";
@@ -104,6 +107,7 @@ export function TerminalPane({ id, active }: { id: string; active: boolean }) {
     });
 
     const input = term.onData((data) => {
+      anotarTeclas(id, data);
       invoke("term_write", { id, data }).catch(() => {});
     });
 
@@ -157,6 +161,7 @@ type SurfaceProps = {
   onChangeEffort: (id: string, effort: string) => void;
   onOpenSimples: () => void;
   onReopen: (id: string) => void;
+  onStatus: (msg: string) => void;
   pastaAtual: string | null;
 };
 
@@ -274,6 +279,7 @@ function CabecalhoPainel({
   s,
   nome: name,
   estado,
+  contexto,
   onChangeModel,
   onChangeEffort,
   onClose,
@@ -281,6 +287,7 @@ function CabecalhoPainel({
   s: TermInfo;
   nome: string;
   estado: Estado;
+  contexto?: Contexto;
   onChangeModel: (id: string, model: string) => void;
   onChangeEffort: (id: string, effort: string) => void;
   onClose: (id: string) => void;
@@ -294,6 +301,7 @@ function CabecalhoPainel({
           <span className="term-pane-title ui-corte">{name}</span>
         </Dica>
       </span>
+      {contexto && <BarraContexto {...contexto} />}
       {!isShell(s.model) && (
         <ModelPicker
           key={s.id}
@@ -436,9 +444,11 @@ export function TerminalSurface({
   onChangeEffort,
   onOpenSimples,
   onReopen,
+  onStatus,
   pastaAtual,
 }: SurfaceProps) {
   const estados = useEstados(sessions);
+  const contextos = useContextos(sessions, onStatus);
   // Um terminal visível por vez: o da aba ativa (ou o primeiro, se nenhum estiver ativo).
   const visivelId = (sessions.find((s) => s.id === activeId) ?? sessions[0])?.id ?? null;
 
@@ -479,6 +489,7 @@ export function TerminalSurface({
                       s={s}
                       nome={nomeDo(s, pastaAtual)}
                       estado={estados[s.id] ?? "parado"}
+                      contexto={contextos[s.id]}
                       onChangeModel={onChangeModel}
                       onChangeEffort={onChangeEffort}
                       onClose={onClose}

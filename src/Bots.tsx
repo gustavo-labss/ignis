@@ -26,7 +26,8 @@ import { EQUIPE } from "./equipe";
 import { EFFORTS, MODELS } from "./claudeOptions";
 import { COLECOES, listarSkills, nomeLivre, nomeSeguro, type ArquivoMd } from "./colecoes";
 import { tempoRelativo } from "./gitGrafo";
-import { Botao, Campo, MenuSegmentado } from "./ui";
+import { DesignIcon } from "./DesignIcon";
+import { Botao, BotaoIcone, Campo, MenuSegmentado } from "./ui";
 import { useTroca } from "./useTroca";
 import "./Bots.css";
 
@@ -51,11 +52,13 @@ type Props = {
   /** Pasta aberta: uma equipe nova trabalha nela e leva o nome dela. */
   root: string | null;
   onTerminal: (b: Bot) => void;
+  /** Abre esta página numa janela separada. Ausente quando já se está nela. */
+  onNovaJanela?: () => void;
   onStatus: (msg: string) => void;
 };
 
 /** Página dos bots: a lista à esquerda e, à direita, o resultado, a configuração e a memória do escolhido. */
-export function Bots({ root, onTerminal, onStatus }: Props) {
+export function Bots({ root, onTerminal, onNovaJanela, onStatus }: Props) {
   const projeto = root?.split("/").filter(Boolean).pop() ?? "";
   const { bots, rodando } = useBots();
   const [aberto, setAberto] = useState<string | null>(null);
@@ -69,7 +72,7 @@ export function Bots({ root, onTerminal, onStatus }: Props) {
   };
   const novos = bot?.estado.novos ?? 0;
   useEffect(() => {
-    if (aberto && aba === "resultado" && novos) marcarVisto(aberto);
+    if (aberto && aba === "resultado" && novos) void marcarVisto(aberto).catch(() => {});
   }, [aberto, aba, novos]);
 
   const criar = async (nome: string, funcao: string) => {
@@ -123,6 +126,7 @@ export function Bots({ root, onTerminal, onStatus }: Props) {
               Nova equipe
             </Botao>
           )}
+          {onNovaJanela && <BotaoIcone rotulo="Abrir os bots em outra janela" tamanho="p" icone={<DesignIcon name="abrir-externo" size={14} />} onClick={onNovaJanela} />}
         </div>
         {fixados.length > 0 && (
           <div className="bots-fixados">
@@ -220,7 +224,7 @@ function ItemBot({ bot, ativo, rodando, onAbrir }: { bot: Bot; ativo: boolean; r
 
 const duracao = (ms: number) => (ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`);
 
-type DetalheProps = Omit<Props, "root"> & { temPasta: boolean; bot: Bot; aba: Aba; onAba: (a: Aba) => void; rodando: Rodando; onExportar: (a: ArquivoMd) => void; onExcluido: () => void };
+type DetalheProps = Omit<Props, "root" | "onNovaJanela"> & { temPasta: boolean; bot: Bot; aba: Aba; onAba: (a: Aba) => void; rodando: Rodando; onExportar: (a: ArquivoMd) => void; onExcluido: () => void };
 
 function Detalhe({ bot, aba, onAba, rodando, temPasta, onTerminal, onStatus, onExportar, onExcluido }: DetalheProps) {
   const { config } = bot;

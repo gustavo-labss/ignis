@@ -1210,6 +1210,25 @@ async fn term_window_open(message: serde_json::Value, app: AppHandle) -> Result<
     app.emit("term-window", true).map_err(|e| e.to_string())
 }
 
+const BOTS_WINDOW: &str = "bots";
+
+/// Janela só dos bots. Também `async`, pelo mesmo motivo da de terminais.
+#[tauri::command]
+async fn bots_window_open(app: AppHandle) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window(BOTS_WINDOW) {
+        let _ = window.unminimize();
+        return window.set_focus().map_err(|e| e.to_string());
+    }
+    tauri::WebviewWindowBuilder::new(&app, BOTS_WINDOW, tauri::WebviewUrl::App("index.html".into()))
+        .title("Icarus - Bots")
+        .inner_size(960.0, 680.0)
+        .min_inner_size(420.0, 360.0)
+        .disable_drag_drop_handler()
+        .build()
+        .map_err(|e| e.to_string())?;
+    app.emit("bots-window", true).map_err(|e| e.to_string())
+}
+
 /// Entrega os pedidos guardados, uma vez só.
 #[tauri::command]
 fn term_window_take(state: State<AppState>) -> Result<Vec<serde_json::Value>, String> {
@@ -1276,6 +1295,8 @@ pub fn run() {
             } else if window.label() == TERM_WINDOW {
                 // O item Terminais volta para o menu da principal.
                 let _ = window.app_handle().emit("term-window", false);
+            } else if window.label() == BOTS_WINDOW {
+                let _ = window.app_handle().emit("bots-window", false);
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -1307,12 +1328,15 @@ pub fn run() {
             atualizar::atualizacao_baixar,
             atualizar::atualizacao_instalar,
             term_window_open,
+            bots_window_open,
             term_window_take,
             term_open,
             term_history,
             agentes::agente_tela,
             simbolos::project_symbols,
             perfis::project_tasks,
+            agentes::term_comando,
+            agentes::term_contextos,
             bot::bots_list,
             bot::bot_write,
             bot::bot_delete,

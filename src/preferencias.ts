@@ -14,11 +14,15 @@ export type Preferencias = {
   termPiscar: boolean;
   /** Linhas que dá para rolar para cima. */
   termLinhas: number;
+  /** Compactar a conversa do Claude quando o contexto passar de `compactarEm` por cento. */
+  compactar: boolean;
+  compactarEm: number;
 };
 
-const PADRAO: Preferencias = { editorFonte: 13, editorQuebra: false, editorSugestoes: true, editorSalvarSozinho: false, editorVerificar: true, termFonte: 13, termPiscar: true, termLinhas: 5000 };
+const PADRAO: Preferencias = { editorFonte: 13, editorQuebra: false, editorSugestoes: true, editorSalvarSozinho: false, editorVerificar: true, termFonte: 13, termPiscar: true, termLinhas: 5000, compactar: true, compactarEm: 75 };
 
 export const FONTES = [11, 12, 13, 14, 15, 16, 18, 20];
+export const LIMITES = [50, 60, 70, 75, 80];
 export const LINHAS = [1000, 5000, 20000];
 
 function ler(): Preferencias {

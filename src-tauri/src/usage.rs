@@ -41,9 +41,30 @@ pub fn instalar_statusline(dir: &Path) -> std::io::Result<String> {
 #[cfg(windows)]
 pub fn instalar_statusline(dir: &Path) -> std::io::Result<String> {
     let script = dir.join("statusline.ps1");
-    fs::write(&script, STATUSLINE_PS1.replace("__USAGE__", USAGE_FILE))?;
+    fs::write(&script, STATUSLINE_PS1.replace("__USAGE__", USAGE_FILE).replace("__CONTEXT__", CONTEXT_DIR))?;
     let caminho = crate::platform::shown(&script);
     Ok(format!("powershell -NoProfile -ExecutionPolicy Bypass -File \"{caminho}\""))
+}
+
+/// Pasta com o último JSON de cada terminal, de onde sai o tamanho do contexto. O nome é o id do terminal.
+pub const CONTEXT_DIR: &str = "contexto";
+
+/// Quanto da janela de contexto uma conversa ocupa.
+#[derive(serde::Serialize, Debug, PartialEq)]
+pub struct Context {
+    /// 0 a 100. None logo depois de abrir ou de compactar, até a próxima resposta.
+    pub usado: Option<f64>,
+    /// Tamanho da janela, em tokens.
+    pub janela: Option<u64>,
+}
+
+pub fn context_from(json: &str) -> Option<Context> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    let c = v.get("context_window")?.as_object()?;
+    Some(Context {
+        usado: c.get("used_percentage").and_then(Value::as_f64).map(|p| p.clamp(0.0, 100.0)),
+        janela: c.get("context_window_size").and_then(Value::as_u64),
+    })
 }
 
 #[cfg(windows)]
@@ -53,6 +74,13 @@ $entrada = New-Object IO.MemoryStream
 $bytes = $entrada.ToArray()
 if ([Text.Encoding]::UTF8.GetString($bytes) -match '"rate_limits"\s*:\s*\{') {
   $destino = Join-Path $PSScriptRoot '__USAGE__'
+  [IO.File]::WriteAllBytes("$destino.tmp", $bytes)
+  Move-Item -LiteralPath "$destino.tmp" -Destination $destino -Force
+}
+if ($env:ICARUS_TERM_ID -match '^[A-Za-z0-9]+$') {
+  $pasta = Join-Path $PSScriptRoot '__CONTEXT__'
+  [void][IO.Directory]::CreateDirectory($pasta)
+  $destino = Join-Path $pasta "$env:ICARUS_TERM_ID.json"
   [IO.File]::WriteAllBytes("$destino.tmp", $bytes)
   Move-Item -LiteralPath "$destino.tmp" -Destination $destino -Force
 }
@@ -68,8 +96,17 @@ input=$(cat)
 if printf '%s' "$input" | grep -Eq '"rate_limits"[[:space:]]*:[[:space:]]*\{'; then
   printf '%s' "$input" > '__USAGE__.tmp' && mv '__USAGE__.tmp' '__USAGE__'
 fi
+case "$ICARUS_TERM_ID" in
+  '' | *[!A-Za-z0-9]*) ;;
+  *)
+    mkdir -p '__CONTEXT__'
+    f='__CONTEXT__'/"$ICARUS_TERM_ID.json"
+    printf '%s' "$input" > "$f.tmp" && mv "$f.tmp" "$f"
+    ;;
+esac
 "#
     .replace("__USAGE__", &path)
+    .replace("__CONTEXT__", &usage.with_file_name(CONTEXT_DIR).display().to_string())
 }
 
 /// Amostra do JSON do Claude Code, ou None se `rate_limits` estiver vazio ou incompleto.
@@ -143,6 +180,14 @@ mod tests {
         // resets_at em número ou texto não muda a amostra.
         let so_iso = COM_LIMITES.replace("1767000000", "\"2026-12-28T12:00:00Z\"");
         assert!(sample_from(&so_iso, 1000).is_some());
+    }
+
+    #[test]
+    fn contexto_do_json_do_claude_code() {
+        let c = context_from(r#"{"context_window":{"used_percentage":62,"context_window_size":200000}}"#);
+        assert_eq!(c, Some(Context { usado: Some(62.0), janela: Some(200_000) }));
+        assert_eq!(context_from(r#"{"context_window":{"used_percentage":null}}"#), Some(Context { usado: None, janela: None }));
+        assert_eq!(context_from("{}"), None);
     }
 
     #[test]

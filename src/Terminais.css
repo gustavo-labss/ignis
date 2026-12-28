@@ -363,6 +363,7 @@ button.term-aba-fechar:hover {
   background: var(--bg-1);
 }
 
+.janela-terminais > .bots,
 .janela-terminais > .term-surface {
   flex: 1;
   min-height: 0;

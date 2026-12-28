@@ -66,7 +66,7 @@ const ANSI_NAMES = [
 ] as const;
 
 export const GRAFITE_ID = "grafite";
-export const DEFAULT_ID = "dracula-dark";
+export const DEFAULT_ID = "vscode";
 
 // Grafite: a paleta aprovada do logo (icarus-design/paleta.md).
 const GRAFITE: Theme = {
@@ -260,10 +260,27 @@ export function sobreNegro(id: string, name: string, base: ThemeColors, trocas: 
   };
 }
 
-const DRACULA_DARK = sobreNegro(DEFAULT_ID, "Dracula Dark", DRACULA.colors, { warning: "#ffb86c", lane3: "#f1fa8c", lane4: "#bd93f9" });
+const DRACULA_DARK = sobreNegro("dracula-dark", "Dracula Dark", DRACULA.colors, { warning: "#ffb86c", lane3: "#f1fa8c", lane4: "#bd93f9" });
+
+// VS Code: os cinzas e o azul do tema escuro padrão dele. O azul do texto é mais claro que o dos botões, para dar leitura.
+const VSCODE: Theme = {
+  id: DEFAULT_ID,
+  name: "VS Code",
+  builtin: true,
+  colors: {
+    bg0: "#181818", bg1: "#1f1f1f", bg2: "#2a2d2e", bg3: "#37373d", border: "#4a4a4f", selection: "#264f78",
+    textStrong: "#ffffff", text: "#cccccc", text2: "#b0b0b0", textMuted: "#9d9d9d", accent: "#3794ff",
+    success: "#73c991", warning: "#e2c08d", error: "#f48771", info: "#4fc1ff",
+    keyword: "#569cd6", string: "#ce9178", number: "#b5cea8", function: "#dcdcaa", type: "#4ec9b0", comment: "#7ca668",
+    termBg: "#181818", termFg: "#cccccc",
+    ansi0: "#37373d", ansi1: "#f14c4c", ansi2: "#23d18b", ansi3: "#e5e510", ansi4: "#3b8eea", ansi5: "#d670d6", ansi6: "#29b8db", ansi7: "#e5e5e5",
+    ansi8: "#8a8a8a", ansi9: "#f48771", ansi10: "#73c991", ansi11: "#f5f543", ansi12: "#6cb6ff", ansi13: "#e08fe0", ansi14: "#5fd7f0", ansi15: "#ffffff",
+    lane0: "#3794ff", lane1: "#4ec9b0", lane2: "#dcdcaa", lane3: "#c586c0", lane4: "#ce9178", lane5: "#9cdcfe",
+  },
+};
 
 /** Um tema pronto novo é uma linha aqui. */
-export const BUILTIN_THEMES: Theme[] = [DRACULA_DARK, OCEANO, GRAFITE, DRACULA, NORD];
+export const BUILTIN_THEMES: Theme[] = [VSCODE, DRACULA_DARK, OCEANO, GRAFITE, DRACULA, NORD];
 
 // ---------- Aplicação ao vivo ----------
 
@@ -324,8 +341,8 @@ export function terminalTheme(c: ThemeColors): ITheme {
 const STORAGE_KEY = "icarus.temas.v1";
 
 /** Aumenta quando o tema padrão muda. Quem estava num padrão antigo passa para o novo uma vez; depois, a escolha vale. */
-const PADRAO = 3;
-const PADROES_ANTIGOS = [GRAFITE_ID, "dracula", "oceano"];
+const PADRAO = 4;
+const PADROES_ANTIGOS = [GRAFITE_ID, "dracula", "oceano", "dracula-dark"];
 type Stored = { active: string; custom: Theme[]; padrao: number };
 
 function isTheme(v: unknown): v is Theme {
@@ -383,7 +400,7 @@ export function listThemes(): Theme[] {
 }
 
 export function findTheme(id: string): Theme {
-  return listThemes().find((t) => t.id === id) ?? DRACULA_DARK;
+  return listThemes().find((t) => t.id === id) ?? VSCODE;
 }
 
 /** Tema em uso agora: o de pré-visualização (ao passar o mouse) ou o ativo. */

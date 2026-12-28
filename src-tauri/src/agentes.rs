@@ -179,6 +179,7 @@ fn novo_token() -> String {
 }
 
 pub fn iniciar(app: AppHandle) {
+    limpar_contextos();
     let Ok(ouvinte) = TcpListener::bind("127.0.0.1:0") else { return };
     let Ok(endereco) = ouvinte.local_addr() else { return };
     if ACESSO.set((endereco.port(), novo_token())).is_err() {
@@ -381,6 +382,46 @@ fn enviar(app: &AppHandle, id: &str, texto: &str) -> Result<(), String> {
     // Uma pergunta pode ter surgido nesse meio-tempo, e o Enter a responderia.
     livre()?;
     crate::escrever(&state, id, "\r")
+}
+
+/// Digita um comando do Claude Code (como /compact) num terminal parado. Recusa se ele espera uma resposta da pessoa.
+#[tauri::command(async)]
+pub fn term_comando(id: String, texto: String, app: AppHandle) -> Result<(), String> {
+    let texto = limpo(&texto).replace('\n', " ");
+    if !texto.starts_with('/') {
+        return Err("Só comandos do Claude Code".into());
+    }
+    let state = app.state::<AppState>();
+    if !agentes(&state)?.iter().any(|a| a.id == id && a.vivo) {
+        return Err("Esse terminal não está com o Claude aberto".into());
+    }
+    let livre = || match tela(&app, &id, 30) {
+        Some(t) if !espera_resposta(&t) => Ok(()),
+        _ => Err("O terminal está esperando uma resposta".to_string()),
+    };
+    livre()?;
+    crate::escrever(&state, &id, &texto)?;
+    std::thread::sleep(Duration::from_millis(400));
+    livre()?;
+    crate::escrever(&state, &id, "\r")
+}
+
+/// Contexto ocupado de cada terminal do Claude, conforme o que o Claude Code informou por último.
+#[tauri::command(async)]
+pub fn term_contextos(state: State<AppState>) -> Result<std::collections::HashMap<String, crate::usage::Context>, String> {
+    let dir = crate::status_dir()?.join(crate::usage::CONTEXT_DIR);
+    Ok(agentes(&state)?
+        .into_iter()
+        .filter_map(|a| Some((crate::usage::context_from(&fs::read_to_string(dir.join(format!("{}.json", a.id))).ok()?)?, a.id)))
+        .map(|(c, id)| (id, c))
+        .collect())
+}
+
+/// Apaga o que sobrou de terminais que já fecharam. Chamado ao abrir o app.
+pub fn limpar_contextos() {
+    if let Ok(dir) = crate::status_dir() {
+        let _ = fs::remove_dir_all(dir.join(crate::usage::CONTEXT_DIR));
+    }
 }
 
 fn abrir(app: &AppHandle, eu: &Agente, p: &Pedido) -> Result<String, String> {

@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { isoDate, newId } from "./board";
 import { DEFAULT_EFFORT, DEFAULT_MODEL, EFFORTS, MODELS } from "./claudeOptions";
+import { espalhar, ligarPonte, naPrincipal } from "./ponteDeBots";
 import { FORMAS } from "./Mascote";
 import { listarSkills, nomeLivre } from "./colecoes";
 import { CORES, corDe, formaDe, type Forma } from "./BotAvatar";
@@ -263,7 +264,9 @@ const ouvintes = new Set<() => void>();
 const mudar = (parte: Partial<Loja>) => {
   loja = { ...loja, ...parte };
   ouvintes.forEach((f) => f());
+  espalhar(loja);
 };
+ligarPonte((l) => mudar(l));
 const assinar = (f: () => void) => {
   ouvintes.add(f);
   return () => ouvintes.delete(f);
@@ -275,22 +278,22 @@ const gravar = (id: string, file: string, text: string) => invoke<void>("bot_wri
 const achar = (id: string) => loja.bots?.find((b) => b.id === id);
 
 type Arquivos = { id: string; bot: string; memoria: string; historico: string; estado: string };
-export async function carregarBots() {
+export const carregarBots = naPrincipal("carregarBots", async function() {
   const [pasta, lista] = await invoke<[string, Arquivos[]]>("bots_list");
   const bots = lista.map((a): Bot => {
     const historico = lerJson<Execucao[]>(a.historico, []);
     return { id: a.id, config: lerBot(a.bot, "Bot"), memoria: a.memoria, historico: Array.isArray(historico) ? historico : [], estado: lerJson<Estado>(a.estado, {}) };
   });
   mudar({ pasta, bots: bots.sort((a, b) => a.config.nome.localeCompare(b.config.nome)) });
-}
+});
 
-export async function criarBot(config: Config, memoria = ""): Promise<string> {
+export const criarBot = naPrincipal("criarBot", async function(config: Config, memoria: string = ""): Promise<string> {
   const id = newId();
   if (memoria) await gravar(id, "memoria.md", memoria);
   await gravar(id, "bot.md", formatarBot(config));
   mudar({ bots: [...(loja.bots ?? []), { id, config, memoria, historico: [], estado: {} }] });
   return id;
-}
+});
 
 async function gravarEstado(id: string, parte: Partial<Estado>) {
   const estado = { ...achar(id)?.estado, ...parte };
@@ -298,38 +301,40 @@ async function gravarEstado(id: string, parte: Partial<Estado>) {
   await gravar(id, "estado.json", JSON.stringify(estado));
 }
 
-export async function salvarConfig(id: string, config: Config) {
+export const salvarConfig = naPrincipal("salvarConfig", async function(id: string, config: Config) {
   const antes = achar(id)?.config;
   trocar(id, (b) => ({ ...b, config }));
   await gravar(id, "bot.md", formatarBot(config));
   // Mudar quando ele roda recomeça a contagem: um horário que já passou hoje não dispara na hora.
   const chave = (c?: Config) => c && [c.gatilho, c.hora, c.cada, c.pasta].join("|");
   if (chave(antes) !== chave(config)) await gravarEstado(id, { ultimo: Date.now(), head: undefined });
-}
+});
 
-export async function salvarMemoria(id: string, memoria: string) {
+export const salvarMemoria = naPrincipal("salvarMemoria", async function(id: string, memoria: string) {
   trocar(id, (b) => ({ ...b, memoria }));
   await gravar(id, "memoria.md", memoria);
-}
+});
 
-export async function excluirBot(id: string) {
+export const excluirBot = naPrincipal("excluirBot", async function(id: string) {
   await invoke("bot_stop", { id });
   await invoke("bot_delete", { id });
   mudar({ bots: loja.bots?.filter((b) => b.id !== id) ?? null });
-}
+});
 
-export const marcarVisto = (id: string) => void (achar(id)?.estado.novos && gravarEstado(id, { novos: 0 }).catch(() => {}));
+export const marcarVisto = naPrincipal("marcarVisto", async (id: string) => {
+  if (achar(id)?.estado.novos) await gravarEstado(id, { novos: 0 });
+});
 
 /** Bots que este pode chamar: os do mesmo grupo, ou todos se ele não tem grupo. */
 export const equipeDe = (bot: Bot): Bot[] =>
   (loja.bots ?? []).filter((b) => b.id !== bot.id && (!bot.config.grupo || b.config.grupo === bot.config.grupo));
 
 /** Para o bot e, se ele coordena, quem ele chamou. */
-export async function pararBot(id: string) {
+export const pararBot = naPrincipal("pararBot", async function(id: string) {
   parados.add(id);
   const chamados = [...chamadosPor].filter(([, pai]) => pai === id).map(([filho]) => filho);
   await Promise.all([invoke("bot_stop", { id }), ...chamados.map(pararBot)]);
-}
+});
 
 // ---------- Execução ----------
 
@@ -352,7 +357,7 @@ const PARADO = "Parado por você";
 type Opcoes = { pedido?: string; origem?: Origem };
 
 /** Roda uma vez e guarda o resultado. `gatilho` diz o que disparou. */
-export async function rodarBot(id: string, gatilho: string, { pedido = "", origem }: Opcoes = {}): Promise<Execucao | null> {
+export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatilho: string, { pedido = "", origem }: Opcoes = {}): Promise<Execucao | null> {
   const bot = achar(id);
   if (!bot || loja.rodando[id]) return null;
   const { config: c, estado } = bot;
@@ -409,7 +414,7 @@ export async function rodarBot(id: string, gatilho: string, { pedido = "", orige
   const { [id]: _, ...rodando } = loja.rodando;
   mudar({ rodando });
   return exec;
-}
+});
 
 async function lembrar(id: string, fatos: string[]) {
   if (!fatos.length || !achar(id)) return;

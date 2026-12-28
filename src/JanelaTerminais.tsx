@@ -4,23 +4,19 @@ import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { Bot } from "./robos";
 import type { TermInfo } from "./Terminals";
+import { usePastaAberta } from "./janelas";
 import { buscarHistorico } from "./terminalBus";
 import { TextoCortavel } from "./ui";
 import { EVENTO_DEVOLVIDOS, useTerminais } from "./useTerminais";
 import "./App.css";
-
-/** As duas janelas carregam a mesma página; o nome da janela diz qual delas é esta. */
-export function souJanelaDeTerminais(): boolean {
-  return "__TAURI_INTERNALS__" in window && getCurrentWindow().label === "terminais";
-}
 
 /** O que a janela principal manda para esta. */
 export type Recado = { tipo: "perguntar" } | { tipo: "receber"; terms: TermInfo[] } | { tipo: "bot"; bot: Bot };
 
 /** Janela só de terminais, na mesma pasta da principal. */
 export function JanelaTerminais() {
-  const [root, setRoot] = useState<string | null>(null);
   const [status, setStatus] = useState("");
+  const root = usePastaAberta(setStatus);
   // Sem terminais e sem pergunta aberta não há o que mostrar: a janela fecha e o menu volta na principal.
   const { terms, abrirBot, perguntar, receber, superficie, modal } = useTerminais({
     root,
@@ -30,14 +26,6 @@ export function JanelaTerminais() {
   });
   const termsRef = useRef(terms);
   termsRef.current = terms;
-
-  useEffect(() => {
-    invoke<string | null>("current_workspace").then(setRoot).catch((e) => setStatus(String(e)));
-    const unlisten = listen<string>("workspace-changed", (e) => setRoot(e.payload));
-    return () => {
-      unlisten.then((fn) => fn());
-    };
-  }, []);
 
   // Busca os recados da janela principal: ao nascer e a cada novo aviso.
   useEffect(() => {
