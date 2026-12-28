@@ -40,7 +40,7 @@ export type CommandId =
   | "viewEditor"
   | "viewGraph"
   | "viewKanban"
-  | "viewDaily"
+  | "viewNotas"
   | "viewBot"
   | "panelClaude"
   | "settings"
@@ -76,7 +76,7 @@ export const COMMAND_GROUPS: CommandGroup[] = [
       { id: "viewGraph", label: "Mostrar grafo" },
       { id: "viewTerminals", label: "Mostrar terminais" },
       { id: "viewKanban", label: "Mostrar kanban" },
-      { id: "viewDaily", label: "Mostrar daily" },
+      { id: "viewNotas", label: "Mostrar anotações" },
       { id: "viewBot", label: "Mostrar bot" },
       { id: "panelClaude", label: "Abrir painel Claude" },
       { id: "themes", label: "Temas..." },

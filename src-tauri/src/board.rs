@@ -1,9 +1,11 @@
 //! Kanban e daily: arquivos de texto em `.icarus/`, dentro do projeto.
 //! Por serem arquivos comuns, vão junto com o git de um computador para o outro.
 
-use crate::AppState;
+use crate::{safe_token, status_dir, AppState};
+use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
 use tauri::State;
 
 const DIR: &str = ".icarus";
@@ -55,9 +57,71 @@ fn write(root: &Path, name: &str, content: &str) -> Result<(), String> {
     if !dir.canonicalize().map_err(|e| e.to_string())?.starts_with(real_root) {
         return Err("Caminho fora da pasta aberta".into());
     }
+    replace_file(&file, content)
+}
+
+fn replace_file(file: &Path, content: &str) -> Result<(), String> {
     let tmp = file.with_extension("tmp");
     fs::write(&tmp, content).map_err(|e| e.to_string())?;
-    fs::rename(&tmp, &file).map_err(|e| e.to_string())
+    fs::rename(&tmp, file).map_err(|e| e.to_string())
+}
+
+// ---------- Anotações pessoais ----------
+// Ficam na pasta do usuário, fora de qualquer projeto, para nunca irem junto num commit.
+
+#[derive(Serialize)]
+pub struct Note {
+    id: String,
+    text: String,
+    /// Última mudança, em milissegundos desde 1970.
+    changed: u64,
+}
+
+fn list_notes(dir: &Path) -> Vec<Note> {
+    let mut notes: Vec<Note> = fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|e| {
+            let id = e.file_name().to_str()?.strip_suffix(".md")?.to_string();
+            let changed = e.metadata().ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64;
+            Some(Note { text: fs::read_to_string(e.path()).ok()?, id, changed })
+        })
+        .filter(|n| safe_token(&n.id, 64))
+        .collect();
+    notes.sort_by_key(|n| std::cmp::Reverse(n.changed));
+    notes
+}
+
+/// Texto vazio apaga a anotação.
+fn save_note(dir: &Path, id: &str, text: &str) -> Result<(), String> {
+    if !safe_token(id, 64) {
+        return Err("Anotação inválida".into());
+    }
+    let file = dir.join(format!("{id}.md"));
+    if text.trim().is_empty() {
+        return match fs::remove_file(file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        };
+    }
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    replace_file(&file, text)
+}
+
+fn notes_dir() -> Result<PathBuf, String> {
+    Ok(status_dir()?.join("notas"))
+}
+
+/// Anotações pessoais, da mais recente para a mais antiga.
+#[tauri::command]
+pub fn notes_list() -> Result<Vec<Note>, String> {
+    Ok(list_notes(&notes_dir()?))
+}
+
+#[tauri::command]
+pub fn note_save(id: String, text: String) -> Result<(), String> {
+    save_note(&notes_dir()?, &id, &text)
 }
 
 fn dates(root: &Path) -> Vec<String> {
@@ -99,6 +163,20 @@ mod tests {
             assert!(board_file(root, bad).is_err(), "{bad}");
         }
         assert!(board_file(root, "daily/2026-12-28.md").is_ok());
+    }
+
+    #[test]
+    fn anotacao_pessoal_salva_lista_e_apaga_quando_vazia() {
+        let dir = std::env::temp_dir().join(format!("icarus-notas-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        assert!(list_notes(&dir).is_empty());
+        save_note(&dir, "a1", "Ideia: ação").unwrap();
+        assert_eq!(list_notes(&dir)[0].text, "Ideia: ação");
+        assert!(save_note(&dir, "../fora", "x").is_err());
+        save_note(&dir, "a1", " \n").unwrap();
+        save_note(&dir, "a1", "").unwrap();
+        assert!(list_notes(&dir).is_empty());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

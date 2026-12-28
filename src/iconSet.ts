@@ -9,9 +9,9 @@ export const ICON_NODES = {
     ["path", {"d":"M12 3v8"}],
     ["path", {"d":"M19 3v18"}],
   ],
-  "aba-daily": [
-    ["path", {"d":"M8 2v4M16 2v4M3 10h18"}],
-    ["rect", {"x":"3","y":"4","width":"18","height":"18","rx":"2"}],
+  "aba-notas": [
+    ["path", {"d":"M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8z"}],
+    ["path", {"d":"M15 3v6h6M7 13h8M7 17h5"}],
   ],
   "aba-bot": [
     ["path", {"d":"M12 8V4H8"}],

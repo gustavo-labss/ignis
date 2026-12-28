@@ -1028,6 +1028,8 @@ pub fn run() {
             board::board_read,
             board::board_write,
             board::daily_dates,
+            board::notes_list,
+            board::note_save,
             bot::bot_ask,
             bot::bot_cancel,
         ])

@@ -85,7 +85,7 @@ const ALIAS = {
   graph: "aba-grafo",
   editor: "aba-editor",
   kanban: "aba-kanban",
-  daily: "aba-daily",
+  notas: "aba-notas",
   bot: "aba-bot",
   gear: "ajustes",
   plus: "novo-terminal",

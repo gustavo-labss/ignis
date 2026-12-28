@@ -30,7 +30,7 @@ import { RodapeAjustes, type AskMode } from "./RodapeAjustes";
 import { Botao, BotaoIcone, MenuSegmentado, TextoCortavel } from "./ui";
 import { gravarArquivo, naoSalvos } from "./arquivosAbertos";
 import { Kanban, useKanban } from "./Kanban";
-import { Daily } from "./Daily";
+import { Anotacoes } from "./Anotacoes";
 import { Bot } from "./Bot";
 import { MOD, isMac, toLf } from "./platform";
 import { useModalNaoSalvo } from "./ModalNaoSalvo";
@@ -40,7 +40,7 @@ import "./PainelDireito.css";
 import "./Quadros.css";
 
 type OpenFile = { path: string; name: string; content: string; saved: string; disco: string };
-type View = "editor" | "terminals" | "graph" | "kanban" | "daily" | "bot";
+type View = "editor" | "terminals" | "graph" | "kanban" | "notas" | "bot";
 
 const ASK_MODE_KEY = "minicode.askMode";
 // Padrão: perguntas no terminal. Só vira "tela" se o usuário escolher isso em Ajustes.
@@ -124,8 +124,8 @@ export default function App() {
   // Tela cheia do Grafo: esconde as duas barras só na aba Grafo. Sai sozinha ao trocar de aba.
   const [graphFull, setGraphFull] = useState(false);
   const fullGraph = graphFull && view === "graph";
-  // Kanban e daily usam também o espaço do painel da direita.
-  const amplo = view === "kanban" || view === "daily";
+  // Kanban e anotações usam também o espaço do painel da direita.
+  const amplo = view === "kanban" || view === "notas";
   const quadro = useKanban(root, treeVersion, setStatus);
   const [perguntaBot, setPerguntaBot] = useState<{ text: string; n: number } | null>(null);
   const [terms, setTerms] = useState<TermInfo[]>([]);
@@ -574,8 +574,8 @@ export default function App() {
       case "viewKanban":
         setView("kanban");
         break;
-      case "viewDaily":
-        setView("daily");
+      case "viewNotas":
+        setView("notas");
         break;
       case "viewBot":
         setView("bot");
@@ -691,7 +691,7 @@ export default function App() {
     },
     { id: "graph", rotulo: "Grafo", icone: <Icon name="graph" /> },
     { id: "kanban", rotulo: "Kanban", icone: <Icon name="kanban" /> },
-    { id: "daily", rotulo: "Daily", icone: <Icon name="daily" /> },
+    { id: "notas", rotulo: "Anotações", icone: <Icon name="notas" /> },
     { id: "bot", rotulo: "Bot", icone: <Icon name="bot" /> },
   ];
 
@@ -863,8 +863,8 @@ export default function App() {
                     }}
                   />
                 </div>
-                <div className={`view ${view === "daily" ? "" : "hidden"}`}>
-                  <Daily key={root} root={root} version={treeVersion} onStatus={setStatus} />
+                <div className={`view ${view === "notas" ? "" : "hidden"}`}>
+                  <Anotacoes key={root} root={root} version={treeVersion} onStatus={setStatus} />
                 </div>
                 <div className={`view ${view === "bot" ? "" : "hidden"}`}>
                   <Bot key={root} draft={perguntaBot} onAddCards={quadro.add} onStatus={setStatus} />

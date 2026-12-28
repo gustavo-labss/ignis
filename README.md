@@ -11,7 +11,7 @@ Editor de código minimalista, para macOS e Windows, para quem trabalha com Git 
 | Coluna | O que tem |
 | --- | --- |
 | Esquerda | Arquivos da pasta aberta |
-| Meio | Editor, Terminais, Grafo, Kanban, Daily ou Bot |
+| Meio | Editor, Terminais, Grafo, Kanban, Anotações ou Bot |
 | Direita | Git ou Claude |
 
 ## O que já funciona
@@ -49,13 +49,15 @@ Editor de código minimalista, para macOS e Windows, para quem trabalha com Git 
 
 ![Painel de uso do Claude](docs/fotos/claude.png)
 
-### Kanban, Daily e Bot
+### Kanban, Anotações e Bot
 
 - **Kanban** das tarefas de código: A fazer, Fazendo, Em revisão e Concluído, com tipo, descrição e branch.
-- **Daily**: Ontem, Hoje e Impedimentos, com um arquivo por dia.
+- **Anotações**: a daily (Ontem, Hoje e Impedimentos, um arquivo por dia) e as suas anotações livres.
 - **Bot** que responde sobre o projeto e sugere tarefas para o kanban. Usa o Claude Code com o seu plano, sem chave de API, e só lê arquivos.
 
 O kanban e as dailies ficam em `.icarus/`, dentro do projeto aberto. Faça commit dessa pasta para levá-los de um computador para o outro. Num repositório público eles ficam visíveis para todos; para manter só na sua máquina, ponha `.icarus/` no `.gitignore`.
+
+As anotações pessoais não entram no projeto: ficam em `~/.config/minicode/notas`, só no computador em que foram escritas, e aparecem em qualquer projeto aberto.
 
 ### Temas
 
