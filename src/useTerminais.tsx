@@ -8,7 +8,7 @@ import { formaPadrao } from "./Mascote";
 import type { Recado } from "./JanelaTerminais";
 import { lembrar, type Combinacao } from "./recentes";
 import { TerminalChooser, descrever } from "./TerminalChooser";
-import { TerminalSurface, type TermInfo } from "./Terminals";
+import { TerminalSurface, telaDe, type TermInfo } from "./Terminals";
 import { forgetTerm, ultimaSaidaDe } from "./terminalBus";
 
 /** Aviso com os terminais que voltam para a janela principal quando a de terminais fecha. */
@@ -245,6 +245,43 @@ export function useTerminais({ root, onStatus, naJanela = false, onMostrar, onVa
     setTerms((prev) => [...prev, ...novos.filter((n) => !prev.some((t) => t.id === n.id))]);
     setActiveTermId((cur) => cur ?? novos[0].id);
   }, []);
+
+  // Terminais que os agentes abrem, leem e fecham com `icarus term`. O app avisa só a janela
+  // em que os terminais estão, por isso cada uma escuta com o próprio nome.
+  useEffect(() => {
+    const aqui = { target: naJanela ? "terminais" : "main" };
+    const ouvindo = [
+      listen<Pick<TermInfo, "id" | "model" | "effort" | "pasta" | "nome">>(
+        "term-agente-abriu",
+        (e) => {
+          // Não troca a aba nem a visão: a pessoa pode estar digitando em outro lugar.
+          receber([{ ...e.payload, nome: e.payload.nome ?? undefined, ended: false, forma: formaPadrao("claude") }]);
+          onStatus("Um agente abriu um terminal.");
+        },
+        aqui,
+      ),
+      listen<string>(
+        "term-agente-fechou",
+        (e) => {
+          forgetTerm(e.payload);
+          setTerms((prev) => prev.filter((t) => t.id !== e.payload));
+          setActiveTermId((cur) => (cur === e.payload ? null : cur));
+        },
+        aqui,
+      ),
+      listen<{ pedido: number; id: string; linhas: number }>(
+        "term-ler",
+        (e) => {
+          const texto = telaDe(e.payload.id, e.payload.linhas);
+          if (texto !== null) invoke("agente_tela", { pedido: e.payload.pedido, texto }).catch(() => {});
+        },
+        aqui,
+      ),
+    ];
+    return () => {
+      ouvindo.forEach((o) => o.then((fn) => fn()));
+    };
+  }, [naJanela, receber, onStatus]);
 
   const superficie = (
     <TerminalSurface

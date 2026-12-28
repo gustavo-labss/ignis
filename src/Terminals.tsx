@@ -27,18 +27,33 @@ export type TermInfo = {
   reabrindo?: boolean;
   /** Comando do projeto digitado ao abrir. */
   comando?: string;
+  /** Nome dado pelo agente que abriu o terminal. */
+  nome?: string;
   /** Por que a última reabertura falhou. */
   erro?: string;
 };
 
 /** Nome do terminal na aba e no cabeçalho, com a pasta quando não é a que está aberta. */
 export function nomeDo(s: TermInfo, pastaAtual: string | null): string {
-  const nome = s.comando ?? sessionName(s.model);
+  const nome = s.nome ?? s.comando ?? sessionName(s.model);
   return s.pasta === pastaAtual ? nome : `${nome} · ${nomePasta(s.pasta)}`;
 }
 
 /** O processo roda fora da pasta aberta (ela foi trocada depois)? */
 const foraDaPasta = (s: TermInfo, pastaAtual: string | null) => s.pasta !== pastaAtual && !s.pasta.startsWith(`${pastaAtual}/`);
+
+/** As telas montadas nesta janela, para um agente poder ler o que outro está vendo. */
+const telas = new Map<string, Terminal>();
+
+/** O texto das últimas linhas do terminal. `null` se ele não está nesta janela. */
+export function telaDe(id: string, linhas: number): string | null {
+  const buffer = telas.get(id)?.buffer.active;
+  if (!buffer) return null;
+  const texto: string[] = [];
+  for (let i = 0; i < buffer.length; i++) texto.push(buffer.getLine(i)?.translateToString(true) ?? "");
+  while (texto.length && !texto[texto.length - 1]) texto.pop();
+  return texto.slice(-linhas).join("\n");
+}
 
 export function TerminalPane({ id, active }: { id: string; active: boolean }) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -78,6 +93,7 @@ export function TerminalPane({ id, active }: { id: string; active: boolean }) {
     });
     term.open(host);
     termRef.current = term;
+    telas.set(id, term);
 
     const unsub = subscribeTerm(id, {
       data: (bytes) => term.write(bytes),
@@ -115,6 +131,7 @@ export function TerminalPane({ id, active }: { id: string; active: boolean }) {
       unsub();
       term.dispose();
       termRef.current = null;
+      telas.delete(id);
     };
   }, [id]);
 

@@ -54,6 +54,19 @@ O Icarus reconhece .NET, Node, Rust, Java e Python. O tipo define as pastas gera
 
 ![Tela de terminais](docs/fotos/terminais.png)
 
+### Agentes que orquestram outros terminais
+
+Todo terminal do Claude Code aberto pelo Icarus já vem com a skill `icarus:orquestrar` e o comando `icarus term`:
+
+```
+icarus term list | open | send | read | close
+```
+
+- O agente pode abrir outros terminais do Claude (até 6), passar uma tarefa, mandar recados, ler a tela e fechar o que abriu. Os novos aparecem como abas.
+- O terminal simples fica de fora. Nenhum recado é enviado a um terminal que está esperando a sua resposta, e um agente aberto por outro não abre mais.
+- O app só ouve em `127.0.0.1` e exige um token que apenas os terminais do Claude dele recebem.
+- As skills do Icarus que não existem (ou estão diferentes) em `~/.claude/skills` vão junto, com o prefixo `icarus:`.
+
 ### Painel do Claude
 
 - Quanto resta da sessão e da semana do plano, com gráficos de 24 horas e de 7 dias.
