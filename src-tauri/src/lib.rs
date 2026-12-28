@@ -23,6 +23,7 @@ mod simbolos;
 mod texto;
 mod usage;
 mod verificar;
+mod atualizar;
 
 /// Ficam sempre de fora da árvore e das atualizações. As pastas geradas por cada tipo de projeto
 /// (bin, obj, dist, target) vêm dos perfis: ver perfis.rs.
@@ -1235,6 +1236,9 @@ pub fn run() {
             pr::pr_detail,
             pr::pr_link,
             current_workspace,
+            atualizar::atualizacao_ver,
+            atualizar::atualizacao_baixar,
+            atualizar::atualizacao_instalar,
             term_window_open,
             term_window_take,
             term_open,

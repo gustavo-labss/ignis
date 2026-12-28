@@ -80,6 +80,10 @@ Kanban, daily e anotações são os mesmos em qualquer projeto aberto. Cada tare
 - Em Configurações, Skills: um arquivo `.md` por skill, em `~/.config/minicode/skills`, no formato do Claude Code.
 - Skills, anotações e dailies podem ser exportadas (uma ou todas) e importadas em `.md`. Importar nunca apaga nem substitui.
 
+### Atualizar
+
+- Cada mudança que entra na `main` é compilada e publicada pelo GitHub Actions. Quando há uma versão mais nova que a instalada, aparece o botão **Atualizar** na barra de baixo: ele baixa o instalador, pergunta pelo que não foi salvo, fecha o app e abre a instalação.
+
 ### Temas
 
 - Cinco temas prontos: Dracula Dark (padrão, fundo negro), Oceano, Icarus Grafite, Dracula e Nord. O Oceano tem fundo negro com tons de verde-água. Um tema novo pode ser feito de seis cores (`temaDaPaleta`, em `src/themes.ts`).

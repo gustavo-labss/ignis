@@ -30,6 +30,9 @@ jobs:
             args: --bundles nsis
             out: src-tauri/target/release/bundle/nsis/*.exe
     runs-on: ${{ matrix.os }}
+    env:
+      # Gravado no app para ele saber se há versão mais nova. Só nas compilações da main.
+      ICARUS_BUILD: ${{ github.ref == 'refs/heads/main' && github.run_number || '' }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -57,6 +60,23 @@ jobs:
           path: ${{ matrix.out }}
           if-no-files-found: error
 
+  # Cada push na main vira a release main-<número>, que o botão "Atualizar" do app procura.
+  publicar-main:
+    if: github.ref == 'refs/heads/main'
+    needs: app
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publica os instaladores
+        run: gh release create "main-$GITHUB_RUN_NUMBER" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Icarus (main $GITHUB_RUN_NUMBER)" --generate-notes --latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: app
@@ -69,6 +89,6 @@ jobs:
           path: dist
           merge-multiple: true
       - name: Publica os instaladores
-        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes --latest=false
         env:
           GH_TOKEN: ${{ github.token }}
