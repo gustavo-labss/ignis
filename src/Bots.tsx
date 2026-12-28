@@ -5,10 +5,12 @@ import {
   GATILHOS,
   HORAS,
   carregarBots,
+  comMemoria,
   configNova,
   criarBot,
   descreverGatilho,
   excluirBot,
+  formatarBot,
   marcarVisto,
   pararBot,
   rodarBot,
@@ -18,8 +20,11 @@ import {
   type Bot,
   type Config,
 } from "./robos";
+import { BotAvatar, CORES } from "./BotAvatar";
+import { FORMAS } from "./Mascote";
+import { EQUIPE } from "./equipe";
 import { EFFORTS, MODELS } from "./claudeOptions";
-import { COLECOES, listarSkills, nomeLivre } from "./colecoes";
+import { COLECOES, listarSkills, nomeLivre, nomeSeguro, type ArquivoMd } from "./colecoes";
 import { tempoRelativo } from "./gitGrafo";
 import { Botao, Campo, MenuSegmentado } from "./ui";
 import { useTroca } from "./useTroca";
@@ -43,26 +48,28 @@ const EXEMPLOS: { nome: string; funcao: string }[] = [
 ];
 
 type Props = {
-  /** Há uma pasta aberta: sem ela não há onde abrir terminal. */
-  temPasta: boolean;
+  /** Pasta aberta: uma equipe nova trabalha nela e leva o nome dela. */
+  root: string | null;
   onTerminal: (b: Bot) => void;
   onStatus: (msg: string) => void;
 };
 
 /** Página dos bots: a lista à esquerda e, à direita, o resultado, a configuração e a memória do escolhido. */
-export function Bots({ temPasta, onTerminal, onStatus }: Props) {
-  const { bots, rodando, novos } = useBots();
+export function Bots({ root, onTerminal, onStatus }: Props) {
+  const projeto = root?.split("/").filter(Boolean).pop() ?? "";
+  const { bots, rodando } = useBots();
   const [aberto, setAberto] = useState<string | null>(null);
   const [aba, setAba] = useState<Aba>("resultado");
-  const { botoes, nota } = useTroca(COLECOES.bots, () => void carregarBots());
+  const { botoes, nota, exportarUm } = useTroca(COLECOES.bots, () => void carregarBots());
   const bot = bots?.find((b) => b.id === aberto) ?? null;
 
   const abrir = (id: string, nova: Aba = "resultado") => {
     setAberto(id);
     setAba(nova);
   };
+  const novos = bot?.estado.novos ?? 0;
   useEffect(() => {
-    if (aberto && aba === "resultado") marcarVisto(aberto);
+    if (aberto && aba === "resultado" && novos) marcarVisto(aberto);
   }, [aberto, aba, novos]);
 
   const criar = async (nome: string, funcao: string) => {
@@ -74,32 +81,90 @@ export function Bots({ temPasta, onTerminal, onStatus }: Props) {
     }
   };
 
+  const criarEquipe = async () => {
+    try {
+      const usados = (bots ?? []).map((b) => b.config.nome);
+      let primeiro = "";
+      for (const v of EQUIPE) {
+        const nome = nomeLivre(`${v.nome} ${projeto}`, usados);
+        usados.push(nome);
+        const id = await criarBot({
+          ...configNova(nome),
+          funcao: v.funcao,
+          papel: v.papel,
+          grupo: projeto,
+          // Fixa: num horário marcado, outro projeto pode estar aberto.
+          pasta: root ?? "",
+          coordena: !!v.coordena,
+          fixado: !!v.fixado,
+          acesso: v.acesso ?? "leitura",
+        });
+        primeiro ||= id;
+      }
+      abrir(primeiro);
+    } catch (e) {
+      onStatus(`Não criei a equipe: ${e}`);
+    }
+  };
+
+  const fixados = bots?.filter((b) => b.config.fixado) ?? [];
+  const soltos = bots?.filter((b) => !b.config.fixado) ?? [];
+  const grupos = [...new Set(soltos.map((b) => b.config.grupo))].sort((a, b) => Number(!a) - Number(!b) || a.localeCompare(b));
+
   return (
-    <div className="bots">
-      <nav className="notas-lista" aria-label="Bots">
-        <Botao tamanho="p" bloco desativado={!bots} onClick={() => criar("Novo bot", "")}>
-          Novo bot
-        </Botao>
-        {bots?.map((b) => (
-          <button key={b.id} className={`nota-item${b.id === aberto ? " ativa" : ""}`} aria-current={b.id === aberto} onClick={() => abrir(b.id)}>
-            <span>
-              {b.config.nome}
-              {novos.includes(b.id) && <i className="bots-novo" aria-label="resultado novo" />}
-            </span>
-            <span className="nota-data">{rodando[b.id] ? "Rodando…" : descreverGatilho(b.config)}</span>
-          </button>
+    <div className={bot ? "bots com-aberto" : "bots"}>
+      <nav className="bots-lista" aria-label="Bots">
+        <div className="bots-novos">
+          <Botao tamanho="p" desativado={!bots} onClick={() => criar("Novo bot", "")}>
+            Novo bot
+          </Botao>
+          {projeto && (
+            <Botao tamanho="p" desativado={!bots} dica={`CTO que coordena, Dev, DBA e QA para ${projeto}`} onClick={criarEquipe}>
+              Nova equipe
+            </Botao>
+          )}
+        </div>
+        {fixados.length > 0 && (
+          <div className="bots-fixados">
+            {fixados.map((b) => (
+              <button key={b.id} className={`bots-fixado${b.id === aberto ? " ativo" : ""}`} aria-current={b.id === aberto} onClick={() => abrir(b.id)}>
+                <span className="bots-rosto">
+                  <BotAvatar {...b.config} tamanho={44} rodando={!!rodando[b.id]} />
+                  <Contador n={b.estado.novos} />
+                </span>
+                <span className="ui-corte">{b.config.nome}</span>
+                {b.config.papel && <span className="bots-papel ui-corte">{b.config.papel}</span>}
+              </button>
+            ))}
+          </div>
+        )}
+        {grupos.map((g) => (
+          <section key={g} aria-label={g || "Sem projeto"}>
+            {(g || grupos.length > 1) && <h3>{g || "Sem projeto"}</h3>}
+            {soltos
+              .filter((b) => b.config.grupo === g)
+              .sort((a, b) => (b.historico[0]?.em ?? 0) - (a.historico[0]?.em ?? 0))
+              .map((b) => (
+                <ItemBot key={b.id} bot={b} ativo={b.id === aberto} rodando={rodando[b.id]} onAbrir={() => abrir(b.id)} />
+              ))}
+          </section>
         ))}
         <span className="espaco" />
         <div className="bots-troca">{botoes}</div>
         {nota}
       </nav>
       {bot ? (
-        <Detalhe key={bot.id} bot={bot} aba={aba} onAba={setAba} desde={rodando[bot.id]} temPasta={temPasta} onTerminal={onTerminal} onStatus={onStatus} onExcluido={() => setAberto(null)} />
+        <Detalhe key={bot.id} bot={bot} aba={aba} onAba={setAba} rodando={rodando[bot.id]} temPasta={!!root} onTerminal={onTerminal} onStatus={onStatus} onExportar={exportarUm} onExcluido={() => setAberto(null)} />
       ) : (
         <div className="bots-vazio">
           <h2 className="ui-titulo">Bots</h2>
           <p className="muted">Um agente do Claude Code com uma função, memória própria e hora para rodar.</p>
           <div className="config-acoes">
+            {projeto && (
+              <Botao variante="primario" desativado={!bots} dica="Um CTO que coordena, mais Dev, DBA e QA" onClick={criarEquipe}>
+                Criar equipe {projeto}
+              </Botao>
+            )}
             {EXEMPLOS.map((e) => (
               <Botao key={e.nome} desativado={!bots} onClick={() => criar(e.nome, e.funcao)}>
                 Criar “{e.nome}”
@@ -112,11 +177,52 @@ export function Bots({ temPasta, onTerminal, onStatus }: Props) {
   );
 }
 
+function Contador({ n }: { n?: number }) {
+  return n ? (
+    <span className="bots-contador" aria-label={`${n} ${n === 1 ? "resultado novo" : "resultados novos"}`}>
+      {n > 9 ? "9+" : n}
+    </span>
+  ) : null;
+}
+
+/** Hora se foi hoje; senão, o dia. */
+const quandoFoi = (ms: number) => {
+  const d = new Date(ms);
+  return d.toDateString() === new Date().toDateString()
+    ? d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })
+    : d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+};
+
+type Rodando = ReturnType<typeof useBots>["rodando"][string] | undefined;
+const andamento = (r: NonNullable<Rodando>) => (r.esperando ? `Esperando ${r.esperando}…` : "Rodando…");
+
+/** Linha da lista: rosto, nome, papel, hora e o começo do último resultado. */
+function ItemBot({ bot, ativo, rodando, onAbrir }: { bot: Bot; ativo: boolean; rodando: Rodando; onAbrir: () => void }) {
+  const { config: c, historico, estado } = bot;
+  const ultima = historico[0];
+  return (
+    <button className={`bots-item${ativo ? " ativo" : ""}`} aria-current={ativo} onClick={onAbrir}>
+      <span className="bots-rosto">
+        <BotAvatar {...c} tamanho={34} rodando={!!rodando} />
+        <Contador n={estado.novos} />
+      </span>
+      <span className="bots-item-texto">
+        <span className="bots-item-topo">
+          <span className="ui-corte bots-nome">{c.nome}</span>
+          {c.papel && <span className="bots-papel ui-corte">{c.papel}</span>}
+          {ultima && <span className="bots-hora">{quandoFoi(ultima.em)}</span>}
+        </span>
+        <span className="ui-corte bots-previa">{rodando ? andamento(rodando) : (ultima?.texto ?? descreverGatilho(c))}</span>
+      </span>
+    </button>
+  );
+}
+
 const duracao = (ms: number) => (ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`);
 
-type DetalheProps = Props & { bot: Bot; aba: Aba; onAba: (a: Aba) => void; desde?: number; onExcluido: () => void };
+type DetalheProps = Omit<Props, "root"> & { temPasta: boolean; bot: Bot; aba: Aba; onAba: (a: Aba) => void; rodando: Rodando; onExportar: (a: ArquivoMd) => void; onExcluido: () => void };
 
-function Detalhe({ bot, aba, onAba, desde, temPasta, onTerminal, onStatus, onExcluido }: DetalheProps) {
+function Detalhe({ bot, aba, onAba, rodando, temPasta, onTerminal, onStatus, onExportar, onExcluido }: DetalheProps) {
   const { config } = bot;
   const [pedido, setPedido] = useState("");
   const semFuncao = !config.funcao.trim();
@@ -125,19 +231,23 @@ function Detalhe({ bot, aba, onAba, desde, temPasta, onTerminal, onStatus, onExc
     onAba("resultado");
     const texto = pedido;
     setPedido("");
-    const e = await rodarBot(bot.id, "manual", texto);
+    const e = await rodarBot(bot.id, "manual", { pedido: texto });
     if (e) onStatus(e.ok ? `${config.nome} terminou.` : `${config.nome} não terminou: ${e.texto}`);
   };
 
   return (
     <section className="bots-detalhe" aria-label={config.nome}>
       <header className="bots-topo">
+        <Botao className="bots-voltar" tamanho="p" variante="fantasma" onClick={onExcluido}>
+          ‹ Bots
+        </Botao>
+        <BotAvatar {...config} tamanho={30} rodando={!!rodando} />
         <h2 className="ui-titulo ui-corte">{config.nome}</h2>
         <span className="espaco" />
         <Botao desativado={!temPasta || semFuncao} dica={temPasta ? "Conversar com ele num terminal, com confirmação a cada ação" : "Abra uma pasta primeiro"} onClick={() => onTerminal(bot)}>
           Abrir no terminal
         </Botao>
-        {desde ? (
+        {rodando ? (
           <Botao variante="perigo" onClick={() => pararBot(bot.id)}>
             Parar
           </Botao>
@@ -159,10 +269,10 @@ function Detalhe({ bot, aba, onAba, desde, temPasta, onTerminal, onStatus, onExc
               placeholder="Pedido só para esta vez (vazio: faz a função dele)"
               value={pedido}
               onChange={(e) => setPedido(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && !desde && !semFuncao && rodar()}
+              onKeyDown={(e) => e.key === "Enter" && !rodando && !semFuncao && rodar()}
             />
-            {desde && <Rodando desde={desde} />}
-            {!desde && bot.historico.length === 0 && <p className="muted">Ainda não rodou.</p>}
+            {rodando && <Andamento rodando={rodando} />}
+            {!rodando && bot.historico.length === 0 && <p className="muted">Ainda não rodou.</p>}
             {bot.historico.map((e, i) => (
               <details key={e.em} className="bots-exec" open={i === 0}>
                 <summary>
@@ -171,19 +281,44 @@ function Detalhe({ bot, aba, onAba, desde, temPasta, onTerminal, onStatus, onExc
                     {tempoRelativo(new Date(e.em).toISOString())} · {e.gatilho} · {duracao(e.ms)}
                   </span>
                 </summary>
+                {e.passos && (
+                  <ul className="bots-passos">
+                    {e.passos.map((p, n) => (
+                      <li key={n} className={p.ok ? "" : "bots-erro"}>
+                        <b>{p.quem}</b> <span>{p.texto}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 <pre>{e.texto}</pre>
               </details>
             ))}
           </>
         )}
-        {aba === "configurar" && <Configurar bot={bot} onStatus={onStatus} onExcluido={onExcluido} />}
-        {aba === "memoria" && <Memoria bot={bot} onStatus={onStatus} />}
+        {aba === "configurar" && (
+          <Configurar
+            bot={bot}
+            onStatus={onStatus}
+            onExportar={() => onExportar({ nome: nomeSeguro(config.nome), texto: comMemoria(formatarBot(config), bot.memoria) })}
+            onExcluido={onExcluido}
+          />
+        )}
+        {aba === "memoria" && (
+          <>
+            <Memoria bot={bot} onStatus={onStatus} />
+            <div className="config-acoes">
+              <Botao desativado={!bot.memoria.trim()} onClick={() => onExportar({ nome: `${nomeSeguro(config.nome)} - memória`, texto: bot.memoria })}>
+                Exportar memória
+              </Botao>
+            </div>
+          </>
+        )}
       </div>
     </section>
   );
 }
 
-function Rodando({ desde }: { desde: number }) {
+function Andamento({ rodando }: { rodando: NonNullable<Rodando> }) {
   const [, setAgora] = useState(0);
   useEffect(() => {
     const t = window.setInterval(() => setAgora((n) => n + 1), 1000);
@@ -191,7 +326,7 @@ function Rodando({ desde }: { desde: number }) {
   }, []);
   return (
     <p className="bots-rodando" role="status">
-      Rodando há {duracao(Date.now() - desde)}…
+      {andamento(rodando)} {duracao(Date.now() - rodando.desde)}
     </p>
   );
 }
@@ -272,7 +407,7 @@ const NOTA_ACESSO: Record<Config["acesso"], string> = {
   comandos: "Altera arquivos e roda comandos sem perguntar. Use só em projetos seus.",
 };
 
-function Configurar({ bot, onStatus, onExcluido }: { bot: Bot; onStatus: (m: string) => void; onExcluido: () => void }) {
+function Configurar({ bot, onStatus, onExportar, onExcluido }: { bot: Bot; onStatus: (m: string) => void; onExportar: () => void; onExcluido: () => void }) {
   const [c, setC] = useRascunho(bot.config, (v) => salvarConfig(bot.id, { ...v, nome: v.nome.trim() || "Bot" }), (e) => onStatus(`Não salvei o bot: ${e}`));
   const [skills, setSkills] = useState<string[]>([]);
   useEffect(() => {
@@ -299,7 +434,11 @@ function Configurar({ bot, onStatus, onExcluido }: { bot: Bot; onStatus: (m: str
 
   return (
     <>
-      <Campo rotulo="Nome" value={c.nome} maxLength={60} onChange={(e) => mudar({ nome: e.target.value })} />
+      <div className="bots-campos">
+        <Campo rotulo="Nome" value={c.nome} maxLength={60} onChange={(e) => mudar({ nome: e.target.value })} />
+        <Campo rotulo="Papel" value={c.papel} maxLength={60} placeholder="ex.: Desenvolvedor" onChange={(e) => mudar({ papel: e.target.value })} />
+        <Campo rotulo="Projeto" value={c.grupo} maxLength={60} placeholder="ex.: Siscad" onChange={(e) => mudar({ grupo: e.target.value })} />
+      </div>
       <Campo
         multilinha
         rotulo="Função"
@@ -309,6 +448,12 @@ function Configurar({ bot, onStatus, onExcluido }: { bot: Bot; onStatus: (m: str
         onChange={(e) => mudar({ funcao: e.target.value })}
       />
       <div>
+        <Linha nome="Coordena outros bots" nota={c.coordena ? `Cria bots e passa tarefas ${c.grupo ? `para os do projeto ${c.grupo}` : "para todos"}. Cada tarefa gasta do seu plano.` : "Cria bots e passa tarefas para eles."}>
+          <input type="checkbox" className="config-liga" aria-label="Coordena outros bots" checked={c.coordena} onChange={(e) => mudar({ coordena: e.target.checked })} />
+        </Linha>
+        <Linha nome="Fixar no alto da lista">
+          <input type="checkbox" className="config-liga" aria-label="Fixar no alto da lista" checked={c.fixado} onChange={(e) => mudar({ fixado: e.target.checked })} />
+        </Linha>
         <Linha nome="Quando roda" nota={c.gatilho === "manual" ? undefined : "Só com o Icarus aberto. Um horário perdido ainda roda em até 4 horas."}>
           <span className="bots-controles">
             <Escolha nome="Quando roda" valor={c.gatilho} itens={[...GATILHOS]} onMudar={(v) => mudar({ gatilho: v as Config["gatilho"] })} />
@@ -341,6 +486,20 @@ function Configurar({ bot, onStatus, onExcluido }: { bot: Bot; onStatus: (m: str
             <Escolha nome="Esforço" valor={c.esforco} itens={EFFORTS.map((e) => ({ id: e.id, nome: e.name }))} onMudar={(esforco) => mudar({ esforco })} />
           </span>
         </Linha>
+        <Linha nome="Rosto">
+          <span className="bots-rostos">
+            {FORMAS.map((forma) => (
+              <button key={forma} type="button" aria-label={`Forma ${forma}`} aria-pressed={c.forma === forma} onClick={() => mudar({ forma })}>
+                <BotAvatar forma={forma} cor={c.cor} tamanho={24} />
+              </button>
+            ))}
+            {Array.from({ length: CORES }, (_, cor) => (
+              <button key={cor} type="button" aria-label={`Cor ${cor + 1}`} aria-pressed={c.cor === cor} onClick={() => mudar({ cor })}>
+                <i style={{ background: `var(--lane-${cor})` }} />
+              </button>
+            ))}
+          </span>
+        </Linha>
         <Linha nome="Retomar a última conversa" nota="Ele lembra de tudo o que foi dito, mas gasta mais do plano. A memória vai junto dos dois jeitos.">
           <input type="checkbox" className="config-liga" aria-label="Retomar a última conversa" checked={c.retomar} onChange={(e) => mudar({ retomar: e.target.checked })} />
         </Linha>
@@ -363,6 +522,9 @@ function Configurar({ bot, onStatus, onExcluido }: { bot: Bot; onStatus: (m: str
         )}
       </div>
       <div className="config-acoes">
+        <Botao dica="Um arquivo .md com a função, a configuração e a memória" onClick={onExportar}>
+          Exportar bot
+        </Botao>
         <Botao variante="perigo" onClick={excluir}>
           Excluir bot
         </Botao>

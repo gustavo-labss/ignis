@@ -2,7 +2,7 @@
 // Cada coleção diz como listar o que tem e como receber um arquivo; a tela e os botões são os mesmos
 // para todas (useTroca.tsx). Uma coleção nova é um item a mais em COLECOES.
 import { invoke } from "@tauri-apps/api/core";
-import { criarBot, lerBot } from "./robos";
+import { comMemoria, criarBot, lerArquivo, lerBot } from "./robos";
 import { juntarDaily, longDate, newId, readBoard, tituloDaNota, writeBoard } from "./board";
 
 export type ArquivoMd = { nome: string; texto: string };
@@ -108,26 +108,31 @@ const DAILY: Colecao = {
   },
 };
 
+type BotNoDisco = { bot: string; memoria: string };
+const listarBots = async () => (await invoke<[string, BotNoDisco[]]>("bots_list"))[1];
+
 const BOTS: Colecao = {
   id: "bots",
   nome: "Bots",
+  // Uma pasta por projeto; cada arquivo leva a função, a configuração e a memória.
   listar: async () => {
     const usados: string[] = [];
-    const [, lista] = await invoke<[string, { bot: string }[]]>("bots_list");
-    return lista.map(({ bot }) => {
-      const config = lerBot(bot, "Bot");
-      const nome = nomeLivre(nomeSeguro(config.nome), usados);
+    return (await listarBots()).map(({ bot, memoria }) => {
+      const { nome: titulo, grupo } = lerBot(bot, "Bot");
+      const base = nomeSeguro(titulo);
+      const nome = nomeLivre(grupo ? `${nomeSeguro(grupo)}/${base}` : base, usados);
       usados.push(nome);
-      return { nome, titulo: config.nome, texto: bot };
+      return { nome, titulo, texto: comMemoria(bot, memoria) };
     });
   },
   receber: async ({ nome, texto }) => {
     if (!texto.trim()) return "ignorado";
-    const [, lista] = await invoke<[string, { bot: string }[]]>("bots_list");
-    if (lista.some((b) => mesmoTexto(b.bot, texto))) return "igual";
-    const c = lerBot(texto, semPasta(nome));
-    // Um bot que veio de fora não começa rodando sozinho nem mexendo em nada: quem importa liga.
-    await criarBot({ ...c, nome: nomeLivre(c.nome, lista.map((b) => lerBot(b.bot, "Bot").nome)), gatilho: "manual", acesso: "leitura" });
+    const atuais = await listarBots();
+    if (atuais.some((b) => mesmoTexto(comMemoria(b.bot, b.memoria), texto))) return "igual";
+    const { config: c, memoria } = lerArquivo(texto, semPasta(nome));
+    const livre = nomeLivre(c.nome, atuais.map((b) => lerBot(b.bot, "Bot").nome));
+    // Um bot que veio de fora não começa rodando sozinho, mexendo em nada nem mandando em ninguém: quem importa liga.
+    await criarBot({ ...c, nome: livre, gatilho: "manual", acesso: "leitura", coordena: false }, memoria);
     return "novo";
   },
 };

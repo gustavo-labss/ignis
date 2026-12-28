@@ -796,7 +796,7 @@ export default function App() {
                   <Anotacoes version={treeVersion} importadas={importadas} onStatus={setStatus} />
                 </div>
                 <div className={`view ${view === "bots" ? "" : "hidden"}`}>
-                  <Bots temPasta={!!root} onStatus={setStatus} onTerminal={terminais.abrirBot} />
+                  <Bots root={root} onStatus={setStatus} onTerminal={terminais.abrirBot} />
                 </div>
               </>
             )}

@@ -57,7 +57,7 @@ const P = (d: string, sw: number): Olho => ({ t: "path", d, sw });
 const C = (cx: number, cy: number, r: number): Olho => ({ t: "circle", cx, cy, r });
 
 // Olhos de expressão para cada forma (feliz = arco, erro = traço reto).
-const DESENHOS: Record<Forma, Desenho> = {
+export const DESENHOS: Record<Forma, Desenho> = {
   nuvem: {
     corpo: { t: "path", d: "M22 74 C10 74 8 58 18 54 C12 42 24 30 36 36 C40 22 60 20 66 34 C78 28 90 40 82 52 C94 56 90 74 78 74 Z" },
     gradiente: "cromo",

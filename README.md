@@ -86,7 +86,9 @@ Kanban, daily e anotações são os mesmos em qualquer projeto aberto. Cada tare
 - Um bot é um agente do Claude Code com uma função, memória própria, skills e hora para rodar: por botão, em horário marcado, a cada algumas horas ou a cada commit novo na pasta.
 - Roda com o Icarus aberto, usando o login e o plano do Claude Code. Começa em "só leitura" (arquivos e histórico do Git); dá para liberar edição e comandos. Commit, push e PR ficam bloqueados nas execuções sozinhas.
 - O que ele aprende fica na memória, que você lê e edita. Dá para continuar a conversa num terminal, com confirmação a cada ação.
-- Cada bot é uma pasta em `~/.config/minicode/bots`, e pode ser exportado e importado em `.md`.
+- Um bot marcado como coordenador passa tarefas para os outros do mesmo projeto, recebe os resultados e continua até concluir. Também pode criar bots, que nascem só com leitura. Há limites de idas e voltas, de tarefas e de bots criados por execução.
+- "Criar equipe" monta um CTO que coordena, um Dev, um DBA e um QA para o projeto aberto.
+- Cada bot é uma pasta em `~/.config/minicode/bots`, com memória só dele. Dá para exportar um bot, só a memória dele ou todos (uma pasta por projeto), em `.md`, e importar de volta.
 
 ### Skills, exportar e importar
 

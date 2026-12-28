@@ -1,20 +1,253 @@
 /* Página dos bots. A lista usa o mesmo desenho das anotações. */
 
 .bots {
+  container: bots / inline-size;
   display: grid;
   flex: 1;
-  grid-template-columns: 200px minmax(0, 1fr);
+  grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
   min-height: 0;
 }
 
-.bots-novo {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-left: 6px;
-  border-radius: 50%;
+.bots-lista {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-itens);
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--esp-cartao) var(--esp-itens);
+  border-right: 1px solid var(--linha);
+}
+
+.bots-novos {
+  display: grid;
+  flex: none;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: var(--esp-dentro);
+}
+
+.bots-lista h3 {
+  margin: var(--esp-itens) var(--esp-itens) var(--esp-dentro);
+  font-size: var(--ui-texto-p);
+  font-weight: 600;
+}
+
+/* Os fixados ficam no alto, só com o rosto e o nome. */
+.bots-fixados {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(auto-fit, minmax(78px, 92px));
+  justify-content: center;
+  gap: var(--esp-dentro);
+}
+
+.bots-fixado,
+.bots-item {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border: 0;
+  border-radius: var(--neo-r-card);
+  background: transparent;
+  color: inherit;
+}
+
+.bots-fixado {
+  flex-direction: column;
+  gap: 3px;
+  padding: var(--esp-itens) var(--esp-dentro);
+  font-size: var(--ui-texto-p);
+  font-weight: 600;
+}
+
+.bots-item {
+  gap: 10px;
+  width: 100%;
+  padding: var(--esp-itens);
+  text-align: left;
+}
+
+.bots-fixado:hover,
+.bots-item:hover {
+  background: var(--neo-fundo-hover);
+}
+
+.bots-fixado.ativo,
+.bots-item.ativo {
+  background: var(--neo-fundo-ativo);
+}
+
+.bots-rosto {
+  position: relative;
+  display: flex;
+  flex: none;
+}
+
+.bots-contador {
+  position: absolute;
+  right: -5px;
+  bottom: -3px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 9px;
   background: var(--accent);
-  vertical-align: middle;
+  box-shadow: 0 0 0 2px var(--bg-1);
+  color: var(--on-accent);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 17px;
+  text-align: center;
+}
+
+.bots-item-texto {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.bots-item-topo {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.bots-nome {
+  flex: 0 1 auto;
+  font-weight: 600;
+}
+
+.bots-papel {
+  flex: 0 1 auto;
+  max-width: 100%;
+  padding: 0 6px;
+  border-radius: var(--neo-r-chip-letra);
+  background: var(--bg-2);
+  color: var(--neo-texto-2);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 17px;
+}
+
+.bots-item-topo .bots-papel {
+  flex-shrink: 3;
+}
+
+.bots-hora {
+  flex: none;
+  margin-left: auto;
+}
+
+.bots-hora,
+.bots-previa {
+  color: var(--neo-texto-2);
+  font-size: var(--ui-texto-p);
+}
+
+.bot-avatar {
+  display: block;
+  flex: none;
+}
+
+/* Rodando: os olhos vão de um lado para o outro. */
+.bot-avatar.rodando .bot-olhos {
+  animation: bot-olhar 1.4s ease-in-out infinite alternate;
+}
+
+@keyframes bot-olhar {
+  from {
+    transform: translateX(-6px);
+  }
+  to {
+    transform: translateX(6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bot-avatar.rodando .bot-olhos {
+    animation: none;
+  }
+}
+
+.bots-voltar.ui-botao {
+  display: none;
+}
+
+/* Sem largura para os dois, mostra a lista ou o bot aberto. */
+@container bots (max-width: 560px) {
+  .bots-lista {
+    grid-column: 1 / -1;
+    border-right: 0;
+  }
+
+  .bots:not(.com-aberto) .bots-vazio,
+  .com-aberto .bots-lista {
+    display: none;
+  }
+
+  .bots-detalhe {
+    grid-column: 1 / -1;
+  }
+
+  .bots-voltar.ui-botao {
+    display: inline-flex;
+  }
+}
+
+.bots-campos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--esp-itens);
+}
+
+.bots-rostos {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+.bots-rostos button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--neo-r-campo);
+  background: transparent;
+}
+
+.bots-rostos button:hover {
+  background: var(--neo-fundo-hover);
+}
+
+.bots-rostos button[aria-pressed="true"] {
+  background: var(--neo-fundo-ativo);
+}
+
+.bots-rostos i {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+}
+
+.bots-passos {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-dentro);
+  margin: var(--esp-dentro) 0 var(--esp-cartao);
+  padding: 0 0 0 var(--esp-cartao);
+  border-left: 2px solid var(--linha);
+  list-style: none;
+}
+
+.bots-passos span {
+  color: var(--neo-texto-2);
 }
 
 .bots-troca {
@@ -172,10 +405,4 @@
   display: flex;
   align-items: center;
   gap: 6px;
-}
-
-@media (max-width: 1099px) {
-  .bots {
-    grid-template-columns: 150px minmax(0, 1fr);
-  }
 }
