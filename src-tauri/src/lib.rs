@@ -23,6 +23,7 @@ mod perfis;
 mod platform;
 mod pr;
 mod simbolos;
+mod sincronia;
 mod texto;
 mod usage;
 mod verificar;
@@ -1347,6 +1348,21 @@ pub fn run() {
             bot::bot_browser,
             bot::bot_screen,
             navegador::navegador_estado,
+            bot::pastas_existem,
+            sincronia::conta_estado,
+            sincronia::conta_configurar,
+            sincronia::conta_criar,
+            sincronia::conta_entrar,
+            sincronia::conta_reenviar,
+            sincronia::conta_confirmada,
+            sincronia::conta_senha,
+            sincronia::conta_usar,
+            sincronia::conta_sair,
+            sincronia::conta_excluir,
+            sincronia::sync_pendente,
+            sincronia::sync_buscar,
+            sincronia::sync_juntar,
+            sincronia::sync_enviar,
             bot::bot_head,
             bot::bot_run,
             bot::bot_stop,

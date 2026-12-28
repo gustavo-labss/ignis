@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { newId, tituloDaNota } from "./board";
 import { Daily } from "./Daily";
+import { participar } from "./sincronia";
 import { Botao } from "./ui";
 
 type Nota = { id: string; text: string; changed: number; archived: boolean };
@@ -19,34 +20,47 @@ export function Anotacoes({ version, importadas, onStatus }: Props) {
   const pendente = useRef<Nota | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const campo = useRef<HTMLTextAreaElement>(null);
+  const gravando = useRef<Promise<unknown>>(Promise.resolve());
 
   const gravar = useCallback(() => {
     window.clearTimeout(timer.current);
     const nota = pendente.current;
-    if (!nota) return;
+    if (!nota) return gravando.current;
     pendente.current = null;
-    invoke("note_save", { id: nota.id, text: nota.text }).catch((e) => {
+    gravando.current = invoke("note_save", { id: nota.id, text: nota.text }).catch((e) => {
       pendente.current ??= nota;
       onStatus(`Não consegui salvar a anotação: ${e}`);
     });
+    return gravando.current;
   }, [onStatus]);
 
-  // Lê de novo quando algo foi importado.
+  const ler = useCallback(async () => {
+    try {
+      const lidas = await invoke<Nota[]>("notes_list");
+      // O que está sendo escrito agora vale mais que o disco.
+      const p = pendente.current;
+      setNotas(p ? [p, ...lidas.filter((n) => n.id !== p.id)] : lidas);
+    } catch (e) {
+      onStatus(`Não consegui ler as anotações: ${e}`);
+    }
+  }, [onStatus]);
+
+  // Lê de novo quando algo foi importado ou veio de outro computador.
   useEffect(() => {
-    gravar();
-    invoke<Nota[]>("notes_list")
-      .then(setNotas)
-      .catch((e) => onStatus(`Não consegui ler as anotações: ${e}`));
-  }, [onStatus, gravar, importadas]);
+    void gravar();
+    void ler();
+  }, [gravar, ler, importadas]);
+  useEffect(() => participar({ gravar, reler: ler }), [gravar, ler]);
 
   // Salva o que falta ao trocar de projeto ou sair da janela.
   useEffect(() => {
-    window.addEventListener("blur", gravar);
-    window.addEventListener("beforeunload", gravar);
+    const sair = () => void gravar();
+    window.addEventListener("blur", sair);
+    window.addEventListener("beforeunload", sair);
     return () => {
-      window.removeEventListener("blur", gravar);
-      window.removeEventListener("beforeunload", gravar);
-      gravar();
+      window.removeEventListener("blur", sair);
+      window.removeEventListener("beforeunload", sair);
+      sair();
     };
   }, [gravar]);
 

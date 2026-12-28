@@ -13,7 +13,7 @@ const OLD_DIR: &str = ".icarus";
 /// Projetos cujo conteúdo antigo já foi trazido, um caminho por linha.
 const IMPORTED: &str = "importados.txt";
 
-fn is_date(s: &str) -> bool {
+pub(crate) fn is_date(s: &str) -> bool {
     s.len() == 10
         && s.bytes()
             .enumerate()

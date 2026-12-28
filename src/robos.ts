@@ -4,8 +4,11 @@ import { useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { isoDate, newId } from "./board";
 import { DEFAULT_EFFORT, DEFAULT_MODEL, EFFORTS, MODELS } from "./claudeOptions";
+import { esteComputador } from "./computador";
 import { espalhar, ligarPonte, naPrincipal } from "./ponteDeBots";
+import { janelaAtual } from "./janelas";
 import { FORMAS } from "./Mascote";
+import { participar } from "./sincronia";
 import { listarSkills, nomeLivre } from "./colecoes";
 import { CORES, corDe, formaDe, type Forma } from "./BotAvatar";
 import { lerPedidos, type PedidoDeBot } from "./equipe";
@@ -35,14 +38,18 @@ export type Config = {
   funcao: string;
   modelo: string;
   esforco: string;
-  /** Pasta em que trabalha; vazia usa a que está aberta. */
+  /** Pasta em que trabalha, neste computador; vazia usa a que está aberta. */
   pasta: string;
+  /** Nome do repositório para o qual foi configurado. Com ele e sem `pasta`, o bot é de outro computador. */
+  origem: string;
   acesso: Acesso;
   skills: string[];
   gatilho: Gatilho;
   /** HH:MM, para os gatilhos com hora marcada. */
   hora: string;
   cada: number;
+  /** Computador em que roda sozinho: com a mesma conta em dois, só um dispara. */
+  computador: string;
   /** Função em poucas palavras, mostrada ao lado do nome: "Desenvolvedor". */
   papel: string;
   /** Projeto ou time. Um coordenador com grupo só enxerga os bots do mesmo grupo. */
@@ -84,7 +91,21 @@ type Estado = {
   /** Resultados ainda não vistos. */
   novos?: number;
 };
-export type Bot = { id: string; config: Config; memoria: string; historico: Execucao[]; estado: Estado };
+export type Bot = {
+  id: string;
+  config: Config;
+  memoria: string;
+  historico: Execucao[];
+  estado: Estado;
+  /** A pasta dele não existe neste computador. */
+  semPasta?: boolean;
+};
+
+/** Por que o bot está parado neste computador, ou "" se ele pode trabalhar. */
+export function inativo({ config: c, semPasta }: Bot): string {
+  if (c.pasta) return semPasta ? `A pasta dele não existe neste computador: ${c.pasta}` : "";
+  return c.origem ? `Configurado para o repositório ${c.origem}, que não foi escolhido neste computador.` : "";
+}
 
 const MAX_HISTORICO = 50;
 /** Memória que vai junto no pedido. O arquivo pode ser maior; valem as anotações mais novas. */
@@ -100,11 +121,13 @@ export const configNova = (nome: string): Config => ({
   modelo: DEFAULT_MODEL,
   esforco: DEFAULT_EFFORT,
   pasta: "",
+  origem: "",
   acesso: ACESSOS[0].id,
   skills: [],
   gatilho: "manual",
   hora: "08:00",
   cada: 4,
+  computador: "",
   papel: "",
   grupo: "",
   fixado: false,
@@ -119,6 +142,7 @@ export const configNova = (nome: string): Config => ({
 const VERSAO = 2;
 const semVersao = (texto: string) => !/^versao:/m.test(texto.split("\n---")[0]);
 
+export const nomeDaPasta = (pasta: string) => pasta.split(/[\\/]/).filter(Boolean).pop() ?? "";
 const umaLinha = (s: string) => s.replace(/\s+/g, " ").trim();
 
 export function formatarBot(c: Config): string {
@@ -128,11 +152,13 @@ export function formatarBot(c: Config): string {
     modelo: c.modelo,
     esforco: c.esforco,
     pasta: umaLinha(c.pasta),
+    origem: umaLinha(c.origem || nomeDaPasta(c.pasta)),
     acesso: c.acesso,
     skills: c.skills.join(", "),
     gatilho: c.gatilho,
     hora: c.hora,
     cada: c.cada,
+    computador: umaLinha(c.computador),
     papel: umaLinha(c.papel),
     grupo: umaLinha(c.grupo),
     fixado: c.fixado ? "sim" : "nao",
@@ -158,6 +184,8 @@ export function lerBot(texto: string, nome: string): Config {
     modelo: escolha(MODELS, campos.get("modelo"), c.modelo),
     esforco: escolha(EFFORTS, campos.get("esforco"), c.esforco),
     pasta: campos.get("pasta") ?? "",
+    origem: campos.get("origem") ?? "",
+    computador: campos.get("computador") ?? "",
     acesso: escolha(ACESSOS, campos.get("acesso"), c.acesso),
     skills: (campos.get("skills") ?? "").split(",").map((s) => s.trim()).filter(Boolean),
     gatilho: escolha(GATILHOS, campos.get("gatilho"), c.gatilho),
@@ -252,7 +280,7 @@ const comNavegador = async (c: Config) => c.acesso === "tudo" && c.navegador && 
 /** O que um coordenador recebe: quem ele tem e como manda. */
 function regrasDaEquipe(bot: Bot): string {
   const equipe = equipeDe(bot);
-  const linhas = equipe.map((b) => {
+  const linhas = equipe.filter((b) => !inativo(b)).map((b) => {
     const c = b.config;
     const pode = ACESSOS.find((a) => a.id === c.acesso)!.nome.toLowerCase();
     return `- ${c.nome}${c.papel ? ` (${c.papel})` : ""}: ${pode}. ${umaLinha(c.funcao).slice(0, 160)}`;
@@ -316,6 +344,9 @@ const mudar = (parte: Partial<Loja>) => {
   espalhar(loja);
 };
 ligarPonte((l) => mudar(l));
+
+// Só a principal lê e grava bots; a janela separada recebe dela.
+if (janelaAtual() === "main") participar({ reler: () => carregarBots() });
 const assinar = (f: () => void) => {
   ouvintes.add(f);
   return () => ouvintes.delete(f);
@@ -325,6 +356,13 @@ export const useBots = () => useSyncExternalStore(assinar, () => loja);
 const trocar = (id: string, f: (b: Bot) => Bot) => mudar({ bots: loja.bots?.map((b) => (b.id === id ? f(b) : b)) ?? null });
 const gravar = (id: string, file: string, text: string) => invoke<void>("bot_write", { id, file, text });
 const achar = (id: string) => loja.bots?.find((b) => b.id === id);
+
+/** Anota quais bots têm uma pasta que não existe aqui. */
+async function verPastas(bots: Bot[]) {
+  const com = bots.filter((b) => b.config.pasta);
+  const existem = com.length ? await invoke<boolean[]>("pastas_existem", { pastas: com.map((b) => b.config.pasta) }) : [];
+  com.forEach((b, i) => (b.semPasta = !existem[i]));
+}
 
 type Arquivos = { id: string; bot: string; memoria: string; historico: string; estado: string };
 export const carregarBots = naPrincipal("carregarBots", async function() {
@@ -339,6 +377,12 @@ export const carregarBots = naPrincipal("carregarBots", async function() {
     b.config = { ...b.config, acesso: ACESSOS[0].id };
     await gravar(b.id, "bot.md", formatarBot(b.config));
   }
+  const computador = await esteComputador();
+  for (const b of bots.filter((x) => x.config.pasta && x.config.gatilho !== "manual" && !x.config.computador)) {
+    b.config = { ...b.config, computador };
+    await gravar(b.id, "bot.md", formatarBot(b.config));
+  }
+  await verPastas(bots);
   mudar({ pasta, bots: bots.sort((a, b) => a.config.nome.localeCompare(b.config.nome)) });
 });
 
@@ -357,12 +401,28 @@ async function gravarEstado(id: string, parte: Partial<Estado>) {
 }
 
 export const salvarConfig = naPrincipal("salvarConfig", async function(id: string, config: Config) {
-  const antes = achar(id)?.config;
-  trocar(id, (b) => ({ ...b, config }));
+  const bot = achar(id);
+  // Excluído enquanto era editado, aqui ou no outro computador: gravar o traria de volta pela metade.
+  if (!bot) return;
+  const antes = bot.config;
+  trocar(id, (b) => ({ ...b, config, semPasta: b.semPasta && antes.pasta === config.pasta }));
   await gravar(id, "bot.md", formatarBot(config));
+  if (antes.pasta !== config.pasta) {
+    const novo: Bot = { ...bot, config };
+    await verPastas([novo]);
+    trocar(id, (b) => ({ ...b, semPasta: novo.semPasta }));
+  }
   // Mudar quando ele roda recomeça a contagem: um horário que já passou hoje não dispara na hora.
-  const chave = (c?: Config) => c && [c.gatilho, c.hora, c.cada, c.pasta].join("|");
+  const chave = (c: Config) => [c.gatilho, c.hora, c.cada, c.pasta, c.computador].join("|");
   if (chave(antes) !== chave(config)) await gravarEstado(id, { ultimo: Date.now(), head: undefined });
+});
+
+/** Ativa neste computador, na pasta dada, todos os bots parados do mesmo repositório que este. */
+export const ativarBots = naPrincipal("ativarBots", async function(id: string, pasta: string) {
+  const origem = achar(id)?.config.origem;
+  for (const b of loja.bots?.filter((x) => inativo(x) && (x.id === id || (origem && x.config.origem === origem))) ?? []) {
+    await salvarConfig(b.id, { ...b.config, pasta });
+  }
 });
 
 export const salvarMemoria = naPrincipal("salvarMemoria", async function(id: string, memoria: string) {
@@ -441,7 +501,7 @@ type Opcoes = { pedido?: string; origem?: Origem };
 /** Roda uma vez e guarda o resultado. `gatilho` diz o que disparou. */
 export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatilho: string, { pedido = "", origem }: Opcoes = {}): Promise<Execucao | null> {
   const bot = achar(id);
-  if (!bot || loja.rodando[id]) return null;
+  if (!bot || loja.rodando[id] || inativo(bot)) return null;
   const { config: c } = bot;
   const manual = gatilho === "manual";
   const texto0 = pedido.trim();
@@ -543,7 +603,7 @@ async function atender(chefe: Bot, pedidos: PedidoDeBot[], origem: Origem): Prom
     gasto.criados++;
     const nome = nomeLivre(umaLinha(p.nome).slice(0, 60), (loja.bots ?? []).map((b) => b.config.nome));
     // Nasce no mesmo projeto e com as permissões de quem criou, e só roda quando mandarem.
-    await criarBot({ ...configNova(nome), funcao: p.texto, papel: p.papel.slice(0, 60), grupo: chefe.config.grupo, pasta: chefe.config.pasta, acesso: chefe.config.acesso, modelo: chefe.config.modelo, esforco: chefe.config.esforco });
+    await criarBot({ ...configNova(nome), funcao: p.texto, papel: p.papel.slice(0, 60), grupo: chefe.config.grupo, pasta: chefe.config.pasta, origem: chefe.config.origem, acesso: chefe.config.acesso, modelo: chefe.config.modelo, esforco: chefe.config.esforco });
     feitos.push({ quem: nome, texto: "Bot criado", ok: true, volta: `Bot "${nome}" criado.` });
   }
   for (const p of pedidos.filter((x) => x.tipo === "excluir")) {
@@ -564,6 +624,7 @@ async function atender(chefe: Bot, pedidos: PedidoDeBot[], origem: Origem): Prom
     if (caminho.length >= MAX_NIVEIS) return falhou(nome, p.texto, "Níveis demais de delegação. Faça você ou devolva a quem pediu.");
     if (gasto.chamadas >= MAX_CHAMADAS) return falhou(nome, p.texto, `Limite de ${MAX_CHAMADAS} tarefas por execução. Conclua com o que tem.`);
     gasto.chamadas++;
+    if (inativo(alvo)) return falhou(nome, p.texto, `Está inativo neste computador. ${inativo(alvo)}`);
     if (loja.rodando[alvo.id]) return falhou(nome, p.texto, "Está ocupado com outra tarefa agora.");
     chamadosPor.set(alvo.id, chefe.id);
     const e = await rodarBot(alvo.id, `pedido de ${chefe.config.nome}`, {
@@ -582,10 +643,12 @@ export async function conferirGatilhos(root: string | null, onFim: (b: Bot, e: E
   if (conferindo) return;
   conferindo = true;
   try {
+    const computador = await esteComputador();
     for (const bot of loja.bots ?? []) {
       const { config: c, estado, id } = bot;
       const pasta = c.pasta || root;
-      if (loja.rodando[id] || !pasta || !c.funcao.trim()) continue;
+      if (loja.rodando[id] || !pasta || !c.funcao.trim() || inativo(bot)) continue;
+      if (c.computador && c.computador !== computador) continue;
       let motivo = "";
       const marca = vencido(c, estado, new Date());
       if (marca !== null) {

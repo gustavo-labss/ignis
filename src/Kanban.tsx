@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { Icon } from "./Icons";
 import { Botao, Campo, ItemLista, Lista, MenuSegmentado, Modal } from "./ui";
 import { COLUMNS, KINDS, formatKanban, makeCard, moveCard, parseKanban, readBoard, writeBoard } from "./board";
 import type { Card, ColumnId, KindId, NewCard } from "./board";
+import { juntando, participar } from "./sincronia";
 
 const FILE = "kanban.json";
 const FILTRO_KEY = "icarus.kanbanDoProjeto";
@@ -17,37 +18,51 @@ export function useKanban(projeto: string, version: number, onStatus: (msg: stri
   // Conta as mudanças locais, para ignorar uma leitura que começou antes delas.
   const edits = useRef(0);
 
+  const ler = useCallback(async (vale: () => boolean) => {
+    try {
+      const lidos = parseKanban(await readBoard(FILE));
+      if (!vale()) return;
+      cardsRef.current = lidos;
+      setCards(lidos);
+      setError(null);
+      setReady(true);
+    } catch (e) {
+      if (!vale()) return;
+      setReady(false);
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }, []);
+
   useEffect(() => {
     let stale = false;
     const seen = edits.current;
-    readBoard(FILE)
-      .then((raw) => {
-        if (stale || seen !== edits.current) return;
-        cardsRef.current = parseKanban(raw);
-        setCards(cardsRef.current);
-        setError(null);
-        setReady(true);
-      })
-      .catch((e) => {
-        if (stale) return;
-        setReady(false);
-        setError(e instanceof Error ? e.message : String(e));
-      });
+    void ler(() => !stale && seen === edits.current);
     return () => {
       stale = true;
     };
-  }, [version]);
+  }, [version, ler]);
 
-  const update = (change: (cards: Card[]) => Card[]) => {
+  // Nada muda aqui enquanto a sincronização grava: quem chega nessa hora espera em `update`.
+  useEffect(() => participar({ gravar: () => gravando.current, reler: () => ler(() => true) }), [ler]);
+  const gravando = useRef<Promise<unknown>>(Promise.resolve());
+
+  const update = (change: (cards: Card[]) => Card[]): boolean => {
     if (!ready) return false;
+    const espera = juntando();
+    if (espera) {
+      void espera.then(() => updateRef.current(change));
+      return true;
+    }
     const next = change(cardsRef.current);
     if (next === cardsRef.current) return true;
     edits.current += 1;
     cardsRef.current = next;
     setCards(next);
-    writeBoard(FILE, formatKanban(next)).catch((e) => onStatus(`Não consegui salvar o kanban: ${e}`));
+    gravando.current = writeBoard(FILE, formatKanban(next)).catch((e) => onStatus(`Não consegui salvar o kanban: ${e}`));
     return true;
   };
+  const updateRef = useRef(update);
+  updateRef.current = update;
 
   const add = (list: NewCard[]) => update((prev) => [...prev, ...list.map((c) => makeCard({ ...c, project: projeto }))]);
 

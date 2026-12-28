@@ -87,6 +87,15 @@ icarus term list | open | send | read | close
 
 Kanban, daily e anotações são os mesmos em qualquer projeto aberto. Cada tarefa mostra de qual projeto é, e dá para filtrar. Ficam em `~/.config/minicode`, na sua pasta de usuário, e nunca vão junto num commit. O que existia na pasta `.icarus/` de um projeto é trazido na primeira vez que ele é aberto.
 
+### Conta e sincronização
+
+- Dá para usar o Icarus **sem conta** (tudo fica só no computador) ou com uma **conta de email e senha**, com confirmação por email e troca de senha. A escolha aparece na tela inicial e em **Configurações > Conta**.
+- Com conta, anotações, dailies, kanban, skills, bots (função, memória e conversas), tipos de projeto, tema, menus e preferências ficam iguais em todos os computadores. Sincroniza sozinho e ao fechar; sem internet, vai depois.
+- Quando algo muda nos dois lados, as mudanças se juntam; na mesma linha de uma anotação ou skill, ficam as duas versões.
+- Cada conta tem as próprias coisas, mesmo no mesmo computador.
+- A pasta de um bot é de cada computador. Onde o repositório dele não foi escolhido, o bot aparece **inativo** e não roda. Um bot com hora marcada roda em um computador só.
+- Como preparar a nuvem e o que é guardado: [docs/nuvem.md](docs/nuvem.md).
+
 ### Bots
 
 - Um bot é um agente do Claude Code com uma função, memória própria, skills e hora para rodar: por botão, em horário marcado, a cada algumas horas ou a cada commit novo na pasta.

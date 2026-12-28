@@ -1,0 +1,32 @@
+.bot-inativo {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--esp-itens);
+  box-sizing: border-box;
+  width: calc(100% - 2 * var(--esp-blocos));
+  max-width: calc(800px - 2 * var(--esp-blocos));
+  margin: 0 auto var(--esp-blocos);
+  padding: var(--esp-cartao) var(--esp-blocos);
+  border: 1px solid var(--linha);
+  border-radius: 16px;
+  background: var(--bg-2);
+}
+
+.bot-inativo p {
+  margin: 0;
+  color: var(--neo-texto-2);
+  line-height: 1.5;
+}
+
+.bot-inativo > span {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--esp-itens);
+}
+
+/* Na lista, o bot parado fica apagado, mas continua dando para abrir. */
+.bots-item.inativo > *,
+.bots-fixado.inativo > * {
+  opacity: 0.5;
+}

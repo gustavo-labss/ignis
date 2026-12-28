@@ -24,6 +24,8 @@ import { Barra, type ItemDaBarra } from "./Barra";
 import { BARRAS, ITENS, abrirNoLado, barraDe, ehVisao, porNaBarra, restaurarBarras, useBarras, type BarraId, type ItemId, type LadoId, type VisaoId } from "./barras";
 import { DesignIcon } from "./DesignIcon";
 import { Logo } from "./Logo";
+import { Nuvem } from "./Nuvem";
+import { participar, sincronizarAoFechar, sincronizarSozinho } from "./sincronia";
 import { Vista } from "./Vista";
 import { esquecerLeituras } from "./useLeitura";
 import { Welcome } from "./Welcome";
@@ -362,7 +364,8 @@ export default function App() {
   liberarRef.current = liberarPendentes;
   useEffect(() => {
     const unlisten = getCurrentWindow().onCloseRequested(async (event) => {
-      if (!(await liberarRef.current("janela"))) event.preventDefault();
+      if (!(await liberarRef.current("janela"))) return event.preventDefault();
+      await sincronizarAoFechar(() => setStatus("Sincronizando antes de fechar…")).catch(() => {});
     });
     return () => {
       unlisten.then((fn) => fn());
@@ -447,6 +450,12 @@ export default function App() {
       unlisten.then((fn) => fn());
     };
   }, [receber, abrirVisao]);
+
+  // Conta: sincroniza sozinho. Os tipos de projeto que vierem de outro computador valem na hora.
+  useEffect(() => sincronizarSozinho(), []);
+  const recarregarRef = useRef<() => unknown>(recarregar);
+  recarregarRef.current = recarregar;
+  useEffect(() => participar({ reler: (arquivos) => (arquivos === "tudo" || arquivos.includes("perfis.json")) && void recarregarRef.current() }), []);
 
   // Relógio dos bots: roda com o Icarus aberto, em qualquer tela.
   const rootRef = useRef(root);
@@ -696,6 +705,12 @@ export default function App() {
     DIVIDER_PX * 2,
     arrastada,
   );
+  // As barras podem mudar sem passar por aqui (vieram da conta): a tela do meio não fica presa numa que foi para o lado.
+  useEffect(() => {
+    if (view === "config") return;
+    if (view === "vazio" || !["principal", null].includes(barraDe(view))) setView(barras.itens.principal.find(ehVisao) ?? "vazio");
+  }, [barras, view]);
+
   // As três áreas em que uma tela pode aparecer.
   const [meio, setMeio] = useState<HTMLElement | null>(null);
   const [esquerda, setEsquerda] = useState<HTMLElement | null>(null);
@@ -712,6 +727,9 @@ export default function App() {
       <RepoSelect root={root} repos={repos} valor={repo} onMudar={setRepo} onStatus={setStatus} />
     ) : null;
 
+  const configuracoes = (
+    <Configuracoes secao={secao} onSecao={setSecao} onFechar={fecharConfig} root={root} version={treeVersion} onPerfis={recarregar} onImportou={() => setImportadas((n) => n + 1)} />
+  );
   const menuNoLado = prefs.menu === "lado";
   const comBotoesDoMac = isMac && !telaCheiaDoMac;
   const menuPrincipal = (
@@ -774,7 +792,8 @@ export default function App() {
       </div>
 
       <div className="pagina">
-        {!root && <Welcome onOpenFolder={openFolder} onOpenPalette={() => setPalette(true)} />}
+        {!root && view === "config" && configuracoes}
+        {!root && view !== "config" && <Welcome onOpenFolder={openFolder} onOpenPalette={() => setPalette(true)} />}
         <div
           className={`${root ? "workspace" : "workspace hidden"}${fullGraph ? " workspace-full" : ""}`}
           ref={workspaceRef}
@@ -792,9 +811,9 @@ export default function App() {
           />
           <main className="editor-area">
             <div className="view-body" ref={setMeio}>
-              {view === "config" && (
+              {root && view === "config" && (
                 <div className="view">
-                <Configuracoes secao={secao} onSecao={setSecao} onFechar={fecharConfig} root={root} version={treeVersion} onPerfis={recarregar} onImportou={() => setImportadas((n) => n + 1)} />
+                  {configuracoes}
                 </div>
               )}
               {view === "vazio" && (
@@ -921,6 +940,7 @@ export default function App() {
         {active && visivel("editor") && (
           <ProblemasDoArquivo contagem={contagem} onIr={() => editorRef.current && irParaProximo(editorRef.current)} />
         )}
+        <Nuvem onAbrir={() => abrirConfig("conta")} onStatus={setStatus} />
         <BotaoAtualizar antes={() => liberarRef.current("janela")} onStatus={setStatus} />
         <UsageRing />
       </footer>

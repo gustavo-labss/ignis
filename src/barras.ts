@@ -59,6 +59,12 @@ function ler(): Estado {
 
 let atual = ler();
 const ouvintes = new Set<() => void>();
+// As barras vieram da conta ou mudaram noutra janela.
+window.addEventListener("storage", (e) => {
+  if (e.key !== KEY) return;
+  atual = ler();
+  ouvintes.forEach((f) => f());
+});
 function guardar(e: Estado) {
   atual = e;
   try {

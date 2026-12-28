@@ -184,6 +184,7 @@ code {
 
 /* A página: um painel só, com as três colunas dentro. */
 .pagina {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;

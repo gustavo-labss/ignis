@@ -26,7 +26,7 @@ fn trash_dir() -> Result<PathBuf, String> {
     Ok(status_dir()?.join("bots-excluidos"))
 }
 
-fn bot_dir(base: &Path, id: &str) -> Result<PathBuf, String> {
+pub(crate) fn bot_dir(base: &Path, id: &str) -> Result<PathBuf, String> {
     // Sem ponto: "." e ".." também passariam por safe_token.
     if !safe_token(id, 40) || id.contains('.') {
         return Err("Bot inválido".into());
@@ -362,6 +362,17 @@ pub async fn bot_run(job: Job, state: State<'_, AppState>) -> Result<Reply, Stri
     }
     let cwd = folder(&job.pasta, &state)?;
     tauri::async_runtime::spawn_blocking(move || run(&base, &cwd, &job)).await.map_err(|e| e.to_string())?
+}
+
+/// Algum bot está rodando agora?
+pub fn rodando() -> bool {
+    RUNNING.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|r| !r.is_empty())
+}
+
+/// Quais dessas pastas existem neste computador.
+#[tauri::command(async)]
+pub fn pastas_existem(pastas: Vec<String>) -> Vec<bool> {
+    pastas.iter().map(|p| Path::new(p).is_dir()).collect()
 }
 
 #[tauri::command]

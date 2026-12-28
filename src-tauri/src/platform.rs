@@ -45,6 +45,24 @@ pub fn search_path() -> OsString {
     std::env::join_paths(dirs).unwrap_or(current)
 }
 
+/// Nome deste computador, para a pessoa saber de onde veio uma versão.
+pub fn computador() -> String {
+    let saida = |programa: &str, args: &[&str]| {
+        let out = background(programa).args(args).output().ok().filter(|o| o.status.success())?;
+        Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    };
+    let nome = if cfg!(windows) {
+        std::env::var("COMPUTERNAME").ok()
+    } else if cfg!(target_os = "macos") {
+        saida("scutil", &["--get", "ComputerName"])
+    } else {
+        std::env::var("ICARUS_COMPUTADOR").ok().or_else(|| saida("hostname", &[]))
+    };
+    // Vai em nome de arquivo e no cabeçalho dos bots.
+    let limpo: String = nome.unwrap_or_default().chars().filter(|c| c.is_alphanumeric() || " -_".contains(*c)).take(40).collect();
+    if limpo.trim().is_empty() { "este computador".into() } else { limpo.trim().to_string() }
+}
+
 /// Procura um programa no PATH.
 pub fn find(name: &str) -> Option<PathBuf> {
     std::env::split_paths(&search_path()).map(|dir| dir.join(name)).find(|p| p.is_file())

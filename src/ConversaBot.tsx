@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ACESSOS, pararBot, restaurarBot, salvarConfig, sessaoDe, useBots, type Acesso, type Bot, type Execucao } from "./robos";
+import { ACESSOS, inativo, pararBot, restaurarBot, salvarConfig, sessaoDe, useBots, type Acesso, type Bot, type Execucao } from "./robos";
 import { BotAvatar } from "./BotAvatar";
+import { BotInativo } from "./BotInativo";
 import { DesignIcon } from "./DesignIcon";
 import { Marcado } from "./Marcado";
 import { tempoRelativo } from "./gitGrafo";
@@ -17,6 +18,8 @@ const rascunhos = new Map<string, string>();
 
 type Props = {
   bot: Bot;
+  /** Pasta aberta no Icarus. */
+  root: string | null;
   rodando: Rodando;
   /** Manda a mensagem; vazia faz a função dele. */
   onEnviar: (texto: string) => void;
@@ -24,8 +27,9 @@ type Props = {
 };
 
 /** A conversa com um bot: as mensagens no meio, da mais antiga para a mais nova, e o campo embaixo. */
-export function ConversaBot({ bot, rodando, onEnviar, onStatus }: Props) {
+export function ConversaBot({ bot, root, rodando, onEnviar, onStatus }: Props) {
   const { historico, config } = bot;
+  const parado = inativo(bot) !== "";
   const rolagem = useRef<HTMLDivElement>(null);
   const ultima = historico[0];
   useLayoutEffect(() => {
@@ -64,7 +68,7 @@ export function ConversaBot({ bot, rodando, onEnviar, onStatus }: Props) {
             <div className="conversa-vazia">
               <BotAvatar {...config} tamanho={56} />
               <p className="muted">{config.papel ? `${config.nome}, ${config.papel.toLowerCase()}.` : config.nome} O que você precisa?</p>
-              {config.funcao.trim() && <Botao onClick={() => onEnviar("")}>Fazer a função dele agora</Botao>}
+              {config.funcao.trim() && !parado && <Botao onClick={() => onEnviar("")}>Fazer a função dele agora</Botao>}
             </div>
           )}
           {[...historico].reverse().map((e, i) => (
@@ -73,8 +77,8 @@ export function ConversaBot({ bot, rodando, onEnviar, onStatus }: Props) {
               bot={bot}
               e={e}
               separar={!!e.nova && i > 0}
-              onTentar={e === ultima && !e.ok && !rodando ? () => tentar(e) : undefined}
-              onLiberar={e === ultima && !rodando && config.acesso !== ACESSOS[0].id ? () => void liberar(e) : undefined}
+              onTentar={e === ultima && !e.ok && !rodando && !parado ? () => tentar(e) : undefined}
+              onLiberar={e === ultima && !rodando && !parado && config.acesso !== ACESSOS[0].id ? () => void liberar(e) : undefined}
               onStatus={onStatus}
             />
           ))}
@@ -88,7 +92,7 @@ export function ConversaBot({ bot, rodando, onEnviar, onStatus }: Props) {
           )}
         </div>
       </div>
-      <Compositor bot={bot} rodando={!!rodando} onEnviar={onEnviar} onStatus={onStatus} />
+      {parado ? <BotInativo bot={bot} root={root} onStatus={onStatus} /> : <Compositor bot={bot} rodando={!!rodando} onEnviar={onEnviar} onStatus={onStatus} />}
     </div>
   );
 }
@@ -182,7 +186,7 @@ function Andamento({ rodando }: { rodando: NonNullable<Rodando> }) {
   );
 }
 
-function Compositor({ bot, rodando, onEnviar, onStatus }: Omit<Props, "rodando"> & { rodando: boolean }) {
+function Compositor({ bot, rodando, onEnviar, onStatus }: Omit<Props, "rodando" | "root"> & { rodando: boolean }) {
   const [texto, setTexto] = useState(rascunhos.get(bot.id) ?? "");
   const campo = useRef<HTMLTextAreaElement>(null);
   const escrever = (t: string) => {

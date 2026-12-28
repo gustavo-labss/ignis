@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { COLECOES, descricaoDaSkill, listarSkills, nomeLivre, type ArquivoMd } from "./colecoes";
+import { participar } from "./sincronia";
 import { Botao, Campo, ItemLista, Lista } from "./ui";
 import { useTroca } from "./useTroca";
 
@@ -64,6 +65,8 @@ export function TelaSkills() {
       sair();
     };
   }, [reler, gravar]);
+
+  useEffect(() => participar({ gravar, reler }), [gravar, reler]);
 
   const { botoes, nota, exportarUm, ocupado } = useTroca(COLECOES.skills, reler);
   const atual = skills?.find((s) => s.nome === aberta) ?? null;

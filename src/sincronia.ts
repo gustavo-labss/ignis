@@ -1,0 +1,226 @@
+// Conta e sincronização: quando sincronizar e em que pé está. As telas que guardam dados do usuário se inscrevem
+// em `participar`, para gravar o que falta antes e reler depois. O trabalho em si é de src-tauri/src/sincronia.
+import { useSyncExternalStore } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { aplicarPrefs, prefsDaqui, type Prefs } from "./prefsDaConta";
+
+export type Conta = { id: string; email: string };
+type Info = { nuvem: boolean; embutida: boolean; conta: Conta | null; computador: string };
+type Estado = {
+  /** null enquanto não foi lido. */
+  info: Info | null;
+  fase: "parada" | "sincronizando" | "em-dia" | "erro";
+  mensagem: string;
+  /** A sessão venceu ou a senha mudou: é preciso entrar de novo. */
+  entrar: boolean;
+  ultima: number | null;
+  avisos: string[];
+};
+
+let estado: Estado = { info: null, fase: "parada", mensagem: "", entrar: false, ultima: null, avisos: [] };
+const ouvintes = new Set<() => void>();
+const mudar = (parte: Partial<Estado>) => {
+  estado = { ...estado, ...parte };
+  ouvintes.forEach((f) => f());
+};
+export const useSincronia = () =>
+  useSyncExternalStore(
+    (f) => {
+      ouvintes.add(f);
+      return () => ouvintes.delete(f);
+    },
+    () => estado,
+  );
+
+export async function lerConta() {
+  mudar({ info: await invoke<Info>("conta_estado") });
+}
+
+// ---------- Quem guarda dados ----------
+
+type Participante = {
+  /** Grava já o que está esperando para ser salvo. */
+  gravar?: () => unknown;
+  /** Lê de novo do disco. Recebe os arquivos que mudaram; numa troca de conta, tudo mudou. */
+  reler?: (arquivos: string[] | "tudo") => unknown;
+};
+const participantes = new Set<Participante>();
+export function participar(p: Participante): () => void {
+  participantes.add(p);
+  return () => void participantes.delete(p);
+}
+
+let trava: Promise<void> | null = null;
+/** Enquanto o que veio da nuvem está sendo gravado aqui, quem for escrever espera (são milissegundos). */
+export const juntando = () => trava;
+
+async function comTrava<T>(tarefa: () => Promise<T>): Promise<T> {
+  let soltar = () => {};
+  trava = new Promise((r) => (soltar = r));
+  try {
+    await Promise.all([...participantes].map((p) => p.gravar?.()));
+    return await tarefa();
+  } finally {
+    trava = null;
+    soltar();
+  }
+}
+const reler = (arquivos: string[] | "tudo") => Promise.allSettled([...participantes].map((p) => p.reler?.(arquivos)));
+
+// ---------- Sincronizar ----------
+
+type Resultado = { mudou: string[]; enviar: boolean; prefs: Prefs; avisos: string[] };
+const MUDOU = "MUDOU";
+const TENTATIVAS = 4;
+
+async function umaVez(): Promise<string[]> {
+  for (let n = 1; ; n++) {
+    try {
+      await invoke("sync_buscar");
+      const r = await comTrava(async () => {
+        const r = await invoke<Resultado>("sync_juntar", { prefs: prefsDaqui() });
+        aplicarPrefs(r.prefs);
+        if (r.mudou.length) await reler(r.mudou);
+        return r;
+      });
+      await invoke("sync_enviar");
+      return r.avisos;
+    } catch (e) {
+      // O outro computador gravou, ou alguém escreveu aqui, bem no meio: começa de novo com o que há agora.
+      if (String(e) !== MUDOU || n === TENTATIVAS) throw e;
+    }
+  }
+}
+
+const EM_PALAVRAS: Record<string, string> = {
+  SEM_REDE: "Sem internet. Suas mudanças estão salvas aqui e vão quando ela voltar.",
+  ENTRAR: "Entre de novo para continuar sincronizando.",
+  [MUDOU]: "Outro computador está gravando agora. Tento de novo em instantes.",
+};
+
+let emCurso: Promise<boolean> | null = null;
+let falhas = 0;
+let ultimaTentativa = 0;
+
+/** Sincroniza agora. Devolve se deu certo; o motivo fica no estado. */
+export function sincronizar(): Promise<boolean> {
+  if (!estado.info?.conta) return Promise.resolve(false);
+  return (emCurso ??= (async () => {
+    mudar({ fase: "sincronizando" });
+    ultimaTentativa = Date.now();
+    try {
+      const avisos = await umaVez();
+      falhas = 0;
+      mudar({ fase: "em-dia", mensagem: "", entrar: false, ultima: Date.now(), avisos: avisos.length ? avisos : estado.avisos });
+      return true;
+    } catch (e) {
+      falhas++;
+      mudar({ fase: "erro", mensagem: EM_PALAVRAS[String(e)] ?? String(e), entrar: String(e) === "ENTRAR" });
+      return false;
+    } finally {
+      emCurso = null;
+    }
+  })());
+}
+
+export const limparAvisos = () => mudar({ avisos: [] });
+const pendente = () => invoke<boolean>("sync_pendente", { prefs: prefsDaqui() }).catch(() => false);
+
+const VOLTA = 15_000;
+/** Com mudança aqui, espera este tanto entre um envio e outro. */
+const ENTRE_ENVIOS = 45_000;
+/** Sem mudança aqui, olha a nuvem de tempos em tempos. */
+const OLHAR = 3 * 60_000;
+const SEM_DIGITAR = 3_000;
+
+/** Sincroniza sozinho: ao abrir, ao voltar para a janela, depois de uma mudança e de tempos em tempos. */
+export function sincronizarSozinho(): () => void {
+  let tecla = 0;
+  let fim = false;
+  const digitou = () => (tecla = Date.now());
+  const conferir = async (aoVoltar = false) => {
+    if (fim || emCurso || !estado.info?.conta || estado.entrar) return;
+    // Quem está escrevendo não é interrompido.
+    if (Date.now() - tecla < SEM_DIGITAR) return;
+    const passou = Date.now() - ultimaTentativa;
+    if (falhas && passou < Math.min(10, 2 ** falhas) * 30_000 && !aoVoltar) return;
+    if (passou > (aoVoltar ? 30_000 : OLHAR) || (passou > ENTRE_ENVIOS && (await pendente()))) await sincronizar();
+  };
+  const voltou = () => void conferir(true);
+  window.addEventListener("keydown", digitou, true);
+  window.addEventListener("focus", voltou);
+  window.addEventListener("online", voltou);
+  const t = window.setInterval(() => void conferir(), VOLTA);
+  void lerConta().then(() => conferir());
+  return () => {
+    fim = true;
+    window.clearInterval(t);
+    window.removeEventListener("keydown", digitou, true);
+    window.removeEventListener("focus", voltou);
+    window.removeEventListener("online", voltou);
+  };
+}
+
+const AO_FECHAR = 10_000;
+/** Antes de fechar o app, para o outro computador já encontrar tudo. Desiste se a internet demorar. */
+export async function sincronizarAoFechar(avisar: () => void) {
+  if (!estado.info?.conta || estado.entrar) return;
+  await Promise.all([...participantes].map((p) => p.gravar?.()));
+  if (!emCurso && !(await pendente())) return;
+  avisar();
+  await Promise.race([sincronizar(), new Promise((r) => window.setTimeout(r, AO_FECHAR))]);
+}
+
+// ---------- Conta ----------
+
+export const configurarNuvem = async (texto: string) => {
+  await invoke("conta_configurar", { texto });
+  await lerConta();
+};
+export const criarConta = (email: string, senha: string) => invoke<void>("conta_criar", { email, senha });
+/** Devolve se o email já foi confirmado. */
+export const entrarNaConta = (email: string, senha: string) => invoke<boolean>("conta_entrar", { email, senha });
+export const reenviarConfirmacao = () => invoke<void>("conta_reenviar");
+export const emailConfirmado = () => invoke<boolean>("conta_confirmada");
+export const redefinirSenha = (email: string) => invoke<void>("conta_senha", { email });
+
+/** Troca de conta com as telas paradas, e relê tudo depois. */
+async function trocando<T>(tarefa: () => Promise<{ prefs: Prefs | null; valor: T }>): Promise<T> {
+  if (emCurso) await emCurso;
+  const valor = await comTrava(async () => {
+    const r = await tarefa();
+    if (r.prefs) aplicarPrefs(r.prefs, true);
+    await reler("tudo");
+    return r.valor;
+  });
+  await lerConta();
+  return valor;
+}
+
+/** Passa a usar a conta. Devolve `true` se antes é preciso escolher o que fazer com o que já está neste computador. */
+export async function usarConta(levar: boolean | null): Promise<boolean> {
+  const perguntar = await trocando(async () => {
+    const r = await invoke<{ perguntar: boolean; prefs: Prefs | null }>("conta_usar", { levar, prefs: prefsDaqui() });
+    return { prefs: r.prefs, valor: r.perguntar };
+  });
+  if (!perguntar) {
+    mudar({ entrar: false, avisos: [], ultima: null });
+    void sincronizar();
+  }
+  return perguntar;
+}
+
+export async function sairDaConta() {
+  // O que falta enviar vai antes; sem internet, fica guardado aqui e vai quando a conta voltar.
+  await sincronizar();
+  await trocando(async () => ({ prefs: await invoke<Prefs>("conta_sair", { prefs: prefsDaqui() }), valor: null }));
+  mudar({ fase: "parada", mensagem: "", entrar: false, ultima: null, avisos: [] });
+}
+
+export async function excluirConta(senha: string) {
+  await trocando(async () => {
+    await invoke("conta_excluir", { senha });
+    return { prefs: null, valor: null };
+  });
+  mudar({ fase: "parada", mensagem: "", entrar: false, ultima: null, avisos: [] });
+}

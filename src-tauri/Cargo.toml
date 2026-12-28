@@ -1,6 +1,6 @@
 [package]
 name = "icarus"
-version = "0.6.0"
+version = "0.7.0"
 description = "Icarus, editor de código minimalista"
 authors = ["you"]
 edition = "2024"
@@ -29,7 +29,11 @@ portable-pty = "0.9"
 dunce = "1"
 encoding_rs = "0.8"
 tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
+diffy = "0.5"
 
+# O token da conta fica no cofre do sistema: Credenciais do Windows ou Chaves do macOS.
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+keyring = { version = "3", default-features = false, features = ["windows-native", "apple-native"] }
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

@@ -12,6 +12,7 @@ import {
   descreverGatilho,
   estadoDoNavegador,
   excluirBot,
+  inativo,
   formatarBot,
   marcarVisto,
   novaConversa,
@@ -24,6 +25,8 @@ import {
   type Config,
 } from "./robos";
 import { BotAvatar, CORES } from "./BotAvatar";
+import { esteComputador } from "./computador";
+import { participar } from "./sincronia";
 import { ConversaBot, andamento, type Rodando } from "./ConversaBot";
 import { semMarcas } from "./Marcado";
 import { NavegadorDoBot } from "./NavegadorDoBot";
@@ -122,7 +125,9 @@ export function Bots({ root, onTerminal, onNovaJanela, onStatus }: Props) {
 
   const fixados = bots?.filter((b) => b.config.fixado) ?? [];
   const soltos = bots?.filter((b) => !b.config.fixado) ?? [];
-  const grupos = [...new Set(soltos.map((b) => b.config.grupo))].sort((a, b) => Number(!a) - Number(!b) || a.localeCompare(b));
+  // Primeiro os projetos em que dá para trabalhar aqui.
+  const parado = (g: string) => Number(soltos.filter((b) => b.config.grupo === g).every(inativo));
+  const grupos = [...new Set(soltos.map((b) => b.config.grupo))].sort((a, b) => parado(a) - parado(b) || Number(!a) - Number(!b) || a.localeCompare(b));
 
   return (
     <div className={bot ? "bots com-aberto" : "bots"}>
@@ -143,7 +148,7 @@ export function Bots({ root, onTerminal, onNovaJanela, onStatus }: Props) {
         {fixados.length > 0 && (
           <div className="bots-fixados">
             {fixados.map((b) => (
-              <button key={b.id} className={`bots-fixado${b.id === aberto ? " ativo" : ""}`} aria-current={b.id === aberto} onClick={() => abrir(b.id)}>
+              <button key={b.id} className={`bots-fixado${b.id === aberto ? " ativo" : ""}${inativo(b) ? " inativo" : ""}`} aria-current={b.id === aberto} onClick={() => abrir(b.id)}>
                 <span className="bots-rosto">
                   <BotAvatar {...b.config} tamanho={44} rodando={!!rodando[b.id]} />
                   <Contador n={b.estado.novos} />
@@ -176,7 +181,7 @@ export function Bots({ root, onTerminal, onNovaJanela, onStatus }: Props) {
           aba={aba}
           onAba={setAba}
           rodando={rodando[bot.id]}
-          temPasta={!!root}
+          root={root}
           onTerminal={onTerminal}
           onStatus={onStatus}
           onExportar={exportarUm}
@@ -225,7 +230,7 @@ function ItemBot({ bot, ativo, rodando, onAbrir }: { bot: Bot; ativo: boolean; r
   const { config: c, historico, estado } = bot;
   const ultima = historico[0];
   return (
-    <button className={`bots-item${ativo ? " ativo" : ""}`} aria-current={ativo} onClick={onAbrir}>
+    <button className={`bots-item${ativo ? " ativo" : ""}${inativo(bot) ? " inativo" : ""}`} aria-current={ativo} onClick={onAbrir}>
       <span className="bots-rosto">
         <BotAvatar {...c} tamanho={34} rodando={!!rodando} />
         <Contador n={estado.novos} />
@@ -236,7 +241,7 @@ function ItemBot({ bot, ativo, rodando, onAbrir }: { bot: Bot; ativo: boolean; r
           {c.papel && <span className="bots-papel ui-corte">{c.papel}</span>}
           {ultima && <span className="bots-hora">{quandoFoi(ultima.em)}</span>}
         </span>
-        <span className="ui-corte bots-previa">{rodando ? andamento(rodando) : ultima ? semMarcas(ultima.texto) : descreverGatilho(c)}</span>
+        <span className="ui-corte bots-previa">{rodando ? andamento(rodando) : inativo(bot) ? `Inativo aqui${c.origem ? ` · ${c.origem}` : ""}` : ultima ? semMarcas(ultima.texto) : descreverGatilho(c)}</span>
       </span>
     </button>
   );
@@ -260,7 +265,7 @@ const guardarPainel = (aberto: boolean) => {
 };
 
 type DetalheProps = Omit<Props, "root" | "onNovaJanela"> & {
-  temPasta: boolean;
+  root: string | null;
   bot: Bot;
   aba: Aba;
   onAba: (a: Aba) => void;
@@ -269,7 +274,7 @@ type DetalheProps = Omit<Props, "root" | "onNovaJanela"> & {
   onExcluido: () => void;
 };
 
-function Detalhe({ bot, aba, onAba, rodando, temPasta, onTerminal, onStatus, onExportar, onExcluido }: DetalheProps) {
+function Detalhe({ bot, aba, onAba, rodando, root, onTerminal, onStatus, onExportar, onExcluido }: DetalheProps) {
   const { config } = bot;
   const [navegador, setNavegador] = useState(() => lerPainel());
   const comNavegador = config.navegador && config.acesso === "tudo";
@@ -309,7 +314,7 @@ function Detalhe({ bot, aba, onAba, rodando, temPasta, onTerminal, onStatus, onE
       </div>
       {aba === "conversa" ? (
         <div className="bots-conversa">
-          <ConversaBot bot={bot} rodando={rodando} onEnviar={(t) => void enviar(t)} onStatus={onStatus} />
+          <ConversaBot bot={bot} root={root} rodando={rodando} onEnviar={(t) => void enviar(t)} onStatus={onStatus} />
           {comNavegador && navegador && <NavegadorDoBot bot={bot} onFechar={() => mostrarNavegador(false)} onStatus={onStatus} />}
         </div>
       ) : (
@@ -318,8 +323,8 @@ function Detalhe({ bot, aba, onAba, rodando, temPasta, onTerminal, onStatus, onE
             <Configurar
               bot={bot}
               onStatus={onStatus}
-              onFazer={rodando ? undefined : () => void enviar("")}
-              onTerminal={temPasta ? () => onTerminal(bot) : undefined}
+              onFazer={rodando || inativo(bot) ? undefined : () => void enviar("")}
+              onTerminal={root && !inativo(bot) ? () => onTerminal(bot) : undefined}
               onExportar={() => onExportar({ nome: nomeSeguro(config.nome), texto: comMemoria(formatarBot(config), bot.memoria) })}
               onExcluido={onExcluido}
             />
@@ -352,10 +357,17 @@ function useRascunho<T>(inicial: T, salvar: (v: T) => Promise<void>, onErro: (e:
     const p = pendente.current;
     if (!p) return;
     pendente.current = null;
-    refs.current.salvar(p.v).catch(refs.current.onErro);
+    return refs.current.salvar(p.v).catch(refs.current.onErro);
   });
+  // Veio de outro computador: o que está na tela passa a ser o novo, a menos que se esteja escrevendo.
+  const veioDeFora = useRef(false);
+  useEffect(() => participar({ gravar: () => gravar.current(), reler: () => void (veioDeFora.current = true) }), []);
   useEffect(() => {
-    const g = gravar.current;
+    if (veioDeFora.current && !pendente.current) setValor(inicial);
+    veioDeFora.current = false;
+  }, [inicial]);
+  useEffect(() => {
+    const g = () => void gravar.current();
     window.addEventListener("blur", g);
     return () => {
       window.removeEventListener("blur", g);
@@ -366,7 +378,7 @@ function useRascunho<T>(inicial: T, salvar: (v: T) => Promise<void>, onErro: (e:
     setValor(v);
     pendente.current = { v };
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(gravar.current, 500);
+    timer.current = window.setTimeout(() => void gravar.current(), 500);
   };
   return [valor, mudar] as const;
 }
@@ -455,11 +467,20 @@ function Configurar({ bot, onStatus, onFazer, onTerminal, onExportar, onExcluido
     c.acesso !== "tudo"
       ? "Só no Automático."
       : navegador.falta || `Um ${navegador.nome || "navegador"} só dele, com clique, teclado e mouse. Entre uma vez nos sites que ele vai usar; o login fica guardado.`;
+  const [computador, setComputador] = useState("");
+  useEffect(() => void esteComputador().then(setComputador).catch(() => {}), []);
+  const noutro = c.gatilho !== "manual" && !!c.computador && !!computador && c.computador !== computador;
+  const notaGatilho =
+    c.gatilho === "manual"
+      ? undefined
+      : noutro
+        ? `Roda sozinho no computador ${c.computador}.`
+        : "Só neste computador e com o Icarus aberto. Um horário perdido ainda roda em até 4 horas.";
   const mudar = (parte: Partial<Config>) => setC({ ...c, ...parte });
 
   const escolherPasta = async () => {
     const p = await open({ directory: true });
-    if (typeof p === "string") mudar({ pasta: p.replace(/\\/g, "/") });
+    if (typeof p === "string") mudar({ pasta: p.replace(/\\/g, "/"), origem: "" });
   };
   const excluir = async () => {
     const sim = await ask(`Excluir "${c.nome}", com a memória e o histórico dele? Não dá para desfazer.`, { title: "Bots", kind: "warning" });
@@ -513,9 +534,14 @@ function Configurar({ bot, onStatus, onFazer, onTerminal, onExportar, onExcluido
             onChange={(e) => mudar({ fixado: e.target.checked })}
           />
         </Linha>
-        <Linha nome="Quando roda" nota={c.gatilho === "manual" ? undefined : "Só com o Icarus aberto. Um horário perdido ainda roda em até 4 horas."}>
+        <Linha nome="Quando roda" nota={notaGatilho}>
           <span className="bots-controles">
-            <Escolha nome="Quando roda" valor={c.gatilho} itens={[...GATILHOS]} onMudar={(v) => mudar({ gatilho: v as Config["gatilho"] })} />
+            <Escolha nome="Quando roda" valor={c.gatilho} itens={[...GATILHOS]} onMudar={(v) => mudar({ gatilho: v as Config["gatilho"], computador: v === "manual" ? "" : computador })} />
+            {noutro && (
+              <Botao tamanho="p" onClick={() => mudar({ computador })}>
+                Passar para este
+              </Botao>
+            )}
             {(c.gatilho === "todo-dia" || c.gatilho === "dias-uteis") && (
               <input type="time" className="seletor" aria-label="Hora" value={c.hora} onChange={(e) => e.target.value && mudar({ hora: e.target.value })} />
             )}
@@ -535,7 +561,7 @@ function Configurar({ bot, onStatus, onFazer, onTerminal, onExportar, onExcluido
           </Botao>
         </Linha>
         <Linha nome="Continuar num terminal" nota="A mesma conversa no Claude Code, onde ele pede sua confirmação a cada ação.">
-          <Botao tamanho="p" desativado={!onTerminal} dica={onTerminal ? undefined : "Abra uma pasta primeiro"} onClick={onTerminal}>
+          <Botao tamanho="p" desativado={!onTerminal} dica={onTerminal ? undefined : inativo(bot) || "Abra uma pasta primeiro"} onClick={onTerminal}>
             Abrir no terminal
           </Botao>
         </Linha>
@@ -555,7 +581,7 @@ function Configurar({ bot, onStatus, onFazer, onTerminal, onExportar, onExcluido
         <Linha nome="Pasta" nota={c.pasta || "A que estiver aberta no Icarus"}>
           <span className="bots-controles">
             {c.pasta && (
-              <Botao tamanho="p" variante="fantasma" onClick={() => mudar({ pasta: "" })}>
+              <Botao tamanho="p" variante="fantasma" onClick={() => mudar({ pasta: "", origem: "" })}>
                 Usar a aberta
               </Botao>
             )}

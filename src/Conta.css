@@ -1,0 +1,96 @@
+.conta-cartao {
+  max-width: 460px;
+}
+
+.conta-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-cartao);
+  width: 100%;
+  text-align: left;
+}
+
+.conta-form p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.conta-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--esp-itens);
+}
+
+.conta-linha {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--esp-cartao);
+}
+
+.conta-linha > span {
+  display: flex;
+  flex: 1 1 200px;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.conta-cartao > .conta-form,
+.conta-avisos {
+  margin-top: var(--esp-blocos);
+}
+
+.conta-cartao > .conta-form:first-child {
+  margin-top: 0;
+}
+
+.conta-avisos ul {
+  margin: 0 0 var(--esp-itens);
+  padding-left: 18px;
+  line-height: 1.5;
+}
+
+.statusbar .nuvem {
+  width: 22px;
+  height: 22px;
+  background: transparent;
+}
+
+.statusbar .nuvem-erro {
+  color: var(--error);
+}
+
+.statusbar .nuvem-sem-conta {
+  color: var(--text-muted);
+}
+
+.statusbar .nuvem-sincronizando svg {
+  animation: nuvem-pulsa 1s ease-in-out infinite alternate;
+}
+
+@keyframes nuvem-pulsa {
+  to {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .statusbar .nuvem-sincronizando svg {
+    animation: none;
+  }
+}
+
+/* Na tela inicial. */
+.welcome-conta {
+  width: min(360px, 100%);
+  margin-top: 18px;
+  padding-top: 18px;
+  border-top: 1px solid var(--linha);
+}
+
+.welcome-conta .conta-form + .ui-botao {
+  margin-top: var(--esp-cartao);
+}

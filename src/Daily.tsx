@@ -12,6 +12,7 @@ import {
   shiftDate,
   writeBoard,
 } from "./board";
+import { participar } from "./sincronia";
 import { Botao } from "./ui";
 import type { DailyDoc, SectionId } from "./board";
 
@@ -28,17 +29,21 @@ export function Daily({ version, onStatus }: Props) {
   const pending = useRef<{ date: string; doc: DailyDoc } | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const edits = useRef(0);
+  const gravando = useRef<Promise<unknown>>(Promise.resolve());
+  const [relidas, setRelidas] = useState(0);
 
   const flush = useCallback(() => {
     window.clearTimeout(timer.current);
     const work = pending.current;
-    if (!work) return;
+    if (!work) return gravando.current;
     pending.current = null;
-    writeBoard(fileOf(work.date), formatDaily(work.date, work.doc)).catch((e) => {
+    gravando.current = writeBoard(fileOf(work.date), formatDaily(work.date, work.doc)).catch((e) => {
       pending.current ??= work;
       onStatus(`Não consegui salvar a daily: ${e}`);
     });
+    return gravando.current;
   }, [onStatus]);
+  useEffect(() => participar({ gravar: flush, reler: () => setRelidas((n) => n + 1) }), [flush]);
 
   useEffect(() => {
     let stale = false;
@@ -56,16 +61,17 @@ export function Daily({ version, onStatus }: Props) {
     return () => {
       stale = true;
     };
-  }, [date, version, onStatus]);
+  }, [date, version, relidas, onStatus]);
 
   // Salva o que falta ao sair da janela.
   useEffect(() => {
-    window.addEventListener("blur", flush);
-    window.addEventListener("beforeunload", flush);
+    const sair = () => void flush();
+    window.addEventListener("blur", sair);
+    window.addEventListener("beforeunload", sair);
     return () => {
-      window.removeEventListener("blur", flush);
-      window.removeEventListener("beforeunload", flush);
-      flush();
+      window.removeEventListener("blur", sair);
+      window.removeEventListener("beforeunload", sair);
+      sair();
     };
   }, [flush]);
 
