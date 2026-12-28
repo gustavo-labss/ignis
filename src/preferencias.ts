@@ -3,7 +3,15 @@ import { useSyncExternalStore } from "react";
 
 const KEY = "icarus.preferencias";
 
+export const POSICOES = [
+  { id: "cima", nome: "Em cima" },
+  { id: "lado", nome: "Na lateral" },
+] as const;
+export type PosicaoDoMenu = (typeof POSICOES)[number]["id"];
+
 export type Preferencias = {
+  /** Onde fica o menu das visões. */
+  menu: PosicaoDoMenu;
   editorFonte: number;
   editorQuebra: boolean;
   editorSugestoes: boolean;
@@ -19,7 +27,7 @@ export type Preferencias = {
   compactarEm: number;
 };
 
-const PADRAO: Preferencias = { editorFonte: 13, editorQuebra: false, editorSugestoes: true, editorSalvarSozinho: false, editorVerificar: true, termFonte: 13, termPiscar: true, termLinhas: 5000, compactar: true, compactarEm: 75 };
+const PADRAO: Preferencias = { menu: "cima", editorFonte: 13, editorQuebra: false, editorSugestoes: true, editorSalvarSozinho: false, editorVerificar: true, termFonte: 13, termPiscar: true, termLinhas: 5000, compactar: true, compactarEm: 75 };
 
 export const FONTES = [11, 12, 13, 14, 15, 16, 18, 20];
 export const LIMITES = [50, 60, 70, 75, 80];
@@ -30,7 +38,8 @@ function ler(): Preferencias {
     const salvo = JSON.parse(localStorage.getItem(KEY) ?? "{}") ?? {};
     // Só entra o que tem o tipo certo; o resto fica no padrão.
     const certas = Object.entries(PADRAO).map(([k, v]) => [k, typeof salvo[k] === typeof v ? salvo[k] : v]);
-    return Object.fromEntries(certas) as Preferencias;
+    const lidas = Object.fromEntries(certas) as Preferencias;
+    return POSICOES.some((p) => p.id === lidas.menu) ? lidas : { ...lidas, menu: PADRAO.menu };
   } catch {
     return PADRAO;
   }

@@ -1,0 +1,78 @@
+/* Barras de ícones da moldura: o menu principal (em cima ou no lado) e as duas laterais. */
+
+.barra {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.barra-esquerda,
+.barra-direita {
+  flex-direction: column;
+  width: 100%;
+  padding: 6px 0;
+}
+
+.barra-cima {
+  width: min(420px, 100%);
+  height: 100%;
+  margin: 0 auto;
+}
+
+/* As duas metades têm a mesma largura, então o logo fica no meio exato. */
+.barra-cima.com-logo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+}
+
+.barra-itens {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.barra-cima .barra-itens {
+  justify-content: space-around;
+}
+
+.barra-esquerda .barra-itens,
+.barra-direita .barra-itens {
+  flex-direction: column;
+  gap: 8px;
+}
+
+.barra-vaga {
+  display: inline-flex;
+}
+
+.barra-item {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--neo-texto-2);
+}
+
+.barra-item svg {
+  width: 18px;
+  height: 18px;
+  transition: opacity 0.18s;
+}
+
+.barra-item:hover {
+  color: var(--text-strong);
+}
+
+/* O ícone do item aberto está no disco da onda. */
+.barra-item.ativo svg {
+  opacity: 0;
+}
+
+.barra-item:focus-visible {
+  outline: var(--neo-foco-largura) solid var(--accent);
+  outline-offset: -2px;
+}

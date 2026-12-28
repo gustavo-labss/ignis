@@ -18,6 +18,7 @@ export function JanelaBots() {
   }, []);
   return (
     <div className="janela-terminais">
+      <div className="pagina">
       <Bots
         root={root}
         onStatus={setStatus}
@@ -26,6 +27,7 @@ export function JanelaBots() {
           setStatus(`${b.config.nome} aberto no terminal do Icarus.`);
         }}
       />
+      </div>
       <footer className="statusbar">
         <div className="statusbar-text">
           <TextoCortavel texto={status || root || ""} />

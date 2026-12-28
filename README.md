@@ -11,6 +11,7 @@ Editor de código minimalista, para macOS e Windows, para quem trabalha com Git 
 | Coluna | O que tem |
 | --- | --- |
 | Esquerda | Arquivos da pasta aberta |
+| Topo e laterais | Três barras de ícones: o menu principal (em cima ou na lateral, em Configurações > Layout), a da esquerda e a da direita. O que está no menu principal abre no meio; o das laterais abre na coluna daquele lado. Botão direito numa barra adiciona, remove ou manda um item para outra |
 | Meio | Editor, Terminais, Grafo, Kanban, Anotações ou Bots |
 | Direita | Git ou Claude |
 

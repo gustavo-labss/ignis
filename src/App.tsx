@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import CodeMirror, { EditorView } from "@uiw/react-codemirror";
 import { FileTree } from "./FileTree";
-import { SidePanel, type PanelTab } from "./SidePanel";
+import { ClaudeIcon, PainelClaudeVista, PainelGitVista } from "./PaineisLaterais";
 import { PainelIcon } from "./PainelIcone";
 import { semGit } from "./semGit";
 import { UsageRing } from "./UsagePanel";
@@ -20,14 +20,18 @@ import { Configuracoes, type Secao } from "./Configuracoes";
 import { ProblemasDoArquivo, esquecerProblemas, extensaoProblemas, irParaProximo, useProblemas, verificar, type Contagem } from "./problemas";
 import { preferencias, usePreferencias } from "./preferencias";
 import { useThemeState } from "./themes";
-import { Topo } from "./Topo";
+import { Barra, type ItemDaBarra } from "./Barra";
+import { BARRAS, ITENS, abrirNoLado, barraDe, ehVisao, porNaBarra, restaurarBarras, useBarras, type BarraId, type ItemId, type LadoId, type VisaoId } from "./barras";
+import { DesignIcon } from "./DesignIcon";
+import { Logo } from "./Logo";
+import { Vista } from "./Vista";
 import { esquecerLeituras } from "./useLeitura";
 import { Welcome } from "./Welcome";
-import { FolderIcon, Icon } from "./Icons";
+import { Ico, Icon } from "./Icons";
 import { isShortcut, type CommandId } from "./commands";
 import { CommandPalette } from "./CommandPalette";
 import { AbasArquivos } from "./AbasArquivos";
-import { BotaoIcone, Dica, TextoCortavel } from "./ui";
+import { BotaoIcone, Dica, MenuDeContexto, TextoCortavel, type OpcaoDoMenu } from "./ui";
 import { gravarArquivo, naoSalvos } from "./arquivosAbertos";
 import { Kanban, useKanban } from "./Kanban";
 import { trazerConteudoAntigo } from "./board";
@@ -45,7 +49,8 @@ import "./PainelDireito.css";
 import "./Quadros.css";
 
 type OpenFile = { path: string; name: string; content: string; saved: string; disco: string };
-type View = "editor" | "terminals" | "graph" | "kanban" | "notas" | "bots" | "config";
+/** O que está no meio: uma tela, as configurações ou nada (menu principal sem telas). */
+type View = VisaoId | "config" | "vazio";
 
 // Colunas laterais: larguras em pixels, guardadas entre aberturas do app.
 const COL_LEFT_KEY = "minicode.colLeft";
@@ -57,10 +62,6 @@ const CENTER_MIN = 400;
 /** Vão entre as colunas e até a borda da janela (o mesmo de --neo-vao); o vão do meio é a divisória. */
 const DIVIDER_PX = 10;
 
-// Barras laterais recolhíveis (design v3, telas 12 e 12b): recolhida fica com 48 px, só com ícones.
-const RAIL_PX = 48;
-const SIDEBAR_KEY = "minicode.sidebarCollapsed";
-const PANEL_KEY = "minicode.panelCollapsed";
 
 const readWidth = (key: string, fallback: number, min: number): number => {
   const n = parseInt(localStorage.getItem(key) ?? "", 10);
@@ -116,7 +117,21 @@ export default function App() {
   const [treeVersion, setTreeVersion] = useState(0);
   const [status, setStatus] = useState("Abra uma pasta para começar.");
 
-  const [view, setView] = useState<View>("editor");
+  const barras = useBarras();
+  const [view, setView] = useState<View>(() => barras.itens.principal.find(ehVisao) ?? "vazio");
+  /** Abre uma tela onde o item dela está. Um item removido abre no meio. */
+  const abrirVisao = useCallback((id: VisaoId) => {
+    const barra = barraDe(id);
+    if (barra === "esquerda" || barra === "direita") abrirNoLado(barra, id);
+    else setView(id);
+  }, []);
+  /** Tira uma tela do meio, se for a que está lá, e põe a primeira do menu no lugar. */
+  const sairDoMeio = useCallback((id: VisaoId) => {
+    const outra = () => barrasRef.current.itens.principal.find((i) => ehVisao(i) && i !== id) as VisaoId | undefined;
+    setView((v) => (v === id ? (outra() ?? "vazio") : v));
+  }, []);
+  const barrasRef = useRef(barras);
+  barrasRef.current = barras;
   // Tela cheia do Grafo: esconde as duas barras só na aba Grafo. Sai sozinha ao trocar de aba.
   const [graphFull, setGraphFull] = useState(false);
   const fullGraph = graphFull && view === "graph";
@@ -133,19 +148,19 @@ export default function App() {
   const theme = useThemeState();
   const editorExt = useMemo(() => editorExtensions(theme.colors), [theme]);
   const prefs = usePreferencias();
-  const [panelTab, setPanelTab] = useState<PanelTab>("git");
   const workspaceRef = useRef<HTMLDivElement>(null);
   const [colLeft, setColLeft] = useState(() => readWidth(COL_LEFT_KEY, 280, COL_LEFT_MIN));
   const [colRight, setColRight] = useState(() => readWidth(COL_RIGHT_KEY, 340, COL_RIGHT_MIN));
-  // Barra de arquivos recolhida ou aberta; a última escolha fica salva.
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem(SIDEBAR_KEY) === "1");
-  const [panelCollapsed, setPanelCollapsed] = useState(() => localStorage.getItem(PANEL_KEY) === "1");
-  const [larguraJanela, setLarguraJanela] = useState(() => window.innerWidth);
+  const [largura, setLargura] = useState(() => window.innerWidth);
   const [arrastada, setArrastada] = useState<"left" | "right" | null>(null);
-  useEffect(() => {
-    const medir = () => setLarguraJanela(window.innerWidth);
-    window.addEventListener("resize", medir);
-    return () => window.removeEventListener("resize", medir);
+  // A página muda de largura com a janela e com o lugar do menu.
+  useLayoutEffect(() => {
+    const el = workspaceRef.current!;
+    const medir = () => el.clientWidth && setLargura(el.clientWidth);
+    medir();
+    const o = new ResizeObserver(medir);
+    o.observe(el);
+    return () => o.disconnect();
   }, []);
 
   // Em tela cheia do macOS os botões da janela somem, e o respiro deles na faixa também.
@@ -271,7 +286,7 @@ export default function App() {
   }, []);
 
   const openFile = async (path: string) => {
-    setView("editor");
+    abrirVisao("editor");
     if (filesRef.current.some((f) => f.path === path)) {
       setActivePath(path);
       return;
@@ -378,7 +393,7 @@ export default function App() {
 
   // ----- Terminais -----
 
-  const abrirVisaoTerminais = useCallback(() => setView("terminals"), []);
+  const abrirVisaoTerminais = useCallback(() => abrirVisao("terminals"), [abrirVisao]);
   const paletteRef = useRef(palette);
   paletteRef.current = palette;
   const fecharComandos = useCallback(() => {
@@ -391,14 +406,14 @@ export default function App() {
 
   // Com os terminais na janela deles, a visão daqui deixa de existir.
   useEffect(() => {
-    if (emOutraJanela) setView((v) => (v === "terminals" ? "editor" : v));
-  }, [emOutraJanela]);
+    if (emOutraJanela) sairDoMeio("terminals");
+  }, [emOutraJanela, sairDoMeio]);
 
   // O mesmo vale para os bots. Eles continuam rodando aqui; a outra janela só mostra.
   const botsForaDaqui = useJanelaAberta("bots-window");
   useEffect(() => {
-    if (botsForaDaqui) setView((v) => (v === "bots" ? "editor" : v));
-  }, [botsForaDaqui]);
+    if (botsForaDaqui) sairDoMeio("bots");
+  }, [botsForaDaqui, sairDoMeio]);
   const abrirJanelaDosBots = () => void invoke("bots_window_open").catch((e) => setStatus(`Não abri a janela dos bots: ${e}`));
   const { abrirBot } = terminais;
   useEffect(() => {
@@ -416,20 +431,22 @@ export default function App() {
   };
   const fecharConfig = () => {
     const antes = antesDaConfig.current;
-    setView((antes === "terminals" && emOutraJanela) || (antes === "bots" && botsForaDaqui) ? "editor" : antes);
+    const naLateral = antes !== "vazio" && antes !== "config" && !["principal", null].includes(barraDe(antes));
+    const foraDaqui = (antes === "terminals" && emOutraJanela) || (antes === "bots" && botsForaDaqui);
+    setView(naLateral || foraDaqui || antes === "vazio" ? (barras.itens.principal.find((i): i is VisaoId => ehVisao(i) && i !== antes) ?? "vazio") : antes);
   };
 
   // A janela de terminais fechou: os que estavam nela continuam aqui, sem parar.
   useEffect(() => {
     const unlisten = listen<TermInfo[]>(EVENTO_DEVOLVIDOS, (e) => {
       receber(e.payload);
-      setView("terminals");
+      abrirVisao("terminals");
       setStatus("Os terminais da outra janela voltaram para cá.");
     });
     return () => {
       unlisten.then((fn) => fn());
     };
-  }, [receber]);
+  }, [receber, abrirVisao]);
 
   // Relógio dos bots: roda com o Icarus aberto, em qualquer tela.
   const rootRef = useRef(root);
@@ -471,27 +488,6 @@ export default function App() {
     window.addEventListener("pointerup", up);
   };
 
-  // Recolhe ou abre a barra de arquivos e guarda a escolha.
-  const toggleSidebar = () => {
-    const next = !sidebarCollapsed;
-    setSidebarCollapsed(next);
-    localStorage.setItem(SIDEBAR_KEY, next ? "1" : "0");
-  };
-
-  // Recolhe ou abre o painel Git e Claude e guarda a escolha.
-  const togglePanel = () => {
-    const next = !panelCollapsed;
-    setPanelCollapsed(next);
-    localStorage.setItem(PANEL_KEY, next ? "1" : "0");
-  };
-
-  // Clicar num ícone da faixa recolhida abre o painel já na aba escolhida.
-  const abrirAbaDoPainel = (tab: PanelTab) => {
-    setPanelTab(tab);
-    setPanelCollapsed(false);
-    localStorage.setItem(PANEL_KEY, "0");
-  };
-
   // Executa um comando da lista (também usado pelo painel de comandos).
   const runCommand = (id: CommandId) => {
     setPalette(false);
@@ -510,33 +506,33 @@ export default function App() {
         break;
       case "viewTerminals":
         if (emOutraJanela) terminais.levarParaJanela(false);
-        else setView("terminals");
+        else abrirVisao("terminals");
         break;
       case "viewEditor":
-        setView("editor");
+        abrirVisao("editor");
         break;
       case "viewGraph":
-        setView("graph");
+        abrirVisao("graph");
         break;
       case "viewKanban":
-        setView("kanban");
+        abrirVisao("kanban");
         break;
       case "viewNotas":
-        setView("notas");
+        abrirVisao("notas");
         break;
       case "viewBots":
         if (botsForaDaqui) abrirJanelaDosBots();
-        else setView("bots");
+        else abrirVisao("bots");
         break;
       case "panelGit":
-        abrirAbaDoPainel("git");
+        abrirVisao("git");
         break;
       case "panelClaude":
-        abrirAbaDoPainel("claude");
+        abrirVisao("claude");
         break;
       case "focusPrs":
         // Os PRs são uma das visões da aba Grafo.
-        setView("graph");
+        abrirVisao("graph");
         break;
       case "settings":
         abrirConfig();
@@ -621,120 +617,210 @@ export default function App() {
     };
   }, []);
 
-  // Largura da coluna: 48 px recolhida (sem divisória arrastável), senão a escolhida, encolhida se preciso.
-  // O vão existe nos dois casos; a margem das duas bordas da janela sai do total.
+  // O que cada item é. Terminais e Bots somem das barras enquanto estão na janela deles.
+  const DADOS: Record<ItemId, Omit<ItemDaBarra, "id">> = {
+    editor: { rotulo: "Editor", icone: <Icon name="editor" /> },
+    terminals: { rotulo: terms.length > 0 ? `Terminais · ${terms.length}` : "Terminais", icone: <Icon name="terminal" /> },
+    graph: { rotulo: "Grafo", icone: <Icon name="graph" /> },
+    kanban: { rotulo: "Kanban", icone: <Icon name="kanban" /> },
+    notas: { rotulo: "Anotações", icone: <Icon name="notas" /> },
+    bots: { rotulo: "Bots", icone: <Icon name="bots" /> },
+    arquivos: { rotulo: "Arquivos", icone: <Ico name="pasta" size={18} /> },
+    pasta: { rotulo: "Abrir pasta", icone: <Ico name="pasta-aberta" size={18} /> },
+    git: { rotulo: "Git", icone: <DesignIcon name="git-branches" size={18} /> },
+    claude: { rotulo: "Claude", icone: <ClaudeIcon size={18} /> },
+  };
+  const foraDaqui = (id: ItemId) => (id === "terminals" && emOutraJanela) || (id === "bots" && botsForaDaqui);
+  const itensDe = (b: BarraId): ItemDaBarra[] => (root ? barras.itens[b].filter((id) => !foraDaqui(id)).map((id) => ({ id, ...DADOS[id] })) : []);
+  const noLado = (lado: LadoId) => {
+    const id = barras.aberta[lado];
+    return id && !foraDaqui(id) ? id : null;
+  };
+  const aberta = { esquerda: noLado("esquerda"), direita: noLado("direita") };
+  const lugarDe = (id: VisaoId): BarraId => {
+    const b = BARRAS.find((x) => barras.itens[x.id].includes(id))?.id;
+    return b ?? "principal";
+  };
+  const visivel = (id: VisaoId) => {
+    const b = lugarDe(id);
+    return b === "principal" ? view === id : aberta[b] === id && !fullGraph;
+  };
+  const abrirItem = (id: ItemId) => {
+    if (!ehVisao(id)) return void openFolder();
+    const b = lugarDe(id);
+    // Na lateral, clicar no item aberto recolhe a coluna.
+    if (b !== "principal" && aberta[b] === id) abrirNoLado(b, null);
+    else abrirVisao(id);
+  };
+  const porItem = (id: ItemId, b: BarraId | null) => {
+    porNaBarra(id, b);
+    if (!ehVisao(id)) return;
+    if (b === "principal") setView(id);
+    else sairDoMeio(id);
+  };
+  const recolherOuAbrir = (lado: LadoId) => abrirNoLado(lado, aberta[lado] ? null : (itensDe(lado).map((i) => i.id).find(ehVisao) ?? null));
+  const [menuDaBarra, setMenuDaBarra] = useState<{ x: number; y: number; barra: BarraId; item: ItemId | null } | null>(null);
+  const abrirMenuDaBarra = (e: ReactMouseEvent, barra: BarraId, item: ItemId | null) => {
+    e.preventDefault();
+    if (root) setMenuDaBarra({ x: e.clientX, y: e.clientY, barra, item });
+  };
+  const nomeDe = (id: ItemId) => DADOS[id].rotulo.split(" · ")[0];
+  const opcoesDaBarra = (): OpcaoDoMenu[] => {
+    const { barra, item } = menuDaBarra!;
+    const doItem: OpcaoDoMenu[] = item
+      ? [
+          { texto: `Remover ${nomeDe(item)}`, onEscolher: () => porItem(item, null) },
+          ...BARRAS.filter((b) => b.id !== barra).map((b) => ({ texto: `Mandar para: ${b.nome}`, onEscolher: () => porItem(item, b.id) })),
+          { tipo: "linha" },
+        ]
+      : [];
+    return [
+      ...doItem,
+      { tipo: "titulo", texto: BARRAS.find((b) => b.id === barra)!.nome },
+      ...ITENS.map((id) => {
+        const marcado = barras.itens[barra].includes(id);
+        return { texto: nomeDe(id), marcado, onEscolher: () => porItem(id, marcado ? null : barra) };
+      }),
+      { tipo: "linha" },
+      { texto: "Restaurar todas as barras", onEscolher: restaurarBarras },
+    ];
+  };
+
+  // Largura das colunas: 0 recolhida (sem divisória arrastável), senão a escolhida, encolhida se preciso.
   const [leftPx, rightPx] = encolherColunas(
-    larguraJanela - DIVIDER_PX * 2,
-    sidebarCollapsed ? RAIL_PX : colLeft,
-    panelCollapsed ? RAIL_PX : colRight,
-    sidebarCollapsed ? 0 : colLeft - COL_LEFT_MIN,
-    panelCollapsed ? 0 : colRight - COL_RIGHT_MIN,
+    largura - DIVIDER_PX * 2,
+    aberta.esquerda ? colLeft : 0,
+    aberta.direita ? colRight : 0,
+    aberta.esquerda ? colLeft - COL_LEFT_MIN : 0,
+    aberta.direita ? colRight - COL_RIGHT_MIN : 0,
     DIVIDER_PX * 2,
     arrastada,
   );
-
-  const views: { id: View; rotulo: string; icone: ReactNode }[] = [
-    { id: "editor", rotulo: "Editor", icone: <Icon name="editor" /> },
-    {
-      id: "terminals",
-      rotulo: terms.length > 0 ? `Terminais · ${terms.length}` : "Terminais",
-      icone: <Icon name="terminal" />,
-    },
-    { id: "graph", rotulo: "Grafo", icone: <Icon name="graph" /> },
-    { id: "kanban", rotulo: "Kanban", icone: <Icon name="kanban" /> },
-    { id: "notas", rotulo: "Anotações", icone: <Icon name="notas" /> },
-    { id: "bots", rotulo: "Bots", icone: <Icon name="bots" /> },
-  ];
-  const menu = views.filter((v) => !(v.id === "terminals" && emOutraJanela) && !(v.id === "bots" && botsForaDaqui));
+  // As três áreas em que uma tela pode aparecer.
+  const [meio, setMeio] = useState<HTMLElement | null>(null);
+  const [esquerda, setEsquerda] = useState<HTMLElement | null>(null);
+  const [direita, setDireita] = useState<HTMLElement | null>(null);
+  const area = { principal: meio, esquerda, direita };
+  const vista = (id: VisaoId, conteudo: ReactNode) => (
+    <Vista key={id} destino={area[lugarDe(id)]} visivel={visivel(id)}>
+      {conteudo}
+    </Vista>
+  );
 
   const seletorRepo =
     root && repo && repos.length > 1 ? (
       <RepoSelect root={root} repos={repos} valor={repo} onMudar={setRepo} onStatus={setStatus} />
     ) : null;
 
-  return (
-    <div className={isMac ? "app" : "app fora-do-mac"}>
-      <Topo
-        itens={menu}
-        valor={view}
-        onMudar={setView}
-        antes={3}
-        comMenu={!!root}
-        comBotoesDoMac={isMac && !telaCheiaDoMac}
-        projeto={root ? { pasta: root, branch, repositorios: repos.length } : null}
-        recarregando={recarregando}
-        onRecarregar={recarregar}
+  const menuNoLado = prefs.menu === "lado";
+  const comBotoesDoMac = isMac && !telaCheiaDoMac;
+  const menuPrincipal = (
+    <Barra
+      id="principal"
+      nome="Menu principal"
+      borda={menuNoLado ? "esquerda" : "cima"}
+      itens={itensDe("principal")}
+      valor={view}
+      onAbrir={abrirItem}
+      onMenu={abrirMenuDaBarra}
+      logo={
+        <Logo projeto={root ? { pasta: root, branch, repositorios: repos.length } : null} recarregando={recarregando} onRecarregar={recarregar} aoLado={menuNoLado} />
+      }
+    />
+  );
+  const barraLateral = (lado: LadoId) => (
+    <>
+      {root && (
+        <span data-dicas={lado} className={`faixa-recolher${lado === "direita" ? " espelhado" : ""}`}>
+          <BotaoIcone
+            rotulo={`${aberta[lado] ? "Minimizar" : "Abrir"} barra da ${lado}`}
+            icone={<PainelIcon />}
+            aria-expanded={!!aberta[lado]}
+            desativado={!aberta[lado] && !itensDe(lado).some((i) => ehVisao(i.id))}
+            onClick={() => recolherOuAbrir(lado)}
+          />
+        </span>
+      )}
+      <Barra
+        id={lado}
+        nome={BARRAS.find((b) => b.id === lado)!.nome}
+        borda={lado}
+        itens={itensDe(lado)}
+        valor={aberta[lado]}
+        onAbrir={abrirItem}
+        onMenu={abrirMenuDaBarra}
       />
+    </>
+  );
+  // O vazio da faixa também responde ao botão direito.
+  const menuDaFaixa = (barra: BarraId) => (e: ReactMouseEvent) => !e.defaultPrevented && abrirMenuDaBarra(e, barra, null);
 
-      {!root && <Welcome onOpenFolder={openFolder} onOpenPalette={() => setPalette(true)} />}
+  return (
+    <div className={`app menu-${prefs.menu}${comBotoesDoMac ? " com-botoes-do-mac" : ""}`}>
+      <header className="faixa-cima" data-tauri-drag-region="deep" onContextMenu={menuNoLado ? undefined : menuDaFaixa("principal")}>
+        {!menuNoLado && menuPrincipal}
+      </header>
+      <div className="faixa-lado faixa-esquerda" onContextMenu={menuDaFaixa("esquerda")}>
+        {menuNoLado && (
+          <>
+            {menuPrincipal}
+            <hr />
+          </>
+        )}
+        {barraLateral("esquerda")}
+      </div>
+      <div className="faixa-lado faixa-direita" onContextMenu={menuDaFaixa("direita")}>
+        {barraLateral("direita")}
+      </div>
 
-      <div
-        className={`${root ? "workspace" : "workspace hidden"}${fullGraph ? " workspace-full" : ""}`}
-        ref={workspaceRef}
-        style={{
-          gridTemplateColumns:
-            fullGraph
-              ? "minmax(0, 1fr)"
-              : `${leftPx}px ${DIVIDER_PX}px minmax(${CENTER_MIN}px, 1fr) ${DIVIDER_PX}px ${rightPx}px`,
-        }}
-      >
-        <aside className={`sidebar${sidebarCollapsed ? " collapsed" : ""}`}>
-          <div className="sidebar-top">
-            {!sidebarCollapsed && (
-              <span className="projeto-nome">
-                <Dica texto={root ?? ""} bloco>
-                  <span className="ui-corte">{rootName}</span>
-                </Dica>
-              </span>
-            )}
-            {!sidebarCollapsed && <BotaoIcone rotulo="Abrir pasta" icone={<FolderIcon open />} onClick={openFolder} />}
-            <BotaoIcone
-              rotulo={sidebarCollapsed ? "Abrir barra de arquivos" : "Minimizar barra de arquivos"}
-              icone={<PainelIcon />}
-              aria-expanded={!sidebarCollapsed}
-              onClick={toggleSidebar}
-            />
-          </div>
-          {sidebarCollapsed ? (
-            // Igual à barra da direita: recolhida, sobram os ícones, e cada um já faz a sua ação.
-            <div className="panel-rail">
-              <BotaoIcone className="panel-rail-btn" rotulo="Arquivos" icone={<Icon name="editor" />} onClick={toggleSidebar} />
-              <BotaoIcone
-                className="panel-rail-btn"
-                rotulo="Abrir pasta"
-                dica={`Abrir pasta (aberta: ${rootName})`}
-                icone={<FolderIcon open />}
-                onClick={openFolder}
-              />
-            </div>
-          ) : (
-            <>
-              <div className="files-pane">
-                {root && (
-                  <FileTree
-                    root={root}
-                    pastaGit={pastaGit ?? root}
-                    version={treeVersion}
-                    activePath={activePath}
-                    onOpenFile={openFile}
-                  />
-                )}
-              </div>
-            </>
-          )}
-        </aside>
-
+      <div className="pagina">
+        {!root && <Welcome onOpenFolder={openFolder} onOpenPalette={() => setPalette(true)} />}
         <div
-          className={`col-split${sidebarCollapsed ? " col-split-off" : ""}`}
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Redimensionar coluna da esquerda"
-          onPointerDown={startColDrag("left")}
-        />
+          className={`${root ? "workspace" : "workspace hidden"}${fullGraph ? " workspace-full" : ""}`}
+          ref={workspaceRef}
+          style={{
+            gridTemplateColumns: fullGraph ? "minmax(0, 1fr)" : `${leftPx}px ${DIVIDER_PX}px minmax(${CENTER_MIN}px, 1fr) ${DIVIDER_PX}px ${rightPx}px`,
+          }}
+        >
+          <aside className="sidebar" ref={setEsquerda} aria-label="Coluna da esquerda" />
+          <div
+            className={`col-split${aberta.esquerda ? "" : " col-split-off"}`}
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Redimensionar coluna da esquerda"
+            onPointerDown={startColDrag("left")}
+          />
+          <main className="editor-area">
+            <div className="view-body" ref={setMeio}>
+              {view === "config" && (
+                <div className="view">
+                <Configuracoes secao={secao} onSecao={setSecao} onFechar={fecharConfig} root={root} version={treeVersion} onPerfis={recarregar} onImportou={() => setImportadas((n) => n + 1)} />
+                </div>
+              )}
+              {view === "vazio" && (
+                <div className="view">
+                  <div className="empty">
+                    <p>O menu principal está sem telas.</p>
+                    <p className="muted">Clique nele com o botão direito para adicionar.</p>
+                  </div>
+                </div>
+              )}
+            </div>
+          </main>
+          <div
+            className={`col-split${aberta.direita ? "" : " col-split-off"}`}
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Redimensionar coluna da direita"
+            onPointerDown={startColDrag("right")}
+          />
+          <aside className="panel" ref={setDireita} aria-label="Coluna da direita" />
+        </div>
+      </div>
 
-        <main className="editor-area">
-          <div className="view-body">
-            <div className={`view ${view === "editor" ? "" : "hidden"}`}>
+      {vista(
+        "editor",
+        <>
               {files.length > 0 && (
                 <AbasArquivos abas={files} ativa={activePath} onAtivar={setActivePath} onFechar={closeFile} />
               )}
@@ -758,82 +844,65 @@ export default function App() {
                   <p className="muted">{MOD}+S salva o arquivo aberto.</p>
                 </div>
               )}
-            </div>
-
-            <div className={`view ${view === "terminals" ? "" : "hidden"}`}>
-              {terminais.superficie}
-            </div>
-
-            <div className={`view ${view === "graph" ? "" : "hidden"}`}>
-              {root ? (
+        </>,
+      )}
+      {vista("terminals", terminais.superficie)}
+      {root && (
+        <>
+          {vista(
+            "graph",
                 <GrafoView
                   root={pastaGit ?? root}
                   // Só onde o do painel do Git não está à vista, para não repetir.
-                  seletor={fullGraph || panelCollapsed || panelTab !== "git" ? seletorRepo : null}
-                  ativo={view === "graph"}
+                  seletor={!visivel("git") ? seletorRepo : null}
+                  ativo={visivel("graph")}
                   onStatus={setStatus}
                   version={treeVersion}
                   full={fullGraph}
-                  onToggleFull={() => setGraphFull((v) => !v)}
-                />
-              ) : (
-                <div className="empty">
-                  <p className="muted">Abra uma pasta para ver o grafo.</p>
-                </div>
-              )}
-            </div>
-
-            {view === "config" && (
-              <div className="view">
-                <Configuracoes secao={secao} onSecao={setSecao} onFechar={fecharConfig} root={root} version={treeVersion} onPerfis={recarregar} onImportou={() => setImportadas((n) => n + 1)} />
+                  onToggleFull={() => view === "graph" && setGraphFull((v) => !v)}
+                />,
+          )}
+          {vista("kanban", <Kanban board={quadro} />)}
+          {vista("notas", <Anotacoes version={treeVersion} importadas={importadas} onStatus={setStatus} />)}
+          {vista("bots", <Bots root={root} onNovaJanela={abrirJanelaDosBots} onStatus={setStatus} onTerminal={terminais.abrirBot} />)}
+          {vista(
+            "arquivos",
+            <>
+              <div className="sidebar-top">
+                <span className="projeto-nome">
+                  <Dica texto={root} bloco>
+                    <span className="ui-corte">{rootName}</span>
+                  </Dica>
+                </span>
               </div>
-            )}
-
-            {root && (
-              <>
-                <div className={`view ${view === "kanban" ? "" : "hidden"}`}>
-                  <Kanban
-                    board={quadro}
+              <div className="files-pane">
+                  <FileTree
+                    root={root}
+                    pastaGit={pastaGit ?? root}
+                    version={treeVersion}
+                    activePath={activePath}
+                    onOpenFile={openFile}
                   />
-                </div>
-                <div className={`view ${view === "notas" ? "" : "hidden"}`}>
-                  <Anotacoes version={treeVersion} importadas={importadas} onStatus={setStatus} />
-                </div>
-                <div className={`view ${view === "bots" ? "" : "hidden"}`}>
-                  <Bots root={root} onNovaJanela={abrirJanelaDosBots} onStatus={setStatus} onTerminal={terminais.abrirBot} />
-                </div>
-              </>
-            )}
-          </div>
+              </div>
+            </>,
+          )}
+          {vista(
+            "git",
+            <PainelGitVista
+              root={pastaGit ?? root}
+              visivel={visivel("git")}
+              seletor={seletorRepo}
+              version={treeVersion}
+              // Pasta sem repositório: o erro cru do git não vai para a barra de baixo.
+              onStatus={(msg) => setStatus(semGit(msg) ? "Nenhum repositório Git nesta pasta." : msg)}
+              onMudou={() => setTreeVersion((v) => v + 1)}
+            />,
+          )}
+          {vista("claude", <PainelClaudeVista root={root} activeFile={active} onStatus={setStatus} />)}
+        </>
+      )}
 
-        </main>
-
-        <div
-          className={`col-split${panelCollapsed ? " col-split-off" : ""}`}
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Redimensionar coluna da direita"
-          onPointerDown={startColDrag("right")}
-        />
-
-        <SidePanel
-          root={root}
-          pastaGit={pastaGit}
-          visivel={!fullGraph}
-          seletor={seletorRepo}
-          onMudou={() => setTreeVersion((v) => v + 1)}
-          version={treeVersion}
-          activeFile={active}
-          // Pasta sem repositório: o erro cru do git não vai para a barra de baixo.
-          onStatus={(msg) => setStatus(semGit(msg) ? "Nenhum repositório Git nesta pasta." : msg)}
-          tab={panelTab}
-          onTab={setPanelTab}
-          recolhido={panelCollapsed}
-          onRecolher={togglePanel}
-          onAbrirAba={abrirAbaDoPainel}
-        />
-      </div>
-
+      {menuDaBarra && <MenuDeContexto x={menuDaBarra.x} y={menuDaBarra.y} rotulo="Itens da barra" opcoes={opcoesDaBarra()} onFechar={() => setMenuDaBarra(null)} />}
       {palette && <CommandPalette onRun={runCommand} onClose={() => setPalette(false)} />}
       {modalNaoSalvo}
 
@@ -849,7 +918,7 @@ export default function App() {
         <div className="statusbar-text">
           <TextoCortavel texto={status} />
         </div>
-        {active && view === "editor" && (
+        {active && visivel("editor") && (
           <ProblemasDoArquivo contagem={contagem} onIr={() => editorRef.current && irParaProximo(editorRef.current)} />
         )}
         <BotaoAtualizar antes={() => liberarRef.current("janela")} onStatus={setStatus} />

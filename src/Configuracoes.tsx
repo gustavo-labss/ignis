@@ -3,7 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { COMMAND_GROUPS, SHORTCUTS, rotuloAtalho } from "./commands";
 import { MOD } from "./platform";
-import { FONTES, LIMITES, LINHAS, mudarPreferencias, usePreferencias } from "./preferencias";
+import { restaurarBarras } from "./barras";
+import { FONTES, LIMITES, LINHAS, POSICOES, mudarPreferencias, usePreferencias, type PosicaoDoMenu } from "./preferencias";
 import { descrever } from "./TerminalChooser";
 import { alternarFavorito, esquecerRecente, lerRecentes } from "./recentes";
 import { TelaSkills } from "./TelaSkills";
@@ -13,11 +14,12 @@ import { Botao, BotaoIcone, Campo, Cartao, ItemLista, Lista } from "./ui";
 import { DesignIcon } from "./DesignIcon";
 import "./Configuracoes.css";
 
-export type Secao = "temas" | "editor" | "terminal" | "skills" | "troca" | "projetos" | "atalhos" | "sobre";
+export type Secao = "temas" | "layout" | "editor" | "terminal" | "skills" | "troca" | "projetos" | "atalhos" | "sobre";
 
 /** Acrescentar uma seção é acrescentar um item aqui e a tela dela em `TELAS`. */
 const SECOES: { id: Secao; nome: string }[] = [
   { id: "temas", nome: "Temas" },
+  { id: "layout", nome: "Layout" },
   { id: "editor", nome: "Editor" },
   { id: "terminal", nome: "Terminal" },
   { id: "skills", nome: "Skills" },
@@ -44,6 +46,7 @@ type Props = {
 export function Configuracoes({ secao, onSecao, onFechar, root, version, onPerfis, onImportou }: Props) {
   const TELAS: Record<Secao, () => ReactNode> = {
     temas: () => <Temas />,
+    layout: () => <TelaLayout />,
     editor: () => <TelaEditor />,
     terminal: () => <TelaTerminal />,
     skills: () => <TelaSkills />,
@@ -100,6 +103,28 @@ function Numero({ valor, opcoes, unidade, onMudar }: { valor: number; opcoes: nu
 
 function Liga({ valor, onMudar }: { valor: boolean; onMudar: (v: boolean) => void }) {
   return <input type="checkbox" className="config-liga" checked={valor} onChange={(e) => onMudar(e.target.checked)} />;
+}
+
+function TelaLayout() {
+  const { menu } = usePreferencias();
+  return (
+    <Cartao className="config-cartao">
+      <Linha nome="Posição do menu" nota="Na lateral, ele fica acima da barra da esquerda.">
+        <select className="seletor" aria-label="Posição do menu" value={menu} onChange={(e) => mudarPreferencias({ menu: e.target.value as PosicaoDoMenu })}>
+          {POSICOES.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.nome}
+            </option>
+          ))}
+        </select>
+      </Linha>
+      <Linha nome="Itens das barras" nota="Clique com o botão direito numa barra para adicionar, remover ou mandar um item para outra. O que está no menu principal abre no meio; o das laterais, na coluna daquele lado.">
+        <Botao tamanho="p" onClick={restaurarBarras}>
+          Restaurar padrão
+        </Botao>
+      </Linha>
+    </Cartao>
+  );
 }
 
 function TelaEditor() {

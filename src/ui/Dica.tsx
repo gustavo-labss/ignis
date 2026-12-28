@@ -88,7 +88,7 @@ export function Dica({ texto, children, soCortado, focavel, bloco, className }: 
     };
   }, [aberta, fechar]);
 
-  // Posição: acima da âncora; se não couber, abaixo; sempre dentro da janela.
+  // Posição: acima da âncora (ao lado numa barra vertical); se não couber, abaixo; sempre dentro da janela.
   useLayoutEffect(() => {
     const a = ancora.current;
     const b = balao.current;
@@ -96,6 +96,13 @@ export function Dica({ texto, children, soCortado, focavel, bloco, className }: 
     const r = a.getBoundingClientRect();
     const larg = b.offsetWidth;
     const alt = b.offsetHeight;
+    // Numa faixa vertical, em cima cobriria o item vizinho.
+    const faixa = a.closest<HTMLElement>("[data-dicas]")?.dataset.dicas;
+    if (faixa) {
+      b.style.top = `${Math.max(MARGEM, Math.min(r.top + r.height / 2 - alt / 2, window.innerHeight - alt - MARGEM))}px`;
+      b.style.left = `${faixa === "direita" ? r.left - larg - MARGEM : r.right + MARGEM}px`;
+      return;
+    }
     let topo = r.top - alt - MARGEM;
     if (topo < MARGEM) topo = Math.min(r.bottom + MARGEM, window.innerHeight - alt - MARGEM);
     const centro = r.left + r.width / 2 - larg / 2;

@@ -105,11 +105,95 @@ code {
   font-size: var(--ui-texto-p);
 }
 
+/* Moldura da janela, de uma cor só: topo, as duas laterais e a barra de baixo. No meio dela, a página. */
 .app {
+  display: grid;
+  grid-template: 44px minmax(0, 1fr) auto / 48px minmax(0, 1fr) 48px;
+  height: 100vh;
+  background: var(--moldura);
+}
+
+.app.menu-lado {
+  grid-template-rows: 8px minmax(0, 1fr) auto;
+}
+
+/* Os botões da janela do macOS ficam na moldura, acima da página. */
+.app.menu-lado.com-botoes-do-mac {
+  grid-template-rows: 44px minmax(0, 1fr) auto;
+}
+
+/* As faixas ficam por cima da página: a onda delas entra nela. */
+.faixa-cima,
+.faixa-lado {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  min-height: 0;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.faixa-cima {
+  grid-area: 1 / 1 / 2 / -1;
+}
+
+.faixa-lado {
   display: flex;
   flex-direction: column;
-  height: 100vh;
-  background: var(--bg-neo);
+  align-items: center;
+}
+
+.faixa-esquerda {
+  grid-area: 2 / 1;
+}
+
+.faixa-direita {
+  grid-area: 2 / 3;
+}
+
+.app > .pagina {
+  grid-area: 2 / 2;
+  margin: 0;
+}
+
+.app > .statusbar {
+  grid-area: 3 / 1 / 4 / -1;
+}
+
+.faixa-recolher {
+  display: flex;
+  flex: none;
+  padding: 8px 0 4px;
+}
+
+.faixa-recolher.espelhado svg {
+  transform: scaleX(-1);
+}
+
+.faixa-recolher .ui-botao {
+  background: transparent;
+}
+
+.faixa-lado > hr {
+  flex: none;
+  width: 24px;
+  margin: 6px 0 0;
+  border: 0;
+  border-top: 1px solid var(--linha-moldura);
+}
+
+/* A página: um painel só, com as três colunas dentro. */
+.pagina {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  margin: 0 8px;
+  overflow: hidden;
+  border: 1px solid var(--linha-moldura);
+  border-radius: 12px;
+  background: var(--bg-1);
+  isolation: isolate;
 }
 
 .brand {
@@ -183,7 +267,7 @@ code {
   display: grid;
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
-  padding: 0 var(--neo-vao) var(--neo-vao);
+  padding: 0 var(--neo-vao);
 }
 
 /* Tela cheia do Grafo (botão no centro da aba): esconde arquivos, divisores e painel direito.
@@ -196,17 +280,13 @@ code {
 
 .sidebar,
 .panel {
+  position: relative;
+  min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
   border-radius: 0;
   border-width: 0;
-}
-
-.sidebar {
-  /* Acima do terminal: o popover de Ajustes sai da barra lateral por cima da área de terminais. */
-  position: relative;
-  z-index: 45;
 }
 
 /* Divisórias arrastáveis entre as três colunas. */

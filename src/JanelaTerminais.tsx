@@ -66,7 +66,7 @@ export function JanelaTerminais() {
 
   return (
     <div className="janela-terminais">
-      {superficie}
+      <div className="pagina">{superficie}</div>
       <footer className="statusbar">
         <div className="statusbar-text">
           <TextoCortavel texto={status || root || ""} />

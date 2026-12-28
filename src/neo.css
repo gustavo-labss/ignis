@@ -9,6 +9,10 @@
   --neo-texto-2: var(--text-2);
   --neo-desativado: var(--text-muted);
 
+  /* A janela tem duas camadas: a moldura (topo, laterais e barra de baixo) e a página, um painel dentro dela. */
+  --moldura: var(--bg-2);
+  --linha-moldura: color-mix(in srgb, var(--border) 70%, var(--bg-1));
+
   /* Contornos. São sombras internas, e não border, para não mudar as medidas. */
   --linha: color-mix(in srgb, var(--border) 45%, transparent);
   --neo-elevado-pequeno: none;

@@ -1,5 +1,4 @@
-/* Painel direito (Git e Claude) recolhível: espelho da barra de arquivos (telas 12 e 12b).
-   Menu e botões vêm de src/ui; aqui fica só a disposição. */
+/* Git e Claude. Menu e botões vêm de src/ui; aqui fica só a disposição. */
 
 /* Cartão de coluna, com o raio e a sombra das outras colunas. Sem linha e sem margem própria:
    o vão é da grade. O que rola dentro é recortado nos cantos (dicas e popovers saem por portal). */
@@ -9,35 +8,6 @@
   border-radius: var(--neo-r-coluna);
   box-shadow: var(--neo-sombra-coluna);
   overflow: hidden;
-}
-
-/* Cabeçalho na altura das outras colunas: o menu fica no mesmo eixo de "Arquivos" e das abas. */
-.panel-top {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: var(--alt-cabecalho);
-  padding: 0 8px;
-}
-
-/* Recolhido: a faixa tem 48 px, o botão fica centralizado no topo e os ícones seguem abaixo. */
-.panel.collapsed .panel-top {
-  justify-content: center;
-  padding: 0;
-}
-
-/* Espelho da barra de arquivos: botão do lado de dentro, com o ícone invertido. */
-.panel-toggle svg {
-  transform: scaleX(-1);
-}
-
-.panel-rail {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  padding-top: 10px;
 }
 
 .panel-body {

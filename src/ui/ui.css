@@ -489,3 +489,46 @@
 .ui-popover:focus {
   outline: none;
 }
+
+/* Menu do botão direito. */
+.ui-contexto {
+  display: flex;
+  flex-direction: column;
+  min-width: 220px;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  padding: 6px;
+}
+
+.ui-contexto button {
+  display: flex;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--neo-r-item-menu);
+  background: transparent;
+  color: var(--neo-texto);
+  text-align: left;
+}
+
+.ui-contexto button > span {
+  width: 12px;
+  color: var(--accent);
+}
+
+.ui-contexto button:hover,
+.ui-contexto button:focus-visible {
+  outline: none;
+  background: var(--neo-fundo-ativo);
+}
+
+.ui-contexto hr {
+  width: 100%;
+  margin: 6px 0;
+  border: 0;
+  border-top: 1px solid var(--linha);
+}
+
+.ui-contexto .ui-nota {
+  padding: 4px 8px;
+}

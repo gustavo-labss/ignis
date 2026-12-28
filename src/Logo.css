@@ -1,0 +1,63 @@
+/* Logo e o cartão com a versão e a pasta aberta. */
+
+.topo-logo-caixa {
+  position: relative;
+  display: flex;
+  width: 52px;
+  justify-content: center;
+}
+
+.topo-logo {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.topo-cartao {
+  position: fixed;
+  z-index: 1100;
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-dentro);
+  width: 300px;
+  padding: var(--esp-cartao);
+  border-radius: var(--neo-r-menu);
+  background: var(--neo-cartao);
+  box-shadow: var(--neo-elevado);
+  transform: translateX(-50%);
+  outline: none;
+  cursor: auto;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.topo-nome {
+  font-size: var(--ui-texto-titulo);
+}
+
+.topo-dado,
+.topo-dados {
+  font-size: var(--ui-texto-p);
+  color: var(--neo-texto-2);
+}
+
+.topo-dados {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 2px var(--esp-itens);
+  margin: var(--esp-dentro) 0 var(--esp-itens);
+}
+
+.topo-dados dd {
+  margin: 0;
+  color: var(--neo-texto);
+  overflow-wrap: anywhere;
+}
+
+.topo-cartao.ao-lado {
+  transform: none;
+}

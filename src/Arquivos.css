@@ -1,5 +1,4 @@
-/* Barra de arquivos recolhível (design v3, telas 12 e 12b): aberta com a largura da coluna (280 px por padrão),
-   recolhida com 48 px só com ícones. */
+/* Arquivos: o nome da pasta e a árvore. */
 
 .sidebar {
   background: var(--bg-neo);
@@ -7,7 +6,7 @@
   box-shadow: var(--neo-sombra-coluna);
 }
 
-/* Faixa do topo: título "Arquivos" à esquerda e o botão de recolher/abrir à direita. */
+/* Faixa do topo: o nome da pasta aberta. */
 .sidebar-top {
   display: flex;
   flex: none;
@@ -17,18 +16,6 @@
   padding: 0 8px;
 }
 
-.sidebar-top .pane-title {
-  flex: 1;
-  min-width: 0;
-  padding: 0 4px;
-  white-space: nowrap;
-}
-
-.sidebar.collapsed .sidebar-top {
-  justify-content: center;
-  padding: 0;
-}
-
 /* Com a barra recolhida, a divisória some e não arrasta. A coluna da grade continua existindo. */
 .col-split.col-split-off {
   visibility: hidden;
@@ -36,7 +23,7 @@
 }
 
 /* Lista de arquivos: direto no cartão da coluna. Ocupa o resto da barra. */
-.sidebar .files-pane {
+.files-pane {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -45,7 +32,7 @@
   overflow: hidden;
 }
 
-.sidebar .files-pane .tree {
+.files-pane .tree {
   flex: 1;
   min-height: 0;
 }
@@ -71,4 +58,13 @@
 
 .problemas .sinal-erro {
   color: var(--error);
+}
+
+/* ----- Barra esquerda: nome da pasta ----- */
+
+.sidebar-top .projeto-nome {
+  flex: 1;
+  min-width: 0;
+  padding: 0 4px;
+  font-weight: 600;
 }
