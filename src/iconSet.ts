@@ -4,6 +4,20 @@
 export type IconNode = [tag: string, props: Record<string, string>];
 
 export const ICON_NODES = {
+  "aba-kanban": [
+    ["path", {"d":"M5 3v14"}],
+    ["path", {"d":"M12 3v8"}],
+    ["path", {"d":"M19 3v18"}],
+  ],
+  "aba-daily": [
+    ["path", {"d":"M8 2v4M16 2v4M3 10h18"}],
+    ["rect", {"x":"3","y":"4","width":"18","height":"18","rx":"2"}],
+  ],
+  "aba-bot": [
+    ["path", {"d":"M12 8V4H8"}],
+    ["rect", {"x":"4","y":"8","width":"16","height":"12","rx":"2"}],
+    ["path", {"d":"M2 14h2M20 14h2M15 13v2M9 13v2"}],
+  ],
   "aba-editor": [
     ["path", {"d":"m16 18 6-6-6-6"}],
     ["path", {"d":"m8 6-6 6 6 6"}],

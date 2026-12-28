@@ -1,4 +1,4 @@
-/** Base de componentes do Icarus (neomorfismo). Importe daqui. */
+/** Base de componentes do Icarus. Importe daqui. */
 export { Botao, type Tamanho } from "./Botao";
 export { BotaoIcone } from "./BotaoIcone";
 export { Campo } from "./Campo";

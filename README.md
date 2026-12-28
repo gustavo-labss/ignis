@@ -1,6 +1,6 @@
 # Icarus
 
-Editor de código minimalista para quem trabalha com Git e com o Claude Code. Feito com Tauri (Rust) e React.
+Editor de código minimalista, para macOS e Windows, para quem trabalha com Git e com o Claude Code. Feito com Tauri (Rust) e React.
 
 ![Editor do Icarus: arquivos à esquerda, código no meio e painel do Git à direita](docs/fotos/editor.png)
 
@@ -11,7 +11,7 @@ Editor de código minimalista para quem trabalha com Git e com o Claude Code. Fe
 | Coluna | O que tem |
 | --- | --- |
 | Esquerda | Arquivos da pasta aberta |
-| Meio | Editor, Terminais ou Grafo |
+| Meio | Editor, Terminais, Grafo, Kanban, Daily ou Bot |
 | Direita | Git ou Claude |
 
 ## O que já funciona
@@ -19,7 +19,7 @@ Editor de código minimalista para quem trabalha com Git e com o Claude Code. Fe
 ### Arquivos e editor
 
 - Árvore de arquivos que se atualiza sozinha quando algo muda no disco (inclusive quando um agente cria ou edita arquivos), com as cores do Git.
-- Abas, realce de sintaxe e salvamento com `Cmd+S`.
+- Abas, realce de sintaxe e salvamento com `Cmd+S` (`Ctrl+S` no Windows).
 - Aviso antes de perder texto não salvo.
 
 ### Git (somente leitura)
@@ -49,6 +49,14 @@ Editor de código minimalista para quem trabalha com Git e com o Claude Code. Fe
 
 ![Painel de uso do Claude](docs/fotos/claude.png)
 
+### Kanban, Daily e Bot
+
+- **Kanban** das tarefas de código: A fazer, Fazendo, Em revisão e Concluído, com tipo, descrição e branch.
+- **Daily**: Ontem, Hoje e Impedimentos, com um arquivo por dia.
+- **Bot** que responde sobre o projeto e sugere tarefas para o kanban. Usa o Claude Code com o seu plano, sem chave de API, e só lê arquivos.
+
+O kanban e as dailies ficam em `.icarus/`, dentro do projeto aberto. Faça commit dessa pasta para levá-los de um computador para o outro. Num repositório público eles ficam visíveis para todos; para manter só na sua máquina, ponha `.icarus/` no `.gitignore`.
+
 ### Temas
 
 - Três temas prontos: Dracula (padrão), Icarus Grafite e Nord.
@@ -65,6 +73,8 @@ Editor de código minimalista para quem trabalha com Git e com o Claude Code. Fe
 | `` Ctrl+` `` | Abre um terminal novo |
 
 ![Lista de comandos](docs/fotos/comandos.png)
+
+No Windows, use `Ctrl` no lugar de `Cmd`.
 
 ## Em andamento
 
@@ -85,6 +95,7 @@ Editor de código minimalista para quem trabalha com Git e com o Claude Code. Fe
 - Node.js 20+ e npm
 - Rust (via [rustup](https://rustup.rs))
 - No macOS: Xcode Command Line Tools (`xcode-select --install`)
+- No Windows: [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) e [Git](https://git-scm.com)
 - Opcional: `gh` logado (`gh auth login`) para ver os pull requests
 - Opcional: Claude Code instalado (`~/.local/bin/claude` ou no PATH) para abrir terminais com o Claude
 
@@ -102,6 +113,8 @@ npm run tauri build
 ```
 
 O instalador fica em `src-tauri/target/release/bundle/`.
+
+O GitHub Actions também gera os dois instaladores a cada push na `main` e em cada pull request. Uma tag como `v0.2.0` os publica em Releases.
 
 ## Filosofia
 

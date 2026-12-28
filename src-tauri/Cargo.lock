@@ -1469,6 +1469,7 @@ dependencies = [
 name = "icarus"
 version = "0.1.0"
 dependencies = [
+ "dunce",
  "notify",
  "portable-pty",
  "serde",

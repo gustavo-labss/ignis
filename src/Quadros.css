@@ -1,0 +1,345 @@
+/* Kanban, Daily e Bot. Cores e espaços só pelos tokens (tema e neo.css). */
+
+.workspace-amplo > .panel,
+.workspace-amplo > .col-split:not(:nth-child(2)) {
+  display: none;
+}
+
+.espaco {
+  flex: 1;
+}
+
+.seletor {
+  height: var(--ui-alt-p);
+  padding: 0 var(--esp-itens);
+  border: 0;
+  border-radius: var(--neo-r-campo);
+  background: var(--bg-neo);
+  box-shadow: var(--neo-afundado);
+  color: var(--neo-texto);
+  font: inherit;
+}
+
+.seletor option {
+  background: var(--bg-1);
+}
+
+.seletor:focus-visible {
+  outline: var(--neo-foco-largura) solid var(--accent);
+  outline-offset: var(--neo-foco-largura);
+}
+
+/* ----- Kanban ----- */
+
+.kanban {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(200px, 1fr));
+  gap: var(--esp-itens);
+  padding: var(--esp-cartao);
+  overflow-x: auto;
+}
+
+.kb-column {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-radius: var(--neo-r-card);
+  background: var(--bg-2);
+}
+
+.kb-column.over {
+  outline: 2px solid var(--accent);
+}
+
+.kb-head {
+  display: flex;
+  justify-content: space-between;
+  padding: var(--esp-cartao) var(--esp-cartao) var(--esp-itens);
+}
+
+.kb-cards {
+  flex: 1;
+  min-height: 40px;
+  overflow-y: auto;
+  padding: var(--esp-dentro) var(--esp-itens);
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-itens);
+}
+
+.kb-card {
+  flex: none;
+  border-radius: var(--neo-r-campo);
+  background: var(--bg-3);
+  cursor: grab;
+}
+
+.kb-card.dragging {
+  opacity: 0.45;
+}
+
+.kb-open {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--esp-dentro);
+  width: 100%;
+  padding: var(--esp-itens) var(--esp-cartao) var(--esp-dentro);
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.kb-open:focus-visible,
+.kb-actions button:focus-visible,
+.daily-days button:focus-visible {
+  outline: var(--neo-foco-largura) solid var(--accent);
+  outline-offset: -2px;
+}
+
+.kb-kind {
+  font-size: var(--ui-texto-p);
+  color: var(--accent);
+}
+.kb-kind.bug {
+  color: var(--error);
+}
+.kb-kind.refactor {
+  color: var(--info);
+}
+.kb-kind.docs {
+  color: var(--success);
+}
+
+.kb-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.kb-desc {
+  color: var(--text-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.kb-branch {
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.kb-actions {
+  display: flex;
+  gap: 2px;
+  padding: 0 var(--esp-dentro) var(--esp-dentro);
+}
+
+.kb-actions button {
+  padding: 2px var(--esp-itens);
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--ui-texto-p);
+}
+
+.kb-actions button:hover:not(:disabled) {
+  color: var(--text-strong);
+}
+
+.kb-actions button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.kb-actions .kb-bot {
+  margin-left: auto;
+}
+
+.kb-add {
+  padding: var(--esp-itens);
+}
+
+.kb-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-cartao);
+}
+
+.kb-fields {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--esp-cartao);
+}
+
+.kb-tipo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-dentro);
+}
+
+.kb-tipo .seletor {
+  height: var(--ui-alt-m);
+}
+
+/* ----- Daily ----- */
+
+.daily {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-cartao);
+  padding: var(--esp-cartao);
+}
+
+.daily-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--esp-itens);
+}
+
+.daily-date {
+  display: inline-block;
+}
+
+.daily-date::first-letter {
+  text-transform: uppercase;
+}
+
+.daily-board {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--esp-itens);
+}
+
+.daily-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-itens);
+  min-height: 0;
+  padding: var(--esp-cartao);
+  border-radius: var(--neo-r-card);
+  background: var(--bg-2);
+}
+
+.daily-col:focus-within {
+  outline: 2px solid var(--accent);
+}
+
+.daily-col.hoje strong {
+  color: var(--accent);
+}
+.daily-col.impedimentos strong {
+  color: var(--error);
+}
+
+.daily-col textarea {
+  flex: 1;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  resize: none;
+  line-height: 1.6;
+}
+
+.daily-col textarea::placeholder {
+  color: var(--text-muted);
+}
+
+.daily-days {
+  display: flex;
+  gap: var(--esp-dentro);
+  overflow-x: auto;
+}
+
+.daily-days button {
+  flex: none;
+  padding: 2px var(--esp-itens);
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+}
+
+.daily-days button.active {
+  background: var(--bg-3);
+  color: var(--accent);
+}
+
+/* ----- Bot ----- */
+
+.bot {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.bot-log {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--esp-blocos);
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-cartao);
+}
+
+.bot-msg {
+  max-width: 76ch;
+  align-self: flex-start;
+  line-height: 1.6;
+}
+
+.bot-msg.you {
+  align-self: flex-end;
+  max-width: 80%;
+  padding: var(--esp-itens) var(--esp-cartao);
+  border-radius: var(--neo-r-balao);
+  background: var(--bg-3);
+}
+
+.bot-msg.error {
+  color: var(--error);
+}
+
+.bot-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.bot-cards {
+  margin-top: var(--esp-itens);
+  padding: var(--esp-cartao);
+  border-radius: var(--neo-r-campo);
+  background: var(--bg-2);
+}
+
+.bot-cards ul {
+  margin: 0 0 var(--esp-itens);
+  padding-left: 18px;
+}
+
+.bot-form {
+  padding: var(--esp-cartao);
+}
+
+.bot-form textarea.ui-campo {
+  resize: none;
+}
+
+.bot-bar {
+  display: flex;
+  gap: var(--esp-itens);
+  margin-top: var(--esp-itens);
+}

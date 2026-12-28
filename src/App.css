@@ -101,7 +101,7 @@ input:not([type]) {
 }
 
 code {
-  font-family: ui-monospace, Menlo, monospace;
+  font-family: ui-monospace, Menlo, "Cascadia Mono", Consolas, monospace;
   font-size: var(--ui-texto-p);
 }
 
@@ -292,7 +292,7 @@ code {
 }
 
 .editor .cm-scroller {
-  font-family: ui-monospace, Menlo, "SF Mono", monospace;
+  font-family: ui-monospace, Menlo, "SF Mono", "Cascadia Mono", Consolas, monospace;
   font-size: 13px;
 }
 
@@ -376,7 +376,7 @@ code {
   flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
-  font-family: ui-monospace, Menlo, monospace;
+  font-family: ui-monospace, Menlo, "Cascadia Mono", Consolas, monospace;
   font-size: var(--ui-texto-p);
 }
 
@@ -384,7 +384,7 @@ code {
   flex: none;
   width: 14px;
   text-align: center;
-  font-family: ui-monospace, Menlo, monospace;
+  font-family: ui-monospace, Menlo, "Cascadia Mono", Consolas, monospace;
   font-weight: 600;
   color: var(--text-muted);
 }
@@ -405,7 +405,7 @@ code {
 
 .file-stat {
   flex: none;
-  font-family: ui-monospace, Menlo, monospace;
+  font-family: ui-monospace, Menlo, "Cascadia Mono", Consolas, monospace;
   font-size: var(--ui-texto-p);
 }
 
@@ -459,6 +459,6 @@ kbd {
   background: var(--bg-neo);
   box-shadow: var(--neo-afundado);
   color: var(--text-muted);
-  font-family: ui-monospace, Menlo, monospace;
+  font-family: ui-monospace, Menlo, "Cascadia Mono", Consolas, monospace;
   font-size: var(--ui-texto-p);
 }

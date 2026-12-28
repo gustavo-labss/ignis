@@ -238,12 +238,8 @@ export function applyTheme(theme: Theme): void {
   }
   // Vidro líquido: a camada translúcida usa a cor de fundo do tema.
   style.setProperty("--bg2-rgb", rgbTriplet(theme.colors.bg2));
-  // Neomorfismo: texto sobre o acento e as sombras dependem do fundo ser claro ou escuro.
-  const { bg1, accent } = theme.colors;
-  const claro = contrastRatio(bg1, "#000000") > contrastRatio(bg1, "#ffffff");
-  style.setProperty("--on-accent", onAccent(accent));
-  style.setProperty("--neo-luz", claro ? "rgba(255, 255, 255, 0.9)" : "rgba(255, 255, 255, 0.06)");
-  style.setProperty("--neo-sombra", claro ? "rgba(0, 0, 0, 0.16)" : "rgba(0, 0, 0, 0.45)");
+  // Texto sobre o acento: depende de o acento ser claro ou escuro.
+  style.setProperty("--on-accent", onAccent(theme.colors.accent));
 }
 
 /** Tema do terminal xterm a partir das cores do tema. */

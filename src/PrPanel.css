@@ -75,7 +75,7 @@
 }
 
 .pr-detalhe .pr-ramo {
-  font-family: ui-monospace, Menlo, monospace;
+  font-family: ui-monospace, Menlo, "Cascadia Mono", Consolas, monospace;
 }
 
 .pr-detalhe .detail-meta {

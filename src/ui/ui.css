@@ -130,11 +130,11 @@
 }
 .ui-seg button.ui-seg-item:hover:not(.ui-ativo) {
   color: var(--neo-texto);
-  box-shadow: var(--neo-elevado-pequeno);
+  background: var(--neo-fundo-hover);
 }
 .ui-seg button.ui-seg-item.ui-ativo {
   color: var(--accent);
-  box-shadow: var(--neo-afundado);
+  background: var(--neo-fundo-ativo);
 }
 .ui-seg button.ui-seg-item:focus-visible {
   outline: var(--neo-foco-largura) solid var(--accent);
@@ -227,11 +227,11 @@
 }
 .ui-botao.ui-botao-fantasma:hover:not(:disabled):not([aria-disabled="true"]) {
   color: var(--neo-texto);
-  box-shadow: var(--neo-elevado-pequeno);
+  background: var(--neo-fundo-hover);
 }
 .ui-botao:active:not(:disabled):not([aria-disabled="true"]),
 .ui-botao.ui-ativo:not(:disabled) {
-  box-shadow: var(--neo-afundado);
+  background: var(--neo-fundo-ativo);
 }
 .ui-botao.ui-ativo {
   color: var(--accent);
@@ -361,10 +361,10 @@
   border-radius: var(--neo-r-item-menu);
 }
 .ui-item.ui-clicavel:hover {
-  box-shadow: var(--neo-elevado-pequeno);
+  background: var(--neo-fundo-hover);
 }
 .ui-item.ui-ativo {
-  box-shadow: var(--neo-afundado);
+  background: var(--neo-fundo-ativo);
 }
 .ui-item .ui-item-ancora {
   display: flex;

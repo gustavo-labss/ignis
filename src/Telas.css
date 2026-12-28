@@ -3,7 +3,7 @@
    escala de src/ui/escala.css. */
 
 :root {
-  --fonte-mono: ui-monospace, Menlo, "SF Mono", monospace;
+  --fonte-mono: ui-monospace, Menlo, "SF Mono", "Cascadia Mono", Consolas, monospace;
 }
 
 /* ----- Faixa única do topo e barra de estado ----- */
@@ -46,7 +46,8 @@
   overflow: hidden;
 }
 
-/* Em tela cheia os botões do macOS somem. */
+/* Em tela cheia os botões do macOS somem; no Windows eles nem ficam aqui. */
+.fora-do-mac .topbar-inicio,
 .topbar-cheia .topbar-inicio {
   padding-left: 8px;
 }
@@ -54,7 +55,7 @@
 .view-switch {
   display: flex;
   grid-column: 2;
-  width: 380px;
+  width: 640px;
 }
 
 .view-switch > * {
@@ -62,9 +63,15 @@
   min-width: 0;
 }
 
+@media (max-width: 1499px) {
+  .view-switch {
+    width: 480px;
+  }
+}
+
 @media (max-width: 1099px) {
   .view-switch {
-    width: 260px;
+    width: 280px;
   }
 }
 
@@ -127,7 +134,7 @@
 
 .sidebar-foot .ui-botao[aria-expanded="true"] {
   color: var(--accent);
-  box-shadow: var(--neo-afundado);
+  background: var(--neo-fundo-ativo);
 }
 
 /* Aba Grafo em tela cheia: os três botões ficam no canto inferior esquerdo. */
@@ -183,7 +190,7 @@
 }
 
 .aba-ativa {
-  box-shadow: var(--neo-afundado);
+  background: var(--neo-fundo-ativo);
 }
 
 .aba > .ui-dica-ancora {

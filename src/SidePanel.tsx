@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { MOD } from "./platform";
 import { UsageCard } from "./UsagePanel";
 import { DesignIcon } from "./DesignIcon";
 import { PainelIcon } from "./PainelIcone";
@@ -144,7 +145,7 @@ function ClaudeView({
       const text = [...parts, question].join("\n\n");
       await navigator.clipboard.writeText(text);
       setPrompt("");
-      onStatus("Copiado. Cole no terminal do Claude Code (Cmd+V).");
+      onStatus(`Copiado. Cole no terminal do Claude Code (${MOD}+V).`);
     } catch (e) {
       onStatus(String(e));
     } finally {
@@ -191,7 +192,7 @@ function ClaudeView({
         rows={4}
         rotulo="Pergunta para o Claude Code"
         rotuloOculto
-        placeholder="Pergunta… (Cmd+Enter copia)"
+        placeholder={`Pergunta… (${MOD}+Enter copia)`}
         value={prompt}
         onChange={(e) => setPrompt(e.target.value)}
         onKeyDown={(e) => {

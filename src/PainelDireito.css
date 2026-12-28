@@ -71,7 +71,7 @@
   padding: 4px 0;
 }
 
-/* Caixa de marcar em neomorfismo (src/ui não tem esse controle). */
+/* Caixa de marcar (src/ui não tem esse controle). */
 .claude-opcoes input {
   appearance: none;
   -webkit-appearance: none;

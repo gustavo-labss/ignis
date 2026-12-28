@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { isMac } from "./platform";
 import { invoke } from "@tauri-apps/api/core";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
@@ -46,9 +47,10 @@ export function TerminalPane({ id, active }: { id: string; active: boolean }) {
 
     const term = new Terminal({
       cursorBlink: true,
-      fontFamily: 'ui-monospace, Menlo, "SF Mono", monospace',
+      fontFamily: 'ui-monospace, Menlo, "SF Mono", "Cascadia Mono", Consolas, monospace',
       fontSize: 13,
       scrollback: 5000,
+      windowsPty: navigator.userAgent.includes("Windows") ? { backend: "conpty" } : undefined,
       theme: terminalTheme(currentTheme().colors),
     });
     const unsubTheme = subscribeTheme(() => {
@@ -56,6 +58,21 @@ export function TerminalPane({ id, active }: { id: string; active: boolean }) {
     });
     const fit = new FitAddon();
     term.loadAddon(fit);
+
+    // Fora do Mac, Ctrl+V cola e Ctrl+C copia quando há texto selecionado.
+    // Sem seleção, Ctrl+C continua interrompendo o processo.
+    term.attachCustomKeyEventHandler((e) => {
+      if (isMac || e.type !== "keydown" || !e.ctrlKey || e.altKey || e.metaKey) return true;
+      const key = e.key.toLowerCase();
+      if (key === "v") return false;
+      if (key === "c" && term.hasSelection()) {
+        e.preventDefault();
+        navigator.clipboard.writeText(term.getSelection()).catch(() => {});
+        term.clearSelection();
+        return false;
+      }
+      return true;
+    });
     term.open(host);
     termRef.current = term;
 

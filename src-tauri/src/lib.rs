@@ -1,7 +1,7 @@
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{ErrorKind, Read, Write};
@@ -12,6 +12,9 @@ use tauri::{AppHandle, Emitter, Manager, State};
 #[cfg(target_os = "macos")]
 use tauri::menu::{Menu, MenuEvent, MenuItem, MenuItemKind};
 
+mod board;
+mod bot;
+mod platform;
 mod usage;
 
 /// Pastas e arquivos que nunca aparecem na árvore nem disparam atualização.
@@ -29,6 +32,10 @@ pub struct AppState {
     root: Mutex<Option<PathBuf>>,
     watcher: Mutex<Option<RecommendedWatcher>>,
     terms: Mutex<HashMap<String, TermSession>>,
+    /// Pastas abertas desde que o app iniciou.
+    opened: Mutex<HashSet<PathBuf>>,
+    /// Processo do bot, enquanto ele responde.
+    bot: Mutex<Option<u32>>,
 }
 
 /// Um terminal real (PTY) rodando o Claude Code.
@@ -69,6 +76,16 @@ fn root_of(state: &AppState) -> Result<PathBuf, String> {
         .ok_or_else(|| "Nenhuma pasta aberta".to_string())
 }
 
+/// Confere um caminho já resolvido contra a pasta aberta e o devolve na forma simples.
+fn dentro(root: &Path, resolved: &Path) -> Result<PathBuf, String> {
+    let real_root = root.canonicalize().map_err(|e| e.to_string())?;
+    if resolved.starts_with(real_root) {
+        Ok(platform::plain(resolved))
+    } else {
+        Err("Caminho fora da pasta aberta".into())
+    }
+}
+
 /// Garante que o caminho fica dentro da pasta aberta (funciona também para arquivos novos).
 fn inside_root(root: &Path, p: &str) -> Result<PathBuf, String> {
     let candidate = PathBuf::from(p);
@@ -79,11 +96,7 @@ fn inside_root(root: &Path, p: &str) -> Result<PathBuf, String> {
         let name = candidate.file_name().ok_or("Caminho inválido")?;
         parent.canonicalize().map_err(|e| e.to_string())?.join(name)
     };
-    if resolved.starts_with(root) {
-        Ok(resolved)
-    } else {
-        Err("Caminho fora da pasta aberta".into())
-    }
+    dentro(root, &resolved)
 }
 
 fn is_ignored(p: &Path) -> bool {
@@ -92,13 +105,7 @@ fn is_ignored(p: &Path) -> bool {
 }
 
 fn run_cmd(cmd: &mut Command) -> Result<String, String> {
-    // Apps abertos pelo Finder têm um PATH curto; incluímos os locais comuns do Homebrew.
-    let path = format!(
-        "/opt/homebrew/bin:/usr/local/bin:{}",
-        std::env::var("PATH").unwrap_or_default()
-    );
     let out = cmd
-        .env("PATH", path)
         .output()
         .map_err(|e| format!("Falha ao executar o comando: {e}"))?;
     if out.status.success() {
@@ -113,21 +120,24 @@ fn run_cmd(cmd: &mut Command) -> Result<String, String> {
 fn open_workspace(path: String, app: AppHandle, state: State<AppState>) -> Result<String, String> {
     let root = PathBuf::from(&path)
         .canonicalize()
+        .map(|p| platform::plain(&p))
         .map_err(|e| e.to_string())?;
     if !root.is_dir() {
         return Err("Escolha uma pasta, não um arquivo".into());
     }
+    state.opened.lock().map_err(|e| e.to_string())?.insert(root.clone());
     *state.root.lock().map_err(|e| e.to_string())? = Some(root.clone());
 
     // Vigia a pasta: qualquer mudança (sua ou de um agente) avisa a interface.
     let handle = app.clone();
+    let vigiada = root.clone();
     let mut watcher = notify::recommended_watcher(move |res: notify::Result<Event>| {
         if let Ok(event) = res {
             let changed: Vec<String> = event
                 .paths
                 .iter()
-                .filter(|p| !is_ignored(p))
-                .map(|p| p.display().to_string())
+                .filter(|p| !is_ignored(p.strip_prefix(&vigiada).unwrap_or(p)))
+                .map(|p| platform::shown(p))
                 .collect();
             if !changed.is_empty() {
                 let _ = handle.emit("fs-changed", changed);
@@ -140,7 +150,7 @@ fn open_workspace(path: String, app: AppHandle, state: State<AppState>) -> Resul
         .map_err(|e| e.to_string())?;
     *state.watcher.lock().map_err(|e| e.to_string())? = Some(watcher);
 
-    Ok(root.display().to_string())
+    Ok(platform::shown(&root))
 }
 
 /// Primeira pasta passada na linha de comando (ex.: `open -a Icarus --args <pasta>`).
@@ -161,7 +171,7 @@ fn list_dir(path: String, state: State<AppState>) -> Result<Vec<Entry>, String> 
             let p = e.path();
             Entry {
                 name: e.file_name().to_string_lossy().into_owned(),
-                path: p.display().to_string(),
+                path: platform::shown(&p),
                 is_dir: p.is_dir(),
             }
         })
@@ -202,11 +212,7 @@ fn destino_de_gravacao(root: &Path, p: &str) -> Result<PathBuf, String> {
     if !resto.as_os_str().is_empty() {
         destino.push(resto);
     }
-    if destino.starts_with(root) {
-        Ok(destino)
-    } else {
-        Err("Caminho fora da pasta aberta".into())
-    }
+    dentro(root, &destino)
 }
 
 /// Grava só se o disco ainda é o que a interface viu: `expected` é o conteúdo visto, e sem ele
@@ -258,19 +264,19 @@ fn write_file(
 #[tauri::command]
 fn git_status(state: State<AppState>) -> Result<String, String> {
     let root = root_of(&state)?;
-    run_cmd(Command::new("git").arg("-C").arg(&root).args(["status", "--short", "--branch"]))
+    run_cmd(platform::background("git").arg("-C").arg(&root).args(["status", "--short", "--branch"]))
 }
 
 #[tauri::command]
 fn git_branches(state: State<AppState>) -> Result<String, String> {
     let root = root_of(&state)?;
-    run_cmd(Command::new("git").arg("-C").arg(&root).args(["branch", "--no-color", "-a"]))
+    run_cmd(platform::background("git").arg("-C").arg(&root).args(["branch", "--no-color", "-a"]))
 }
 
 #[tauri::command]
 fn git_log(state: State<AppState>) -> Result<String, String> {
     let root = root_of(&state)?;
-    run_cmd(Command::new("git")
+    run_cmd(platform::background("git")
         .arg("-C")
         .arg(&root)
         .args(["log", "--oneline", "--decorate", "--no-color", "-n", "30"]))
@@ -279,7 +285,7 @@ fn git_log(state: State<AppState>) -> Result<String, String> {
 #[tauri::command]
 fn git_diff(path: Option<String>, state: State<AppState>) -> Result<String, String> {
     let root = root_of(&state)?;
-    let mut cmd = Command::new("git");
+    let mut cmd = platform::background("git");
     cmd.arg("-C").arg(&root).args(["diff", "HEAD", "--no-color"]);
     if let Some(p) = path {
         let file = inside_root(&root, &p)?;
@@ -292,7 +298,7 @@ fn git_diff(path: Option<String>, state: State<AppState>) -> Result<String, Stri
 #[tauri::command]
 fn git_graph(state: State<AppState>) -> Result<String, String> {
     let root = root_of(&state)?;
-    run_cmd(Command::new("git").arg("-C").arg(&root).args([
+    run_cmd(platform::background("git").arg("-C").arg(&root).args([
         "log",
         "--all",
         "--topo-order",
@@ -310,7 +316,7 @@ fn git_commit_files(hash: String, state: State<AppState>) -> Result<String, Stri
         return Err("Commit inválido.".to_string());
     }
     let root = root_of(&state)?;
-    run_cmd(Command::new("git").arg("-C").arg(&root).args([
+    run_cmd(platform::background("git").arg("-C").arg(&root).args([
         "show",
         "--name-status",
         "--format=",
@@ -409,7 +415,7 @@ fn parse_numstat(text: &str) -> Vec<(String, u32, u32)> {
 }
 
 fn list_refs(root: &Path, patterns: &[&str]) -> Result<Vec<RawRef>, String> {
-    let mut cmd = Command::new("git");
+    let mut cmd = platform::background("git");
     cmd.arg("-C")
         .arg(root)
         .args(["for-each-ref", "--format=%(refname) %(objectname:short) %(HEAD)"])
@@ -424,7 +430,7 @@ fn branch_info_at(root: &Path) -> Result<Vec<BranchInfo>, String> {
     for r in refs.into_iter().take(MAX_BRANCHES) {
         let (ahead, behind) = if has_main {
             let spec = format!("{MAIN_BRANCH}...{}", r.name);
-            let counts = run_cmd(Command::new("git").arg("-C").arg(root).args([
+            let counts = run_cmd(platform::background("git").arg("-C").arg(root).args([
                 "rev-list",
                 "--left-right",
                 "--count",
@@ -463,7 +469,7 @@ fn branch_diffs_at(root: &Path) -> Result<Vec<BranchDiffFile>, String> {
         .take(MAX_BRANCHES)
     {
         let spec = format!("{MAIN_BRANCH}...{}", r.name);
-        let text = run_cmd(Command::new("git").arg("-C").arg(root).args([
+        let text = run_cmd(platform::background("git").arg("-C").arg(root).args([
             "diff",
             "--numstat",
             "--no-renames",
@@ -566,7 +572,7 @@ pub struct WorktreeStatus {
 #[tauri::command]
 fn git_worktrees(state: State<AppState>) -> Result<Vec<WorktreeStatus>, String> {
     let root = root_of(&state)?;
-    let list = run_cmd(Command::new("git").arg("-C").arg(&root).args(["worktree", "list", "--porcelain"]))?;
+    let list = run_cmd(platform::background("git").arg("-C").arg(&root).args(["worktree", "list", "--porcelain"]))?;
     // Terminais guardam o cwd em que foram abertos; copiamos a lista para soltar o lock logo.
     let sessions: Vec<(String, PathBuf)> = state
         .terms
@@ -590,11 +596,11 @@ fn git_worktrees(state: State<AppState>) -> Result<Vec<WorktreeStatus>, String> 
         let (changes, ahead) = if w.prunable {
             (0, None)
         } else {
-            let changes = run_cmd(Command::new("git").arg("-C").arg(&path).args(["status", "--porcelain"]))
+            let changes = run_cmd(platform::background("git").arg("-C").arg(&path).args(["status", "--porcelain"]))
                 .map(|s| count_changes(&s))
                 .unwrap_or(0);
             let range = format!("{MAIN_BRANCH}..HEAD");
-            let ahead = run_cmd(Command::new("git").arg("-C").arg(&path).args(["rev-list", "--count", range.as_str()]))
+            let ahead = run_cmd(platform::background("git").arg("-C").arg(&path).args(["rev-list", "--count", range.as_str()]))
                 .ok()
                 .and_then(|s| parse_count(&s));
             (changes, ahead)
@@ -650,14 +656,15 @@ fn git_worktree_add(branch: String, state: State<AppState>) -> Result<String, St
     if path.exists() {
         return Err(format!("Já existe uma pasta {folder} ao lado do repositório."));
     }
-    run_cmd(Command::new("git").arg("-C").arg(&root).args(["worktree", "add", "-b", branch.as_str()]).arg(&path).arg(MAIN_BRANCH))?;
-    Ok(path.display().to_string())
+    run_cmd(platform::background("git").arg("-C").arg(&root).args(["worktree", "add", "-b", branch.as_str()]).arg(&path).arg(MAIN_BRANCH))?;
+    Ok(platform::shown(&path))
 }
 
-#[tauri::command]
+// Consulta a rede: roda fora da thread da janela para não congelar a interface.
+#[tauri::command(async)]
 fn github_prs(state: State<AppState>) -> Result<String, String> {
     let root = root_of(&state)?;
-    run_cmd(Command::new("gh").current_dir(&root).args([
+    run_cmd(platform::background("gh").current_dir(&root).args([
         "pr",
         "list",
         "--state",
@@ -670,11 +677,12 @@ fn github_prs(state: State<AppState>) -> Result<String, String> {
 }
 
 /// Detalhes de um PR aberto: branches de origem e destino e arquivos alterados.
-#[tauri::command]
+// Consulta a rede: roda fora da thread da janela para não congelar a interface.
+#[tauri::command(async)]
 fn github_pr_detail(number: u32, state: State<AppState>) -> Result<String, String> {
     let root = root_of(&state)?;
     let num = number.to_string();
-    run_cmd(Command::new("gh").current_dir(&root).args([
+    run_cmd(platform::background("gh").current_dir(&root).args([
         "pr",
         "view",
         num.as_str(),
@@ -703,8 +711,11 @@ fn valid_effort(s: &str) -> bool {
 /// Modelo reservado para o terminal simples (shell), que não abre o Claude Code.
 const SHELL_MODEL: &str = "shell";
 
-/// Shell do usuário ($SHELL); zsh se a variável não existir.
+/// Shell do usuário: $SHELL (ou zsh) no Mac e no Linux, PowerShell no Windows.
 fn shell_bin() -> PathBuf {
+    if cfg!(windows) {
+        return platform::windows_shell();
+    }
     std::env::var("SHELL")
         .ok()
         .filter(|s| !s.is_empty())
@@ -715,7 +726,8 @@ fn shell_bin() -> PathBuf {
 /// Versão do Claude Code instalada, como `claude --version` mostra (ex.: "2.1.346 (Claude Code)").
 #[tauri::command]
 fn claude_version() -> Result<String, String> {
-    run_cmd(Command::new(claude_bin()).arg("--version"))
+    let linha = platform::claude_command();
+    run_cmd(platform::background(&linha[0]).args(&linha[1..]).arg("--version"))
 }
 
 /// Um id já usado (mesmo que a sessão tenha encerrado) não pode abrir outro terminal.
@@ -723,22 +735,11 @@ fn id_taken<V>(terms: &HashMap<String, V>, id: &str) -> bool {
     terms.contains_key(id)
 }
 
-/// Usa o binário instalado pelo instalador oficial; apps do Finder não veem ~/.local/bin no PATH.
-fn claude_bin() -> PathBuf {
-    if let Ok(home) = std::env::var("HOME") {
-        let p = PathBuf::from(&home).join(".local/bin/claude");
-        if p.exists() {
-            return p;
-        }
-    }
-    PathBuf::from("claude")
-}
-
 const STATUS_DIR: &str = ".config/minicode";
 
 fn status_dir() -> Result<PathBuf, String> {
-    let home = std::env::var("HOME").map_err(|_| "Pasta pessoal não encontrada".to_string())?;
-    Ok(PathBuf::from(home).join(STATUS_DIR))
+    let home = platform::home_dir().ok_or("Pasta pessoal não encontrada")?;
+    Ok(home.join(STATUS_DIR))
 }
 
 /// Cria um script que salva o JSON de status do Claude Code (inclui o uso do plano).
@@ -747,17 +748,10 @@ fn status_dir() -> Result<PathBuf, String> {
 fn ensure_statusline() -> Result<PathBuf, String> {
     let dir = status_dir()?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let script = dir.join("statusline.sh");
-    let usage = dir.join(usage::USAGE_FILE);
-    fs::write(&script, usage::statusline_script(&usage)).map_err(|e| e.to_string())?;
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+    let comando = usage::instalar_statusline(&dir).map_err(|e| e.to_string())?;
     let settings = dir.join("claude-settings.json");
-    let cfg = format!(
-        "{{\"statusLine\":{{\"type\":\"command\",\"command\":\"'{}'\"}}}}\n",
-        script.display()
-    );
-    fs::write(&settings, cfg).map_err(|e| e.to_string())?;
+    let cfg = serde_json::json!({ "statusLine": { "type": "command", "command": comando } });
+    fs::write(&settings, cfg.to_string()).map_err(|e| e.to_string())?;
     Ok(settings)
 }
 
@@ -803,6 +797,26 @@ fn start_usage_sampler() {
     });
 }
 
+/// Avisa a interface que o terminal acabou e, se ele não foi fechado por ela, se terminou bem.
+/// `esperar` só é usado depois que a saída acabou, quando o processo já está saindo.
+fn avisar_fim(app: &AppHandle, id: String, esperar: bool) {
+    let ok = {
+        let state = app.state::<AppState>();
+        let guard = state.terms.lock().ok();
+        guard
+            .and_then(|mut terms| {
+                let child = &mut terms.get_mut(&id)?.child;
+                if esperar { child.wait().ok() } else { child.try_wait().ok()? }
+            })
+            .map(|st| st.success())
+    };
+    // O código de saída faz a aba mostrar "erro" quando não foi zero.
+    if let Some(ok) = ok {
+        let _ = app.emit("term-status", TermStatus { id: id.clone(), ok });
+    }
+    let _ = app.emit("term-exit", id);
+}
+
 #[tauri::command]
 fn term_open(
     id: String,
@@ -836,18 +850,13 @@ fn term_open(
         .openpty(PtySize { rows: 24, cols: 80, pixel_width: 0, pixel_height: 0 })
         .map_err(|e| e.to_string())?;
 
-    let path = format!(
-        "{}/.local/bin:/opt/homebrew/bin:/usr/local/bin:{}",
-        std::env::var("HOME").unwrap_or_default(),
-        std::env::var("PATH").unwrap_or_default()
-    );
     let mut cmd = if is_shell {
         // Shell de login: carrega o PATH do usuário, como um terminal normal.
         let mut c = CommandBuilder::new(shell_bin());
-        c.arg("-l");
+        c.arg(if cfg!(windows) { "-NoLogo" } else { "-l" });
         c
     } else {
-        let mut c = CommandBuilder::new(claude_bin());
+        let mut c = CommandBuilder::from_argv(platform::claude_command());
         c.args(["--model", model.as_str(), "--effort", effort.as_str()]);
         if let Ok(settings) = ensure_statusline() {
             c.arg("--settings");
@@ -857,7 +866,7 @@ fn term_open(
     };
     cmd.cwd(&root);
     cmd.env("TERM", "xterm-256color");
-    cmd.env("PATH", path);
+    cmd.env("PATH", platform::search_path());
 
     let child = pair
         .slave
@@ -880,6 +889,26 @@ fn term_open(
         terms.insert(id.clone(), TermSession { master: pair.master, writer, child, cwd: root.clone() });
     }
 
+    // No Windows a leitura não termina quando o processo sai, só quando o terminal é fechado.
+    // Por isso o fim é percebido conferindo o processo de tempos em tempos.
+    if cfg!(windows) {
+        let (handle, id) = (app.clone(), id.clone());
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(std::time::Duration::from_millis(250));
+                let state = handle.state::<AppState>();
+                let Ok(mut terms) = state.terms.lock() else { return };
+                match terms.get_mut(&id).map(|s| s.child.try_wait()) {
+                    Some(Ok(None)) => {}
+                    _ => break,
+                }
+            }
+            // Dá tempo de a última saída chegar à tela antes do aviso.
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            avisar_fim(&handle, id, false);
+        });
+    }
+
     // Lê a saída do PTY e envia para a interface até o processo encerrar.
     let handle = app.clone();
     std::thread::spawn(move || {
@@ -892,18 +921,10 @@ fn term_open(
                 }
             }
         }
-        // Código de saída do processo: o app mostra "erro" quando não foi zero.
-        let ok = {
-            let state = handle.state::<AppState>();
-            let guard = state.terms.lock().ok();
-            guard
-                .and_then(|mut terms| terms.get_mut(&id).and_then(|s| s.child.wait().ok()))
-                .map(|st| st.success())
-        };
-        if let Some(ok) = ok {
-            let _ = handle.emit("term-status", TermStatus { id: id.clone(), ok });
+        // No Windows quem avisa o fim é a thread abaixo.
+        if !cfg!(windows) {
+            avisar_fim(&handle, id, true);
         }
-        let _ = handle.emit("term-exit", id);
     });
     Ok(())
 }
@@ -1004,6 +1025,11 @@ pub fn run() {
             claude_version,
             claude_usage,
             claude_usage_history,
+            board::board_read,
+            board::board_write,
+            board::daily_dates,
+            bot::bot_ask,
+            bot::bot_cancel,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -1012,7 +1038,7 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::{gravar, id_taken, inside_root, safe_token, shell_bin, valid_branch, valid_effort, valid_hash, SHELL_MODEL};
-    use super::{CONFLITO_ALTERADO, CONFLITO_APAGADO};
+    use super::{platform, CONFLITO_ALTERADO, CONFLITO_APAGADO};
     use std::collections::HashMap;
     use std::fs;
     use std::path::{Path, PathBuf};
@@ -1036,11 +1062,11 @@ mod tests {
         fs::create_dir_all(base.join("workspace/src")).unwrap();
         fs::write(base.join("workspace/src/main.rs"), "fn main() {}").unwrap();
         fs::write(base.join("secret.txt"), "fora").unwrap();
-        base.canonicalize().unwrap()
+        platform::plain(&base.canonicalize().unwrap())
     }
 
     fn root_of(base: &Path) -> PathBuf {
-        base.join("workspace").canonicalize().unwrap()
+        platform::plain(&base.join("workspace").canonicalize().unwrap())
     }
 
     /// Pasta de teste, a pasta aberta e o caminho de `src/main.rs` (conteúdo "fn main() {}").
@@ -1125,10 +1151,13 @@ mod tests {
         assert!(gravar(&root, fora.to_str().unwrap(), "x", None).is_err());
         assert_eq!(fs::read_to_string(base.join("secret.txt")).unwrap(), "fora");
 
-        let atalho = root.join("atalho");
-        std::os::unix::fs::symlink(base.join("ainda-nao-existe"), &atalho).unwrap();
-        assert!(gravar(&root, atalho.to_str().unwrap(), "x", None).is_err());
-        assert!(!base.join("ainda-nao-existe").exists());
+        #[cfg(unix)]
+        {
+            let atalho = root.join("atalho");
+            std::os::unix::fs::symlink(base.join("ainda-nao-existe"), &atalho).unwrap();
+            assert!(gravar(&root, atalho.to_str().unwrap(), "x", None).is_err());
+            assert!(!base.join("ainda-nao-existe").exists());
+        }
     }
 
     #[test]
@@ -1339,6 +1368,39 @@ mod git_painel_tests {
         );
     }
 
+    /// Abre um terminal de verdade e confere a saída e o fim do processo, como o app faz.
+    #[test]
+    fn terminal_mostra_a_saida_e_percebe_o_fim() {
+        let pair = native_pty_system().openpty(PtySize::default()).unwrap();
+        let argv: &[&str] = if cfg!(windows) { &["cmd.exe", "/c", "echo ola"] } else { &["sh", "-c", "echo ola"] };
+        let cmd = CommandBuilder::from_argv(argv.iter().map(Into::into).collect());
+        let mut child = pair.slave.spawn_command(cmd).unwrap();
+        drop(pair.slave);
+        let mut reader = pair.master.try_clone_reader().unwrap();
+        let mut writer = pair.master.take_writer().unwrap();
+        // O Windows pergunta a posição do cursor ao abrir; no app quem responde é o xterm.
+        if cfg!(windows) {
+            writer.write_all(b"\x1b[1;1R").unwrap();
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 1024];
+            while let Ok(n @ 1..) = reader.read(&mut buf) {
+                let _ = tx.send(buf[..n].to_vec());
+            }
+        });
+        let fim = (0..80).find_map(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            child.try_wait().unwrap()
+        });
+        assert!(fim.expect("o processo deveria ter terminado").success());
+        // A mesma espera do app: a última saída pode chegar logo depois do fim.
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        let saida: Vec<u8> = rx.try_iter().flatten().collect();
+        let texto = String::from_utf8_lossy(&saida);
+        assert!(texto.contains("ola"), "saída: {texto:?}");
+    }
+
     fn git_ok(dir: &Path, args: &[&str]) {
         let out = Command::new("git")
             .arg("-C")
@@ -1363,7 +1425,7 @@ mod git_painel_tests {
             .as_nanos();
         let dir = std::env::temp_dir().join(format!("minicode-git-{name}-{}-{nanos}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
-        let dir = dir.canonicalize().unwrap();
+        let dir = platform::plain(&dir.canonicalize().unwrap());
         git_ok(&dir, &["init", "-q", "-b", "main"]);
         dir
     }

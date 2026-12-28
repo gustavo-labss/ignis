@@ -35,7 +35,7 @@ export function TerminalChooser({ onDone, onCancel }: Props) {
     const solido = getComputedStyle(host).getPropertyValue("--neo-cartao").trim() || tema.background;
     const term = new Terminal({
       cursorBlink: false,
-      fontFamily: 'ui-monospace, Menlo, "SF Mono", monospace',
+      fontFamily: 'ui-monospace, Menlo, "SF Mono", "Cascadia Mono", Consolas, monospace',
       fontSize: 13,
       // Do tamanho do conteúdo: título, linha vazia e as opções.
       cols: 52,

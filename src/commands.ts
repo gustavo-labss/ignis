@@ -1,11 +1,13 @@
 // Fonte única dos atalhos: o teclado (App.tsx), as dicas dos botões e a lista de comandos
 // usam estes mesmos valores, para que nada mostre um atalho que não funciona.
 
+import { MOD } from "./platform";
+
 export const SHORTCUTS = {
-  save: "Cmd+S",
+  save: `${MOD}+S`,
   newTerminal: "Ctrl+`",
-  palette: "Cmd+Shift+P",
-} as const;
+  palette: `${MOD}+Shift+P`,
+};
 
 export type ShortcutId = keyof typeof SHORTCUTS;
 
@@ -37,6 +39,9 @@ export type CommandId =
   | "focusPrs"
   | "viewEditor"
   | "viewGraph"
+  | "viewKanban"
+  | "viewDaily"
+  | "viewBot"
   | "panelClaude"
   | "settings"
   | "themes"
@@ -70,6 +75,9 @@ export const COMMAND_GROUPS: CommandGroup[] = [
       { id: "viewEditor", label: "Mostrar editor" },
       { id: "viewGraph", label: "Mostrar grafo" },
       { id: "viewTerminals", label: "Mostrar terminais" },
+      { id: "viewKanban", label: "Mostrar kanban" },
+      { id: "viewDaily", label: "Mostrar daily" },
+      { id: "viewBot", label: "Mostrar bot" },
       { id: "panelClaude", label: "Abrir painel Claude" },
       { id: "themes", label: "Temas..." },
       { id: "settings", label: "Ajustes de perguntas ao abrir terminal" },

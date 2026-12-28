@@ -160,7 +160,7 @@ function textW(text: string, font: string): number {
 /** Largura que o texto de cada linha e cada pílula pedem para aparecer inteiros. */
 function measureGraph(graph: Graph) {
   const sans = getComputedStyle(document.body).fontFamily;
-  const mono = "ui-monospace, Menlo, monospace";
+  const mono = "ui-monospace, Menlo, 'Cascadia Mono', Consolas, monospace";
   let label = MIN_LABEL;
   for (const c of graph.shown) {
     let w = textW(c.subject, `13px ${sans}`) + 6 + textW(c.hash.slice(0, 7), `12px ${mono}`) + 12 + EDGE;

@@ -43,7 +43,7 @@
   font-weight: 600;
 }
 
-/* Barra afundada com trechos de cor. */
+/* Barra com trechos de cor. */
 .gp-barra {
   display: flex;
   height: 8px;

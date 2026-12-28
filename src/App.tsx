@@ -29,13 +29,18 @@ import { AbasArquivos } from "./AbasArquivos";
 import { RodapeAjustes, type AskMode } from "./RodapeAjustes";
 import { Botao, BotaoIcone, MenuSegmentado, TextoCortavel } from "./ui";
 import { gravarArquivo, naoSalvos } from "./arquivosAbertos";
+import { Kanban, useKanban } from "./Kanban";
+import { Daily } from "./Daily";
+import { Bot } from "./Bot";
+import { MOD, isMac, toLf } from "./platform";
 import { useModalNaoSalvo } from "./ModalNaoSalvo";
 import "./App.css";
 import "./Arquivos.css";
 import "./PainelDireito.css";
+import "./Quadros.css";
 
-type OpenFile = { path: string; name: string; content: string; saved: string };
-type View = "editor" | "terminals" | "graph";
+type OpenFile = { path: string; name: string; content: string; saved: string; disco: string };
+type View = "editor" | "terminals" | "graph" | "kanban" | "daily" | "bot";
 
 const ASK_MODE_KEY = "minicode.askMode";
 // Padrão: perguntas no terminal. Só vira "tela" se o usuário escolher isso em Ajustes.
@@ -119,6 +124,10 @@ export default function App() {
   // Tela cheia do Grafo: esconde as duas barras só na aba Grafo. Sai sozinha ao trocar de aba.
   const [graphFull, setGraphFull] = useState(false);
   const fullGraph = graphFull && view === "graph";
+  // Kanban e daily usam também o espaço do painel da direita.
+  const amplo = view === "kanban" || view === "daily";
+  const quadro = useKanban(root, treeVersion, setStatus);
+  const [perguntaBot, setPerguntaBot] = useState<{ text: string; n: number } | null>(null);
   const [terms, setTerms] = useState<TermInfo[]>([]);
   const [activeTermId, setActiveTermId] = useState<string | null>(null);
   // Perguntas de modelo e esforço abertas (sem escolha salva, ou quando o usuário pede outra).
@@ -188,6 +197,7 @@ export default function App() {
     try {
       const opened = await invoke<string>("open_workspace", { path: picked });
       setRoot(opened);
+      setPerguntaBot(null);
       setFiles([]);
       setActivePath(null);
       setTreeVersion((v) => v + 1);
@@ -220,9 +230,10 @@ export default function App() {
       return;
     }
     try {
-      const content = await invoke<string>("read_file", { path });
+      const disco = await invoke<string>("read_file", { path });
+      const content = toLf(disco);
       const name = path.split("/").pop() ?? path;
-      setFiles((prev) => [...prev, { path, name, content, saved: content }]);
+      setFiles((prev) => [...prev, { path, name, content, saved: content, disco }]);
       setActivePath(path);
       setStatus(`Aberto: ${name}`);
     } catch (e) {
@@ -251,14 +262,14 @@ export default function App() {
       if (!file) return true;
       const result = await gravarArquivo(file, (conflito, denovo) => perguntar.conflito(file, conflito, denovo));
       if (result.tipo === "salvo") {
-        setFiles((prev) => prev.map((f) => (f.path === path ? { ...f, saved: result.conteudo } : f)));
+        setFiles((prev) => prev.map((f) => (f.path === path ? { ...f, saved: result.conteudo, disco: result.disco } : f)));
         setStatus(`Salvo: ${file.name}`);
         return true;
       }
       if (result.tipo === "disco") {
         const disco = result.conteudo;
         if (disco === null) removeTab(path);
-        else setFiles((prev) => prev.map((f) => (f.path === path ? { ...f, content: disco, saved: disco } : f)));
+        else setFiles((prev) => prev.map((f) => (f.path === path ? { ...f, content: toLf(disco), saved: toLf(disco), disco } : f)));
         setStatus(`Ficou a versão do disco: ${file.name}`);
         return true;
       }
@@ -560,6 +571,15 @@ export default function App() {
       case "viewGraph":
         setView("graph");
         break;
+      case "viewKanban":
+        setView("kanban");
+        break;
+      case "viewDaily":
+        setView("daily");
+        break;
+      case "viewBot":
+        setView("bot");
+        break;
       case "panelGit":
         abrirAbaDoPainel("git");
         break;
@@ -629,12 +649,13 @@ export default function App() {
         if (!event.payload.includes(file.path)) continue;
         if (file.content !== file.saved) continue;
         try {
-          const fresh = await invoke<string>("read_file", { path: file.path });
-          if (fresh !== file.content) {
+          const disco = await invoke<string>("read_file", { path: file.path });
+          if (disco !== file.disco) {
+            const fresh = toLf(disco);
             setFiles((prev) =>
               prev.map((f) =>
                 f.path === file.path && f.content === file.saved
-                  ? { ...f, content: fresh, saved: fresh }
+                  ? { ...f, content: fresh, saved: fresh, disco }
                   : f,
               ),
             );
@@ -654,10 +675,10 @@ export default function App() {
   const [leftPx, rightPx] = encolherColunas(
     larguraJanela - DIVIDER_PX * 2,
     sidebarCollapsed ? RAIL_PX : colLeft,
-    panelCollapsed ? RAIL_PX : colRight,
+    amplo ? 0 : panelCollapsed ? RAIL_PX : colRight,
     sidebarCollapsed ? 0 : colLeft - COL_LEFT_MIN,
-    panelCollapsed ? 0 : colRight - COL_RIGHT_MIN,
-    DIVIDER_PX * 2,
+    amplo || panelCollapsed ? 0 : colRight - COL_RIGHT_MIN,
+    amplo ? DIVIDER_PX : DIVIDER_PX * 2,
     arrastada,
   );
 
@@ -669,6 +690,9 @@ export default function App() {
       icone: <Icon name="terminal" />,
     },
     { id: "graph", rotulo: "Grafo", icone: <Icon name="graph" /> },
+    { id: "kanban", rotulo: "Kanban", icone: <Icon name="kanban" /> },
+    { id: "daily", rotulo: "Daily", icone: <Icon name="daily" /> },
+    { id: "bot", rotulo: "Bot", icone: <Icon name="bot" /> },
   ];
 
   // Ajustes na base da barra lateral; em tela cheia do Grafo, que oculta a barra, na base da própria aba.
@@ -693,7 +717,7 @@ export default function App() {
   );
 
   return (
-    <div className="app">
+    <div className={isMac ? "app" : "app fora-do-mac"}>
       {/* Faixa única: é a barra da janela (Overlay), então arrasta a janela; os botões continuam clicáveis. */}
       <header className={`topbar${telaCheiaDoMac ? " topbar-cheia" : ""}`} data-tauri-drag-region="deep">
         <div className="topbar-inicio">
@@ -726,12 +750,14 @@ export default function App() {
       {!root && <Welcome onOpenFolder={openFolder} onOpenPalette={() => setPalette(true)} />}
 
       <div
-        className={`${root ? "workspace" : "workspace hidden"}${fullGraph ? " workspace-full" : ""}`}
+        className={`${root ? "workspace" : "workspace hidden"}${fullGraph ? " workspace-full" : ""}${amplo ? " workspace-amplo" : ""}`}
         ref={workspaceRef}
         style={{
           gridTemplateColumns:
             fullGraph
               ? "minmax(0, 1fr)"
+              : amplo
+                ? `${leftPx}px ${DIVIDER_PX}px minmax(${CENTER_MIN}px, 1fr)`
               : `${leftPx}px ${DIVIDER_PX}px minmax(${CENTER_MIN}px, 1fr) ${DIVIDER_PX}px ${rightPx}px`,
         }}
       >
@@ -789,7 +815,7 @@ export default function App() {
               ) : (
                 <div className="empty">
                   <p>Escolha um arquivo na árvore para editar.</p>
-                  <p className="muted">Cmd+S salva o arquivo aberto.</p>
+                  <p className="muted">{MOD}+S salva o arquivo aberto.</p>
                 </div>
               )}
             </div>
@@ -825,6 +851,26 @@ export default function App() {
               )}
               {root && fullGraph && rodape(true)}
             </div>
+
+            {root && (
+              <>
+                <div className={`view ${view === "kanban" ? "" : "hidden"}`}>
+                  <Kanban
+                    board={quadro}
+                    onAskBot={(text) => {
+                      setPerguntaBot((prev) => ({ text, n: (prev?.n ?? 0) + 1 }));
+                      setView("bot");
+                    }}
+                  />
+                </div>
+                <div className={`view ${view === "daily" ? "" : "hidden"}`}>
+                  <Daily key={root} root={root} version={treeVersion} onStatus={setStatus} />
+                </div>
+                <div className={`view ${view === "bot" ? "" : "hidden"}`}>
+                  <Bot key={root} draft={perguntaBot} onAddCards={quadro.add} onStatus={setStatus} />
+                </div>
+              </>
+            )}
           </div>
 
         </main>

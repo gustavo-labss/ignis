@@ -1,4 +1,4 @@
-/* Terminais: abas, cabeçalho, estado vazio e seletores. Neomorfismo com os tokens do neo.css. */
+/* Terminais: abas, cabeçalho, estado vazio e seletores. Usa os tokens do neo.css. */
 
 .term-surface {
   flex: 1;
@@ -77,12 +77,12 @@
 
 .term-aba:hover {
   color: var(--neo-texto);
-  box-shadow: var(--neo-elevado-pequeno);
+  background: var(--neo-fundo-hover);
 }
 
 .term-aba.ativa {
   color: var(--accent);
-  box-shadow: var(--neo-afundado);
+  background: var(--neo-fundo-ativo);
 }
 
 .term-aba-nome {
