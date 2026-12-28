@@ -6,6 +6,11 @@ type Resultado = { dados?: unknown; erro?: string };
 const guardados = new Map<string, Resultado>();
 const LIMITE = 40;
 
+/** Descarta tudo o que foi lido: a próxima tela mostra só dados novos. */
+export function esquecerLeituras() {
+  guardados.clear();
+}
+
 /**
  * Lê dados do backend sem empilhar chamadas: com uma leitura em curso, as mudanças que chegarem
  * viram uma única releitura no fim. `gatilho` diz quando reler; com `ativo` falso, nada é lido.

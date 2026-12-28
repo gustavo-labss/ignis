@@ -16,15 +16,15 @@ import { languageFor } from "./languages";
 import { editorExtensions } from "./editorTheme";
 import { ThemesScreen } from "./ThemesScreen";
 import { useThemeState } from "./themes";
-import { IcarusMark } from "./Brand";
+import { Topo } from "./Topo";
+import { esquecerLeituras } from "./useLeitura";
 import { Welcome } from "./Welcome";
 import { FolderIcon, Icon } from "./Icons";
-import { FaixaPasta } from "./FaixaPasta";
 import { isShortcut, type CommandId } from "./commands";
 import { CommandPalette } from "./CommandPalette";
 import { AbasArquivos } from "./AbasArquivos";
 import { RodapeAjustes } from "./RodapeAjustes";
-import { Botao, BotaoIcone, MenuSegmentado, TextoCortavel } from "./ui";
+import { Botao, BotaoIcone, Chip, Dica, TextoCortavel } from "./ui";
 import { gravarArquivo, naoSalvos } from "./arquivosAbertos";
 import { Kanban, useKanban } from "./Kanban";
 import { Anotacoes } from "./Anotacoes";
@@ -48,8 +48,6 @@ const COL_RIGHT_MIN = 260;
 const CENTER_MIN = 400;
 /** Vão entre as colunas e até a borda da janela (o mesmo de --neo-vao); o vão do meio é a divisória. */
 const DIVIDER_PX = 10;
-/** Abaixo desta largura, a faixa do topo encolhe: "Abrir pasta" só com ícone e menu mais estreito. */
-const FAIXA_ESTREITA = 1100;
 
 // Barras laterais recolhíveis (design v3, telas 12 e 12b): recolhida fica com 48 px, só com ícones.
 const RAIL_PX = 48;
@@ -193,6 +191,33 @@ export default function App() {
       setStatus("Pasta aberta.");
     } catch (e) {
       setStatus(String(e));
+    }
+  };
+
+  // Relê tudo da pasta atual, sem fechar arquivos nem terminais. Só o que tem edição pendente não é relido.
+  const [recarregando, setRecarregando] = useState(false);
+  const recarregar = async () => {
+    if (!root || recarregando) return;
+    setRecarregando(true);
+    try {
+      const opened = await invoke<string>("open_workspace", { path: root });
+      const achados = await prepararRepos(opened);
+      esquecerLeituras();
+      setRepos(achados.repos);
+      setRepo(achados.repo);
+      setTreeVersion((v) => v + 1);
+      for (const f of filesRef.current) {
+        if (f.content !== f.saved) continue;
+        const disco = await invoke<string>("read_file", { path: f.path }).catch(() => null);
+        if (disco === null || disco === f.disco) continue;
+        const texto = toLf(disco);
+        setFiles((prev) => prev.map((x) => (x.path === f.path && x.content === x.saved ? { ...x, content: texto, saved: texto, disco } : x)));
+      }
+      setStatus("Pasta recarregada.");
+    } catch (e) {
+      setStatus(`Não consegui recarregar: ${e}`);
+    } finally {
+      setRecarregando(false);
     }
   };
 
@@ -553,34 +578,17 @@ export default function App() {
 
   return (
     <div className={isMac ? "app" : "app fora-do-mac"}>
-      {/* Faixa única: é a barra da janela (Overlay), então arrasta a janela; os botões continuam clicáveis. */}
-      <header className={`topbar${telaCheiaDoMac ? " topbar-cheia" : ""}`} data-tauri-drag-region="deep">
-        <div className="topbar-inicio">
-          <strong className="brand">
-            <IcarusMark size={24} />
-            Icarus
-          </strong>
-          {larguraJanela < FAIXA_ESTREITA ? (
-            <BotaoIcone
-              rotulo="Abrir pasta"
-              dica={root ? `Abrir pasta (aberta: ${rootName})` : "Abrir pasta"}
-              tamanho="p"
-              icone={<FolderIcon open />}
-              onClick={openFolder}
-            />
-          ) : (
-            <Botao tamanho="p" onClick={openFolder}>
-              Abrir pasta
-            </Botao>
-          )}
-          <FaixaPasta root={root} nome={rootName ?? ""} branch={branch} />
-        </div>
-        {root && (
-          <div className="view-switch">
-            <MenuSegmentado rotulo="Visões" itens={views} valor={view} onMudar={setView} />
-          </div>
-        )}
-      </header>
+      <Topo
+        itens={views}
+        valor={view}
+        onMudar={setView}
+        antes={2}
+        comMenu={!!root}
+        comBotoesDoMac={isMac && !telaCheiaDoMac}
+        projeto={root ? { pasta: root, branch, repositorios: repos.length } : null}
+        recarregando={recarregando}
+        onRecarregar={recarregar}
+      />
 
       {!root && <Welcome onOpenFolder={openFolder} onOpenPalette={() => setPalette(true)} />}
 
@@ -598,7 +606,13 @@ export default function App() {
       >
         <aside className={`sidebar${sidebarCollapsed ? " collapsed" : ""}`}>
           <div className="sidebar-top">
-            {!sidebarCollapsed && <div className="pane-title">Arquivos</div>}
+            {!sidebarCollapsed && (
+              <span className="projeto-nome">
+                <Dica texto={root ?? ""} bloco>
+                  <span className="ui-corte">{rootName}</span>
+                </Dica>
+              </span>
+            )}
             <BotaoIcone
               rotulo={sidebarCollapsed ? "Abrir barra de arquivos" : "Minimizar barra de arquivos"}
               icone={<PainelIcon />}
@@ -606,20 +620,45 @@ export default function App() {
               onClick={toggleSidebar}
             />
           </div>
-          {!sidebarCollapsed && (
-            <div className="files-pane">
-              {root ? (
-                <FileTree
-                  root={root}
-                  pastaGit={pastaGit ?? root}
-                  version={treeVersion}
-                  activePath={activePath}
-                  onOpenFile={openFile}
-                />
-              ) : (
-                <p className="muted">Abra uma pasta para ver os arquivos.</p>
+          {sidebarCollapsed ? (
+            // Igual à barra da direita: recolhida, sobram os ícones, e cada um já faz a sua ação.
+            <div className="panel-rail">
+              <BotaoIcone className="panel-rail-btn" rotulo="Arquivos" icone={<Icon name="editor" />} onClick={toggleSidebar} />
+              <BotaoIcone
+                className="panel-rail-btn"
+                rotulo="Abrir pasta"
+                dica={`Abrir pasta (aberta: ${rootName})`}
+                icone={<FolderIcon open />}
+                onClick={openFolder}
+              />
+              {branch && (
+                <Dica texto={`Branch: ${branch}`} focavel>
+                  <span className="root-branch-icone">
+                    <Icon name="graph" />
+                  </span>
+                </Dica>
               )}
             </div>
+          ) : (
+            <>
+              <div className="projeto">
+                {branch && <Chip texto={branch} icone={<Icon name="graph" />} />}
+                <Botao tamanho="p" bloco icone={<FolderIcon open />} onClick={openFolder}>
+                  Abrir pasta
+                </Botao>
+              </div>
+              <div className="files-pane">
+                {root && (
+                  <FileTree
+                    root={root}
+                    pastaGit={pastaGit ?? root}
+                    version={treeVersion}
+                    activePath={activePath}
+                    onOpenFile={openFile}
+                  />
+                )}
+              </div>
+            </>
           )}
           {rodape(false)}
         </aside>

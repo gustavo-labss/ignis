@@ -148,8 +148,11 @@ fn open_workspace(path: String, app: AppHandle, state: State<AppState>) -> Resul
         return Err("Escolha uma pasta, não um arquivo".into());
     }
     state.opened.lock().map_err(|e| e.to_string())?.insert(root.clone());
-    *state.root.lock().map_err(|e| e.to_string())? = Some(root.clone());
-    *state.repo.lock().map_err(|e| e.to_string())? = None;
+    let before = state.root.lock().map_err(|e| e.to_string())?.replace(root.clone());
+    // Recarregar a mesma pasta mantém o repositório escolhido: a tela pode ler o Git no meio disso.
+    if before.as_ref() != Some(&root) {
+        *state.repo.lock().map_err(|e| e.to_string())? = None;
+    }
 
     // Vigia a pasta: qualquer mudança (sua ou de um agente) avisa a interface.
     let (tx, rx) = std::sync::mpsc::channel::<PathBuf>();
@@ -161,7 +164,8 @@ fn open_workspace(path: String, app: AppHandle, state: State<AppState>) -> Resul
     });
     let vigiada = root.clone();
     let mut watcher = notify::recommended_watcher(move |res: notify::Result<Event>| {
-        if let Ok(event) = res {
+        // Abrir ou ler um arquivo não é mudança: sem este filtro, o próprio git faria a tela reler tudo.
+        if let Some(event) = res.ok().filter(|e| !e.kind.is_access()) {
             for p in event.paths {
                 if !is_ignored(p.strip_prefix(&vigiada).unwrap_or(&p)) {
                     let _ = tx.send(p);
