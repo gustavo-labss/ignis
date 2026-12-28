@@ -1,14 +1,17 @@
-//! Kanban e daily: arquivos de texto em `.icarus/`, dentro do projeto.
-//! Por serem arquivos comuns, vão junto com o git de um computador para o outro.
+//! Kanban, daily e anotações: arquivos de texto na pasta do usuário, iguais em qualquer projeto.
+//! Nunca ficam dentro de um repositório, então não vão junto num commit.
 
-use crate::{safe_token, status_dir, AppState};
+use crate::{platform, root_of, safe_token, status_dir, AppState};
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 use tauri::State;
 
-const DIR: &str = ".icarus";
+/// Pasta usada até a versão 0.1, dentro de cada projeto. Hoje só é lida, para trazer o que havia nela.
+const OLD_DIR: &str = ".icarus";
+/// Projetos cujo conteúdo antigo já foi trazido, um caminho por linha.
+const IMPORTED: &str = "importados.txt";
 
 fn is_date(s: &str) -> bool {
     s.len() == 10
@@ -18,8 +21,7 @@ fn is_date(s: &str) -> bool {
 }
 
 /// Só aceita `kanban.json` e `daily/AAAA-MM-DD.md`.
-fn board_file(root: &Path, name: &str) -> Result<PathBuf, String> {
-    let base = root.join(DIR);
+fn board_file(base: &Path, name: &str) -> Result<PathBuf, String> {
     if name == "kanban.json" {
         return Ok(base.join(name));
     }
@@ -29,19 +31,8 @@ fn board_file(root: &Path, name: &str) -> Result<PathBuf, String> {
     }
 }
 
-/// A gravação pendente de um projeto pode chegar logo após a troca de pasta,
-/// por isso a interface diz de qual projeto está falando.
-fn known_root(state: &AppState, root: &str) -> Result<PathBuf, String> {
-    let root = PathBuf::from(root);
-    if state.opened.lock().map_err(|e| e.to_string())?.contains(&root) {
-        Ok(root)
-    } else {
-        Err("Esta pasta não está aberta".into())
-    }
-}
-
-fn read(root: &Path, name: &str) -> Result<Option<String>, String> {
-    match fs::read_to_string(board_file(root, name)?) {
+fn read(base: &Path, name: &str) -> Result<Option<String>, String> {
+    match fs::read_to_string(board_file(base, name)?) {
         Ok(text) => Ok(Some(text)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e.to_string()),
@@ -49,14 +40,9 @@ fn read(root: &Path, name: &str) -> Result<Option<String>, String> {
 }
 
 /// Grava num arquivo temporário e troca, para nunca deixar um arquivo pela metade.
-fn write(root: &Path, name: &str, content: &str) -> Result<(), String> {
-    let file = board_file(root, name)?;
-    let dir = file.parent().ok_or("Caminho inválido")?;
-    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let real_root = root.canonicalize().map_err(|e| e.to_string())?;
-    if !dir.canonicalize().map_err(|e| e.to_string())?.starts_with(real_root) {
-        return Err("Caminho fora da pasta aberta".into());
-    }
+fn write(base: &Path, name: &str, content: &str) -> Result<(), String> {
+    let file = board_file(base, name)?;
+    fs::create_dir_all(file.parent().ok_or("Caminho inválido")?).map_err(|e| e.to_string())?;
     replace_file(&file, content)
 }
 
@@ -67,7 +53,6 @@ fn replace_file(file: &Path, content: &str) -> Result<(), String> {
 }
 
 // ---------- Anotações pessoais ----------
-// Ficam na pasta do usuário, fora de qualquer projeto, para nunca irem junto num commit.
 
 #[derive(Serialize)]
 pub struct Note {
@@ -150,8 +135,8 @@ pub fn note_archive(id: String, archived: bool) -> Result<(), String> {
     archive_note(&notes_dir()?, &id, archived)
 }
 
-fn dates(root: &Path) -> Vec<String> {
-    let mut list: Vec<String> = fs::read_dir(root.join(DIR).join("daily"))
+fn dates(base: &Path) -> Vec<String> {
+    let mut list: Vec<String> = fs::read_dir(base.join("daily"))
         .into_iter()
         .flatten()
         .flatten()
@@ -163,26 +148,63 @@ fn dates(root: &Path) -> Vec<String> {
 }
 
 #[tauri::command]
-pub fn board_read(root: String, name: String, state: State<AppState>) -> Result<Option<String>, String> {
-    read(&known_root(&state, &root)?, &name)
+pub fn board_read(name: String) -> Result<Option<String>, String> {
+    read(&status_dir()?, &name)
 }
 
 #[tauri::command]
-pub fn board_write(root: String, name: String, content: String, state: State<AppState>) -> Result<(), String> {
-    write(&known_root(&state, &root)?, &name, &content)
+pub fn board_write(name: String, content: String) -> Result<(), String> {
+    write(&status_dir()?, &name, &content)
 }
 
 /// Dias com anotação, do mais novo para o mais antigo.
 #[tauri::command]
-pub fn daily_dates(root: String, state: State<AppState>) -> Result<Vec<String>, String> {
-    Ok(dates(&known_root(&state, &root)?))
+pub fn daily_dates() -> Result<Vec<String>, String> {
+    Ok(dates(&status_dir()?))
 }
 
 /// Apaga a daily de um dia.
 #[tauri::command]
-pub fn daily_delete(root: String, date: String, state: State<AppState>) -> Result<(), String> {
-    let file = board_file(&known_root(&state, &root)?, &format!("daily/{date}.md"))?;
-    fs::remove_file(file).map_err(|e| e.to_string())
+pub fn daily_delete(date: String) -> Result<(), String> {
+    fs::remove_file(board_file(&status_dir()?, &format!("daily/{date}.md"))?).map_err(|e| e.to_string())
+}
+
+/// O que um projeto guardava dentro dele antes: nome do arquivo e conteúdo.
+type Old = Vec<(String, String)>;
+
+fn old_content(root: &Path, base: &Path) -> Result<Option<Old>, String> {
+    let done = fs::read_to_string(base.join(IMPORTED)).unwrap_or_default();
+    let old = root.join(OLD_DIR);
+    if !old.is_dir() || done.lines().any(|l| l == platform::shown(root)) {
+        return Ok(None);
+    }
+    let names = std::iter::once("kanban.json".to_string()).chain(dates(&old).into_iter().map(|d| format!("daily/{d}.md")));
+    let mut out = Vec::new();
+    for name in names {
+        if let Some(text) = read(&old, &name)? {
+            out.push((name, text));
+        }
+    }
+    Ok(Some(out))
+}
+
+/// Conteúdo antigo da pasta aberta, se ainda não foi trazido. Os arquivos de lá não são mexidos.
+#[tauri::command]
+pub fn board_old(state: State<AppState>) -> Result<Option<Old>, String> {
+    old_content(&root_of(&state)?, &status_dir()?)
+}
+
+/// Marca o conteúdo antigo como trazido: assim, o que for excluído depois não volta.
+#[tauri::command]
+pub fn board_old_done(state: State<AppState>) -> Result<(), String> {
+    mark_done(&root_of(&state)?, &status_dir()?)
+}
+
+fn mark_done(root: &Path, base: &Path) -> Result<(), String> {
+    fs::create_dir_all(base).map_err(|e| e.to_string())?;
+    let file = base.join(IMPORTED);
+    let done = fs::read_to_string(&file).unwrap_or_default();
+    replace_file(&file, &format!("{done}{}\n", platform::shown(root)))
 }
 
 #[cfg(test)]
@@ -231,6 +253,23 @@ mod tests {
         write(&dir, "daily/2026-12-27.md", "a").unwrap();
         write(&dir, "daily/2026-12-28.md", "b").unwrap();
         assert_eq!(dates(&dir), ["2026-12-28", "2026-12-27"]);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn traz_o_conteudo_antigo_do_projeto_uma_vez() {
+        let dir = std::env::temp_dir().join(format!("icarus-antigo-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let (project, base) = (dir.join("projeto"), dir.join("usuario"));
+        fs::create_dir_all(&project).unwrap();
+        assert_eq!(old_content(&project, &base).unwrap(), None);
+        write(&project.join(OLD_DIR), "kanban.json", "k").unwrap();
+        write(&project.join(OLD_DIR), "daily/2026-12-28.md", "d").unwrap();
+        let expected = vec![("kanban.json".to_string(), "k".to_string()), ("daily/2026-12-28.md".into(), "d".into())];
+        assert_eq!(old_content(&project, &base).unwrap(), Some(expected));
+        mark_done(&project, &base).unwrap();
+        assert_eq!(old_content(&project, &base).unwrap(), None);
+        assert!(project.join(OLD_DIR).join("kanban.json").exists());
         let _ = fs::remove_dir_all(&dir);
     }
 }

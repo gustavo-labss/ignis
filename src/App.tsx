@@ -27,6 +27,7 @@ import { RodapeAjustes } from "./RodapeAjustes";
 import { Botao, BotaoIcone, Chip, Dica, TextoCortavel } from "./ui";
 import { gravarArquivo, naoSalvos } from "./arquivosAbertos";
 import { Kanban, useKanban } from "./Kanban";
+import { trazerConteudoAntigo } from "./board";
 import { Anotacoes } from "./Anotacoes";
 import { RepoSelect, prepararRepos, type Repo } from "./Repos";
 import { MOD, isMac, toLf } from "./platform";
@@ -114,7 +115,7 @@ export default function App() {
   const fullGraph = graphFull && view === "graph";
   // Kanban e anotações usam também o espaço do painel da direita.
   const amplo = view === "kanban" || view === "notas";
-  const quadro = useKanban(root, treeVersion, setStatus);
+  const quadro = useKanban(root ? folderNameOf(root) : "", treeVersion, setStatus);
   // Repositórios da pasta aberta e o que está em uso no Git, no Grafo e nos PRs.
   const [repos, setRepos] = useState<Repo[]>([]);
   const [repo, setRepo] = useState<string | null>(null);
@@ -182,13 +183,15 @@ export default function App() {
     try {
       const opened = await invoke<string>("open_workspace", { path: picked });
       const achados = await prepararRepos(opened);
+      // Falhar aqui não impede abrir a pasta: tenta de novo na próxima vez.
+      const trouxe = await trazerConteudoAntigo(folderNameOf(opened)).catch(() => false);
       setRoot(opened);
       setRepos(achados.repos);
       setRepo(achados.repo);
       setFiles([]);
       setActivePath(null);
       setTreeVersion((v) => v + 1);
-      setStatus("Pasta aberta.");
+      setStatus(trouxe ? "Pasta aberta. O kanban e a daily dela agora valem para todos os projetos." : "Pasta aberta.");
     } catch (e) {
       setStatus(String(e));
     }
@@ -726,7 +729,7 @@ export default function App() {
                   />
                 </div>
                 <div className={`view ${view === "notas" ? "" : "hidden"}`}>
-                  <Anotacoes key={root} root={root} version={treeVersion} onStatus={setStatus} />
+                  <Anotacoes version={treeVersion} onStatus={setStatus} />
                 </div>
               </>
             )}

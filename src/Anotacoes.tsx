@@ -6,7 +6,7 @@ import { Daily } from "./Daily";
 import { Botao } from "./ui";
 
 type Nota = { id: string; text: string; changed: number; archived: boolean };
-type Props = { root: string; version: number; onStatus: (msg: string) => void };
+type Props = { version: number; onStatus: (msg: string) => void };
 
 /** A primeira linha escrita é o título, sem as marcas de Markdown. */
 const titulo = (text: string) =>
@@ -15,8 +15,8 @@ const titulo = (text: string) =>
 const quando = (ms: number) =>
   new Date(ms).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
-/** Daily do projeto e anotações pessoais, que valem para qualquer projeto. */
-export function Anotacoes({ root, version, onStatus }: Props) {
+/** Daily e anotações livres: as mesmas em qualquer projeto. */
+export function Anotacoes({ version, onStatus }: Props) {
   const [notas, setNotas] = useState<Nota[] | null>(null);
   // null = a daily está aberta.
   const [aberta, setAberta] = useState<string | null>(null);
@@ -121,11 +121,10 @@ export function Anotacoes({ root, version, onStatus }: Props) {
         <Botao tamanho="p" bloco onClick={nova} desativado={!notas}>
           Nova anotação
         </Botao>
-        <h3>Deste projeto</h3>
         <button className={`nota-item${atual ? "" : " ativa"}`} aria-current={!atual} onClick={() => abrir(null)}>
           <span>Daily</span>
         </button>
-        <h3>Pessoais</h3>
+        <h3>Minhas anotações</h3>
         {notas && ativas.length === 0 && <p className="muted nota-item">Anote aqui o que vier à cabeça.</p>}
         {ativas.map(item)}
         {arquivadas.length > 0 && (
@@ -138,7 +137,7 @@ export function Anotacoes({ root, version, onStatus }: Props) {
       {atual ? (
         <section className="nota">
           <header className="nota-topo">
-            <span className="nota-data">{atual.archived ? "Arquivada. Restaure para editar." : "Só neste computador, fora do projeto"}</span>
+            <span className="nota-data">{atual.archived ? "Arquivada. Restaure para editar." : "Vale para todos os projetos"}</span>
             <span className="espaco" />
             {atual.text.trim() && (
               <Botao tamanho="p" onClick={() => arquivar(atual, !atual.archived)}>
@@ -159,7 +158,7 @@ export function Anotacoes({ root, version, onStatus }: Props) {
           />
         </section>
       ) : (
-        <Daily root={root} version={version} onStatus={onStatus} />
+        <Daily version={version} onStatus={onStatus} />
       )}
     </div>
   );

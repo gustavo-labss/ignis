@@ -57,9 +57,7 @@ Editor de código minimalista, para macOS e Windows, para quem trabalha com Git 
 - **Kanban** das tarefas de código: A fazer, Fazendo, Em revisão e Concluído, com tipo, descrição e branch. Dá para arquivar e excluir tarefas.
 - **Anotações**: a daily (Ontem, Hoje e Impedimentos, um arquivo por dia) e as suas anotações livres, que podem ser arquivadas ou excluídas.
 
-O kanban e as dailies ficam em `.icarus/`, dentro do projeto aberto. Faça commit dessa pasta para levá-los de um computador para o outro. Num repositório público eles ficam visíveis para todos; para manter só na sua máquina, ponha `.icarus/` no `.gitignore`.
-
-As anotações pessoais não entram no projeto: ficam em `~/.config/minicode/notas`, só no computador em que foram escritas, e aparecem em qualquer projeto aberto.
+Kanban, daily e anotações são os mesmos em qualquer projeto aberto. Cada tarefa mostra de qual projeto é, e dá para filtrar. Ficam em `~/.config/minicode`, na sua pasta de usuário, e nunca vão junto num commit. O que existia na pasta `.icarus/` de um projeto é trazido na primeira vez que ele é aberto.
 
 ### Temas
 

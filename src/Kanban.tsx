@@ -1,34 +1,26 @@
 import { useEffect, useRef, useState } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { Icon } from "./Icons";
-import { Botao, Campo, ItemLista, Lista, Modal } from "./ui";
+import { Botao, Campo, ItemLista, Lista, MenuSegmentado, Modal } from "./ui";
 import { COLUMNS, KINDS, formatKanban, makeCard, moveCard, parseKanban, readBoard, writeBoard } from "./board";
 import type { Card, ColumnId, KindId, NewCard } from "./board";
 
 const FILE = "kanban.json";
+const FILTRO_KEY = "icarus.kanbanDoProjeto";
 
-/** Quadro do projeto. Relê o arquivo quando ele muda no disco (git pull, outro editor). */
-export function useKanban(root: string | null, version: number, onStatus: (msg: string) => void) {
+/** Quadro único, igual em qualquer projeto. Tarefas novas levam o nome do projeto aberto. */
+export function useKanban(projeto: string, version: number, onStatus: (msg: string) => void) {
   const [cards, setCards] = useState<Card[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const cardsRef = useRef<Card[]>([]);
   // Conta as mudanças locais, para ignorar uma leitura que começou antes delas.
   const edits = useRef(0);
-  const loadedRoot = useRef<string | null>(null);
 
   useEffect(() => {
     let stale = false;
-    if (loadedRoot.current !== root) {
-      loadedRoot.current = root;
-      cardsRef.current = [];
-      setCards([]);
-      setReady(false);
-      setError(null);
-    }
-    if (!root) return;
     const seen = edits.current;
-    readBoard(root, FILE)
+    readBoard(FILE)
       .then((raw) => {
         if (stale || seen !== edits.current) return;
         cardsRef.current = parseKanban(raw);
@@ -44,22 +36,22 @@ export function useKanban(root: string | null, version: number, onStatus: (msg: 
     return () => {
       stale = true;
     };
-  }, [root, version]);
+  }, [version]);
 
   const update = (change: (cards: Card[]) => Card[]) => {
-    if (!root || !ready) return false;
+    if (!ready) return false;
     const next = change(cardsRef.current);
     if (next === cardsRef.current) return true;
     edits.current += 1;
     cardsRef.current = next;
     setCards(next);
-    writeBoard(root, FILE, formatKanban(next)).catch((e) => onStatus(`Não consegui salvar o kanban: ${e}`));
+    writeBoard(FILE, formatKanban(next)).catch((e) => onStatus(`Não consegui salvar o kanban: ${e}`));
     return true;
   };
 
-  const add = (list: NewCard[]) => update((prev) => [...prev, ...list.map(makeCard)]);
+  const add = (list: NewCard[]) => update((prev) => [...prev, ...list.map((c) => makeCard({ ...c, project: projeto }))]);
 
-  return { cards, error, ready, update, add };
+  return { cards, error, ready, update, add, projeto };
 }
 
 type Props = {
@@ -67,7 +59,9 @@ type Props = {
 };
 
 export function Kanban({ board }: Props) {
-  const { cards, error, ready, update, add } = board;
+  const { cards: todos, error, ready, update, add, projeto } = board;
+  const [soDeste, setSoDeste] = useState(() => localStorage.getItem(FILTRO_KEY) === "1");
+  const cards = soDeste ? todos.filter((c) => c.project === projeto) : todos;
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<ColumnId | null>(null);
   const [editing, setEditing] = useState<Card | null>(null);
@@ -78,7 +72,7 @@ export function Kanban({ board }: Props) {
       <div className="empty">
         <p className="error">Não consegui ler o quadro: {error}</p>
         <p className="muted">
-          Corrija <code>.icarus/kanban.json</code> (pode ser um conflito de merge). Nada foi alterado.
+          O arquivo <code>kanban.json</code> está quebrado. Nada foi alterado.
         </p>
       </div>
     );
@@ -109,13 +103,27 @@ export function Kanban({ board }: Props) {
 
   return (
     <div className="kanban-tela">
-    {archived.length > 0 && (
-      <div className="kanban-topo">
+    <div className="kanban-topo">
+      <div className="kanban-filtro">
+        <MenuSegmentado
+          rotulo="Projetos"
+          itens={[
+            { id: "todos", rotulo: "Todos os projetos" },
+            { id: "este", rotulo: projeto },
+          ]}
+          valor={soDeste ? "este" : "todos"}
+          onMudar={(v) => {
+            setSoDeste(v === "este");
+            localStorage.setItem(FILTRO_KEY, v === "este" ? "1" : "0");
+          }}
+        />
+      </div>
+      {archived.length > 0 && (
         <Botao tamanho="p" icone={<Icon name="arquivar" size={14} />} onClick={() => setShowArchived(true)}>
           Arquivadas · {archived.length}
         </Botao>
-      </div>
-    )}
+      )}
+    </div>
     <div className="kanban">
       {COLUMNS.map((col, colIndex) => {
         const mine = cards.filter((c) => c.column === col.id && !c.archived);
@@ -159,7 +167,10 @@ export function Kanban({ board }: Props) {
                   }}
                 >
                   <button className="kb-open" onClick={() => setEditing(card)}>
-                    <span className={`kb-kind ${card.kind}`}>{KINDS.find((k) => k.id === card.kind)?.label}</span>
+                    <span className="kb-etiquetas">
+                      <span className={`kb-kind ${card.kind}`}>{KINDS.find((k) => k.id === card.kind)?.label}</span>
+                      {card.project && <span className="kb-projeto">{card.project}</span>}
+                    </span>
                     <span className="kb-title">{card.title}</span>
                     {card.description && <span className="kb-desc">{card.description}</span>}
                     {card.branch && <code className="kb-branch">{card.branch}</code>}
@@ -219,7 +230,7 @@ export function Kanban({ board }: Props) {
             <ItemLista
               key={card.id}
               titulo={card.title}
-              sub={COLUMNS.find((c) => c.id === card.column)?.label}
+              sub={[COLUMNS.find((c) => c.id === card.column)?.label, card.project].filter(Boolean).join(" · ")}
               fim={
                 <>
                   <Botao tamanho="p" onClick={() => archive(card, false)}>
@@ -325,6 +336,7 @@ function CardEditor({
           </label>
           <Campo rotulo="Branch" value={draft.branch} onChange={(e) => setDraft({ ...draft, branch: e.target.value })} />
         </div>
+        <Campo rotulo="Projeto" value={draft.project} onChange={(e) => setDraft({ ...draft, project: e.target.value })} />
       </form>
     </Modal>
   );

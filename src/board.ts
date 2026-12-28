@@ -1,11 +1,9 @@
-// Formatos dos arquivos em .icarus/ (kanban.json e daily/AAAA-MM-DD.md).
+// Kanban e daily: ficam na pasta do usuário e são os mesmos em qualquer projeto.
 import { invoke } from "@tauri-apps/api/core";
 import { toLf } from "./platform";
 
-export const readBoard = (root: string, name: string) =>
-  invoke<string | null>("board_read", { root, name });
-export const writeBoard = (root: string, name: string, content: string) =>
-  invoke<void>("board_write", { root, name, content });
+export const readBoard = (name: string) => invoke<string | null>("board_read", { name });
+export const writeBoard = (name: string, content: string) => invoke<void>("board_write", { name, content });
 
 // ---------- Kanban ----------
 
@@ -33,6 +31,8 @@ export type Card = {
   branch: string;
   column: ColumnId;
   archived: boolean;
+  /** Nome da pasta do projeto; vazio quando a tarefa não é de nenhum. */
+  project: string;
 };
 export type NewCard = Pick<Card, "title"> & Partial<Omit<Card, "id" | "title">>;
 
@@ -50,6 +50,7 @@ export const makeCard = (c: NewCard): Card => ({
   branch: c.branch ?? "",
   column: c.column ?? "todo",
   archived: false,
+  project: c.project ?? "",
 });
 
 /** Falha se o arquivo estiver quebrado (ex.: conflito de merge), para não gravar por cima. */
@@ -65,6 +66,7 @@ export function parseKanban(raw: string | null): Card[] {
     branch: text(c?.branch),
     column: pick(COLUMNS, c?.column),
     archived: c?.archived === true,
+    project: text(c?.project),
   }));
 }
 
@@ -130,4 +132,32 @@ export function shiftDate(date: string, days: number): string {
 export function longDate(date: string): string {
   const [y, m, d] = date.split("-").map(Number);
   return new Date(y, m - 1, d).toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
+}
+
+// ---------- Conteúdo antigo ----------
+
+/**
+ * Até a 0.1, kanban e daily ficavam dentro de cada projeto. Ao abrir um deles pela primeira vez,
+ * junta o que havia lá com o que já existe, sem apagar nada. Devolve true se trouxe algo.
+ */
+export async function trazerConteudoAntigo(projeto: string): Promise<boolean> {
+  const antigo = await invoke<[string, string][] | null>("board_old");
+  if (!antigo) return false;
+  for (const [nome, texto] of antigo) {
+    const atual = await readBoard(nome);
+    if (nome === "kanban.json") {
+      const cards = parseKanban(atual);
+      const novos = parseKanban(texto).filter((c) => !cards.some((x) => x.id === c.id));
+      if (novos.length) await writeBoard(nome, formatKanban([...cards, ...novos.map((c) => ({ ...c, project: c.project || projeto }))]));
+      continue;
+    }
+    const velha = parseDaily(texto);
+    const nova = parseDaily(atual);
+    for (const s of [...SECTIONS.map((x) => x.id), "extra" as const]) {
+      if (velha[s] && !nova[s].includes(velha[s])) nova[s] = nova[s] ? `${nova[s]}\n${velha[s]}` : velha[s];
+    }
+    await writeBoard(nome, formatDaily(nome.slice(6, 16), nova));
+  }
+  await invoke("board_old_done");
+  return antigo.length > 0;
 }

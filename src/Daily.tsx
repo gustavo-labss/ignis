@@ -15,12 +15,12 @@ import {
 import { Botao } from "./ui";
 import type { DailyDoc, SectionId } from "./board";
 
-type Props = { root: string; version: number; onStatus: (msg: string) => void };
+type Props = { version: number; onStatus: (msg: string) => void };
 
 const fileOf = (date: string) => `daily/${date}.md`;
 
 /** Quadro da daily: um arquivo por dia, salvo sozinho enquanto você digita. */
-export function Daily({ root, version, onStatus }: Props) {
+export function Daily({ version, onStatus }: Props) {
   const [date, setDate] = useState(() => isoDate(new Date()));
   const [doc, setDoc] = useState<DailyDoc>(emptyDaily);
   const [loaded, setLoaded] = useState<string | null>(null);
@@ -34,19 +34,19 @@ export function Daily({ root, version, onStatus }: Props) {
     const work = pending.current;
     if (!work) return;
     pending.current = null;
-    writeBoard(root, fileOf(work.date), formatDaily(work.date, work.doc)).catch((e) => {
+    writeBoard(fileOf(work.date), formatDaily(work.date, work.doc)).catch((e) => {
       pending.current ??= work;
       onStatus(`Não consegui salvar a daily: ${e}`);
     });
-  }, [root, onStatus]);
+  }, [onStatus]);
 
   useEffect(() => {
     let stale = false;
     const seen = edits.current;
-    invoke<string[]>("daily_dates", { root })
+    invoke<string[]>("daily_dates")
       .then((list) => !stale && setDays(list))
       .catch(() => {});
-    readBoard(root, fileOf(date))
+    readBoard(fileOf(date))
       .then((raw) => {
         if (stale || pending.current || seen !== edits.current) return;
         setDoc(parseDaily(raw));
@@ -56,9 +56,9 @@ export function Daily({ root, version, onStatus }: Props) {
     return () => {
       stale = true;
     };
-  }, [root, date, version, onStatus]);
+  }, [date, version, onStatus]);
 
-  // Salva o que falta ao trocar de projeto ou fechar a janela.
+  // Salva o que falta ao sair da janela.
   useEffect(() => {
     window.addEventListener("blur", flush);
     window.addEventListener("beforeunload", flush);
@@ -92,7 +92,7 @@ export function Daily({ root, version, onStatus }: Props) {
   const bringPrevious = async () => {
     if (!previous) return;
     try {
-      const last = parseDaily(await readBoard(root, fileOf(previous))).hoje.trim();
+      const last = parseDaily(await readBoard(fileOf(previous))).hoje.trim();
       if (!last) onStatus(`O "Hoje" de ${longDate(previous)} está vazio.`);
       else change({ ...doc, ontem: doc.ontem.trim() ? `${doc.ontem.trimEnd()}\n${last}` : last });
     } catch (e) {
@@ -105,7 +105,7 @@ export function Daily({ root, version, onStatus }: Props) {
     window.clearTimeout(timer.current);
     pending.current = null;
     try {
-      await invoke("daily_delete", { root, date });
+      await invoke("daily_delete", { date });
       edits.current += 1;
       setDoc(emptyDaily());
       setDays((prev) => prev.filter((d) => d !== date));

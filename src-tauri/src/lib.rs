@@ -33,8 +33,6 @@ pub struct AppState {
     root: Mutex<Option<PathBuf>>,
     watcher: Mutex<Option<RecommendedWatcher>>,
     terms: Mutex<HashMap<String, TermSession>>,
-    /// Pastas abertas desde que o app iniciou.
-    opened: Mutex<HashSet<PathBuf>>,
     /// Terminais que a janela de terminais ainda vai abrir (modelo e esforço).
     pending_terms: Mutex<Vec<TermRequest>>,
     /// Repositório escolhido, quando a pasta aberta tem repositórios dentro dela.
@@ -147,7 +145,6 @@ fn open_workspace(path: String, app: AppHandle, state: State<AppState>) -> Resul
     if !root.is_dir() {
         return Err("Escolha uma pasta, não um arquivo".into());
     }
-    state.opened.lock().map_err(|e| e.to_string())?.insert(root.clone());
     let before = state.root.lock().map_err(|e| e.to_string())?.replace(root.clone());
     // Recarregar a mesma pasta mantém o repositório escolhido: a tela pode ler o Git no meio disso.
     if before.as_ref() != Some(&root) {
@@ -1265,6 +1262,8 @@ pub fn run() {
             board::board_read,
             board::board_write,
             board::daily_dates,
+            board::board_old,
+            board::board_old_done,
             board::notes_list,
             board::note_save,
             board::note_archive,
