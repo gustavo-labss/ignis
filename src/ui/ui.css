@@ -81,8 +81,6 @@
   max-width: 100%;
   padding: 0 6px;
   border-radius: var(--neo-r-pilula);
-  background: var(--bg-neo);
-  box-shadow: var(--neo-elevado-pequeno);
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -134,7 +132,7 @@
 }
 .ui-seg button.ui-seg-item.ui-ativo {
   color: var(--accent);
-  background: var(--neo-fundo-ativo);
+  background: var(--bg-2);
 }
 .ui-seg button.ui-seg-item:focus-visible {
   outline: var(--neo-foco-largura) solid var(--accent);
@@ -172,9 +170,8 @@
   gap: 6px;
   border: 0;
   border-radius: var(--neo-r-campo);
-  background: var(--bg-neo);
+  background: var(--bg-2);
   color: var(--neo-texto);
-  box-shadow: var(--neo-elevado-pequeno);
   font-size: var(--ui-texto);
   white-space: nowrap;
   cursor: pointer;
@@ -196,6 +193,8 @@
   width: 100%;
 }
 .ui-botao.ui-botao-icone-so {
+  background: transparent;
+  color: var(--neo-texto-2);
   width: var(--ui-alt-m);
   padding: 0;
 }
@@ -223,7 +222,10 @@
   color: var(--error);
 }
 .ui-botao:hover:not(:disabled):not([aria-disabled="true"]) {
-  box-shadow: var(--neo-hover);
+  background: var(--bg-3);
+}
+.ui-botao.ui-botao-primario:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: color-mix(in srgb, var(--accent) 86%, var(--text-strong));
 }
 .ui-botao.ui-botao-fantasma:hover:not(:disabled):not([aria-disabled="true"]) {
   color: var(--neo-texto);
@@ -239,7 +241,7 @@
 .ui-botao:disabled,
 .ui-botao[aria-disabled="true"] {
   opacity: 1;
-  background: var(--bg-neo);
+  background: transparent;
   color: var(--neo-desativado);
   cursor: default;
 }

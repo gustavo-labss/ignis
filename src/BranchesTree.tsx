@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { abrirPrDaBranch, descricaoDoAmbiente, type Ambiente } from "./Ambientes";
 import { ArvoreAmbiente } from "./ArvoreAmbiente";
 import { DesignIcon } from "./DesignIcon";
 import { tempoRelativo } from "./gitGrafo";
-import { Botao, Campo, Dica, MenuSegmentado } from "./ui";
+import { Botao, Campo, Dica } from "./ui";
 import { useLeitura } from "./useLeitura";
 
 type Filha = {
@@ -43,12 +43,15 @@ function onde(f: Filha): string {
 /** A branch do ambiente no meio e as filhas dela dos lados, das mais novas para as mais antigas. */
 export function BranchesTree({
   root,
+  menu,
   version,
   ativo,
   ambiente,
   onStatus,
 }: {
   root: string;
+  /** Escolha do ambiente, na mesma linha da busca. */
+  menu: ReactNode;
   version: number;
   ativo: boolean;
   ambiente: Ambiente;
@@ -75,9 +78,6 @@ export function BranchesTree({
     );
   }, [dados, filtro, busca]);
 
-  if (erro) return <p className="error">Não consegui montar o grafo: {erro}</p>;
-  if (!dados) return <p className="muted aa-aviso">Lendo as branches…</p>;
-
   const visiveis = lista.slice(0, quantas);
   const faltam = lista.length - visiveis.length;
   const agora = Date.now();
@@ -88,21 +88,38 @@ export function BranchesTree({
     setAbrindo(null);
   };
 
+  const filtros = (
+    <div className="aa-filtros">
+      {menu}
+      <Campo
+        busca
+        rotulo="Buscar branch"
+        rotuloOculto
+        placeholder="Buscar branch, card, autor ou PR"
+        value={busca}
+        onChange={(e) => setBusca(e.target.value)}
+      />
+      <select className="seletor" aria-label="Situação" value={filtro} onChange={(e) => setFiltro(e.target.value as Filtro)}>
+        {FILTROS.map((f) => (
+          <option key={f.id} value={f.id}>
+            {f.rotulo}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+  if (erro || !dados) {
+    return (
+      <>
+        {filtros}
+        {erro ? <p className="error">Não consegui montar o grafo: {erro}</p> : <p className="muted aa-aviso">Lendo as branches…</p>}
+      </>
+    );
+  }
+
   return (
     <>
-      <div className="aa-filtros">
-        <Campo
-          busca
-          rotulo="Buscar branch"
-          rotuloOculto
-          placeholder="Buscar branch, card, autor ou PR"
-          value={busca}
-          onChange={(e) => setBusca(e.target.value)}
-        />
-        <div className="menu-ambientes">
-          <MenuSegmentado rotulo="Situação" itens={FILTROS} valor={filtro} onMudar={setFiltro} />
-        </div>
-      </div>
+      {filtros}
       <ArvoreAmbiente
         tronco={
           <>
@@ -131,6 +148,7 @@ export function BranchesTree({
                 <span>
                   <Botao
                     tamanho="p"
+                    variante="fantasma"
                     icone={<DesignIcon name="abrir-externo" size={14} />}
                     desativado={abrindo === f.name}
                     onClick={() => abrir(f)}

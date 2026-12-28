@@ -66,7 +66,7 @@ const ANSI_NAMES = [
 ] as const;
 
 export const GRAFITE_ID = "grafite";
-export const DEFAULT_ID = "oceano";
+export const DEFAULT_ID = "dracula-dark";
 
 // Grafite: a paleta aprovada do logo (icarus-design/paleta.md).
 const GRAFITE: Theme = {
@@ -240,10 +240,30 @@ export function temaDaPaleta(id: string, name: string, p: Paleta, fundo = NEGRO,
   };
 }
 
-const OCEANO = temaDaPaleta(DEFAULT_ID, "Oceano", ["#062630", "#0D3D4A", "#1B626C", "#378A8E", "#79B9B2", "#D7EBE2"]);
+const OCEANO = temaDaPaleta("oceano", "Oceano", ["#062630", "#0D3D4A", "#1B626C", "#378A8E", "#79B9B2", "#D7EBE2"]);
+
+/** Versão de fundo negro de um tema: as cores dele ficam, e o destaque tinge as linhas e o item escolhido. */
+export function sobreNegro(id: string, name: string, base: ThemeColors, trocas: Partial<ThemeColors> = {}): Theme {
+  const tom = (t: number) => mixHex(NEGRO, base.accent, t);
+  const fundo = "#000000";
+  return {
+    id,
+    name,
+    builtin: true,
+    colors: {
+      ...base,
+      bg0: fundo, bg1: NEGRO, bg2: tom(0.09), bg3: tom(0.2), border: tom(0.5), selection: tom(0.4),
+      termBg: fundo, ansi0: tom(0.2),
+      comment: contrastRatio(base.comment, tom(0.2)) >= MIN_CONTRAST ? base.comment : suggestContrast(base.comment, tom(0.2)),
+      ...trocas,
+    },
+  };
+}
+
+const DRACULA_DARK = sobreNegro(DEFAULT_ID, "Dracula Dark", DRACULA.colors, { warning: "#ffb86c", lane3: "#f1fa8c", lane4: "#bd93f9" });
 
 /** Um tema pronto novo é uma linha aqui. */
-export const BUILTIN_THEMES: Theme[] = [OCEANO, GRAFITE, DRACULA, NORD];
+export const BUILTIN_THEMES: Theme[] = [DRACULA_DARK, OCEANO, GRAFITE, DRACULA, NORD];
 
 // ---------- Aplicação ao vivo ----------
 
@@ -304,8 +324,8 @@ export function terminalTheme(c: ThemeColors): ITheme {
 const STORAGE_KEY = "icarus.temas.v1";
 
 /** Aumenta quando o tema padrão muda. Quem estava num padrão antigo passa para o novo uma vez; depois, a escolha vale. */
-const PADRAO = 2;
-const PADROES_ANTIGOS = [GRAFITE_ID, "dracula"];
+const PADRAO = 3;
+const PADROES_ANTIGOS = [GRAFITE_ID, "dracula", "oceano"];
 type Stored = { active: string; custom: Theme[]; padrao: number };
 
 function isTheme(v: unknown): v is Theme {
@@ -363,7 +383,7 @@ export function listThemes(): Theme[] {
 }
 
 export function findTheme(id: string): Theme {
-  return listThemes().find((t) => t.id === id) ?? OCEANO;
+  return listThemes().find((t) => t.id === id) ?? DRACULA_DARK;
 }
 
 /** Tema em uso agora: o de pré-visualização (ao passar o mouse) ou o ativo. */

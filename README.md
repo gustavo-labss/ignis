@@ -36,7 +36,7 @@ O Icarus reconhece .NET, Node, Rust, Java e Python. O tipo define as pastas gera
 - Status, histórico e diff da worktree ou do arquivo aberto.
 - Histórico em árvore, com uma linha para cada branch.
 - Pasta com vários repositórios dentro (ex.: `back` e `front`): o Icarus os encontra e você escolhe qual ver.
-- Aba Grafo com três visões: Branches (o ambiente dev, stage, homologação, release ou main no meio e as filhas dos lados), PRs e Worktrees, com busca, filtro e limites para repositórios grandes.
+- Aba Grafo em árvore, que rola, arrasta e tem zoom (`Ctrl` e a roda do mouse), com três visões: Branches (o ambiente dev, stage, homologação, release ou main no meio e as filhas dos lados), PRs e Worktrees, com busca, filtro e limites para repositórios grandes.
 - Pull requests do GitHub (pelo `gh`) e do Azure DevOps (os concluídos, lidos do histórico, sem login), com link para abrir no navegador.
 
 ![Histórico do Git em árvore, no painel da direita](docs/fotos/historico.png)
@@ -75,7 +75,7 @@ Kanban, daily e anotações são os mesmos em qualquer projeto aberto. Cada tare
 
 ### Temas
 
-- Quatro temas prontos: Oceano (padrão), Icarus Grafite, Dracula e Nord. O Oceano tem fundo negro com tons de verde-água. Um tema novo pode ser feito de seis cores (`temaDaPaleta`, em `src/themes.ts`).
+- Cinco temas prontos: Dracula Dark (padrão, fundo negro), Oceano, Icarus Grafite, Dracula e Nord. O Oceano tem fundo negro com tons de verde-água. Um tema novo pode ser feito de seis cores (`temaDaPaleta`, em `src/themes.ts`).
 - Dá para duplicar, editar as cores, importar e exportar em JSON.
 
 ![Tela de temas](docs/fotos/temas.png)
@@ -127,7 +127,7 @@ npm run tauri dev
 npm run tauri build
 ```
 
-O instalador fica em `src-tauri/target/release/bundle/`.
+O instalador fica em `src-tauri/target/release/bundle/`. No Windows ele instala só para o seu usuário, sem pedir administrador, e cria o atalho no menu Iniciar.
 
 O GitHub Actions também gera os dois instaladores a cada push na `main` e em cada pull request. Uma tag como `v0.2.0` os publica em Releases.
 

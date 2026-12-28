@@ -15,10 +15,11 @@
   width: 200px;
   padding: var(--esp-blocos);
   overflow-y: auto;
-  border-right: 1px solid var(--border);
+  border-right: 1px solid var(--linha);
 }
 
 .config-corpo {
+  container-type: inline-size;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -66,7 +67,7 @@
 }
 
 .config-linha + .config-linha {
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--linha);
 }
 
 .config-linha-texto {
@@ -139,4 +140,32 @@
 
 .skills-nome {
   flex: 1;
+}
+
+/* Com pouca largura os temas ficam em cima e as cores embaixo. */
+@container (max-width: 700px) {
+  .config-corpo > .themes-body {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+  }
+
+  .themes-body > .theme-list,
+  .themes-body > .theme-detail {
+    flex: none;
+    overflow: visible;
+    mask-image: none;
+  }
+
+  .themes-body .theme-group {
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  }
+
+  .themes-body .theme-group > :not(.theme-card) {
+    grid-column: 1 / -1;
+  }
+
+  .skills {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

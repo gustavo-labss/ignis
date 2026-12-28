@@ -1,6 +1,6 @@
 [package]
 name = "icarus"
-version = "0.3.0"
+version = "0.3.1"
 description = "Icarus, editor de código minimalista"
 authors = ["you"]
 edition = "2024"

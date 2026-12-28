@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { abrirPrDaBranch, descricaoDoAmbiente, type Ambiente } from "./Ambientes";
 import { ArvoreAmbiente } from "./ArvoreAmbiente";
@@ -69,6 +69,7 @@ function Cartao({ w, d, onAbrir, abrindo }: { w: WorktreeStatus; d?: Detalhe; ab
         <span>
           <Botao
             tamanho="p"
+            variante="fantasma"
             icone={<DesignIcon name="abrir-externo" size={14} />}
             desativado={abrindo}
             onClick={() => onAbrir(w)}
@@ -84,6 +85,7 @@ function Cartao({ w, d, onAbrir, abrindo }: { w: WorktreeStatus; d?: Detalhe; ab
 
 export function WorktreesView({
   root,
+  menu,
   version,
   ativo,
   onStatus,
@@ -91,6 +93,8 @@ export function WorktreesView({
   principal,
 }: {
   root: string;
+  /** Escolha do ambiente, na mesma linha dos controles. */
+  menu: ReactNode;
   version: number;
   ativo: boolean;
   onStatus: (msg: string) => void;
@@ -163,11 +167,12 @@ export function WorktreesView({
   return (
     <div className="wt-view">
       <div className="wt-toolbar">
+        {menu}
         <span className="muted small">
           {count === 1 ? "1 worktree" : `${count} worktrees`}
           {ambiente ? ` de ${ambiente.name}` : ""}
         </span>
-        <Botao variante="primario" onClick={() => setCreating((v) => !v)} aria-expanded={creating}>
+        <Botao onClick={() => setCreating((v) => !v)} aria-expanded={creating}>
           Nova worktree
         </Botao>
       </div>
@@ -239,7 +244,6 @@ export function WorktreesView({
         />
       )}
 
-      <p className="muted small wt-note">Cada branch só pode estar em uma worktree.</p>
     </div>
   );
 }

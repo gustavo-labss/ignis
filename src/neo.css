@@ -1,4 +1,4 @@
-/* Visual liso: superfícies planas separadas por bordas finas, sem relevo.
+/* Visual mínimo: um fundo só, sem caixa em volta de tudo. Linha fina apenas onde separa ou onde se digita.
    Os nomes --neo-* vêm do visual antigo e foram mantidos para não mexer em todas as telas.
    Tokens em variáveis CSS, importados em main.tsx depois do App.css. */
 
@@ -10,11 +10,11 @@
   --neo-desativado: var(--text-muted);
 
   /* Contornos. São sombras internas, e não border, para não mudar as medidas. */
-  --neo-elevado-pequeno: inset 0 0 0 1px var(--border);
-  --neo-afundado: inset 0 0 0 1px var(--border);
-  --neo-hover: inset 0 0 0 1px var(--text-muted);
+  --linha: color-mix(in srgb, var(--border) 45%, transparent);
+  --neo-elevado-pequeno: none;
+  --neo-afundado: inset 0 0 0 1px var(--linha);
   /* Só o que flutua (modal, menu, dica) tem sombra, para se separar do que está atrás. */
-  --neo-elevado: inset 0 0 0 1px var(--border), 0 8px 24px rgba(0, 0, 0, 0.3);
+  --neo-elevado: inset 0 0 0 1px var(--linha), 0 8px 24px rgba(0, 0, 0, 0.3);
   /* Item sob o mouse e item escolhido. */
   --neo-fundo-hover: var(--bg-2);
   --neo-fundo-ativo: var(--bg-3);
@@ -52,7 +52,7 @@
      O vão entre colunas é a própria área de arrastar (DIVIDER_PX no App.tsx repete o valor). */
   --neo-r-coluna: 10px;
   --neo-vao: 10px;
-  --neo-sombra-coluna: var(--neo-elevado-pequeno);
+  --neo-sombra-coluna: none;
   /* Altura da faixa do topo e dos cabeçalhos das três colunas. */
   --alt-cabecalho: 52px;
 

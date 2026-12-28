@@ -27,7 +27,7 @@ import { isShortcut, type CommandId } from "./commands";
 import { CommandPalette } from "./CommandPalette";
 import { AbasArquivos } from "./AbasArquivos";
 import { RodapeAjustes } from "./RodapeAjustes";
-import { Botao, BotaoIcone, Dica, TextoCortavel } from "./ui";
+import { BotaoIcone, Dica, TextoCortavel } from "./ui";
 import { gravarArquivo, naoSalvos } from "./arquivosAbertos";
 import { Kanban, useKanban } from "./Kanban";
 import { trazerConteudoAntigo } from "./board";
@@ -116,8 +116,6 @@ export default function App() {
   // Tela cheia do Grafo: esconde as duas barras só na aba Grafo. Sai sozinha ao trocar de aba.
   const [graphFull, setGraphFull] = useState(false);
   const fullGraph = graphFull && view === "graph";
-  // Estas telas usam também o espaço do painel da direita. No Grafo, ele só repetiria o que já está na tela.
-  const amplo = view !== "editor" && view !== "terminals";
   const quadro = useKanban(root ? folderNameOf(root) : "", treeVersion, setStatus);
   // Repositórios da pasta aberta e o que está em uso no Git, no Grafo e nos PRs.
   const [repos, setRepos] = useState<Repo[]>([]);
@@ -590,10 +588,10 @@ export default function App() {
   const [leftPx, rightPx] = encolherColunas(
     larguraJanela - DIVIDER_PX * 2,
     sidebarCollapsed ? RAIL_PX : colLeft,
-    amplo ? 0 : panelCollapsed ? RAIL_PX : colRight,
+    panelCollapsed ? RAIL_PX : colRight,
     sidebarCollapsed ? 0 : colLeft - COL_LEFT_MIN,
-    amplo || panelCollapsed ? 0 : colRight - COL_RIGHT_MIN,
-    amplo ? DIVIDER_PX : DIVIDER_PX * 2,
+    panelCollapsed ? 0 : colRight - COL_RIGHT_MIN,
+    DIVIDER_PX * 2,
     arrastada,
   );
 
@@ -645,14 +643,12 @@ export default function App() {
       {!root && <Welcome onOpenFolder={openFolder} onOpenPalette={() => setPalette(true)} />}
 
       <div
-        className={`${root ? "workspace" : "workspace hidden"}${fullGraph ? " workspace-full" : ""}${amplo ? " workspace-amplo" : ""}`}
+        className={`${root ? "workspace" : "workspace hidden"}${fullGraph ? " workspace-full" : ""}`}
         ref={workspaceRef}
         style={{
           gridTemplateColumns:
             fullGraph
               ? "minmax(0, 1fr)"
-              : amplo
-                ? `${leftPx}px ${DIVIDER_PX}px minmax(${CENTER_MIN}px, 1fr)`
               : `${leftPx}px ${DIVIDER_PX}px minmax(${CENTER_MIN}px, 1fr) ${DIVIDER_PX}px ${rightPx}px`,
         }}
       >
@@ -665,6 +661,7 @@ export default function App() {
                 </Dica>
               </span>
             )}
+            {!sidebarCollapsed && <BotaoIcone rotulo="Abrir pasta" icone={<FolderIcon open />} onClick={openFolder} />}
             <BotaoIcone
               rotulo={sidebarCollapsed ? "Abrir barra de arquivos" : "Minimizar barra de arquivos"}
               icone={<PainelIcon />}
@@ -686,11 +683,6 @@ export default function App() {
             </div>
           ) : (
             <>
-              <div className="projeto">
-                <Botao tamanho="p" bloco icone={<FolderIcon open />} onClick={openFolder}>
-                  Abrir pasta
-                </Botao>
-              </div>
               <div className="files-pane">
                 {root && (
                   <FileTree
@@ -751,7 +743,8 @@ export default function App() {
               {root ? (
                 <GrafoView
                   root={pastaGit ?? root}
-                  seletor={seletorRepo}
+                  // Só onde o do painel do Git não está à vista, para não repetir.
+                  seletor={fullGraph || panelCollapsed || panelTab !== "git" ? seletorRepo : null}
                   ativo={view === "graph"}
                   onStatus={setStatus}
                   version={treeVersion}
@@ -799,7 +792,7 @@ export default function App() {
         <SidePanel
           root={root}
           pastaGit={pastaGit}
-          visivel={!amplo && !fullGraph}
+          visivel={!fullGraph}
           seletor={seletorRepo}
           onMudou={() => setTreeVersion((v) => v + 1)}
           version={treeVersion}

@@ -59,60 +59,10 @@
   transition: width 200ms ease;
 }
 
-/* Status: anel + resumo por grupo. */
-.gp-status {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-.gp-anel-wrap {
-  position: relative;
-  flex: 0 0 96px;
-  width: 96px;
-  height: 96px;
-}
-.gp-anel {
-  width: 96px;
-  height: 96px;
-  display: block;
-}
-.gp-anel-centro {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  line-height: 1.1;
-}
-.gp-anel-centro strong {
-  font-size: var(--ui-numero);
-  color: var(--neo-texto);
-}
-.gp-anel-centro span {
-  font-size: var(--ui-texto-p);
-  color: var(--neo-texto-2);
-}
+/* Status em uma linha: total e o que mudou. */
 .gp-resumo {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
   margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.gp-resumo li {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-.gp-resumo li > div {
-  display: flex;
-  justify-content: space-between;
-  gap: 6px;
-  font-size: var(--ui-texto-p);
+  padding: 0 4px;
   color: var(--neo-texto-2);
 }
 .gp-resumo b {
@@ -122,7 +72,7 @@
 
 /* Cartões que só guardam listas: menos espaço interno, as linhas já têm o seu. */
 .ui-cartao.gp-lista {
-  padding: 6px 4px;
+  padding: 0;
 }
 
 /* Selos M, A, D. */

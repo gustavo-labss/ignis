@@ -1,13 +1,18 @@
-/* Aba Grafo: ambiente no meio, filhas dos lados. Só tokens do tema e do neo.css. */
+/* Aba Grafo: árvore com o ambiente no alto e as filhas dos lados. Só tokens do tema e do neo.css. */
 
 .menu-ambientes {
   display: flex;
   flex: none;
-  justify-content: center;
+}
+
+.aa-filtros .seletor {
+  height: var(--ui-alt-m);
 }
 
 .grafo-corpo {
+  display: flex;
   flex: 1;
+  flex-direction: column;
   min-height: 0;
   overflow-y: auto;
   padding: var(--esp-dentro);
@@ -21,22 +26,61 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
   gap: var(--esp-itens);
-  margin-bottom: var(--esp-blocos);
+  flex: none;
+  margin-bottom: var(--esp-itens);
 }
 
 .aa-filtros > .ui-campo-caixa {
-  flex: 0 1 320px;
+  flex: 1 1 180px;
+  max-width: 420px;
 }
 
 .aa-caixa {
-  container-type: inline-size;
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 240px;
+}
+
+.aa-tela {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  border-radius: var(--neo-r-card);
+  cursor: grab;
+}
+
+.aa-tela.arrastando {
+  cursor: grabbing;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.aa-tela:focus-visible {
+  outline: var(--neo-foco-largura) solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* Ocupa na rolagem o tamanho já com zoom; o desenho dentro dele mantém as medidas originais. */
+.aa-espaco {
+  position: relative;
+  margin: 0 auto;
 }
 
 .aa {
-  max-width: 1200px;
-  margin: 0 auto;
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+
+.aa-desenho {
+  position: absolute;
+  inset: 0;
+  fill: none;
+  stroke-linecap: round;
+  pointer-events: none;
 }
 
 .aa-tronco,
@@ -45,17 +89,15 @@
   flex-direction: column;
   gap: var(--esp-dentro);
   min-width: 0;
-  padding: var(--esp-itens) var(--esp-cartao);
-  border: 1px solid var(--border);
-  border-radius: var(--neo-r-card);
-  background: var(--bg-1);
+  cursor: auto;
 }
 
 .aa-tronco {
+  position: relative;
   width: fit-content;
-  max-width: min(520px, 100%);
   margin: 0 auto;
-  border: 2px solid var(--accent);
+  padding-top: var(--esp-dentro);
+  align-items: center;
   text-align: center;
 }
 
@@ -64,72 +106,37 @@
   color: var(--accent);
 }
 
-/* O tronco é a linha do meio desta lista: acompanha a altura dela, seja qual for. */
 .aa-galhos {
-  --meio: 64px;
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--meio) minmax(0, 1fr);
-  align-items: start;
-  row-gap: var(--esp-blocos);
   margin: 0;
-  padding: var(--esp-folga) 0;
+  padding: 0;
   list-style: none;
 }
 
-.aa-galhos::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: calc(50% - 2px);
-  width: 4px;
-  background: var(--accent);
-}
-
-.aa-galhos.continua::before {
-  background: linear-gradient(var(--accent), var(--accent) calc(100% - 60px), transparent);
-}
-
+/* Sem caixa: o ponto em cima já diz de quem é o texto. */
 .aa-galho {
-  position: relative;
-  grid-row: var(--linha);
-  border-color: var(--cor);
-}
-
-.aa-galho.direita {
-  grid-column: 3;
-}
-
-.aa-galho.esquerda {
-  grid-column: 1;
-}
-
-/* Ligação com o tronco: sai dele em curva e chega no cartão. */
-.aa-galho::before {
-  content: "";
   position: absolute;
-  top: -10px;
-  width: calc(var(--meio) / 2);
-  height: 30px;
-  border: 3px solid var(--cor);
-  border-top: 0;
 }
 
-.aa-galho.direita::before {
-  right: 100%;
-  border-right: 0;
-  border-bottom-left-radius: 16px;
+/* O botão sem fundo alinha o ícone com o texto. */
+.aa-galho .ui-botao {
+  margin-left: -10px;
 }
 
-.aa-galho.esquerda::before {
-  left: 100%;
-  border-left: 0;
-  border-bottom-right-radius: 16px;
+.aa-galho.apagado .aa-nome {
+  font-weight: 500;
 }
 
-.aa-galho.apagado {
-  border-style: dashed;
+.aa-zoom {
+  position: absolute;
+  right: 14px;
+  bottom: 14px;
+  display: flex;
+  align-items: center;
+  gap: var(--esp-dentro);
+  padding: var(--esp-dentro);
+  border-radius: var(--neo-r-card);
+  background: var(--bg-1);
+  box-shadow: var(--neo-elevado);
 }
 
 .aa-nome {
@@ -170,44 +177,17 @@
 }
 
 .aa-rodape {
+  position: absolute;
+  right: 0;
+  left: 0;
   display: flex;
   justify-content: center;
-  padding-bottom: var(--esp-blocos);
-}
-
-/* Pouca largura: o tronco vai para a esquerda e todas as filhas ficam à direita dele. */
-@container (max-width: 639px) {
-  .aa-tronco {
-    margin: 0;
-    text-align: left;
-  }
-  .aa-galhos {
-    --meio: 32px;
-    grid-template-columns: var(--meio) minmax(0, 1fr);
-  }
-  .aa-galhos::before {
-    left: 14px;
-  }
-  .aa-galho.direita,
-  .aa-galho.esquerda {
-    grid-column: 2;
-    grid-row: auto;
-  }
-  .aa-galho.direita::before,
-  .aa-galho.esquerda::before {
-    right: 100%;
-    left: auto;
-    border: 3px solid var(--cor);
-    border-top: 0;
-    border-right: 0;
-    border-radius: 0 0 0 12px;
-    width: calc(var(--meio) / 2);
-  }
 }
 
 /* ----- PRs ----- */
 
 .prs {
+  width: 100%;
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   align-items: start;
@@ -233,7 +213,7 @@
   position: sticky;
   top: 0;
   padding: var(--esp-cartao);
-  border: 1px solid var(--border);
+  border: 1px solid var(--linha);
   border-radius: var(--neo-r-card);
 }
 

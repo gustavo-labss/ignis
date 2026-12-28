@@ -44,6 +44,19 @@ export function GrafoView({ root, seletor, ativo, onStatus, version, full, onTog
   const filtroValido = ambientes.some((a) => a.id === filtro) ? filtro : "todos";
   const gatilho = version + recarga;
 
+  const menu = ambientes.length > 0 && (
+    <MenuAmbientes
+      ambientes={ambientes}
+      valor={aba === "branches" ? (ambiente?.id ?? "") : filtroValido}
+      todos={aba !== "branches"}
+      onMudar={(id) => {
+        if (aba !== "branches") return setFiltro(id);
+        setEscolhido(id);
+        localStorage.setItem(AMBIENTE_KEY, id);
+      }}
+    />
+  );
+
   let corpo;
   if (leitura.erro && semGit(leitura.erro)) {
     corpo = (
@@ -62,6 +75,7 @@ export function GrafoView({ root, seletor, ativo, onStatus, version, full, onTog
     corpo = (
       <WorktreesView
         root={root}
+        menu={menu}
         version={gatilho}
         ativo={ativo}
         onStatus={onStatus}
@@ -77,7 +91,7 @@ export function GrafoView({ root, seletor, ativo, onStatus, version, full, onTog
       </div>
     );
   } else {
-    corpo = <BranchesTree root={root} version={gatilho} ativo={ativo} ambiente={ambiente} onStatus={onStatus} />;
+    corpo = <BranchesTree root={root} menu={menu} version={gatilho} ativo={ativo} ambiente={ambiente} onStatus={onStatus} />;
   }
 
   return (
@@ -116,18 +130,7 @@ export function GrafoView({ root, seletor, ativo, onStatus, version, full, onTog
           />
         </div>
       </div>
-      {ambientes.length > 0 && (
-        <MenuAmbientes
-          ambientes={ambientes}
-          valor={aba === "branches" ? (ambiente?.id ?? "") : filtroValido}
-          todos={aba !== "branches"}
-          onMudar={(id) => {
-            if (aba !== "branches") return setFiltro(id);
-            setEscolhido(id);
-            localStorage.setItem(AMBIENTE_KEY, id);
-          }}
-        />
-      )}
+      {aba === "prs" && menu}
       <div className="grafo-corpo">{corpo}</div>
     </div>
   );

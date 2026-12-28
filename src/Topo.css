@@ -3,10 +3,10 @@
 .topbar {
   display: flex;
   flex: none;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
-  height: var(--alt-cabecalho);
-  padding: 0 var(--neo-vao);
+  height: 64px;
+  padding: 0 calc(var(--neo-vao) + 12px);
   background: var(--bg-neo);
   user-select: none;
   -webkit-user-select: none;
@@ -19,27 +19,63 @@
 
 /* As duas metades têm a mesma largura, então o logo fica no meio exato. */
 .topo-menu {
+  position: relative;
   container-type: inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: var(--esp-itens);
-  width: min(760px, 100%);
-  height: var(--ui-alt-g);
-  padding: 0 4px;
-  border-radius: var(--neo-r-pilula);
-  box-shadow: var(--neo-elevado-pequeno);
+  gap: 0;
+  width: min(880px, 100%);
+  height: 42px;
+  padding: 0 10px;
+}
+
+/* O contorno fica atrás dos itens e passa da altura do menu só no meio, em volta do logo. */
+.topo-forma {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  fill: var(--bg-2);
+  stroke: var(--border);
+  stroke-width: 1;
+  pointer-events: none;
+}
+
+/* Disco no fundo da onda: leva o ícone da visão aberta e viaja com ela. */
+.topo-disco {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+  pointer-events: none;
+}
+
+.topo-disco svg {
+  width: 20px;
+  height: 20px;
+}
+
+.topo-disco .icarus-mark {
+  width: 24px;
+  height: 24px;
 }
 
 .topo-menu.so-logo {
-  display: block;
-  width: auto;
-  container-type: normal;
-  padding: 0;
-  box-shadow: none;
+  display: flex;
+  justify-content: center;
+  width: 190px;
 }
 
 .topo-metade {
+  position: relative;
   display: flex;
   gap: 4px;
   min-width: 0;
@@ -62,13 +98,17 @@
 }
 
 .topo-item:hover:not(.ativo) {
-  background: var(--neo-fundo-hover);
   color: var(--neo-texto);
 }
 
-.topo-item.ativo {
-  background: var(--neo-fundo-ativo);
-  color: var(--accent);
+/* O ícone da visão aberta está no disco. */
+.topo-item > * {
+  transition: opacity 0.18s;
+}
+
+.topo-item.ativo > *,
+.topo-logo.no-disco > * {
+  opacity: 0;
 }
 
 .topo-item:focus-visible,
@@ -92,18 +132,18 @@
 .topo-logo-caixa {
   position: relative;
   display: flex;
+  width: 72px;
+  justify-content: center;
 }
 
 .topo-logo {
-  display: flex;
-  padding: 3px;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
   border: 0;
-  border-radius: 10px;
   background: transparent;
-}
-
-.topo-logo:hover {
-  background: var(--neo-fundo-hover);
 }
 
 .topo-cartao {
@@ -147,15 +187,7 @@
   overflow-wrap: anywhere;
 }
 
-/* ----- Barra esquerda: pasta ----- */
-
-.projeto {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  gap: var(--esp-itens);
-  padding: 0 var(--esp-cartao) var(--esp-cartao);
-}
+/* ----- Barra esquerda: nome da pasta ----- */
 
 .sidebar-top .projeto-nome {
   flex: 1;

@@ -167,39 +167,6 @@ function Barra({ partes, escala }: { partes: { valor: number; cor: string }[]; e
   );
 }
 
-/** Anel com um trecho por grupo; os trechos começam no topo e seguem no sentido horário. */
-function Anel({ total, partes }: { total: number; partes: { valor: number; cor: string }[] }) {
-  const R = 46;
-  const C = 2 * Math.PI * R;
-  let acumulado = 0;
-  return (
-    <svg viewBox="0 0 120 120" className="gp-anel" aria-hidden="true">
-      <circle cx={60} cy={60} r={R} fill="none" stroke="var(--neo-trilho)" strokeWidth={12} />
-      {total > 0 &&
-        partes.map((p, i) => {
-          if (p.valor <= 0) return null;
-          const tamanho = (p.valor / total) * C;
-          const trecho = (
-            <circle
-              key={i}
-              cx={60}
-              cy={60}
-              r={R}
-              fill="none"
-              stroke={p.cor}
-              strokeWidth={12}
-              strokeDasharray={`${tamanho} ${C - tamanho}`}
-              strokeDashoffset={-acumulado}
-              transform="rotate(-90 60 60)"
-            />
-          );
-          acumulado += tamanho;
-          return trecho;
-        })}
-    </svg>
-  );
-}
-
 function Selo({ letra }: { letra: "M" | "A" | "D" }) {
   return <span className={`gp-selo gp-selo-${letra.toLowerCase()}`}>{letra}</span>;
 }
@@ -273,12 +240,12 @@ function StatusView({
       onStatus("Enviado.");
     });
   };
-  const grupos: { kind: FileKind; rotulo: string; cor: string }[] = [
-    { kind: "modificado", rotulo: "Modificados", cor: "var(--neo-texto-2)" },
-    { kind: "novo", rotulo: "Novos", cor: "var(--success)" },
-    { kind: "apagado", rotulo: "Removidos", cor: "var(--error)" },
-  ];
   const contagem = (kind: FileKind) => s.files.filter((f) => kindOf(f.code) === kind).length;
+  const partes = [
+    [contagem("modificado"), "modificado", "modificados"],
+    [contagem("novo"), "novo", "novos"],
+    [contagem("apagado"), "removido", "removidos"],
+  ] as const;
   const commitRotulo = `Fazer commit${escolhidos.length ? ` de ${escolhidos.length} ${escolhidos.length === 1 ? "arquivo" : "arquivos"}` : ""}`;
 
   // "em dia com origin/main" vira duas linhas: o estado e o nome remoto, sem quebrar no meio.
@@ -292,31 +259,11 @@ function StatusView({
         <TextoCortavel texto={estado} />
         {remoto && <TextoCortavel texto={remoto} />}
       </div>
-      <Cartao className="gp-status">
-        <div className="gp-anel-wrap">
-          <Anel total={total} partes={grupos.map((g) => ({ valor: contagem(g.kind), cor: g.cor }))} />
-          <div className="gp-anel-centro">
-            <strong>{total}</strong>
-            <span>alterados</span>
-          </div>
-        </div>
-        <ul className="gp-resumo">
-          {grupos.map((g) => (
-            <li key={g.kind}>
-              <div>
-                <span>{g.rotulo}</span>
-                <b>{contagem(g.kind)}</b>
-              </div>
-              <Barra partes={[{ valor: contagem(g.kind), cor: g.cor }]} escala={total} />
-            </li>
-          ))}
-        </ul>
-      </Cartao>
-
-      <h3 className="gp-titulo">Arquivos · {total}</h3>
-      {total === 0 ? (
-        <Aviso texto="Nenhum arquivo alterado." />
-      ) : (
+      <p className="gp-resumo">
+        <b>{total === 0 ? "Nada alterado" : `${total} ${total === 1 ? "alterado" : "alterados"}`}</b>
+        {partes.filter(([n]) => n > 0).map(([n, um, varios]) => ` · ${n} ${n === 1 ? um : varios}`)}
+      </p>
+      {total === 0 ? null : (
         <Cartao className="gp-lista">
           <Lista>
             {vistos.map((f) => (

@@ -1,10 +1,5 @@
 /* Kanban, Anotações e escolha do repositório. Cores e espaços só pelos tokens (tema e neo.css). */
 
-.workspace-amplo > .panel,
-.workspace-amplo > .col-split:not(:nth-child(2)) {
-  display: none;
-}
-
 .espaco {
   flex: 1;
 }
@@ -81,7 +76,7 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: repeat(4, minmax(200px, 1fr));
+  grid-template-columns: repeat(4, minmax(150px, 1fr));
   gap: var(--esp-itens);
   padding: var(--esp-cartao);
   overflow-x: auto;
@@ -92,7 +87,6 @@
   flex-direction: column;
   min-height: 0;
   border-radius: var(--neo-r-card);
-  background: var(--bg-2);
 }
 
 .kb-column.over {
@@ -115,10 +109,16 @@
   gap: var(--esp-itens);
 }
 
+/* As colunas se separam por uma linha; só o cartão tem fundo. */
+.kb-column + .kb-column {
+  border-radius: 0;
+  border-left: 1px solid var(--linha);
+}
+
 .kb-card {
   flex: none;
   border-radius: var(--neo-r-campo);
-  background: var(--bg-3);
+  background: var(--bg-2);
   cursor: grab;
 }
 
@@ -250,7 +250,7 @@
   min-height: 0;
   overflow-y: auto;
   padding: var(--esp-cartao) var(--esp-itens);
-  border-right: 1px solid var(--border);
+  border-right: 1px solid var(--linha);
 }
 
 .notas-lista h3 {
@@ -386,11 +386,15 @@
   min-height: 0;
   padding: var(--esp-cartao);
   border-radius: var(--neo-r-card);
-  background: var(--bg-2);
+}
+
+.daily-col + .daily-col {
+  border-radius: 0;
+  border-left: 1px solid var(--linha);
 }
 
 .daily-col:focus-within {
-  outline: 2px solid var(--accent);
+  background: var(--bg-2);
 }
 
 .daily-col.hoje strong {
