@@ -7,19 +7,25 @@ use std::fs;
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, State};
 #[cfg(target_os = "macos")]
 use tauri::menu::{Menu, MenuEvent, MenuItem, MenuItemKind};
 
 mod ambientes;
+mod arquivos_md;
 mod board;
+mod perfis;
 mod platform;
 mod pr;
+mod simbolos;
+mod texto;
 mod usage;
+mod verificar;
 
-/// Pastas e arquivos que nunca aparecem na árvore nem disparam atualização.
-const IGNORED: &[&str] = &[".git", "node_modules", "target", "dist", ".DS_Store"];
+/// Ficam sempre de fora da árvore e das atualizações. As pastas geradas por cada tipo de projeto
+/// (bin, obj, dist, target) vêm dos perfis: ver perfis.rs.
+const IGNORED: &[&str] = &[".git", "node_modules", ".DS_Store", ".vs"];
 /// Limite para abrir um arquivo no editor (evita travar com arquivos enormes).
 const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
 /// Respostas de `write_file` quando o disco não é mais o que foi lido; a interface as reconhece.
@@ -33,17 +39,34 @@ pub struct AppState {
     root: Mutex<Option<PathBuf>>,
     watcher: Mutex<Option<RecommendedWatcher>>,
     terms: Mutex<HashMap<String, TermSession>>,
-    /// Terminais que a janela de terminais ainda vai abrir (modelo e esforço).
-    pending_terms: Mutex<Vec<TermRequest>>,
+    /// Recados para a janela de terminais: o que abrir, perguntar ou receber.
+    pending_terms: Mutex<Vec<serde_json::Value>>,
     /// Repositório escolhido, quando a pasta aberta tem repositórios dentro dela.
     repo: Mutex<Option<PathBuf>>,
 }
 
-/// Pedido de terminal feito numa janela para outra abrir.
-#[derive(Serialize, Clone)]
-pub struct TermRequest {
-    model: String,
-    effort: String,
+/// Quanto da saída de cada terminal fica guardado, para outra janela poder mostrá-lo.
+const MAX_HISTORY: usize = 1024 * 1024;
+
+/// Saída recente de um terminal. `end` conta todos os bytes desde o começo.
+#[derive(Default)]
+struct TermHistory {
+    data: Vec<u8>,
+    end: u64,
+}
+
+impl TermHistory {
+    /// Guarda mais um pedaço e devolve a posição em que ele começa.
+    fn push(&mut self, chunk: &[u8]) -> u64 {
+        let start = self.end;
+        self.data.extend_from_slice(chunk);
+        self.end += chunk.len() as u64;
+        // Corta com folga, para não mover a memória a cada pedaço.
+        if self.data.len() > MAX_HISTORY * 2 {
+            self.data.drain(..self.data.len() - MAX_HISTORY);
+        }
+        start
+    }
 }
 
 /// Um terminal real (PTY) rodando o Claude Code.
@@ -53,12 +76,15 @@ pub struct TermSession {
     child: Box<dyn Child + Send + Sync>,
     /// Pasta em que o terminal foi aberto (usada para ligar terminal e worktree).
     cwd: PathBuf,
+    history: Arc<Mutex<TermHistory>>,
 }
 
 #[derive(Serialize, Clone)]
 struct TermData {
     id: String,
     data: Vec<u8>,
+    /// Posição do primeiro byte na saída inteira.
+    start: u64,
 }
 
 /// Fim de um terminal: `ok` é verdadeiro quando o processo saiu com código 0.
@@ -107,9 +133,16 @@ fn inside_root(root: &Path, p: &str) -> Result<PathBuf, String> {
     dentro(root, &resolved)
 }
 
-fn is_ignored(p: &Path) -> bool {
-    p.components()
-        .any(|c| IGNORED.iter().any(|i| c.as_os_str() == OsStr::new(*i)))
+/// Pastas e arquivos que não aparecem na árvore nem contam como mudança. `p` fica dentro de `root`.
+fn is_ignored(root: &Path, p: &Path) -> bool {
+    let mut at = root.to_path_buf();
+    p.strip_prefix(root).unwrap_or(p).components().any(|c| {
+        let name = c.as_os_str();
+        let ignored = IGNORED.iter().any(|i| name == OsStr::new(*i))
+            || perfis::is_generated(&at, &name.to_string_lossy());
+        at.push(name);
+        ignored
+    })
 }
 
 fn run_cmd(cmd: &mut Command) -> Result<String, String> {
@@ -145,6 +178,7 @@ fn open_workspace(path: String, app: AppHandle, state: State<AppState>) -> Resul
     if !root.is_dir() {
         return Err("Escolha uma pasta, não um arquivo".into());
     }
+    perfis::reload();
     let before = state.root.lock().map_err(|e| e.to_string())?.replace(root.clone());
     // Recarregar a mesma pasta mantém o repositório escolhido: a tela pode ler o Git no meio disso.
     if before.as_ref() != Some(&root) {
@@ -164,7 +198,7 @@ fn open_workspace(path: String, app: AppHandle, state: State<AppState>) -> Resul
         // Abrir ou ler um arquivo não é mudança: sem este filtro, o próprio git faria a tela reler tudo.
         if let Some(event) = res.ok().filter(|e| !e.kind.is_access()) {
             for p in event.paths {
-                if !is_ignored(p.strip_prefix(&vigiada).unwrap_or(&p)) {
+                if !is_ignored(&vigiada, &p) {
                     let _ = tx.send(p);
                 }
             }
@@ -200,7 +234,7 @@ fn list_dir(path: String, state: State<AppState>) -> Result<Vec<Entry>, String> 
     let mut entries: Vec<Entry> = fs::read_dir(&dir)
         .map_err(|e| e.to_string())?
         .filter_map(|e| e.ok())
-        .filter(|e| !IGNORED.contains(&e.file_name().to_string_lossy().as_ref()))
+        .filter(|e| !is_ignored(&dir, &e.path()))
         .map(|e| {
             let p = e.path();
             Entry {
@@ -226,7 +260,8 @@ fn read_file(path: String, state: State<AppState>) -> Result<String, String> {
     if size > MAX_FILE_BYTES {
         return Err("Arquivo grande demais para o editor (limite de 2 MB)".into());
     }
-    fs::read_to_string(&file).map_err(|_| "Este arquivo não é de texto".to_string())
+    let bytes = fs::read(&file).map_err(|e| e.to_string())?;
+    texto::decode(&bytes).map(|(text, _)| text).ok_or_else(|| "Este arquivo não é de texto".to_string())
 }
 
 /// Como `inside_root`, mas aceita que pastas do caminho tenham sido apagadas.
@@ -257,10 +292,15 @@ fn gravar(root: &Path, p: &str, content: &str, expected: Option<&str>) -> Result
         return criar(&file, content);
     };
     match fs::read(&file) {
-        Ok(atual) if atual == expected.as_bytes() => fs::write(&file, content).map_err(|e| e.to_string()),
-        // O disco já tem o que seria gravado (Cmd+S repetido): nada a perder.
-        Ok(atual) if atual == content.as_bytes() => Ok(()),
-        Ok(_) => Err(CONFLITO_ALTERADO.into()),
+        Ok(bytes) => match texto::decode(&bytes) {
+            // Grava na mesma codificação em que o arquivo já estava.
+            Some((atual, codificacao)) if atual == expected => {
+                fs::write(&file, texto::encode(content, codificacao)?).map_err(|e| e.to_string())
+            }
+            // O disco já tem o que seria gravado (Cmd+S repetido): nada a perder.
+            Some((atual, _)) if atual == content => Ok(()),
+            _ => Err(CONFLITO_ALTERADO.into()),
+        },
         Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => Err(CONFLITO_APAGADO.into()),
         Err(e) => Err(e.to_string()),
     }
@@ -449,27 +489,8 @@ const MAIN_BRANCHES: &[&str] = &["main", "master", "develop"];
 
 // ---------- Git: dados do painel (estruturados, só leitura) ----------
 
-/// Limite de refs lidas, para o painel continuar rápido em repositórios grandes.
-const MAX_BRANCHES: usize = 100;
 /// A comparação de arquivos é mais pesada: só as branches mexidas por último.
 const MAX_DIFF_BRANCHES: usize = 20;
-
-/// Uma branch local ou remota, com a distância até a main.
-#[derive(Debug, Serialize, PartialEq, Clone)]
-#[serde(rename_all = "camelCase")]
-pub struct BranchInfo {
-    /// Nome curto: "feat/x" para local, "origin/feat/x" para remota.
-    pub name: String,
-    pub remote: bool,
-    /// Branch em que o projeto está agora.
-    pub current: bool,
-    /// Hash curto do commit da ponta.
-    pub tip: String,
-    /// Commits que a branch tem e a main não tem. None quando não existe main.
-    pub ahead: Option<u32>,
-    /// Commits que a main tem e a branch não tem.
-    pub behind: Option<u32>,
-}
 
 /// Linhas adicionadas e removidas de um arquivo, comparando uma branch local com a main.
 #[derive(Debug, Serialize, PartialEq, Clone)]
@@ -513,15 +534,6 @@ fn parse_refs(text: &str) -> Vec<RawRef> {
         .collect()
 }
 
-/// Lê "esquerda<TAB>direita" de `git rev-list --left-right --count main...ref`.
-/// A esquerda são os commits só da main (atrás) e a direita os commits só da branch (à frente).
-fn parse_left_right(text: &str) -> Option<(u32, u32)> {
-    let mut it = text.split_whitespace();
-    let left = it.next()?.parse().ok()?;
-    let right = it.next()?.parse().ok()?;
-    Some((left, right))
-}
-
 /// Lê `git diff --numstat`: adicionadas, removidas e caminho. Binário ("-") não tem linhas e fica de fora.
 fn parse_numstat(text: &str) -> Vec<(String, u32, u32)> {
     text.lines()
@@ -555,55 +567,6 @@ fn list_refs(root: &Path, patterns: &[&str]) -> Result<Vec<RawRef>, String> {
     Ok(parse_refs(&run_cmd(&mut cmd)?))
 }
 
-/// Commits atrás e à frente da principal, de todas as branches num comando só.
-/// Exige git 2.41; num mais antigo devolve None, e cada branch é contada à parte.
-fn ahead_behind(root: &Path, base: &str) -> Option<HashMap<String, (u32, u32)>> {
-    let format = format!("--format=%(refname) %(ahead-behind:{base})");
-    let count = format!("--count={}", MAX_BRANCHES * 2);
-    let mut cmd = platform::background("git");
-    cmd.arg("-C").arg(root).args(["for-each-ref", "--sort=-committerdate", &count, &format, "refs/heads", "refs/remotes"]);
-    let text = run_cmd(&mut cmd).ok()?;
-    Some(
-        text.lines()
-            .filter_map(|line| {
-                let mut p = line.split(' ');
-                let name = p.next()?;
-                let name = name.strip_prefix("refs/heads/").or_else(|| name.strip_prefix("refs/remotes/"))?;
-                let (ahead, behind) = (p.next()?.parse().ok()?, p.next()?.parse().ok()?);
-                Some((name.to_string(), (behind, ahead)))
-            })
-            .collect(),
-    )
-}
-
-fn branch_info_at(root: &Path) -> Result<Vec<BranchInfo>, String> {
-    let refs = list_refs(root, &["refs/heads", "refs/remotes"])?;
-    let base = main_branch(root);
-    let refs: Vec<RawRef> = refs.into_iter().take(MAX_BRANCHES).collect();
-    let quick = base.as_ref().and_then(|b| ahead_behind(root, b)).unwrap_or_default();
-    Ok(par_map(&refs, |r| {
-        let counts = quick.get(&r.name).copied().or_else(|| {
-            let base = base.as_ref()?;
-            let spec = format!("{base}...{}", r.name);
-            let text = run_cmd(platform::background("git").arg("-C").arg(root).args([
-                "rev-list",
-                "--left-right",
-                "--count",
-                spec.as_str(),
-            ]));
-            parse_left_right(&text.ok()?)
-        });
-        BranchInfo {
-            name: r.name.clone(),
-            remote: r.remote,
-            current: r.current,
-            tip: r.tip.clone(),
-            ahead: counts.map(|(_, right)| right),
-            behind: counts.map(|(left, _)| left),
-        }
-    }))
-}
-
 fn branch_diffs_at(root: &Path) -> Result<Vec<BranchDiffFile>, String> {
     let Some(base) = main_branch(root) else {
         return Err("Sem branch principal para comparar as outras branches.".to_string());
@@ -630,12 +593,6 @@ fn branch_diffs_at(root: &Path) -> Result<Vec<BranchDiffFile>, String> {
         }
     }
     Ok(out)
-}
-
-/// Branches locais e remotas, com commits à frente e atrás da main.
-#[tauri::command(async)]
-fn git_branch_info(state: State<AppState>) -> Result<Vec<BranchInfo>, String> {
-    branch_info_at(&repo_of(&state)?)
 }
 
 /// Arquivos que cada branch local muda em relação à main (merge-base), com linhas somadas e removidas.
@@ -1011,10 +968,16 @@ fn term_open(
     id: String,
     model: String,
     effort: String,
+    // Pasta em que o terminal começa, dentro da que está aberta.
+    cwd: Option<String>,
     app: AppHandle,
     state: State<AppState>,
 ) -> Result<(), String> {
     let root = root_of(&state)?;
+    let cwd = match cwd.filter(|c| !c.is_empty()) {
+        Some(c) => inside_root(&root, &c)?,
+        None => root,
+    };
     if !safe_token(&id, 64) {
         return Err("Identificador de terminal inválido".into());
     }
@@ -1053,7 +1016,7 @@ fn term_open(
         }
         c
     };
-    cmd.cwd(&root);
+    cmd.cwd(&cwd);
     cmd.env("TERM", "xterm-256color");
     cmd.env("PATH", platform::search_path());
 
@@ -1066,6 +1029,7 @@ fn term_open(
     let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
     let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
 
+    let history = Arc::new(Mutex::new(TermHistory::default()));
     {
         let mut terms = state.terms.lock().map_err(|e| e.to_string())?;
         // Confere de novo sob o mesmo lock: duas chamadas com o mesmo id não podem coexistir.
@@ -1075,7 +1039,7 @@ fn term_open(
             let _ = child.wait();
             return Err("Já existe um terminal com este identificador".into());
         }
-        terms.insert(id.clone(), TermSession { master: pair.master, writer, child, cwd: root.clone() });
+        terms.insert(id.clone(), TermSession { master: pair.master, writer, child, cwd, history: history.clone() });
     }
 
     // No Windows a leitura não termina quando o processo sai, só quando o terminal é fechado.
@@ -1106,7 +1070,8 @@ fn term_open(
             match reader.read(&mut buf) {
                 Ok(0) | Err(_) => break,
                 Ok(n) => {
-                    let _ = handle.emit("term-data", TermData { id: id.clone(), data: buf[..n].to_vec() });
+                    let start = history.lock().unwrap_or_else(|e| e.into_inner()).push(&buf[..n]);
+                    let _ = handle.emit("term-data", TermData { id: id.clone(), data: buf[..n].to_vec(), start });
                 }
             }
         }
@@ -1116,6 +1081,15 @@ fn term_open(
         }
     });
     Ok(())
+}
+
+/// Saída guardada de um terminal e a posição em que ela termina, para uma janela que acabou de recebê-lo.
+#[tauri::command]
+fn term_history(id: String, state: State<AppState>) -> Result<(Vec<u8>, u64), String> {
+    let terms = state.terms.lock().map_err(|e| e.to_string())?;
+    let session = terms.get(&id).ok_or("Terminal não encontrado")?;
+    let history = session.history.lock().map_err(|e| e.to_string())?;
+    Ok((history.data.clone(), history.end))
 }
 
 #[tauri::command]
@@ -1148,12 +1122,12 @@ fn term_close(id: String, state: State<AppState>) -> Result<(), String> {
 
 const TERM_WINDOW: &str = "terminais";
 
-/// Abre um terminal na janela só de terminais, criando a janela se preciso.
-/// O pedido fica guardado até a janela buscá-lo: uma recém-criada ainda não está ouvindo.
+/// Manda um recado para a janela só de terminais, criando a janela se preciso.
+/// Ele fica guardado até a janela buscá-lo: uma recém-criada ainda não está ouvindo.
 /// Precisa ser `async`: no Windows, criar janela na linha principal trava o app.
 #[tauri::command]
-async fn term_window_open(model: String, effort: String, app: AppHandle) -> Result<(), String> {
-    app.state::<AppState>().pending_terms.lock().map_err(|e| e.to_string())?.push(TermRequest { model, effort });
+async fn term_window_open(message: serde_json::Value, app: AppHandle) -> Result<(), String> {
+    app.state::<AppState>().pending_terms.lock().map_err(|e| e.to_string())?.push(message);
     if let Some(window) = app.get_webview_window(TERM_WINDOW) {
         let _ = window.unminimize();
         let _ = window.set_focus();
@@ -1165,13 +1139,13 @@ async fn term_window_open(model: String, effort: String, app: AppHandle) -> Resu
         .min_inner_size(480.0, 320.0)
         .disable_drag_drop_handler()
         .build()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    app.emit("term-window", true).map_err(|e| e.to_string())
 }
 
 /// Entrega os pedidos guardados, uma vez só.
 #[tauri::command]
-fn term_window_take(state: State<AppState>) -> Result<Vec<TermRequest>, String> {
+fn term_window_take(state: State<AppState>) -> Result<Vec<serde_json::Value>, String> {
     Ok(std::mem::take(&mut *state.pending_terms.lock().map_err(|e| e.to_string())?))
 }
 
@@ -1220,8 +1194,14 @@ pub fn run() {
         })
         // Fechar a janela principal encerra o app, mesmo com a de terminais aberta.
         .on_window_event(|window, event| {
-            if window.label() == "main" && matches!(event, tauri::WindowEvent::Destroyed) {
+            if !matches!(event, tauri::WindowEvent::Destroyed) {
+                return;
+            }
+            if window.label() == "main" {
                 window.app_handle().exit(0);
+            } else if window.label() == TERM_WINDOW {
+                // O item Terminais volta para o menu da principal.
+                let _ = window.app_handle().emit("term-window", false);
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -1241,7 +1221,6 @@ pub fn run() {
             git_graph,
             ambientes::git_envs,
             ambientes::git_env_tree,
-            git_branch_info,
             git_branch_diffs,
             git_worktrees,
             git_worktree_add,
@@ -1253,6 +1232,20 @@ pub fn run() {
             term_window_open,
             term_window_take,
             term_open,
+            term_history,
+            simbolos::project_symbols,
+            perfis::project_tasks,
+            arquivos_md::skills_list,
+            arquivos_md::skill_save,
+            arquivos_md::skill_rename,
+            arquivos_md::skill_delete,
+            arquivos_md::md_export_all,
+            arquivos_md::md_export_one,
+            arquivos_md::md_import,
+            verificar::check_rules,
+            verificar::check_run,
+            perfis::profiles_read,
+            perfis::profiles_save,
             term_write,
             term_resize,
             term_close,
@@ -1320,6 +1313,32 @@ mod tests {
         let (_, root, file) = arquivo_aberto("gravar-ok");
         gravar(&root, &file, "novo", Some("fn main() {}")).unwrap();
         assert_eq!(fs::read_to_string(&file).unwrap(), "novo");
+    }
+
+    #[test]
+    fn gravar_mantem_a_codificacao_do_arquivo() {
+        use crate::texto::{decode, encode, Encoding};
+        let (_, root, file) = arquivo_aberto("gravar-codificacao");
+        for e in [Encoding::Utf8Bom, Encoding::Ansi, Encoding::Utf16Le] {
+            fs::write(&file, encode("situação", e).unwrap()).unwrap();
+            gravar(&root, &file, "situação nova", Some("situação")).unwrap();
+            assert_eq!(decode(&fs::read(&file).unwrap()), Some(("situação nova".to_string(), e)));
+        }
+    }
+
+    #[test]
+    fn bin_e_obj_so_somem_ao_lado_de_um_projeto_dotnet() {
+        let base = temp_tree("dotnet");
+        let root = root_of(&base);
+        for p in ["api/bin", "api/obj", "scripts/bin"] {
+            fs::create_dir_all(root.join(p)).unwrap();
+        }
+        fs::write(root.join("api/Api.csproj"), "").unwrap();
+        assert!(super::is_ignored(&root, &root.join("api/obj/Debug/x.cs")));
+        assert!(super::is_ignored(&root, &root.join("api/bin")));
+        assert!(!super::is_ignored(&root, &root.join("scripts/bin/deploy.sh")));
+        assert!(!super::is_ignored(&root, &root.join("api/Conta.cs")));
+        assert!(super::is_ignored(&root, &root.join("web/node_modules/x")));
     }
 
     #[test]
@@ -1549,6 +1568,18 @@ worktree /repo.git\nbare\n";
     }
 
     #[test]
+    fn historico_do_terminal_guarda_o_fim_e_as_posicoes() {
+        let mut h = super::TermHistory::default();
+        assert_eq!((h.push(b"ola "), h.push(b"mundo")), (0, 4));
+        assert_eq!((h.data.as_slice(), h.end), (b"ola mundo".as_slice(), 9));
+        for _ in 0..40 {
+            h.push(&vec![b'x'; 65536]);
+        }
+        assert!(h.data.len() <= super::MAX_HISTORY * 2 && h.data.len() >= super::MAX_HISTORY);
+        assert_eq!(h.end, 9 + 40 * 65536);
+    }
+
+    #[test]
     fn par_map_mantem_a_ordem() {
         let itens: Vec<u32> = (0..100).collect();
         assert_eq!(super::par_map(&itens, |n| n * 2), itens.iter().map(|n| n * 2).collect::<Vec<_>>());
@@ -1593,15 +1624,6 @@ mod git_painel_tests {
         assert!(!refs[1].current && !refs[1].remote);
         assert_eq!(refs[2].name, "origin/feat/x");
         assert!(refs[2].remote);
-    }
-
-    #[test]
-    fn parse_left_right_le_atras_e_a_frente() {
-        // Esquerda = só na main (atrás); direita = só na branch (à frente).
-        assert_eq!(parse_left_right("2\t3\n"), Some((2, 3)));
-        assert_eq!(parse_left_right("0\t0"), Some((0, 0)));
-        assert_eq!(parse_left_right(""), None);
-        assert_eq!(parse_left_right("x\ty"), None);
     }
 
     #[test]
@@ -1679,7 +1701,7 @@ mod git_painel_tests {
     }
 
     #[test]
-    fn painel_git_le_distancia_da_main_e_diferencas_de_cada_branch() {
+    fn painel_git_le_as_diferencas_de_cada_branch() {
         let repo = temp_repo("painel");
         fs::write(repo.join("a.txt"), "1\n2\n3\n").unwrap();
         git_ok(&repo, &["add", "."]);
@@ -1697,15 +1719,6 @@ mod git_painel_tests {
         fs::write(repo.join("c.txt"), "main\n").unwrap();
         git_ok(&repo, &["add", "."]);
         git_ok(&repo, &["commit", "-q", "-m", "main"]);
-
-        let info = branch_info_at(&repo).unwrap();
-        let main = info.iter().find(|b| b.name == "main").unwrap();
-        assert!(main.current && !main.remote);
-        assert_eq!((main.ahead, main.behind), (Some(0), Some(0)));
-        let feat = info.iter().find(|b| b.name == "feat/x").unwrap();
-        assert!(!feat.current);
-        assert_eq!((feat.ahead, feat.behind), (Some(1), Some(1)));
-        assert!(!feat.tip.is_empty());
 
         let diffs = branch_diffs_at(&repo).unwrap();
         assert!(diffs.iter().all(|d| d.branch == "feat/x"), "a main não aparece");

@@ -1,4 +1,4 @@
-//! Ambientes do projeto (dev, release/homologação e main/produção) e as branches filhas de cada um.
+//! Ambientes do projeto (dev, stage, homologação, release e main/produção) e as branches filhas de cada um.
 //! O histórico é lido num comando só e as contas são feitas aqui: com centenas de branches,
 //! perguntar uma a uma ao git deixaria a tela esperando.
 
@@ -15,8 +15,10 @@ const MAX_COMMITS: &str = "-n60000";
 
 /// Nomes aceitos de cada ambiente, na ordem de preferência.
 const NAMES: &[(&str, &str, &[&str])] = &[
-    ("dev", "Dev", &["dev", "develop", "development", "stage", "staging"]),
-    ("release", "Release", &["release", "homologacao", "homolog", "hml"]),
+    ("dev", "Dev", &["dev", "develop", "development"]),
+    ("stage", "Stage", &["stage", "staging"]),
+    ("homolog", "Homologação", &["homologacao", "homolog", "hml"]),
+    ("release", "Release", &["release"]),
     ("main", "Main", &["main", "master", "producao", "production"]),
 ];
 
@@ -316,6 +318,17 @@ mod tests {
         assert_eq!(id("main"), None);
         assert_eq!(base_of("feat/x-release", &envs).unwrap().0, "release");
         assert_eq!(base_of("qualquer", &envs).unwrap().0, "main");
+    }
+
+    #[test]
+    fn projeto_com_quatro_ambientes() {
+        let refs: Vec<Ref> = ["main", "homologacao", "release", "stage", "wiki"]
+            .map(|n| Ref { name: n.into(), local: false, hash: n.into(), date: String::new(), author: String::new(), subject: String::new() })
+            .into();
+        let envs = envs_from(&refs);
+        assert_eq!(envs.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), ["stage", "homolog", "release", "main"]);
+        assert_eq!(env_by_suffix("feat/x-homologacao", &envs).unwrap().id, "homolog");
+        assert_eq!(env_by_suffix("feat/x-hml", &envs).unwrap().id, "homolog");
     }
 
     #[test]

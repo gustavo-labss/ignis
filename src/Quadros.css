@@ -14,10 +14,15 @@
   padding: 0 var(--esp-itens);
   border: 0;
   border-radius: var(--neo-r-campo);
-  background: var(--bg-neo);
   box-shadow: var(--neo-afundado);
   color: var(--neo-texto);
   font: inherit;
+  /* Setas e fundo próprios: os do sistema não seguem o tema. */
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 28px;
+  background: linear-gradient(45deg, transparent 50%, currentColor 50%) right 14px center / 5px 5px no-repeat,
+    linear-gradient(-45deg, transparent 50%, currentColor 50%) right 9px center / 5px 5px no-repeat, var(--bg-neo);
 }
 
 .seletor option {

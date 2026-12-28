@@ -2,21 +2,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { ask } from "@tauri-apps/plugin-dialog";
-import { SHELL_MODEL, effortName, isShell, loadChoice, modelName, saveChoice } from "./claudeOptions";
+import { SHELL_MODEL, effortName, isShell, modelName } from "./claudeOptions";
 import { isShortcut } from "./commands";
 import { formaPadrao } from "./Mascote";
-import type { AskMode } from "./RodapeAjustes";
-import { TerminalChooser } from "./TerminalChooser";
-import { TerminalLauncher, TerminalSurface, type Onde, type TermInfo } from "./Terminals";
-import { forgetTerm } from "./terminalBus";
-
-const ASK_MODE_KEY = "minicode.askMode";
-// Padrão: perguntas no terminal. Só vira "tela" se o usuário escolher isso em Ajustes.
-const readAskMode = (): AskMode => (localStorage.getItem(ASK_MODE_KEY) === "tela" ? "tela" : "terminal");
-
-/** Onde o "+" abre: a última escolha feita ao criar um terminal. */
-const ONDE_KEY = "icarus.termOnde";
-const lerOnde = (): Onde => (localStorage.getItem(ONDE_KEY) === "janela" ? "janela" : "aqui");
+import type { Recado } from "./JanelaTerminais";
+import { lembrar, type Combinacao } from "./recentes";
+import { TerminalChooser, descrever } from "./TerminalChooser";
+import { TerminalSurface, type TermInfo } from "./Terminals";
+import { forgetTerm, ultimaSaidaDe } from "./terminalBus";
 
 /** Aviso com os terminais que voltam para a janela principal quando a de terminais fecha. */
 export const EVENTO_DEVOLVIDOS = "terminais-devolvidos";
@@ -32,18 +25,30 @@ type Opcoes = {
   naJanela?: boolean;
   /** Traz a área de terminais para a frente. */
   onMostrar?: () => void;
+  /** Fechou o último terminal (ou cancelou as perguntas sem ter nenhum). */
+  onVazio?: () => void;
   /** Fecha a lista de comandos; devolve true se ela estava aberta. */
   fecharComandos?: () => boolean;
 };
 
+/** Digita o comando assim que o shell mostra alguma coisa (ou depois de um tempo, se ele não mostrar nada). */
+async function digitar(id: string, comando: string) {
+  const limite = Date.now() + 4000;
+  while (!ultimaSaidaDe(id) && Date.now() < limite) await new Promise((r) => setTimeout(r, 100));
+  await new Promise((r) => setTimeout(r, 300));
+  await invoke("term_write", { id, data: `${comando}\r` });
+}
+
 /** Terminais de uma janela: abrir, reabrir, fechar e as telas deles. */
-export function useTerminais({ root, onStatus, naJanela = false, onMostrar, fecharComandos }: Opcoes) {
+export function useTerminais({ root, onStatus, naJanela = false, onMostrar, onVazio, fecharComandos }: Opcoes) {
   const [terms, setTerms] = useState<TermInfo[]>([]);
   const [activeTermId, setActiveTermId] = useState<string | null>(null);
-  // Perguntas de modelo e esforço abertas (sem escolha salva, ou quando o usuário pede outra).
-  // O valor diz se o terminal que sair delas vem para a frente.
-  const [asking, setAsking] = useState<"frente" | "fundo" | null>(null);
-  const [askMode, setAskMode] = useState<AskMode>(readAskMode);
+  // Perguntas do terminal novo na tela.
+  const [asking, setAsking] = useState(false);
+  // Os terminais estão na janela deles (só interessa à principal).
+  const [emOutraJanela, setEmOutraJanela] = useState(false);
+  const vazioRef = useRef(onVazio);
+  vazioRef.current = onVazio;
   const mostrarRef = useRef(onMostrar);
   mostrarRef.current = onMostrar;
   const fecharComandosRef = useRef(fecharComandos);
@@ -51,71 +56,59 @@ export function useTerminais({ root, onStatus, naJanela = false, onMostrar, fech
 
   // ----- Terminais -----
 
-  // Abre um terminal ao lado do editor, com o modelo e o esforço dados.
-  const openTerminal = useCallback(async (model: string, effort: string, naFrente = false, onde: Onde = "aqui") => {
-    if (onde === "janela") {
-      try {
-        await invoke("term_window_open", { model, effort });
-        onStatus("Terminal aberto na janela de terminais.");
-      } catch (e) {
-        onStatus(`Não abri a janela de terminais: ${e}`);
-      }
-      return;
-    }
+  const openTerminal = useCallback(async (c: Combinacao) => {
     const id = makeTermId();
-    const forma = formaPadrao(isShell(model) ? "shell" : "claude");
+    const { model, effort, comando } = c;
+    const pasta = c.pasta ? `${root}/${c.pasta}` : (root ?? "");
     try {
-      await invoke("term_open", { id, model, effort });
-      setTerms((prev) => [...prev, { id, model, effort, ended: false, forma, pasta: root ?? "" }]);
-      // Na frente, a aba nova vira a ativa e o TerminalPane pega o foco ao montar.
-      // Sem isso (só no "+" das abas), ela entra ao lado e só vira ativa se não houver outra.
-      setActiveTermId((cur) => (naFrente ? id : (cur ?? id)));
+      await invoke("term_open", { id, model, effort, cwd: pasta });
+      lembrar(c);
+      setTerms((prev) => [...prev, { id, model, effort, comando, ended: false, forma: formaPadrao(isShell(model) ? "shell" : "claude"), pasta }]);
+      // A aba nova vira a ativa e o TerminalPane pega o foco ao montar.
+      setActiveTermId(id);
       mostrarRef.current?.();
-      onStatus(
-        isShell(model) ? "Terminal simples aberto." : `Terminal aberto com Claude ${modelName(model)} · ${effortName(effort)}.`,
-      );
+      onStatus(`Aberto: ${descrever(c)}.`);
+      if (comando) await digitar(id, comando);
     } catch (e) {
       onStatus(String(e));
     }
   }, [root, onStatus]);
 
-  // Usa a escolha salva. Sem escolha salva, pergunta antes de abrir.
-  const abrirComEscolha = useCallback(
-    (naFrente: boolean) => {
-      if (!root) return;
-      const choice = loadChoice();
-      const onde = naJanela ? "aqui" : lerOnde();
-      if (choice) openTerminal(choice.model, choice.effort, naFrente, onde);
-      else setAsking(naFrente ? "frente" : "fundo");
-    },
-    [root, openTerminal, naJanela],
-  );
-  // "+" das abas, dentro de Terminais. Sem argumentos: são usadas direto como onClick.
-  const requestTerminal = useCallback(() => abrirComEscolha(false), [abrirComEscolha]);
-  // Ctrl+`, "+" da barra lateral e "Novo terminal" dos Comandos.
-  const novoTerminalNaFrente = useCallback(() => abrirComEscolha(true), [abrirComEscolha]);
+  const perguntar = useCallback(() => setAsking(true), []);
 
-  // Pergunta de novo (comando "Novo terminal com outra escolha..." e tela Terminais vazia).
-  // O terminal que sair daqui vem para a frente.
-  const askNewChoice = useCallback(() => {
-    if (root) setAsking("frente");
-  }, [root]);
+  useEffect(() => {
+    if (naJanela) return;
+    const unlisten = listen<boolean>("term-window", (e) => setEmOutraJanela(e.payload));
+    return () => {
+      unlisten.then((fn) => fn());
+    };
+  }, [naJanela]);
 
-  // Resposta das perguntas: guarda a escolha e abre o terminal.
-  const confirmChoice = useCallback(
-    (model: string, effort: string, onde: Onde) => {
-      saveChoice({ model, effort });
-      if (!naJanela) localStorage.setItem(ONDE_KEY, onde);
-      setAsking(null);
-      openTerminal(model, effort, asking === "frente", naJanela ? "aqui" : onde);
-    },
-    [openTerminal, asking, naJanela],
-  );
+  const termsRef = useRef(terms);
+  termsRef.current = terms;
 
-  const chooseMode = (mode: AskMode) => {
-    localStorage.setItem(ASK_MODE_KEY, mode);
-    setAskMode(mode);
-  };
+  /** Leva os terminais para a janela só deles. Com `comPergunta`, ela já abre perguntando pelo novo. */
+  const levarParaJanela = useCallback(async (comPergunta = true) => {
+    const levados = termsRef.current.filter((t) => !t.reabrindo);
+    const recados: Recado[] = [];
+    if (levados.length) recados.push({ tipo: "receber", terms: levados });
+    if (comPergunta) recados.push({ tipo: "perguntar" });
+    try {
+      // Sem recado, a chamada só traz a janela para a frente.
+      for (const message of recados.length ? recados : [{ tipo: "receber", terms: [] }]) await invoke("term_window_open", { message });
+      setTerms((prev) => prev.filter((t) => !levados.some((l) => l.id === t.id)));
+      setActiveTermId(null);
+    } catch (e) {
+      onStatus(`Não abri a janela de terminais: ${e}`);
+    }
+  }, [onStatus]);
+
+  // Todo terminal novo pergunta modelo, esforço e pasta, na janela em que os terminais estão.
+  const novoTerminal = useCallback(() => {
+    if (!root) return;
+    if (emOutraJanela) levarParaJanela();
+    else perguntar();
+  }, [root, emOutraJanela, levarParaJanela, perguntar]);
 
   // Atalho: Ctrl+` (o mesmo de VS Code) abre um terminal novo na frente.
   useEffect(() => {
@@ -125,12 +118,12 @@ export function useTerminais({ root, onStatus, naJanela = false, onMostrar, fech
         // Com os Comandos abertos, eles fecham. Com outra janela aberta, o atalho espera:
         // o terminal não deve pegar o foco atrás dela.
         if (!fecharComandosRef.current?.() && document.querySelector('[aria-modal="true"]')) return;
-        novoTerminalNaFrente();
+        novoTerminal();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [novoTerminalNaFrente]);
+  }, [novoTerminal]);
 
   // Terminais sendo reabertos. A trava vale na hora (o estado só chega na próxima renderização)
   // e impede dois processos para a mesma aba.
@@ -162,6 +155,7 @@ export function useTerminais({ root, onStatus, naJanela = false, onMostrar, fech
     const rest = terms.filter((t) => t.id !== id);
     setTerms((prev) => prev.filter((t) => t.id !== id));
     setActiveTermId((cur) => (cur === id ? rest[rest.length - 1]?.id ?? null : cur));
+    if (!rest.length) vazioRef.current?.();
   };
 
   // Fecha o terminal e abre outro com a configuração nova, no mesmo lugar da lista.
@@ -169,8 +163,10 @@ export function useTerminais({ root, onStatus, naJanela = false, onMostrar, fech
     const newId = makeTermId();
     await invoke("term_close", { id: term.id }).catch(() => {});
     forgetTerm(term.id);
+    // A pasta que era dele, se ainda faz parte da que está aberta.
+    const pasta = root && term.pasta.startsWith(`${root}/`) ? term.pasta : (root ?? term.pasta);
     try {
-      await invoke("term_open", { id: newId, model, effort });
+      await invoke("term_open", { id: newId, model, effort, cwd: pasta });
     } catch (e) {
       // A aba fica, como encerrada, para reabrir de novo ou fechar. O processo antigo já foi fechado.
       onStatus(String(e));
@@ -185,11 +181,12 @@ export function useTerminais({ root, onStatus, naJanela = false, onMostrar, fech
     setTerms((prev) =>
       prev.map((t) =>
         t.id === term.id
-          ? { ...t, id: newId, model, effort, ended: false, erro: undefined, reabrindo: false, pasta: root ?? t.pasta }
+          ? { ...t, id: newId, model, effort, ended: false, erro: undefined, reabrindo: false, pasta }
           : t,
       ),
     );
     setActiveTermId((cur) => (cur === term.id ? newId : cur));
+    if (term.comando) digitar(newId, term.comando).catch(() => {});
     onStatus(
       isShell(model) ? "Terminal simples reaberto." : `Terminal reaberto com Claude ${modelName(model)} · ${effortName(effort)}.`,
     );
@@ -217,7 +214,7 @@ export function useTerminais({ root, onStatus, naJanela = false, onMostrar, fech
     await comTrava(id, async () => {
       if (!term.ended) {
         const sure = await ask(
-          `Trocar o esforço para ${effortName(effort)} reabre este terminal${term.pasta !== root ? " na pasta aberta agora" : ""}. A conversa atual será perdida. Continuar?`,
+          `Trocar o esforço para ${effortName(effort)} reabre este terminal${root && term.pasta !== root && !term.pasta.startsWith(`${root}/`) ? " na pasta aberta agora" : ""}. A conversa atual será perdida. Continuar?`,
           { title: "Icarus", kind: "warning" },
         );
         if (!sure) return;
@@ -249,37 +246,33 @@ export function useTerminais({ root, onStatus, naJanela = false, onMostrar, fech
     setActiveTermId((cur) => cur ?? novos[0].id);
   }, []);
 
-  // Abre um terminal na janela só de terminais, com a escolha salva (ou perguntando antes).
-  const novoEmOutraJanela = useCallback(() => {
-    const choice = loadChoice();
-    if (choice) return void openTerminal(choice.model, choice.effort, true, "janela");
-    localStorage.setItem(ONDE_KEY, "janela");
-    setAsking("frente");
-  }, [openTerminal]);
-
   const superficie = (
     <TerminalSurface
       sessions={terms}
       activeId={activeTermId}
       onSelect={setActiveTermId}
-      onAdd={requestTerminal}
-      onNovaJanela={naJanela ? undefined : novoEmOutraJanela}
+      onAdd={novoTerminal}
+      onNovaJanela={naJanela ? undefined : () => levarParaJanela()}
       onClose={closeTerminal}
       onChangeModel={changeModel}
       onChangeEffort={changeEffort}
-      onNovoComEscolha={askNewChoice}
-      onOpenSimples={() => openTerminal(SHELL_MODEL, "", true)}
+      onOpenSimples={() => openTerminal({ model: SHELL_MODEL, effort: "", pasta: "" })}
       onReopen={reopenEnded}
       pastaAtual={root}
     />
   );
-  const perguntas = asking && {
-    onCancel: () => setAsking(null),
-    onDone: confirmChoice,
-    ondeInicial: naJanela ? null : lerOnde(),
-  };
-  const modal =
-    perguntas && (askMode === "tela" ? <TerminalLauncher {...perguntas} /> : <TerminalChooser {...perguntas} />);
+  const modal = asking && (
+    <TerminalChooser
+      onCancel={() => {
+        setAsking(false);
+        if (!terms.length) onVazio?.();
+      }}
+      onDone={(c) => {
+        setAsking(false);
+        openTerminal(c);
+      }}
+    />
+  );
 
-  return { terms, openTerminal, novoTerminalNaFrente, novoEmOutraJanela, askNewChoice, askMode, chooseMode, receber, superficie, modal };
+  return { terms, perguntar, novoTerminal, levarParaJanela, emOutraJanela, receber, superficie, modal };
 }

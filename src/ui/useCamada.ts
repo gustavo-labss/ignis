@@ -57,6 +57,8 @@ export function useCamada(
 
     const tecla = (e: KeyboardEvent) => {
       if (pilha[pilha.length - 1] !== el) return;
+      // Uma área que usa Esc e Tab por conta própria (a lista em forma de terminal).
+      if (e.target instanceof Element && e.target.closest("[data-teclas-proprias]")) return;
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();

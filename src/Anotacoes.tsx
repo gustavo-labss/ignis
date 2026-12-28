@@ -1,22 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { ask } from "@tauri-apps/plugin-dialog";
-import { newId } from "./board";
+import { newId, tituloDaNota } from "./board";
 import { Daily } from "./Daily";
 import { Botao } from "./ui";
 
 type Nota = { id: string; text: string; changed: number; archived: boolean };
-type Props = { version: number; onStatus: (msg: string) => void };
-
-/** A primeira linha escrita é o título, sem as marcas de Markdown. */
-const titulo = (text: string) =>
-  text.split("\n").map((l) => l.replace(/^[#\-*\s]+/, "").trim()).find(Boolean) ?? "Nova anotação";
+type Props = { version: number; /** Muda a cada importação. */ importadas: number; onStatus: (msg: string) => void };
 
 const quando = (ms: number) =>
   new Date(ms).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 /** Daily e anotações livres: as mesmas em qualquer projeto. */
-export function Anotacoes({ version, onStatus }: Props) {
+export function Anotacoes({ version, importadas, onStatus }: Props) {
   const [notas, setNotas] = useState<Nota[] | null>(null);
   // null = a daily está aberta.
   const [aberta, setAberta] = useState<string | null>(null);
@@ -35,11 +31,13 @@ export function Anotacoes({ version, onStatus }: Props) {
     });
   }, [onStatus]);
 
+  // Lê de novo quando algo foi importado.
   useEffect(() => {
+    gravar();
     invoke<Nota[]>("notes_list")
       .then(setNotas)
       .catch((e) => onStatus(`Não consegui ler as anotações: ${e}`));
-  }, [onStatus]);
+  }, [onStatus, gravar, importadas]);
 
   // Salva o que falta ao trocar de projeto ou sair da janela.
   useEffect(() => {
@@ -91,7 +89,7 @@ export function Anotacoes({ version, onStatus }: Props) {
 
   const excluir = async (nota: Nota) => {
     if (nota.text.trim()) {
-      const sim = await ask(`Excluir "${titulo(nota.text)}"? Não dá para desfazer.`, { title: "Anotações", kind: "warning" });
+      const sim = await ask(`Excluir "${tituloDaNota(nota.text)}"? Não dá para desfazer.`, { title: "Anotações", kind: "warning" });
       if (!sim) return;
     }
     pendente.current = { ...nota, text: "" };
@@ -109,7 +107,7 @@ export function Anotacoes({ version, onStatus }: Props) {
       aria-current={n.id === aberta}
       onClick={() => abrir(n.id)}
     >
-      <span>{titulo(n.text)}</span>
+      <span>{tituloDaNota(n.text)}</span>
       <span className="nota-data">{quando(n.changed)}</span>
     </button>
   );
@@ -158,7 +156,7 @@ export function Anotacoes({ version, onStatus }: Props) {
           />
         </section>
       ) : (
-        <Daily version={version} onStatus={onStatus} />
+        <Daily version={version + importadas} onStatus={onStatus} />
       )}
     </div>
   );

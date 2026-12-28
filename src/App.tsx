@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import CodeMirror from "@uiw/react-codemirror";
+import CodeMirror, { EditorView } from "@uiw/react-codemirror";
 import { FileTree } from "./FileTree";
 import { SidePanel, type PanelTab } from "./SidePanel";
 import { PainelIcon } from "./PainelIcone";
@@ -12,9 +12,12 @@ import { UsageRing } from "./UsagePanel";
 import { GrafoView } from "./GrafoView";
 import type { TermInfo } from "./Terminals";
 import { EVENTO_DEVOLVIDOS, useTerminais } from "./useTerminais";
-import { languageFor } from "./languages";
+import { useLinguagem } from "./languages";
 import { editorExtensions } from "./editorTheme";
-import { ThemesScreen } from "./ThemesScreen";
+import { autocompletar, definirArquivosAbertos, esquecerSimbolos } from "./autocompletar";
+import { Configuracoes, type Secao } from "./Configuracoes";
+import { ProblemasDoArquivo, esquecerProblemas, extensaoProblemas, irParaProximo, useProblemas, verificar, type Contagem } from "./problemas";
+import { preferencias, usePreferencias } from "./preferencias";
 import { useThemeState } from "./themes";
 import { Topo } from "./Topo";
 import { esquecerLeituras } from "./useLeitura";
@@ -24,7 +27,7 @@ import { isShortcut, type CommandId } from "./commands";
 import { CommandPalette } from "./CommandPalette";
 import { AbasArquivos } from "./AbasArquivos";
 import { RodapeAjustes } from "./RodapeAjustes";
-import { Botao, BotaoIcone, Chip, Dica, TextoCortavel } from "./ui";
+import { Botao, BotaoIcone, Dica, TextoCortavel } from "./ui";
 import { gravarArquivo, naoSalvos } from "./arquivosAbertos";
 import { Kanban, useKanban } from "./Kanban";
 import { trazerConteudoAntigo } from "./board";
@@ -38,7 +41,7 @@ import "./PainelDireito.css";
 import "./Quadros.css";
 
 type OpenFile = { path: string; name: string; content: string; saved: string; disco: string };
-type View = "editor" | "terminals" | "graph" | "kanban" | "notas";
+type View = "editor" | "terminals" | "graph" | "kanban" | "notas" | "config";
 
 // Colunas laterais: larguras em pixels, guardadas entre aberturas do app.
 const COL_LEFT_KEY = "minicode.colLeft";
@@ -113,18 +116,21 @@ export default function App() {
   // Tela cheia do Grafo: esconde as duas barras só na aba Grafo. Sai sozinha ao trocar de aba.
   const [graphFull, setGraphFull] = useState(false);
   const fullGraph = graphFull && view === "graph";
-  // Kanban e anotações usam também o espaço do painel da direita.
-  const amplo = view === "kanban" || view === "notas";
+  // Estas telas usam também o espaço do painel da direita. No Grafo, ele só repetiria o que já está na tela.
+  const amplo = view !== "editor" && view !== "terminals";
   const quadro = useKanban(root ? folderNameOf(root) : "", treeVersion, setStatus);
   // Repositórios da pasta aberta e o que está em uso no Git, no Grafo e nos PRs.
   const [repos, setRepos] = useState<Repo[]>([]);
   const [repo, setRepo] = useState<string | null>(null);
   const pastaGit = repo ?? root;
-  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [importadas, setImportadas] = useState(0);
+  const [secao, setSecao] = useState<Secao>("temas");
+  // Para onde o "Voltar" das configurações leva.
+  const antesDaConfig = useRef<View>("editor");
   const [palette, setPalette] = useState(false);
-  const [themesOpen, setThemesOpen] = useState(false);
   const theme = useThemeState();
   const editorExt = useMemo(() => editorExtensions(theme.colors), [theme]);
+  const prefs = usePreferencias();
   const [panelTab, setPanelTab] = useState<PanelTab>("git");
   const workspaceRef = useRef<HTMLDivElement>(null);
   const [colLeft, setColLeft] = useState(() => readWidth(COL_LEFT_KEY, 280, COL_LEFT_MIN));
@@ -161,6 +167,25 @@ export default function App() {
   activeRef.current = activePath;
 
   const active = files.find((f) => f.path === activePath) ?? null;
+  const [contagem, setContagem] = useState<Contagem>({ erros: 0, avisos: 0 });
+  const linguagem = useLinguagem(active?.name ?? null);
+  const activeName = active?.name;
+  const extensoes = useMemo(
+    () => [
+      ...linguagem,
+      ...editorExt,
+      EditorView.theme({ "&": { fontSize: `${prefs.editorFonte}px` } }),
+      ...(prefs.editorQuebra ? [EditorView.lineWrapping] : []),
+      ...(activeName ? extensaoProblemas(activeName, setContagem) : []),
+      ...(prefs.editorSugestoes && activeName ? autocompletar(activeName) : []),
+    ],
+    [linguagem, editorExt, prefs.editorFonte, prefs.editorQuebra, prefs.editorSugestoes, activeName],
+  );
+  const basicSetup = useMemo(() => ({ autocompletion: prefs.editorSugestoes }), [prefs.editorSugestoes]);
+  useEffect(() => definirArquivosAbertos(files), [files]);
+  const editorRef = useRef<EditorView | null>(null);
+  useProblemas(editorRef, active?.path ?? null);
+  useEffect(() => setContagem({ erros: 0, avisos: 0 }), [active?.path]);
   const rootName = root ? folderNameOf(root) : null;
 
   // Nome da branch atual, mostrado no topo. Atualiza ao trocar de pasta e quando arquivos mudam.
@@ -185,6 +210,8 @@ export default function App() {
       const achados = await prepararRepos(opened);
       // Falhar aqui não impede abrir a pasta: tenta de novo na próxima vez.
       const trouxe = await trazerConteudoAntigo(folderNameOf(opened)).catch(() => false);
+      esquecerSimbolos();
+      esquecerProblemas();
       setRoot(opened);
       setRepos(achados.repos);
       setRepo(achados.repo);
@@ -206,6 +233,7 @@ export default function App() {
       const opened = await invoke<string>("open_workspace", { path: root });
       const achados = await prepararRepos(opened);
       esquecerLeituras();
+      esquecerSimbolos();
       setRepos(achados.repos);
       setRepo(achados.repo);
       setTreeVersion((v) => v + 1);
@@ -258,9 +286,11 @@ export default function App() {
     }
   };
 
-  const updateContent = (path: string, content: string) => {
-    setFiles((prev) => prev.map((f) => (f.path === path ? { ...f, content } : f)));
-  };
+  // Sempre a mesma função: uma nova a cada tecla faria o editor se reconfigurar, e a lista de sugestões se perderia.
+  // O editor é recriado a cada arquivo (key), então o ativo é o dele.
+  const mudarAtivo = useCallback((content: string) => {
+    setFiles((prev) => prev.map((f) => (f.path === activeRef.current ? { ...f, content } : f)));
+  }, []);
 
   const removeTab = useCallback((path: string) => {
     setFiles((prev) => prev.filter((f) => f.path !== path));
@@ -281,6 +311,7 @@ export default function App() {
       if (result.tipo === "salvo") {
         setFiles((prev) => prev.map((f) => (f.path === path ? { ...f, saved: result.conteudo, disco: result.disco } : f)));
         setStatus(`Salvo: ${file.name}`);
+        if (preferencias().editorVerificar) verificar(path);
         return true;
       }
       if (result.tipo === "disco") {
@@ -321,6 +352,17 @@ export default function App() {
     };
   }, []);
 
+  // Salvamento automático: um segundo sem digitar. Um arquivo que não salvou só tenta de novo na próxima edição.
+  useEffect(() => {
+    if (!prefs.editorSalvarSozinho) return;
+    const pendentes = naoSalvos(files);
+    if (!pendentes.length) return;
+    const t = window.setTimeout(async () => {
+      for (const f of pendentes) await saveFile(f.path);
+    }, 1000);
+    return () => window.clearTimeout(t);
+  }, [files, prefs.editorSalvarSozinho, saveFile]);
+
   const closeFile = async (path: string) => {
     const file = filesRef.current.find((f) => f.path === path);
     if (!file) return;
@@ -343,7 +385,20 @@ export default function App() {
     return aberta;
   }, []);
   const terminais = useTerminais({ root, onStatus: setStatus, onMostrar: abrirVisaoTerminais, fecharComandos });
-  const { terms, novoTerminalNaFrente, askNewChoice, askMode, chooseMode, receber } = terminais;
+  const { terms, novoTerminal, emOutraJanela, receber } = terminais;
+
+  // Com os terminais na janela deles, a visão daqui deixa de existir.
+  useEffect(() => {
+    if (emOutraJanela) setView((v) => (v === "terminals" ? "editor" : v));
+  }, [emOutraJanela]);
+
+  const abrirConfig = (s?: Secao) => {
+    if (s) setSecao(s);
+    if (view === "config") return;
+    antesDaConfig.current = view;
+    setView("config");
+  };
+  const fecharConfig = () => setView(antesDaConfig.current === "terminals" && emOutraJanela ? "editor" : antesDaConfig.current);
 
   // A janela de terminais fechou: os que estavam nela continuam aqui, sem parar.
   useEffect(() => {
@@ -416,16 +471,14 @@ export default function App() {
         if (activeRef.current) saveFile(activeRef.current);
         break;
       case "newTerminal":
-        novoTerminalNaFrente();
+        if (root) novoTerminal();
         break;
       case "newTerminalWindow":
-        if (root) terminais.novoEmOutraJanela();
-        break;
-      case "newTerminalChoice":
-        askNewChoice();
+        if (root) terminais.levarParaJanela();
         break;
       case "viewTerminals":
-        setView("terminals");
+        if (emOutraJanela) terminais.levarParaJanela(false);
+        else setView("terminals");
         break;
       case "viewEditor":
         setView("editor");
@@ -450,10 +503,13 @@ export default function App() {
         setView("graph");
         break;
       case "settings":
-        setSettingsOpen(true);
+        abrirConfig();
         break;
       case "themes":
-        setThemesOpen(true);
+        abrirConfig("temas");
+        break;
+      case "skills":
+        abrirConfig("skills");
         break;
       case "palette":
         break;
@@ -552,37 +608,30 @@ export default function App() {
     { id: "kanban", rotulo: "Kanban", icone: <Icon name="kanban" /> },
     { id: "notas", rotulo: "Anotações", icone: <Icon name="notas" /> },
   ];
+  const menu = emOutraJanela ? views.filter((v) => v.id !== "terminals") : views;
 
   const seletorRepo =
     root && repo && repos.length > 1 ? (
       <RepoSelect root={root} repos={repos} valor={repo} onMudar={setRepo} onStatus={setStatus} />
     ) : null;
 
-  // Ajustes na base da barra lateral; em tela cheia do Grafo, que oculta a barra, na base da própria aba.
-  // O popover abre só na faixa que está à vista.
+  // Comandos e configurações na base da barra lateral; em tela cheia do Grafo, que oculta a barra, na base da própria aba.
   const rodape = (naTelaCheia: boolean) => (
     <RodapeAjustes
       className={naTelaCheia ? "graph-foot" : undefined}
       compacta={!naTelaCheia && sidebarCollapsed}
-      aberto={settingsOpen && naTelaCheia === fullGraph && !!(root || !naTelaCheia)}
-      onAlternar={() => setSettingsOpen((v) => !v)}
-      onFechar={() => setSettingsOpen(false)}
       podeTerminal={!!root}
       onComandos={() => setPalette(true)}
-      onNovoTerminal={novoTerminalNaFrente}
-      modo={askMode}
-      onModo={chooseMode}
-      onTemas={() => {
-        setSettingsOpen(false);
-        setThemesOpen(true);
-      }}
+      onNovoTerminal={novoTerminal}
+      configAberta={view === "config"}
+      onConfig={() => (view === "config" ? fecharConfig() : abrirConfig())}
     />
   );
 
   return (
     <div className={isMac ? "app" : "app fora-do-mac"}>
       <Topo
-        itens={views}
+        itens={menu}
         valor={view}
         onMudar={setView}
         antes={2}
@@ -634,18 +683,10 @@ export default function App() {
                 icone={<FolderIcon open />}
                 onClick={openFolder}
               />
-              {branch && (
-                <Dica texto={`Branch: ${branch}`} focavel>
-                  <span className="root-branch-icone">
-                    <Icon name="graph" />
-                  </span>
-                </Dica>
-              )}
             </div>
           ) : (
             <>
               <div className="projeto">
-                {branch && <Chip texto={branch} icone={<Icon name="graph" />} />}
                 <Botao tamanho="p" bloco icone={<FolderIcon open />} onClick={openFolder}>
                   Abrir pasta
                 </Botao>
@@ -687,8 +728,12 @@ export default function App() {
                   value={active.content}
                   height="100%"
                   theme="none"
-                  extensions={[...languageFor(active.name), ...editorExt]}
-                  onChange={(value) => updateContent(active.path, value)}
+                  basicSetup={basicSetup}
+                  extensions={extensoes}
+                  onCreateEditor={(view) => {
+                    editorRef.current = view;
+                  }}
+                  onChange={mudarAtivo}
                 />
               ) : (
                 <div className="empty">
@@ -721,6 +766,12 @@ export default function App() {
               {root && fullGraph && rodape(true)}
             </div>
 
+            {view === "config" && (
+              <div className="view">
+                <Configuracoes secao={secao} onSecao={setSecao} onFechar={fecharConfig} root={root} version={treeVersion} onPerfis={recarregar} onImportou={() => setImportadas((n) => n + 1)} />
+              </div>
+            )}
+
             {root && (
               <>
                 <div className={`view ${view === "kanban" ? "" : "hidden"}`}>
@@ -729,7 +780,7 @@ export default function App() {
                   />
                 </div>
                 <div className={`view ${view === "notas" ? "" : "hidden"}`}>
-                  <Anotacoes version={treeVersion} onStatus={setStatus} />
+                  <Anotacoes version={treeVersion} importadas={importadas} onStatus={setStatus} />
                 </div>
               </>
             )}
@@ -763,7 +814,6 @@ export default function App() {
         />
       </div>
 
-      {themesOpen && <ThemesScreen onClose={() => setThemesOpen(false)} />}
       {palette && <CommandPalette onRun={runCommand} onClose={() => setPalette(false)} />}
       {modalNaoSalvo}
 
@@ -771,6 +821,9 @@ export default function App() {
         <div className="statusbar-text">
           <TextoCortavel texto={status} />
         </div>
+        {active && view === "editor" && (
+          <ProblemasDoArquivo contagem={contagem} onIr={() => editorRef.current && irParaProximo(editorRef.current)} />
+        )}
         <UsageRing />
       </footer>
 

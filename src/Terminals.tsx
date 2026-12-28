@@ -6,19 +6,11 @@ import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { saiuComErro, subscribeTerm, ultimaSaidaDe } from "./terminalBus";
 import { currentTheme, subscribeTheme, terminalTheme } from "./themes";
-import {
-  DEFAULT_EFFORT,
-  DEFAULT_MODEL,
-  EFFORTS,
-  MODELS,
-  SHELL_MODEL,
-  isShell,
-  modelName,
-  sessionName,
-} from "./claudeOptions";
+import { isShell, sessionName } from "./claudeOptions";
+import { ouvirPreferencias, preferencias } from "./preferencias";
 import { ModelPicker } from "./ModelPicker";
 import { DesignIcon } from "./DesignIcon";
-import { Botao, BotaoIcone, Dica, ItemLista, Lista, MenuSegmentado, Modal } from "./ui";
+import { Botao, BotaoIcone, Dica } from "./ui";
 import { Mascote, type Estado, type Forma } from "./Mascote";
 import "./Terminais.css";
 
@@ -33,27 +25,20 @@ export type TermInfo = {
   pasta: string;
   /** Reabertura em andamento. */
   reabrindo?: boolean;
+  /** Comando do projeto digitado ao abrir. */
+  comando?: string;
   /** Por que a última reabertura falhou. */
   erro?: string;
 };
 
-/** Onde o terminal novo abre: nesta janela ou na janela só de terminais. */
-export type Onde = "aqui" | "janela";
-
-const ONDE: { id: Onde; rotulo: string }[] = [
-  { id: "aqui", rotulo: "Nesta janela" },
-  { id: "janela", rotulo: "Janela de terminais" },
-];
-
-/** Pergunta "onde abrir", igual nas duas formas de criar terminal. */
-export function EscolhaOnde({ valor, onMudar }: { valor: Onde; onMudar: (o: Onde) => void }) {
-  return (
-    <div className="term-onde">
-      <span className="ui-rotulo">Abrir em</span>
-      <MenuSegmentado rotulo="Onde abrir o terminal" itens={ONDE} valor={valor} onMudar={onMudar} esticar />
-    </div>
-  );
+/** Nome do terminal na aba e no cabeçalho, com a pasta quando não é a que está aberta. */
+export function nomeDo(s: TermInfo, pastaAtual: string | null): string {
+  const nome = s.comando ?? sessionName(s.model);
+  return s.pasta === pastaAtual ? nome : `${nome} · ${nomePasta(s.pasta)}`;
 }
+
+/** O processo roda fora da pasta aberta (ela foi trocada depois)? */
+const foraDaPasta = (s: TermInfo, pastaAtual: string | null) => s.pasta !== pastaAtual && !s.pasta.startsWith(`${pastaAtual}/`);
 
 export function TerminalPane({ id, active }: { id: string; active: boolean }) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -64,10 +49,10 @@ export function TerminalPane({ id, active }: { id: string; active: boolean }) {
     if (!host) return;
 
     const term = new Terminal({
-      cursorBlink: true,
+      cursorBlink: preferencias().termPiscar,
       fontFamily: 'ui-monospace, Menlo, "SF Mono", "Cascadia Mono", Consolas, monospace',
-      fontSize: 13,
-      scrollback: 5000,
+      fontSize: preferencias().termFonte,
+      scrollback: preferencias().termLinhas,
       windowsPty: navigator.userAgent.includes("Windows") ? { backend: "conpty" } : undefined,
       theme: terminalTheme(currentTheme().colors),
     });
@@ -116,9 +101,15 @@ export function TerminalPane({ id, active }: { id: string; active: boolean }) {
     const observer = new ResizeObserver(sync);
     observer.observe(host);
     sync();
+    const unsubPrefs = ouvirPreferencias(() => {
+      const p = preferencias();
+      Object.assign(term.options, { cursorBlink: p.termPiscar, fontSize: p.termFonte, scrollback: p.termLinhas });
+      sync();
+    });
 
     return () => {
       observer.disconnect();
+      unsubPrefs();
       unsubTheme();
       input.dispose();
       unsub();
@@ -139,12 +130,11 @@ type SurfaceProps = {
   activeId: string | null;
   onSelect: (id: string) => void;
   onAdd: () => void;
-  /** Abre na janela só de terminais. Ausente quando já se está nela. */
+  /** Leva os terminais para a janela só deles. Ausente quando já se está nela. */
   onNovaJanela?: () => void;
   onClose: (id: string) => void;
   onChangeModel: (id: string, model: string) => void;
   onChangeEffort: (id: string, effort: string) => void;
-  onNovoComEscolha: () => void;
   onOpenSimples: () => void;
   onReopen: (id: string) => void;
   pastaAtual: string | null;
@@ -207,7 +197,7 @@ const nomePasta = (caminho: string) => caminho.split("/").filter(Boolean).pop() 
 
 /** Faixa sob o cabeçalho: terminal rodando em outra pasta (M8) e sessão encerrada, com reabrir (B5). */
 function AvisoPainel({ s, pastaAtual, onReopen }: { s: TermInfo; pastaAtual: string | null; onReopen: (id: string) => void }) {
-  const outra = s.pasta !== pastaAtual;
+  const outra = foraDaPasta(s, pastaAtual);
   if (!outra && !s.ended) return null;
   const texto = !outra
     ? "Sessão encerrada."
@@ -251,7 +241,7 @@ function TerminalVazio({ onNovo, onSimples, onNovaJanela }: { onNovo: () => void
         </Botao>
         {onNovaJanela && (
           <Botao tamanho="g" icone={<DesignIcon name="abrir-externo" size={16} />} onClick={onNovaJanela}>
-            Em outra janela
+            Abrir em outra janela
           </Botao>
         )}
       </div>
@@ -262,18 +252,19 @@ function TerminalVazio({ onNovo, onSimples, onNovaJanela }: { onNovo: () => void
 /** Conteúdo do cabeçalho de um painel: mascote, bolinha de estado, nome, seletor (Claude) e fechar. */
 function CabecalhoPainel({
   s,
+  nome: name,
   estado,
   onChangeModel,
   onChangeEffort,
   onClose,
 }: {
   s: TermInfo;
+  nome: string;
   estado: Estado;
   onChangeModel: (id: string, model: string) => void;
   onChangeEffort: (id: string, effort: string) => void;
   onClose: (id: string) => void;
 }) {
-  const name = sessionName(s.model);
   return (
     <>
       <Mascote forma={s.forma} tamanho={24} estado={estado} />
@@ -328,7 +319,7 @@ function AbasTerminais({
   const regua = useRef<HTMLDivElement>(null);
   const lista = useRef<HTMLDivElement>(null);
   const [compacta, setCompacta] = useState(false);
-  const chave = abas.map((s) => sessionName(s.model)).join("|");
+  const chave = abas.map((s) => nomeDo(s, pastaAtual)).join("|");
 
   // A régua invisível tem as abas completas: diz se os nomes cabem sem depender do que está na tela.
   useLayoutEffect(() => {
@@ -370,7 +361,7 @@ function AbasTerminais({
             <span key={s.id} className="term-aba">
               <span className="term-aba-nome">
                 <Mascote forma={s.forma} tamanho={20} variante="aba" />
-                <span>{sessionName(s.model)}</span>
+                <span>{nomeDo(s, pastaAtual)}</span>
               </span>
               <span className="term-aba-fechar" />
             </span>
@@ -380,12 +371,12 @@ function AbasTerminais({
       {abas.length > 0 && (
         <div ref={lista} className="term-abas" role="tablist" aria-label="Terminais" onKeyDown={teclas}>
           {abas.map((s) => {
-            const name = sessionName(s.model);
+            const name = nomeDo(s, pastaAtual);
             const ativa = s.id === visivelId;
             const soIcone = compacta && !ativa;
             return (
               <span key={s.id} role="presentation" className={`term-aba${ativa ? " ativa" : ""}`}>
-                <Dica texto={s.pasta !== pastaAtual ? `${name}\nRodando em ${s.pasta}` : soIcone ? name : ""}>
+                <Dica texto={foraDaPasta(s, pastaAtual) ? `${name}\nRodando em ${s.pasta}` : soIcone ? name : ""}>
                   <button
                     type="button"
                     role="tab"
@@ -423,7 +414,6 @@ export function TerminalSurface({
   onClose,
   onChangeModel,
   onChangeEffort,
-  onNovoComEscolha,
   onOpenSimples,
   onReopen,
   pastaAtual,
@@ -445,11 +435,11 @@ export function TerminalSurface({
         />
         <BotaoIcone rotulo="Novo terminal" icone={<span className="term-mais">+</span>} onClick={onAdd} />
         {onNovaJanela && (
-          <BotaoIcone rotulo="Novo terminal em outra janela" icone={<DesignIcon name="abrir-externo" size={16} />} onClick={onNovaJanela} />
+          <BotaoIcone rotulo="Levar para outra janela" icone={<DesignIcon name="abrir-externo" size={16} />} onClick={onNovaJanela} />
         )}
       </div>
       <div className="term-body">
-        {sessions.length === 0 && <TerminalVazio onNovo={onNovoComEscolha} onSimples={onOpenSimples} onNovaJanela={onNovaJanela} />}
+        {sessions.length === 0 && <TerminalVazio onNovo={onAdd} onSimples={onOpenSimples} onNovaJanela={onNovaJanela} />}
 
         {/* Todos os terminais ficam montados (o xterm guarda a tela); só o visível aparece. */}
         {sessions.length > 0 && (
@@ -460,13 +450,14 @@ export function TerminalSurface({
                 <section
                   key={s.id}
                   className={`term-pane ${visivel ? "active" : ""}`}
-                  aria-label={sessionName(s.model)}
+                  aria-label={nomeDo(s, pastaAtual)}
                   style={visivel ? undefined : { display: "none" }}
                   onMouseDown={() => onSelect(s.id)}
                 >
                   <header className="term-pane-head">
                     <CabecalhoPainel
                       s={s}
+                      nome={nomeDo(s, pastaAtual)}
                       estado={estados[s.id] ?? "parado"}
                       onChangeModel={onChangeModel}
                       onChangeEffort={onChangeEffort}
@@ -484,110 +475,5 @@ export function TerminalSurface({
         )}
       </div>
     </div>
-  );
-}
-
-type ListProps<T extends { id: string; name: string }> = {
-  items: T[];
-  index: number;
-  defaultId?: string;
-  onPick: (i: number) => void;
-};
-
-/** Lista de opções com a linha atual destacada. Teclado é tratado pelo dono do componente. */
-function ChoiceList<T extends { id: string; name: string }>({ items, index, defaultId, onPick }: ListProps<T>) {
-  return (
-    <Lista className="choice-list">
-      {items.map((it, i) => (
-        <ItemLista
-          key={it.id}
-          titulo={it.name}
-          fim={it.id === defaultId ? "predefinido" : undefined}
-          selecionado={i === index}
-          onClick={() => onPick(i)}
-        />
-      ))}
-    </Lista>
-  );
-}
-
-type LauncherProps = {
-  onCancel: () => void;
-  onDone: (model: string, effort: string, onde: Onde) => void;
-  /** Última escolha de onde abrir; null quando só há uma opção. */
-  ondeInicial: Onde | null;
-};
-
-const OPCOES = [...MODELS, { id: SHELL_MODEL, name: "Terminal simples" }];
-
-/**
- * Modal com duas listas: modelo (ou terminal simples, que abre direto), depois esforço. Setas movem a linha destacada,
- * Enter confirma e segue; Esc cancela. Nada é digitado.
- */
-export function TerminalLauncher({ onCancel, onDone, ondeInicial }: LauncherProps) {
-  const [onde, setOnde] = useState<Onde>(ondeInicial ?? "aqui");
-  const [step, setStep] = useState<0 | 1>(0);
-  const [index, setIndex] = useState(() => Math.max(0, MODELS.findIndex((m) => m.id === DEFAULT_MODEL)));
-  const [model, setModel] = useState("");
-
-  const items = step === 0 ? OPCOES : EFFORTS;
-
-  const pick = (i: number) => {
-    if (step === 0) {
-      // O terminal simples não tem modelo nem esforço: abre direto.
-      if (isShell(OPCOES[i].id)) return onDone(SHELL_MODEL, "", onde);
-      setModel(OPCOES[i].id);
-      setStep(1);
-      setIndex(Math.max(0, EFFORTS.findIndex((e) => e.id === DEFAULT_EFFORT)));
-    } else {
-      onDone(model, EFFORTS[i].id, onde);
-    }
-  };
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      // Esc é do Modal. Enter num botão focado é o clique normal dele.
-      if (e.key === "ArrowDown") {
-        e.preventDefault();
-        setIndex((i) => (i + 1) % items.length);
-      } else if (e.key === "ArrowUp") {
-        e.preventDefault();
-        setIndex((i) => (i - 1 + items.length) % items.length);
-      } else if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement)) {
-        e.preventDefault();
-        pick(index);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-    // pick depende de step/model; a lista de dependências cobre o estado usado.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step, index, model, onde]);
-
-  return (
-    <Modal
-      aberto
-      titulo="Novo terminal"
-      onFechar={onCancel}
-      rodape={
-        <>
-          <span className="ui-nota launch-teclas">↑ ↓ escolhem · Enter confirma · Esc cancela</span>
-          <Botao onClick={onCancel}>Cancelar</Botao>
-        </>
-      }
-    >
-      <div className="launch-corpo">
-        <p className="ui-nota">
-          {step === 0 ? "Escolha um modelo do Claude Code ou o terminal simples." : `2 de 2 · Escolha o esforço para ${modelName(model)}.`}
-        </p>
-        <ChoiceList
-          items={items}
-          index={index}
-          defaultId={step === 0 ? DEFAULT_MODEL : undefined}
-          onPick={pick}
-        />
-        {ondeInicial && <EscolhaOnde valor={onde} onMudar={setOnde} />}
-      </div>
-    </Modal>
   );
 }

@@ -34,7 +34,6 @@ export type CommandId =
   | "save"
   | "newTerminal"
   | "newTerminalWindow"
-  | "newTerminalChoice"
   | "viewTerminals"
   | "panelGit"
   | "focusPrs"
@@ -45,6 +44,7 @@ export type CommandId =
   | "panelClaude"
   | "settings"
   | "themes"
+  | "skills"
   | "palette";
 
 export type Command = { id: CommandId; label: string; shortcut?: string };
@@ -58,8 +58,7 @@ export const COMMAND_GROUPS: CommandGroup[] = [
       { id: "openFolder", label: "Abrir pasta" },
       { id: "save", label: "Salvar arquivo aberto", shortcut: SHORTCUTS.save },
       { id: "newTerminal", label: "Novo terminal", shortcut: SHORTCUTS.newTerminal },
-      { id: "newTerminalWindow", label: "Novo terminal em outra janela" },
-      { id: "newTerminalChoice", label: "Novo terminal com outra escolha..." },
+      { id: "newTerminalWindow", label: "Terminais em outra janela" },
     ],
   },
   {
@@ -79,8 +78,9 @@ export const COMMAND_GROUPS: CommandGroup[] = [
       { id: "viewKanban", label: "Mostrar kanban" },
       { id: "viewNotas", label: "Mostrar anotações" },
       { id: "panelClaude", label: "Abrir painel Claude" },
-      { id: "themes", label: "Temas..." },
-      { id: "settings", label: "Ajustes de perguntas ao abrir terminal" },
+      { id: "themes", label: "Temas" },
+      { id: "skills", label: "Skills" },
+      { id: "settings", label: "Configurações" },
     ],
   },
 ];

@@ -1,0 +1,335 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { getVersion } from "@tauri-apps/api/app";
+import { COMMAND_GROUPS, SHORTCUTS, rotuloAtalho } from "./commands";
+import { MOD } from "./platform";
+import { FONTES, LINHAS, mudarPreferencias, usePreferencias } from "./preferencias";
+import { descrever } from "./TerminalChooser";
+import { alternarFavorito, esquecerRecente, lerRecentes } from "./recentes";
+import { TelaSkills } from "./TelaSkills";
+import { TelaTroca } from "./TelaTroca";
+import { Temas } from "./ThemesScreen";
+import { Botao, BotaoIcone, Campo, Cartao, ItemLista, Lista } from "./ui";
+import { DesignIcon } from "./DesignIcon";
+import "./Configuracoes.css";
+
+export type Secao = "temas" | "editor" | "terminal" | "skills" | "troca" | "projetos" | "atalhos" | "sobre";
+
+/** Acrescentar uma seção é acrescentar um item aqui e a tela dela em `TELAS`. */
+const SECOES: { id: Secao; nome: string }[] = [
+  { id: "temas", nome: "Temas" },
+  { id: "editor", nome: "Editor" },
+  { id: "terminal", nome: "Terminal" },
+  { id: "skills", nome: "Skills" },
+  { id: "troca", nome: "Exportar e importar" },
+  { id: "projetos", nome: "Tipos de projeto" },
+  { id: "atalhos", nome: "Atalhos" },
+  { id: "sobre", nome: "Sobre" },
+];
+
+type Props = {
+  secao: Secao;
+  onSecao: (s: Secao) => void;
+  onFechar: () => void;
+  root: string | null;
+  /** Muda quando a pasta é relida. */
+  version: number;
+  /** Os tipos de projeto mudaram: a árvore precisa ser relida. */
+  onPerfis: () => void;
+  /** Anotações ou dailies entraram por importação. */
+  onImportou: () => void;
+};
+
+/** Página de configurações, no lugar do editor. */
+export function Configuracoes({ secao, onSecao, onFechar, root, version, onPerfis, onImportou }: Props) {
+  const TELAS: Record<Secao, () => ReactNode> = {
+    temas: () => <Temas />,
+    editor: () => <TelaEditor />,
+    terminal: () => <TelaTerminal />,
+    skills: () => <TelaSkills />,
+    troca: () => <TelaTroca onMudou={onImportou} />,
+    projetos: () => <TelaProjetos root={root} version={version} onPerfis={onPerfis} />,
+    atalhos: () => <TelaAtalhos />,
+    sobre: () => <TelaSobre root={root} />,
+  };
+  return (
+    <section className="config" aria-label="Configurações">
+      <nav className="config-menu" aria-label="Seções das configurações">
+        <h2 className="ui-titulo">Configurações</h2>
+        <Lista>
+          {SECOES.map((s) => (
+            <ItemLista key={s.id} titulo={s.nome} selecionado={s.id === secao} onClick={() => onSecao(s.id)} />
+          ))}
+        </Lista>
+        <Botao bloco onClick={onFechar}>
+          Voltar
+        </Botao>
+      </nav>
+      <div className="config-corpo" key={secao}>
+        <h2 className="ui-titulo">{SECOES.find((s) => s.id === secao)!.nome}</h2>
+        {TELAS[secao]()}
+      </div>
+    </section>
+  );
+}
+
+/** Uma preferência por linha: nome e explicação à esquerda, controle à direita. */
+function Linha({ nome, nota, children }: { nome: string; nota?: string; children: ReactNode }) {
+  return (
+    <label className="config-linha">
+      <span className="config-linha-texto">
+        <span>{nome}</span>
+        {nota && <span className="ui-nota">{nota}</span>}
+      </span>
+      {children}
+    </label>
+  );
+}
+
+function Numero({ valor, opcoes, unidade, onMudar }: { valor: number; opcoes: number[]; unidade: string; onMudar: (n: number) => void }) {
+  return (
+    <select className="seletor" value={valor} onChange={(e) => onMudar(Number(e.target.value))}>
+      {opcoes.map((n) => (
+        <option key={n} value={n}>
+          {n.toLocaleString("pt-BR")} {unidade}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+function Liga({ valor, onMudar }: { valor: boolean; onMudar: (v: boolean) => void }) {
+  return <input type="checkbox" className="config-liga" checked={valor} onChange={(e) => onMudar(e.target.checked)} />;
+}
+
+function TelaEditor() {
+  const p = usePreferencias();
+  return (
+    <Cartao className="config-cartao">
+      <Linha nome="Tamanho da letra">
+        <Numero valor={p.editorFonte} opcoes={FONTES} unidade="px" onMudar={(editorFonte) => mudarPreferencias({ editorFonte })} />
+      </Linha>
+      <Linha nome="Quebrar linhas longas" nota="A linha continua embaixo em vez de rolar para o lado.">
+        <Liga valor={p.editorQuebra} onMudar={(editorQuebra) => mudarPreferencias({ editorQuebra })} />
+      </Linha>
+      <Linha nome="Autocompletar" nota={`Sugere enquanto você digita. Tab ou Enter aceita; Ctrl+Espaço abre a lista.`}>
+        <Liga valor={p.editorSugestoes} onMudar={(editorSugestoes) => mudarPreferencias({ editorSugestoes })} />
+      </Linha>
+      <Linha nome="Salvar automaticamente" nota="Um segundo depois que você para de digitar.">
+        <Liga valor={p.editorSalvarSozinho} onMudar={(editorSalvarSozinho) => mudarPreferencias({ editorSalvarSozinho })} />
+      </Linha>
+      <Linha
+        nome="Verificar erros"
+        nota="A cada salvamento, com a ferramenta do próprio projeto: ESLint, TypeScript, compilador do .NET ou Cargo. O erro fica sublinhado em vermelho."
+      >
+        <Liga valor={p.editorVerificar} onMudar={(editorVerificar) => mudarPreferencias({ editorVerificar })} />
+      </Linha>
+    </Cartao>
+  );
+}
+
+function TelaTerminal() {
+  const p = usePreferencias();
+  const [recentes, setRecentes] = useState(lerRecentes);
+  const reler = () => setRecentes(lerRecentes());
+  return (
+    <>
+      <Cartao className="config-cartao">
+        <Linha nome="Tamanho da letra">
+          <Numero valor={p.termFonte} opcoes={FONTES} unidade="px" onMudar={(termFonte) => mudarPreferencias({ termFonte })} />
+        </Linha>
+        <Linha nome="Cursor piscando">
+          <Liga valor={p.termPiscar} onMudar={(termPiscar) => mudarPreferencias({ termPiscar })} />
+        </Linha>
+        <Linha nome="Linhas guardadas" nota="Quanto dá para rolar para cima.">
+          <Numero valor={p.termLinhas} opcoes={LINHAS} unidade="linhas" onMudar={(termLinhas) => mudarPreferencias({ termLinhas })} />
+        </Linha>
+      </Cartao>
+      <h3 className="section-title">Favoritos e recentes</h3>
+      <p className="ui-nota">Aparecem no topo ao abrir um terminal. Ali, Tab marca ou desmarca o favorito.</p>
+      {recentes.length > 0 && (
+        <Cartao>
+          <Lista>
+            {recentes.map((r) => (
+              <ItemLista
+                key={descrever(r) + r.pasta}
+                titulo={descrever(r)}
+                sub={r.pasta || "pasta aberta"}
+                fim={
+                  <>
+                    <Botao
+                      tamanho="p"
+                      onClick={() => {
+                        alternarFavorito(r);
+                        reler();
+                      }}
+                    >
+                      {r.favorito ? "★ Favorito" : "☆ Favoritar"}
+                    </Botao>
+                    <BotaoIcone
+                      tamanho="p"
+                      rotulo={`Remover ${descrever(r)}`}
+                      icone={<DesignIcon name="fechar" size={14} />}
+                      onClick={() => {
+                        esquecerRecente(r);
+                        reler();
+                      }}
+                    />
+                  </>
+                }
+              />
+            ))}
+          </Lista>
+        </Cartao>
+      )}
+    </>
+  );
+}
+
+type Projeto = { pasta: string; perfil: string; comandos: { nome: string; comando: string }[] };
+type Perfis = { usuario: string; padrao: string; caminho: string };
+
+const EXEMPLO = `[
+  {
+    "id": "go",
+    "nome": "Go",
+    "marcadores": ["go.mod"],
+    "ignorar": ["vendor"],
+    "extensoes": ["go"],
+    "declara": ["func", "type"],
+    "comandos": [{ "nome": "Rodar", "comando": "go run ." }]
+  }
+]
+`;
+
+function TelaProjetos({ root, version, onPerfis }: Pick<Props, "root" | "version" | "onPerfis">) {
+  const [projetos, setProjetos] = useState<Projeto[] | null>(null);
+  const [perfis, setPerfis] = useState<Perfis | null>(null);
+  const [texto, setTexto] = useState("");
+  const [aviso, setAviso] = useState<{ erro: boolean; texto: string } | null>(null);
+  const [verPadrao, setVerPadrao] = useState(false);
+
+  useEffect(() => {
+    if (!root) return;
+    invoke<Projeto[]>("project_tasks").then(setProjetos).catch(() => setProjetos([]));
+  }, [root, version]);
+  useEffect(() => {
+    invoke<Perfis>("profiles_read")
+      .then((p) => {
+        setPerfis(p);
+        setTexto(p.usuario);
+      })
+      .catch((e) => setAviso({ erro: true, texto: String(e) }));
+  }, []);
+
+  const salvar = async () => {
+    try {
+      await invoke("profiles_save", { text: texto });
+      setPerfis((p) => p && { ...p, usuario: texto });
+      setAviso({ erro: false, texto: "Salvo. Já vale para a pasta aberta." });
+      onPerfis();
+    } catch (e) {
+      setAviso({ erro: true, texto: String(e) });
+    }
+  };
+
+  return (
+    <>
+      <p className="ui-nota">
+        O Icarus reconhece .NET, Node, Rust, Java e Python pelos arquivos do projeto. O tipo define o que some da árvore, os nomes do
+        autocompletar e os comandos oferecidos ao abrir um terminal.
+      </p>
+      {root && (
+        <>
+          <h3 className="section-title">Encontrados nesta pasta</h3>
+          {projetos === null && <p className="ui-nota">Procurando…</p>}
+          {projetos?.length === 0 && <p className="ui-nota">Nenhum projeto com comandos.</p>}
+          {!!projetos?.length && (
+            <Cartao>
+              <Lista>
+                {projetos.map((p) => (
+                  <ItemLista
+                    key={p.pasta + p.perfil}
+                    titulo={p.pasta || "pasta aberta"}
+                    sub={p.comandos.map((c) => c.nome).join(", ")}
+                    fim={p.perfil}
+                  />
+                ))}
+              </Lista>
+            </Cartao>
+          )}
+        </>
+      )}
+      <h3 className="section-title">Seus tipos</h3>
+      <p className="ui-nota">Um tipo novo é somado aos do Icarus. Com o mesmo “id” de um deles, substitui.</p>
+      <Campo
+        className="config-json"
+        multilinha
+        rotulo={perfis?.caminho ?? "perfis.json"}
+        rows={12}
+        spellCheck={false}
+        value={texto}
+        onChange={(e) => setTexto(e.target.value)}
+      />
+      <div className="config-acoes">
+        <Botao variante="primario" desativado={!perfis || texto === perfis.usuario} onClick={salvar}>
+          Salvar
+        </Botao>
+        <Botao desativado={!!texto.trim()} onClick={() => setTexto(EXEMPLO)}>
+          Começar de um exemplo
+        </Botao>
+        <Botao aria-expanded={verPadrao} onClick={() => setVerPadrao((v) => !v)}>
+          {verPadrao ? "Esconder os do Icarus" : "Ver os do Icarus"}
+        </Botao>
+      </div>
+      {aviso && (
+        <p className={aviso.erro ? "ui-nota ui-nota-erro" : "ui-nota"} role={aviso.erro ? "alert" : "status"}>
+          {aviso.texto}
+        </p>
+      )}
+      {verPadrao && <pre className="config-padrao">{perfis?.padrao}</pre>}
+    </>
+  );
+}
+
+function TelaAtalhos() {
+  const itens = [
+    ...COMMAND_GROUPS.flatMap((g) => g.items).filter((c) => c.shortcut).map((c) => [c.label, rotuloAtalho(c.shortcut!)]),
+    ["Lista de comandos", rotuloAtalho(SHORTCUTS.palette)],
+    ["Sugestões do editor", "Ctrl+Espaço"],
+    ["Procurar no arquivo", rotuloAtalho(`${MOD}+F`)],
+  ];
+  return (
+    <Cartao className="config-cartao">
+      {itens.map(([nome, tecla]) => (
+        <div key={nome} className="config-linha">
+          <span>{nome}</span>
+          <kbd>{tecla}</kbd>
+        </div>
+      ))}
+    </Cartao>
+  );
+}
+
+function TelaSobre({ root }: { root: string | null }) {
+  const [versao, setVersao] = useState("");
+  useEffect(() => {
+    getVersion().then(setVersao).catch(() => {});
+  }, []);
+  const dados = [
+    ["Versão", versao],
+    ["Gerado em", new Date(__GERADO_EM__).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })],
+    ["Pasta aberta", root ?? "nenhuma"],
+    ["Kanban, daily e anotações", "~/.config/minicode"],
+  ];
+  return (
+    <Cartao className="config-cartao">
+      {dados.map(([nome, valor]) => (
+        <div key={nome} className="config-linha">
+          <span>{nome}</span>
+          <span className="config-valor">{valor}</span>
+        </div>
+      ))}
+    </Cartao>
+  );
+}

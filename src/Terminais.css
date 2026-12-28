@@ -350,34 +350,9 @@ button.term-aba-fechar:hover {
 
 /* ----- Modal de novo terminal e seletor do "+" ----- */
 
-.launch-corpo {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.choice-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 4px;
-}
-
-.launch-teclas {
-  align-self: center;
-  margin-right: auto;
-}
-
 .chooser-term {
   padding: 4px 0;
   overflow: hidden;
-}
-
-.term-onde {
-  display: flex;
-  flex-direction: column;
-  gap: var(--esp-dentro);
-  margin-top: var(--esp-cartao);
 }
 
 /* Janela só de terminais: a área deles ocupa tudo. */

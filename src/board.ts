@@ -134,6 +134,22 @@ export function longDate(date: string): string {
   return new Date(y, m - 1, d).toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
 }
 
+/** Junta duas dailies do mesmo dia, seção por seção, sem repetir o que já está na primeira. */
+export function juntarDaily(date: string, atual: string | null, outra: string): string {
+  const a = parseDaily(atual);
+  const b = parseDaily(outra);
+  for (const s of [...SECTIONS.map((x) => x.id), "extra" as const]) {
+    if (b[s] && !a[s].includes(b[s])) a[s] = a[s] ? `${a[s]}\n${b[s]}` : b[s];
+  }
+  return formatDaily(date, a);
+}
+
+// ---------- Anotações ----------
+
+/** A primeira linha escrita é o título, sem as marcas de Markdown. */
+export const tituloDaNota = (texto: string) =>
+  texto.split("\n").map((l) => l.replace(/^[#\-*\s]+/, "").trim()).find(Boolean) ?? "Nova anotação";
+
 // ---------- Conteúdo antigo ----------
 
 /**
@@ -151,12 +167,7 @@ export async function trazerConteudoAntigo(projeto: string): Promise<boolean> {
       if (novos.length) await writeBoard(nome, formatKanban([...cards, ...novos.map((c) => ({ ...c, project: c.project || projeto }))]));
       continue;
     }
-    const velha = parseDaily(texto);
-    const nova = parseDaily(atual);
-    for (const s of [...SECTIONS.map((x) => x.id), "extra" as const]) {
-      if (velha[s] && !nova[s].includes(velha[s])) nova[s] = nova[s] ? `${nova[s]}\n${velha[s]}` : velha[s];
-    }
-    await writeBoard(nome, formatDaily(nome.slice(6, 16), nova));
+    await writeBoard(nome, juntarDaily(nome.slice(6, 16), atual, texto));
   }
   await invoke("board_old_done");
   return antigo.length > 0;

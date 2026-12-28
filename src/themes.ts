@@ -66,7 +66,7 @@ const ANSI_NAMES = [
 ] as const;
 
 export const GRAFITE_ID = "grafite";
-export const DEFAULT_ID = "dracula";
+export const DEFAULT_ID = "oceano";
 
 // Grafite: a paleta aprovada do logo (icarus-design/paleta.md).
 const GRAFITE: Theme = {
@@ -127,7 +127,6 @@ const NORD: Theme = {
   },
 };
 
-export const BUILTIN_THEMES: Theme[] = [GRAFITE, DRACULA, NORD];
 
 // ---------- Contraste (WCAG) ----------
 
@@ -204,6 +203,48 @@ export function contrastIssues(c: ThemeColors): ContrastIssue[] {
   return out;
 }
 
+// ---------- Temas feitos de uma paleta ----------
+
+/** Seis tons, do mais escuro ao mais claro. */
+export type Paleta = readonly [string, string, string, string, string, string];
+
+/** Cores que uma paleta de um tom só não tem: estados e o que precisa se distinguir no código. */
+const APOIO = { verde: "#8fd6a5", amarelo: "#e8cd8c", vermelho: "#ff8a80", azul: "#86c5ea", roxo: "#c3b1ec" };
+
+/** Fundo negro, igual para qualquer paleta. */
+const NEGRO = "#0a0a0b";
+
+/**
+ * Monta um tema inteiro a partir de seis cores. O fundo é o negro (ou outro, se for dado); a paleta entra nos
+ * painéis, bordas, destaques e textos. O texto que ficaria fraco é clareado até dar para ler.
+ */
+export function temaDaPaleta(id: string, name: string, p: Paleta, fundo = NEGRO, apoio = APOIO): Theme {
+  const [escuro, barra, realce, medio, claro, texto] = p.map((c) => c.toLowerCase());
+  const legivel = (c: string) => (contrastRatio(c, barra) >= MIN_CONTRAST ? c : suggestContrast(c, barra));
+  const branco = mixHex(texto, "#ffffff", 0.6);
+  return {
+    id,
+    name,
+    builtin: true,
+    colors: {
+      bg0: "#000000", bg1: fundo, bg2: mixHex(fundo, escuro, 0.75), bg3: barra, border: mixHex(fundo, realce, 0.45), selection: realce,
+      textStrong: branco, text: texto, text2: mixHex(claro, texto, 0.6), textMuted: legivel(mixHex(claro, texto, 0.1)), accent: claro,
+      success: apoio.verde, warning: apoio.amarelo, error: apoio.vermelho, info: apoio.azul,
+      keyword: claro, string: apoio.verde, number: apoio.amarelo, function: apoio.azul, type: apoio.roxo, comment: legivel(medio),
+      termBg: "#000000", termFg: texto,
+      ansi0: barra, ansi1: apoio.vermelho, ansi2: apoio.verde, ansi3: apoio.amarelo, ansi4: apoio.azul, ansi5: apoio.roxo, ansi6: claro, ansi7: texto,
+      ansi8: legivel(medio), ansi9: mixHex(apoio.vermelho, "#ffffff", 0.3), ansi10: mixHex(apoio.verde, "#ffffff", 0.3), ansi11: mixHex(apoio.amarelo, "#ffffff", 0.3),
+      ansi12: mixHex(apoio.azul, "#ffffff", 0.3), ansi13: mixHex(apoio.roxo, "#ffffff", 0.3), ansi14: mixHex(claro, "#ffffff", 0.3), ansi15: branco,
+      lane0: claro, lane1: apoio.azul, lane2: apoio.verde, lane3: apoio.amarelo, lane4: apoio.roxo, lane5: apoio.vermelho,
+    },
+  };
+}
+
+const OCEANO = temaDaPaleta(DEFAULT_ID, "Oceano", ["#062630", "#0D3D4A", "#1B626C", "#378A8E", "#79B9B2", "#D7EBE2"]);
+
+/** Um tema pronto novo é uma linha aqui. */
+export const BUILTIN_THEMES: Theme[] = [OCEANO, GRAFITE, DRACULA, NORD];
+
 // ---------- Aplicação ao vivo ----------
 
 const isHex = (v: unknown): v is string => typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v);
@@ -262,8 +303,10 @@ export function terminalTheme(c: ThemeColors): ITheme {
 
 const STORAGE_KEY = "icarus.temas.v1";
 
-// padraoDracula marca que a troca do padrão já foi feita: depois dela, escolher Grafite vale para sempre.
-type Stored = { active: string; custom: Theme[]; padraoDracula: true };
+/** Aumenta quando o tema padrão muda. Quem estava num padrão antigo passa para o novo uma vez; depois, a escolha vale. */
+const PADRAO = 2;
+const PADROES_ANTIGOS = [GRAFITE_ID, "dracula"];
+type Stored = { active: string; custom: Theme[]; padrao: number };
 
 function isTheme(v: unknown): v is Theme {
   if (!v || typeof v !== "object") return false;
@@ -274,14 +317,14 @@ function isTheme(v: unknown): v is Theme {
 function readStored(): Stored {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { active: DEFAULT_ID, custom: [], padraoDracula: true };
+    if (!raw) return { active: DEFAULT_ID, custom: [], padrao: PADRAO };
     const parsed = JSON.parse(raw) as Partial<Stored>;
     let active = typeof parsed.active === "string" ? parsed.active : DEFAULT_ID;
-    if (!parsed.padraoDracula) {
-      if (active === GRAFITE_ID) active = DEFAULT_ID;
+    if ((parsed.padrao ?? 0) < PADRAO) {
+      if (PADROES_ANTIGOS.includes(active)) active = DEFAULT_ID;
       // Grava sobre o conteúdo original, para não perder nenhum tema personalizado.
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...parsed, active, padraoDracula: true }));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...parsed, active, padrao: PADRAO }));
       } catch {
         // Sem espaço para gravar: a migração roda de novo na próxima abertura.
       }
@@ -289,10 +332,10 @@ function readStored(): Stored {
     return {
       active,
       custom: Array.isArray(parsed.custom) ? parsed.custom.filter(isTheme).map((t) => ({ ...t, builtin: false })) : [],
-      padraoDracula: true,
+      padrao: PADRAO,
     };
   } catch {
-    return { active: DEFAULT_ID, custom: [], padraoDracula: true };
+    return { active: DEFAULT_ID, custom: [], padrao: PADRAO };
   }
 }
 
@@ -308,12 +351,19 @@ let state: Stored = readStored();
 let preview: Theme | null = null;
 const listeners = new Set<() => void>();
 
+// O tema trocado na outra janela vale nesta também.
+window.addEventListener("storage", (e) => {
+  if (e.key !== STORAGE_KEY) return;
+  state = readStored();
+  emit();
+});
+
 export function listThemes(): Theme[] {
   return [...BUILTIN_THEMES, ...state.custom];
 }
 
 export function findTheme(id: string): Theme {
-  return listThemes().find((t) => t.id === id) ?? DRACULA;
+  return listThemes().find((t) => t.id === id) ?? OCEANO;
 }
 
 /** Tema em uso agora: o de pré-visualização (ao passar o mouse) ou o ativo. */

@@ -3,32 +3,21 @@ import { useLeitura } from "./useLeitura";
 import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { ask } from "@tauri-apps/plugin-dialog";
-import { buildLayout, corDaBranch, parseGraph } from "./gitGrafo";
+import { buildLayout, parseGraph } from "./gitGrafo";
 import { ArvoreGit } from "./ArvoreGit";
 import { DesignIcon } from "./DesignIcon";
 import { Botao, Campo, Cartao, Dica, ItemLista, Lista, MenuSegmentado, TextoCortavel, type ItemMenu, useMais } from "./ui";
 import "./GitPainel.css";
 
-/** Painel Git da coluna direita: Status, Branches, Histórico e Diff. Dados reais; nenhum texto cru na tela. */
+/** Painel Git da coluna direita: Status, Histórico e Diff. Dados reais; nenhum texto cru na tela. */
 
-type GitTab = "status" | "branches" | "log" | "diff";
+type GitTab = "status" | "log" | "diff";
 
 const GIT_TABS: ItemMenu<GitTab>[] = [
   { id: "status", rotulo: "Status", icone: <DesignIcon name="ok" size={14} /> },
-  { id: "branches", rotulo: "Branches", icone: <DesignIcon name="git-branches" size={14} /> },
   { id: "log", rotulo: "Histórico", icone: <DesignIcon name="commit" size={14} /> },
   { id: "diff", rotulo: "Diff", icone: <DesignIcon name="git-modificado" size={14} /> },
 ];
-
-/** Uma branch local ou remota, como devolvida por git_branch_info. */
-type BranchInfo = {
-  name: string;
-  remote: boolean;
-  current: boolean;
-  tip: string;
-  ahead: number | null;
-  behind: number | null;
-};
 
 /** Linhas de um arquivo numa branch, contra a main (git_branch_diffs). */
 type BranchDiffFile = { branch: string; path: string; added: number; removed: number };
@@ -97,7 +86,6 @@ const pastaDoArquivo = (p: string) => {
 
 const GIT_CMD: Record<GitTab, string> = {
   status: "git_status",
-  branches: "git_branch_info",
   log: "git_graph",
   diff: "git_branch_diffs",
 };
@@ -146,8 +134,6 @@ export function GitPainel({
     corpo = <p className="ui-nota">Lendo o Git…</p>;
   } else if (tab === "status") {
     corpo = <StatusView key={root} repo={root} texto={String(dados)} onStatus={onStatus} onMudou={onMudou} />;
-  } else if (tab === "branches") {
-    corpo = <BranchesView key={root} lista={dados as BranchInfo[]} />;
   } else if (tab === "log") {
     corpo = <HistoryView texto={String(dados)} pedidos={quantos} lendo={lendo} onMais={() => setQuantos((n) => n + HISTORICO_PASSO)} />;
   } else {
@@ -375,66 +361,6 @@ function StatusView({
         )}
         {erro && <p className="ui-nota ui-nota-erro gp-erro">{erro}</p>}
       </div>
-    </>
-  );
-}
-
-function setaDe(n: number | null) {
-  return n === null ? "—" : String(n);
-}
-
-function BranchesView({ lista }: { lista: BranchInfo[] }) {
-  const locais = lista.filter((b) => !b.remote);
-  const remotas = lista.filter((b) => b.remote);
-  const origem = remotas[0]?.name.split("/")[0] ?? "origin";
-  const [locaisVistas, maisLocais] = useMais(locais, 20);
-  const [remotasVistas, maisRemotas] = useMais(remotas, 20);
-  const [remotasAbertas, setRemotasAbertas] = useState(true);
-
-  const linha = (b: BranchInfo, nome: string) => (
-    <ItemLista
-      key={b.name}
-      titulo={nome}
-      sub={`${b.current ? "atual · " : ""}↑ ${setaDe(b.ahead)} · ↓ ${setaDe(b.behind)}`}
-      textoCompleto={`${b.name}\n${setaDe(b.ahead)} à frente e ${setaDe(b.behind)} atrás da principal`}
-      inicio={<span className="gp-bolinha" style={{ background: corDaBranch(b.name) }} aria-hidden="true" />}
-      selecionado={b.current}
-    />
-  );
-
-  return (
-    <>
-      <h3 className="gp-titulo">Locais · {locais.length}</h3>
-      <Cartao className="gp-lista">
-        <Lista>{locaisVistas.map((b) => linha(b, b.name))}</Lista>
-        {maisLocais}
-      </Cartao>
-
-      {remotas.length > 0 && (
-        <>
-          <Botao
-            variante="fantasma"
-            tamanho="p"
-            bloco
-            className="gp-cabecalho"
-            aria-expanded={remotasAbertas}
-            onClick={() => setRemotasAbertas((v) => !v)}
-          >
-            <span aria-hidden="true">{remotasAbertas ? "▾" : "▸"}</span>
-            <span className="ui-corte">
-              Remotas · {origem} · {remotas.length}
-            </span>
-          </Botao>
-          {remotasAbertas && (
-            <Cartao className="gp-lista">
-              <Lista>{remotasVistas.map((b) => linha(b, b.name.slice(origem.length + 1)))}</Lista>
-              {maisRemotas}
-            </Cartao>
-          )}
-        </>
-      )}
-
-      <p className="ui-nota">↑ à frente da branch principal, ↓ atrás. A bolinha é a cor da branch no Histórico.</p>
     </>
   );
 }

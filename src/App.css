@@ -293,7 +293,7 @@ code {
 
 .editor .cm-scroller {
   font-family: ui-monospace, Menlo, "SF Mono", "Cascadia Mono", Consolas, monospace;
-  font-size: 13px;
+  font-size: inherit;
 }
 
 .empty {

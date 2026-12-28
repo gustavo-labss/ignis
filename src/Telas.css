@@ -8,16 +8,6 @@
 
 /* ----- Barra de estado (a faixa do topo fica em Topo.css) ----- */
 
-.root-branch-icone {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: var(--ui-alt-p);
-  height: var(--ui-alt-p);
-  border-radius: var(--neo-r-chip);
-  box-shadow: var(--neo-elevado-pequeno);
-}
-
 .statusbar {
   display: flex;
   flex: none;
@@ -63,17 +53,6 @@
   align-self: flex-start;
   margin-top: 0;
   padding: 6px 14px 10px;
-}
-
-.ajustes {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.ajustes-titulo {
-  color: var(--neo-texto-2);
-  font-size: var(--ui-texto-p);
 }
 
 /* ----- Abas dos arquivos: a mesma pílula do menu principal ----- */
