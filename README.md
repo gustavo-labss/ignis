@@ -11,7 +11,7 @@ Editor de código minimalista, para macOS e Windows, para quem trabalha com Git 
 | Coluna | O que tem |
 | --- | --- |
 | Esquerda | Arquivos da pasta aberta |
-| Meio | Editor, Terminais, Grafo, Kanban, Anotações ou Bot |
+| Meio | Editor, Terminais, Grafo, Kanban ou Anotações |
 | Direita | Git ou Claude |
 
 ## O que já funciona
@@ -22,10 +22,12 @@ Editor de código minimalista, para macOS e Windows, para quem trabalha com Git 
 - Abas, realce de sintaxe e salvamento com `Cmd+S` (`Ctrl+S` no Windows).
 - Aviso antes de perder texto não salvo.
 
-### Git (somente leitura)
+### Git
 
+- Commit dos arquivos escolhidos e envio (push) pela tela, com confirmação antes de cada um.
 - Status, branches, histórico e diff da worktree ou do arquivo aberto.
 - Histórico em árvore, com uma linha para cada branch.
+- Pasta com vários repositórios dentro (ex.: `back` e `front`): o Icarus os encontra e você escolhe qual ver.
 - Pull requests pelo GitHub CLI (`gh`), com link para abrir no navegador.
 
 ![Histórico do Git em árvore, no painel da direita](docs/fotos/historico.png)
@@ -49,11 +51,10 @@ Editor de código minimalista, para macOS e Windows, para quem trabalha com Git 
 
 ![Painel de uso do Claude](docs/fotos/claude.png)
 
-### Kanban, Anotações e Bot
+### Kanban e Anotações
 
-- **Kanban** das tarefas de código: A fazer, Fazendo, Em revisão e Concluído, com tipo, descrição e branch.
-- **Anotações**: a daily (Ontem, Hoje e Impedimentos, um arquivo por dia) e as suas anotações livres.
-- **Bot** que responde sobre o projeto e sugere tarefas para o kanban. Usa o Claude Code com o seu plano, sem chave de API, e só lê arquivos.
+- **Kanban** das tarefas de código: A fazer, Fazendo, Em revisão e Concluído, com tipo, descrição e branch. Dá para arquivar e excluir tarefas.
+- **Anotações**: a daily (Ontem, Hoje e Impedimentos, um arquivo por dia) e as suas anotações livres, que podem ser arquivadas ou excluídas.
 
 O kanban e as dailies ficam em `.icarus/`, dentro do projeto aberto. Faça commit dessa pasta para levá-los de um computador para o outro. Num repositório público eles ficam visíveis para todos; para manter só na sua máquina, ponha `.icarus/` no `.gitignore`.
 
@@ -80,7 +81,6 @@ No Windows, use `Ctrl` no lugar de `Cmd`.
 
 ## Em andamento
 
-- Fazer commit e enviar pela tela, com confirmação antes do envio.
 - Trocar de branch clicando no nome dela, no topo.
 - Pesquisa geral (arquivos, texto, comandos, branches e pull requests).
 - Caminho do arquivo no topo do editor.
@@ -88,7 +88,7 @@ No Windows, use `Ctrl` no lugar de `Cmd`.
 
 ## Limites da versão atual
 
-- Sem commit, push, merge ou troca de branch pela tela.
+- Sem pull, merge ou troca de branch pela tela.
 - Arquivos acima de 2 MB não abrem no editor.
 - Sem pesquisa no projeto.
 

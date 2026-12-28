@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
-import { Botao, Campo, Modal } from "./ui";
+import { Icon } from "./Icons";
+import { Botao, Campo, ItemLista, Lista, Modal } from "./ui";
 import { COLUMNS, KINDS, formatKanban, makeCard, moveCard, parseKanban, readBoard, writeBoard } from "./board";
 import type { Card, ColumnId, KindId, NewCard } from "./board";
 
@@ -63,14 +64,14 @@ export function useKanban(root: string | null, version: number, onStatus: (msg: 
 
 type Props = {
   board: ReturnType<typeof useKanban>;
-  onAskBot: (prompt: string) => void;
 };
 
-export function Kanban({ board, onAskBot }: Props) {
+export function Kanban({ board }: Props) {
   const { cards, error, ready, update, add } = board;
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<ColumnId | null>(null);
   const [editing, setEditing] = useState<Card | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
 
   if (error) {
     return (
@@ -95,10 +96,29 @@ export function Kanban({ board, onAskBot }: Props) {
     if (next) update((prev) => moveCard(prev, card.id, next.id));
   };
 
+  const archive = (card: Card, archived: boolean) =>
+    update((prev) => prev.map((c) => (c.id === card.id ? { ...c, archived } : c)));
+
+  const remove = async (card: Card) => {
+    if (!(await ask(`Excluir "${card.title}"? Não dá para desfazer.`, { title: "Kanban", kind: "warning" }))) return false;
+    update((prev) => prev.filter((c) => c.id !== card.id));
+    return true;
+  };
+
+  const archived = cards.filter((c) => c.archived);
+
   return (
+    <div className="kanban-tela">
+    {archived.length > 0 && (
+      <div className="kanban-topo">
+        <Botao tamanho="p" icone={<Icon name="arquivar" size={14} />} onClick={() => setShowArchived(true)}>
+          Arquivadas · {archived.length}
+        </Botao>
+      </div>
+    )}
     <div className="kanban">
       {COLUMNS.map((col, colIndex) => {
-        const mine = cards.filter((c) => c.column === col.id);
+        const mine = cards.filter((c) => c.column === col.id && !c.archived);
         return (
           <section
             key={col.id}
@@ -159,17 +179,17 @@ export function Kanban({ board, onAskBot }: Props) {
                     >
                       →
                     </button>
+                    <span className="espaco" />
+                    <button onClick={() => archive(card, true)} aria-label={`Arquivar "${card.title}"`} title="Arquivar">
+                      <Icon name="arquivar" size={14} />
+                    </button>
                     <button
-                      className="kb-bot"
-                      onClick={() =>
-                        onAskBot(
-                          `Me ajude a planejar esta tarefa no código do projeto:\n\n${card.title}${
-                            card.description ? `\n${card.description}` : ""
-                          }`,
-                        )
-                      }
+                      className="kb-excluir"
+                      onClick={() => remove(card)}
+                      aria-label={`Excluir "${card.title}"`}
+                      title="Excluir"
                     >
-                      Perguntar ao bot
+                      <Icon name="excluir" size={14} />
                     </button>
                   </div>
                 </article>
@@ -189,12 +209,32 @@ export function Kanban({ board, onAskBot }: Props) {
             setEditing(null);
           }}
           onDelete={async () => {
-            if (!(await ask(`Excluir "${editing.title}"?`, { title: "Kanban", kind: "warning" }))) return;
-            update((prev) => prev.filter((c) => c.id !== editing.id));
-            setEditing(null);
+            if (await remove(editing)) setEditing(null);
           }}
         />
       )}
+      <Modal aberto={showArchived && archived.length > 0} titulo="Tarefas arquivadas" onFechar={() => setShowArchived(false)}>
+        <Lista className="arquivadas">
+          {archived.map((card) => (
+            <ItemLista
+              key={card.id}
+              titulo={card.title}
+              sub={COLUMNS.find((c) => c.id === card.column)?.label}
+              fim={
+                <>
+                  <Botao tamanho="p" onClick={() => archive(card, false)}>
+                    Restaurar
+                  </Botao>
+                  <Botao tamanho="p" variante="perigo" onClick={() => remove(card)}>
+                    Excluir
+                  </Botao>
+                </>
+              }
+            />
+          ))}
+        </Lista>
+      </Modal>
+    </div>
     </div>
   );
 }

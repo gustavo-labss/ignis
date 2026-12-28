@@ -32,6 +32,7 @@ export type Card = {
   kind: KindId;
   branch: string;
   column: ColumnId;
+  archived: boolean;
 };
 export type NewCard = Pick<Card, "title"> & Partial<Omit<Card, "id" | "title">>;
 
@@ -48,6 +49,7 @@ export const makeCard = (c: NewCard): Card => ({
   kind: c.kind ?? "feature",
   branch: c.branch ?? "",
   column: c.column ?? "todo",
+  archived: false,
 });
 
 /** Falha se o arquivo estiver quebrado (ex.: conflito de merge), para não gravar por cima. */
@@ -62,6 +64,7 @@ export function parseKanban(raw: string | null): Card[] {
     kind: pick(KINDS, c?.kind),
     branch: text(c?.branch),
     column: pick(COLUMNS, c?.column),
+    archived: c?.archived === true,
   }));
 }
 
@@ -75,25 +78,6 @@ export function moveCard(cards: Card[], id: string, column: ColumnId, beforeId?:
   const at = beforeId ? rest.findIndex((c) => c.id === beforeId) : -1;
   rest.splice(at < 0 ? rest.length : at, 0, { ...card, column });
   return rest;
-}
-
-/** Tarefas sugeridas pelo bot num bloco ```kanban. Devolve também o texto sem os blocos. */
-export function extractSuggestions(reply: string): { body: string; cards: NewCard[] } {
-  const cards: NewCard[] = [];
-  const body = reply.replace(/```kanban\s*\n([\s\S]*?)```/g, (whole, json: string) => {
-    try {
-      const list: unknown = JSON.parse(json);
-      if (!Array.isArray(list)) return whole;
-      for (const c of list as Record<string, unknown>[]) {
-        if (!text(c?.title).trim()) continue;
-        cards.push({ title: text(c.title), description: text(c.description), kind: pick(KINDS, c.kind) });
-      }
-      return "";
-    } catch {
-      return whole;
-    }
-  });
-  return { body: body.trim(), cards };
 }
 
 // ---------- Daily ----------

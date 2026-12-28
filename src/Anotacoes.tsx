@@ -5,7 +5,7 @@ import { newId } from "./board";
 import { Daily } from "./Daily";
 import { Botao } from "./ui";
 
-type Nota = { id: string; text: string; changed: number };
+type Nota = { id: string; text: string; changed: number; archived: boolean };
 type Props = { root: string; version: number; onStatus: (msg: string) => void };
 
 /** A primeira linha escrita é o título, sem as marcas de Markdown. */
@@ -66,20 +66,32 @@ export function Anotacoes({ root, version, onStatus }: Props) {
   const nova = () => {
     const id = newId();
     abrir(id);
-    setNotas((prev) => [{ id, text: "", changed: Date.now() }, ...(prev ?? [])]);
+    setNotas((prev) => [{ id, text: "", changed: Date.now(), archived: false }, ...(prev ?? [])]);
   };
 
   const mudar = (id: string, text: string) => {
-    const nota = { id, text, changed: Date.now() };
+    const nota = { id, text, changed: Date.now(), archived: false };
     setNotas((prev) => prev?.map((n) => (n.id === id ? nota : n)) ?? prev);
     pendente.current = nota;
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(gravar, 500);
   };
 
+  const arquivar = async (nota: Nota, archived: boolean) => {
+    gravar();
+    try {
+      await invoke("note_archive", { id: nota.id, archived });
+      setNotas((prev) => prev?.map((n) => (n.id === nota.id ? { ...n, archived } : n)) ?? prev);
+      if (archived) setAberta(null);
+      onStatus(archived ? "Anotação arquivada." : "Anotação restaurada.");
+    } catch (e) {
+      onStatus(String(e));
+    }
+  };
+
   const excluir = async (nota: Nota) => {
     if (nota.text.trim()) {
-      const sim = await ask(`Excluir "${titulo(nota.text)}"?`, { title: "Anotações", kind: "warning" });
+      const sim = await ask(`Excluir "${titulo(nota.text)}"? Não dá para desfazer.`, { title: "Anotações", kind: "warning" });
       if (!sim) return;
     }
     pendente.current = { ...nota, text: "" };
@@ -88,6 +100,19 @@ export function Anotacoes({ root, version, onStatus }: Props) {
     setAberta(null);
   };
 
+  const ativas = notas?.filter((n) => !n.archived) ?? [];
+  const arquivadas = notas?.filter((n) => n.archived) ?? [];
+  const item = (n: Nota) => (
+    <button
+      key={n.id}
+      className={`nota-item${n.id === aberta ? " ativa" : ""}`}
+      aria-current={n.id === aberta}
+      onClick={() => abrir(n.id)}
+    >
+      <span>{titulo(n.text)}</span>
+      <span className="nota-data">{quando(n.changed)}</span>
+    </button>
+  );
   const atual = notas?.find((n) => n.id === aberta) ?? null;
 
   return (
@@ -101,24 +126,25 @@ export function Anotacoes({ root, version, onStatus }: Props) {
           <span>Daily</span>
         </button>
         <h3>Pessoais</h3>
-        {notas?.length === 0 && <p className="muted nota-item">Anote aqui o que vier à cabeça.</p>}
-        {notas?.map((n) => (
-          <button
-            key={n.id}
-            className={`nota-item${n.id === atual?.id ? " ativa" : ""}`}
-            aria-current={n.id === atual?.id}
-            onClick={() => abrir(n.id)}
-          >
-            <span>{titulo(n.text)}</span>
-            <span className="nota-data">{quando(n.changed)}</span>
-          </button>
-        ))}
+        {notas && ativas.length === 0 && <p className="muted nota-item">Anote aqui o que vier à cabeça.</p>}
+        {ativas.map(item)}
+        {arquivadas.length > 0 && (
+          <details className="notas-arquivadas">
+            <summary>Arquivadas · {arquivadas.length}</summary>
+            {arquivadas.map(item)}
+          </details>
+        )}
       </nav>
       {atual ? (
         <section className="nota">
           <header className="nota-topo">
-            <span className="nota-data">Só neste computador, fora do projeto</span>
+            <span className="nota-data">{atual.archived ? "Arquivada. Restaure para editar." : "Só neste computador, fora do projeto"}</span>
             <span className="espaco" />
+            {atual.text.trim() && (
+              <Botao tamanho="p" onClick={() => arquivar(atual, !atual.archived)}>
+                {atual.archived ? "Restaurar" : "Arquivar"}
+              </Botao>
+            )}
             <Botao tamanho="p" variante="perigo" onClick={() => excluir(atual)}>
               Excluir
             </Botao>
@@ -126,6 +152,7 @@ export function Anotacoes({ root, version, onStatus }: Props) {
           <textarea
             ref={campo}
             value={atual.text}
+            readOnly={atual.archived}
             onChange={(e) => mudar(atual.id, e.target.value)}
             placeholder="Escreva. A primeira linha vira o título."
             aria-label="Texto da anotação"

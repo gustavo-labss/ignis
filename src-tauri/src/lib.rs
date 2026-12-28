@@ -13,7 +13,6 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tauri::menu::{Menu, MenuEvent, MenuItem, MenuItemKind};
 
 mod board;
-mod bot;
 mod platform;
 mod usage;
 
@@ -34,8 +33,8 @@ pub struct AppState {
     terms: Mutex<HashMap<String, TermSession>>,
     /// Pastas abertas desde que o app iniciou.
     opened: Mutex<HashSet<PathBuf>>,
-    /// Processo do bot, enquanto ele responde.
-    bot: Mutex<Option<u32>>,
+    /// Repositório escolhido, quando a pasta aberta tem repositórios dentro dela.
+    repo: Mutex<Option<PathBuf>>,
 }
 
 /// Um terminal real (PTY) rodando o Claude Code.
@@ -127,6 +126,7 @@ fn open_workspace(path: String, app: AppHandle, state: State<AppState>) -> Resul
     }
     state.opened.lock().map_err(|e| e.to_string())?.insert(root.clone());
     *state.root.lock().map_err(|e| e.to_string())? = Some(root.clone());
+    *state.repo.lock().map_err(|e| e.to_string())? = None;
 
     // Vigia a pasta: qualquer mudança (sua ou de um agente) avisa a interface.
     let handle = app.clone();
@@ -259,23 +259,98 @@ fn write_file(
     gravar(&root, &path, &content, expected.as_deref())
 }
 
-// ---------- Git (apenas leitura, comandos fixos) ----------
+// ---------- Git (comandos fixos; só commit e envio mudam algo) ----------
+
+/// Até onde procurar repositórios dentro da pasta aberta.
+const REPO_DEPTH: usize = 3;
+const MAX_REPOS: usize = 60;
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Repo {
+    path: String,
+    /// Caminho a partir da pasta aberta (ex.: "back"), ou o nome dela.
+    name: String,
+    /// Cópia de trabalho de outro repositório (`git worktree`).
+    worktree: bool,
+}
+
+/// Procura pastas com `.git`, sem entrar nas que já são repositório.
+fn find_repos(root: &Path, dir: &Path, depth: usize, out: &mut Vec<Repo>) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    let mut dirs: Vec<PathBuf> = entries
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter(|e| {
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            !name.starts_with('.') && !IGNORED.contains(&name.as_ref())
+        })
+        .map(|e| e.path())
+        .collect();
+    dirs.sort();
+    for d in dirs {
+        if out.len() >= MAX_REPOS {
+            return;
+        }
+        let git = d.join(".git");
+        if git.exists() {
+            let name = platform::shown(d.strip_prefix(root).unwrap_or(&d));
+            // Numa worktree, `.git` é um arquivo que aponta para o repositório.
+            out.push(Repo { path: platform::shown(&d), name, worktree: git.is_file() });
+        } else if depth > 1 {
+            find_repos(root, &d, depth - 1, out);
+        }
+    }
+}
+
+fn repos_in(root: &Path) -> Vec<Repo> {
+    // A própria pasta (ou uma acima dela) já é um repositório.
+    if run_cmd(platform::background("git").arg("-C").arg(root).args(["rev-parse", "--git-dir"])).is_ok() {
+        let name = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        return vec![Repo { path: platform::shown(root), name, worktree: false }];
+    }
+    let mut out = Vec::new();
+    find_repos(root, root, REPO_DEPTH, &mut out);
+    // Os repositórios vêm antes das cópias de trabalho.
+    out.sort_by_key(|r| r.worktree);
+    out
+}
+
+/// Repositório em uso: o escolhido na tela ou a própria pasta aberta.
+fn repo_of(state: &AppState) -> Result<PathBuf, String> {
+    let chosen = state.repo.lock().map_err(|e| e.to_string())?.clone();
+    chosen.map_or_else(|| root_of(state), Ok)
+}
+
+/// Repositórios da pasta aberta: ela mesma ou os que estiverem dentro dela.
+#[tauri::command(async)]
+fn git_repos(state: State<AppState>) -> Result<Vec<Repo>, String> {
+    Ok(repos_in(&root_of(&state)?))
+}
+
+/// Escolhe de qual repositório vêm o painel do Git, o grafo, as worktrees e os PRs.
+#[tauri::command]
+fn git_select_repo(path: String, state: State<AppState>) -> Result<(), String> {
+    let repo = inside_root(&root_of(&state)?, &path)?;
+    *state.repo.lock().map_err(|e| e.to_string())? = Some(repo);
+    Ok(())
+}
 
 #[tauri::command]
 fn git_status(state: State<AppState>) -> Result<String, String> {
-    let root = root_of(&state)?;
-    run_cmd(platform::background("git").arg("-C").arg(&root).args(["status", "--short", "--branch"]))
+    let root = repo_of(&state)?;
+    run_cmd(platform::background("git").arg("-C").arg(&root).args(["-c", "core.quotePath=false", "status", "--short", "--branch"]))
 }
 
 #[tauri::command]
 fn git_branches(state: State<AppState>) -> Result<String, String> {
-    let root = root_of(&state)?;
+    let root = repo_of(&state)?;
     run_cmd(platform::background("git").arg("-C").arg(&root).args(["branch", "--no-color", "-a"]))
 }
 
 #[tauri::command]
 fn git_log(state: State<AppState>) -> Result<String, String> {
-    let root = root_of(&state)?;
+    let root = repo_of(&state)?;
     run_cmd(platform::background("git")
         .arg("-C")
         .arg(&root)
@@ -284,7 +359,7 @@ fn git_log(state: State<AppState>) -> Result<String, String> {
 
 #[tauri::command]
 fn git_diff(path: Option<String>, state: State<AppState>) -> Result<String, String> {
-    let root = root_of(&state)?;
+    let root = repo_of(&state)?;
     let mut cmd = platform::background("git");
     cmd.arg("-C").arg(&root).args(["diff", "HEAD", "--no-color"]);
     if let Some(p) = path {
@@ -297,7 +372,7 @@ fn git_diff(path: Option<String>, state: State<AppState>) -> Result<String, Stri
 /// Histórico de todas as branches, em ordem topológica, para desenhar o grafo.
 #[tauri::command]
 fn git_graph(state: State<AppState>) -> Result<String, String> {
-    let root = root_of(&state)?;
+    let root = repo_of(&state)?;
     run_cmd(platform::background("git").arg("-C").arg(&root).args([
         "log",
         "--all",
@@ -315,7 +390,7 @@ fn git_commit_files(hash: String, state: State<AppState>) -> Result<String, Stri
     if !valid_hash(&hash) {
         return Err("Commit inválido.".to_string());
     }
-    let root = root_of(&state)?;
+    let root = repo_of(&state)?;
     run_cmd(platform::background("git").arg("-C").arg(&root).args([
         "show",
         "--name-status",
@@ -326,7 +401,7 @@ fn git_commit_files(hash: String, state: State<AppState>) -> Result<String, Stri
 }
 
 /// Branch principal usada para contar os commits à frente.
-const MAIN_BRANCH: &str = "main";
+const MAIN_BRANCHES: &[&str] = &["main", "master", "develop"];
 
 // ---------- Git: dados do painel (estruturados, só leitura) ----------
 
@@ -414,6 +489,12 @@ fn parse_numstat(text: &str) -> Vec<(String, u32, u32)> {
         .collect()
 }
 
+/// Branch com que as outras são comparadas: main, master ou develop, a primeira que existir no computador.
+fn main_branch(root: &Path) -> Option<String> {
+    let refs = list_refs(root, &["refs/heads"]).ok()?;
+    MAIN_BRANCHES.iter().find(|m| refs.iter().any(|r| r.name == **m)).map(|m| m.to_string())
+}
+
 fn list_refs(root: &Path, patterns: &[&str]) -> Result<Vec<RawRef>, String> {
     let mut cmd = platform::background("git");
     cmd.arg("-C")
@@ -425,11 +506,11 @@ fn list_refs(root: &Path, patterns: &[&str]) -> Result<Vec<RawRef>, String> {
 
 fn branch_info_at(root: &Path) -> Result<Vec<BranchInfo>, String> {
     let refs = list_refs(root, &["refs/heads", "refs/remotes"])?;
-    let has_main = refs.iter().any(|r| !r.remote && r.name == MAIN_BRANCH);
+    let base = main_branch(root);
     let mut out = Vec::new();
     for r in refs.into_iter().take(MAX_BRANCHES) {
-        let (ahead, behind) = if has_main {
-            let spec = format!("{MAIN_BRANCH}...{}", r.name);
+        let (ahead, behind) = if let Some(base) = &base {
+            let spec = format!("{base}...{}", r.name);
             let counts = run_cmd(platform::background("git").arg("-C").arg(root).args([
                 "rev-list",
                 "--left-right",
@@ -459,16 +540,16 @@ fn branch_info_at(root: &Path) -> Result<Vec<BranchInfo>, String> {
 
 fn branch_diffs_at(root: &Path) -> Result<Vec<BranchDiffFile>, String> {
     let refs = list_refs(root, &["refs/heads"])?;
-    if !refs.iter().any(|r| r.name == MAIN_BRANCH) {
-        return Err("Sem branch main para comparar as outras branches.".to_string());
-    }
+    let Some(base) = main_branch(root) else {
+        return Err("Sem branch principal para comparar as outras branches.".to_string());
+    };
     let mut out = Vec::new();
     for r in refs
         .into_iter()
-        .filter(|r| r.name != MAIN_BRANCH)
+        .filter(|r| r.name != base)
         .take(MAX_BRANCHES)
     {
-        let spec = format!("{MAIN_BRANCH}...{}", r.name);
+        let spec = format!("{base}...{}", r.name);
         let text = run_cmd(platform::background("git").arg("-C").arg(root).args([
             "diff",
             "--numstat",
@@ -486,13 +567,13 @@ fn branch_diffs_at(root: &Path) -> Result<Vec<BranchDiffFile>, String> {
 /// Branches locais e remotas, com commits à frente e atrás da main.
 #[tauri::command]
 fn git_branch_info(state: State<AppState>) -> Result<Vec<BranchInfo>, String> {
-    branch_info_at(&root_of(&state)?)
+    branch_info_at(&repo_of(&state)?)
 }
 
 /// Arquivos que cada branch local muda em relação à main (merge-base), com linhas somadas e removidas.
 #[tauri::command]
 fn git_branch_diffs(state: State<AppState>) -> Result<Vec<BranchDiffFile>, String> {
-    branch_diffs_at(&root_of(&state)?)
+    branch_diffs_at(&repo_of(&state)?)
 }
 
 /// Uma entrada de `git worktree list --porcelain`, antes de juntar o status.
@@ -571,7 +652,7 @@ pub struct WorktreeStatus {
 /// Só leitura: não cria nem remove worktree.
 #[tauri::command]
 fn git_worktrees(state: State<AppState>) -> Result<Vec<WorktreeStatus>, String> {
-    let root = root_of(&state)?;
+    let root = repo_of(&state)?;
     let list = run_cmd(platform::background("git").arg("-C").arg(&root).args(["worktree", "list", "--porcelain"]))?;
     // Terminais guardam o cwd em que foram abertos; copiamos a lista para soltar o lock logo.
     let sessions: Vec<(String, PathBuf)> = state
@@ -586,6 +667,7 @@ fn git_worktrees(state: State<AppState>) -> Result<Vec<WorktreeStatus>, String> 
             == b.canonicalize().unwrap_or_else(|_| b.to_path_buf())
     };
 
+    let base = main_branch(&root);
     let mut out = Vec::new();
     for w in parse_worktree_porcelain(&list) {
         if w.bare {
@@ -599,10 +681,12 @@ fn git_worktrees(state: State<AppState>) -> Result<Vec<WorktreeStatus>, String> 
             let changes = run_cmd(platform::background("git").arg("-C").arg(&path).args(["status", "--porcelain"]))
                 .map(|s| count_changes(&s))
                 .unwrap_or(0);
-            let range = format!("{MAIN_BRANCH}..HEAD");
-            let ahead = run_cmd(platform::background("git").arg("-C").arg(&path).args(["rev-list", "--count", range.as_str()]))
-                .ok()
-                .and_then(|s| parse_count(&s));
+            let ahead = base.as_ref().and_then(|base| {
+                let range = format!("{base}..HEAD");
+                run_cmd(platform::background("git").arg("-C").arg(&path).args(["rev-list", "--count", range.as_str()]))
+                    .ok()
+                    .and_then(|s| parse_count(&s))
+            });
             (changes, ahead)
         };
         let terminals = sessions
@@ -649,21 +733,22 @@ fn git_worktree_add(branch: String, state: State<AppState>) -> Result<String, St
     if !valid_branch(&branch) {
         return Err("Nome de branch inválido. Use letras, números, -, _, . e /.".into());
     }
-    let root = root_of(&state)?;
+    let root = repo_of(&state)?;
+    let base = main_branch(&root).ok_or("O repositório não tem branch principal (main, master ou develop)")?;
     let parent = root.parent().ok_or("A pasta do repositório não tem pasta pai")?;
     let folder = format!("wt-{}", branch.replace('/', "-"));
     let path = parent.join(&folder);
     if path.exists() {
         return Err(format!("Já existe uma pasta {folder} ao lado do repositório."));
     }
-    run_cmd(platform::background("git").arg("-C").arg(&root).args(["worktree", "add", "-b", branch.as_str()]).arg(&path).arg(MAIN_BRANCH))?;
+    run_cmd(platform::background("git").arg("-C").arg(&root).args(["worktree", "add", "-b", branch.as_str()]).arg(&path).arg(&base))?;
     Ok(platform::shown(&path))
 }
 
 // Consulta a rede: roda fora da thread da janela para não congelar a interface.
 #[tauri::command(async)]
 fn github_prs(state: State<AppState>) -> Result<String, String> {
-    let root = root_of(&state)?;
+    let root = repo_of(&state)?;
     run_cmd(platform::background("gh").current_dir(&root).args([
         "pr",
         "list",
@@ -680,7 +765,7 @@ fn github_prs(state: State<AppState>) -> Result<String, String> {
 // Consulta a rede: roda fora da thread da janela para não congelar a interface.
 #[tauri::command(async)]
 fn github_pr_detail(number: u32, state: State<AppState>) -> Result<String, String> {
-    let root = root_of(&state)?;
+    let root = repo_of(&state)?;
     let num = number.to_string();
     run_cmd(platform::background("gh").current_dir(&root).args([
         "pr",
@@ -689,6 +774,60 @@ fn github_pr_detail(number: u32, state: State<AppState>) -> Result<String, Strin
         "--json",
         "number,title,author,headRefName,baseRefName,url,isDraft,state,files",
     ]))
+}
+
+/// Commit dos arquivos escolhidos. `all` indica que são todos os alterados.
+fn commit_at(repo: &Path, message: &str, paths: &[String], all: bool) -> Result<String, String> {
+    if message.trim().is_empty() || paths.is_empty() {
+        return Err("Escreva a mensagem e escolha ao menos um arquivo".into());
+    }
+    let git = || {
+        let mut cmd = platform::background("git");
+        // Nomes de arquivo valem ao pé da letra, sem curingas.
+        cmd.arg("-C").arg(repo).arg("--literal-pathspecs");
+        cmd
+    };
+    run_cmd(git().args(["add", "-A", "--"]).args(paths))?;
+    let mut cmd = git();
+    cmd.args(["commit", "-m", message.trim()]);
+    // Sem isto, o que já estivesse preparado fora da escolha entraria junto.
+    if !all {
+        cmd.arg("--only").arg("--").args(paths);
+    }
+    run_cmd(&mut cmd)?;
+    run_cmd(git().args(["log", "-1", "--format=%h %s"])).map(|s| s.trim().to_string())
+}
+
+fn push_at(repo: &Path) -> Result<(), String> {
+    let git = || {
+        let mut cmd = platform::background("git");
+        // Sem terminal para digitar senha: falha com aviso em vez de ficar esperando.
+        cmd.env("GIT_TERMINAL_PROMPT", "0").arg("-C").arg(repo);
+        cmd
+    };
+    let has_upstream = run_cmd(git().args(["rev-parse", "--abbrev-ref", "@{upstream}"])).is_ok();
+    let args: &[&str] = if has_upstream { &["push"] } else { &["push", "-u", "origin", "HEAD"] };
+    run_cmd(git().args(args)).map(|_| ())
+}
+
+/// O repositório da confirmação precisa ser o que está em uso agora.
+fn repo_confirmado(state: &AppState, repo: &str) -> Result<PathBuf, String> {
+    let atual = repo_of(state)?;
+    if platform::shown(&atual) == repo {
+        Ok(atual)
+    } else {
+        Err("O repositório mudou. Confira e tente de novo.".into())
+    }
+}
+
+#[tauri::command(async)]
+fn git_commit(repo: String, message: String, paths: Vec<String>, all: bool, state: State<AppState>) -> Result<String, String> {
+    commit_at(&repo_confirmado(&state, &repo)?, &message, &paths, all)
+}
+
+#[tauri::command(async)]
+fn git_push(repo: String, state: State<AppState>) -> Result<(), String> {
+    push_at(&repo_confirmado(&state, &repo)?)
 }
 
 /// Hash de commit: de 7 a 40 caracteres hexadecimais (recusa opções como `--output=...`).
@@ -1006,7 +1145,11 @@ pub fn run() {
             list_dir,
             read_file,
             write_file,
+            git_repos,
+            git_select_repo,
             git_status,
+            git_commit,
+            git_push,
             git_branches,
             git_log,
             git_diff,
@@ -1030,8 +1173,8 @@ pub fn run() {
             board::daily_dates,
             board::notes_list,
             board::note_save,
-            bot::bot_ask,
-            bot::bot_cancel,
+            board::note_archive,
+            board::daily_delete,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
@@ -1473,11 +1616,71 @@ mod git_painel_tests {
     }
 
     #[test]
+    fn commit_leva_so_os_escolhidos_e_push_cria_a_branch_remota() {
+        let repo = temp_repo("commit");
+        git_ok(&repo, &["config", "user.name", "teste"]);
+        git_ok(&repo, &["config", "user.email", "teste@exemplo.invalid"]);
+        git_ok(&repo, &["config", "commit.gpgsign", "false"]);
+        fs::write(repo.join("a.txt"), "1").unwrap();
+        git_ok(&repo, &["add", "."]);
+        git_ok(&repo, &["commit", "-q", "-m", "inicial"]);
+
+        fs::write(repo.join("com espaço.txt"), "novo").unwrap();
+        fs::write(repo.join("segredo.env"), "x").unwrap();
+        fs::write(repo.join("a.txt"), "2").unwrap();
+        git_ok(&repo, &["add", "a.txt"]);
+        assert!(commit_at(&repo, " ", &["a.txt".into()], false).is_err());
+        assert!(commit_at(&repo, "ação", &["com espaço.txt".into()], false).unwrap().ends_with("ação"));
+        let git = |args: &[&str]| run_cmd(platform::background("git").arg("-C").arg(&repo).args(args)).unwrap();
+        let resto = git(&["status", "--short"]);
+        assert!(resto.contains("a.txt") && resto.contains("segredo.env") && !resto.contains("espa"));
+
+        // Apagar também é uma mudança que se pode escolher.
+        fs::remove_file(repo.join("a.txt")).unwrap();
+        commit_at(&repo, "tudo", &["a.txt".into(), "segredo.env".into()], true).unwrap();
+        assert!(git(&["status", "--short"]).is_empty());
+
+        let remoto = repo.with_extension("remoto");
+        assert!(push_at(&repo).is_err());
+        git_ok(&repo, &["init", "-q", "--bare", remoto.to_str().unwrap()]);
+        git_ok(&repo, &["remote", "add", "origin", remoto.to_str().unwrap()]);
+        push_at(&repo).unwrap();
+        push_at(&repo).unwrap();
+        assert_eq!(git(&["rev-parse", "HEAD"]), git(&["rev-parse", "origin/main"]));
+        let _ = fs::remove_dir_all(&repo);
+        let _ = fs::remove_dir_all(&remoto);
+    }
+
+    #[test]
+    fn acha_repositorios_dentro_de_uma_pasta_que_nao_e_repositorio() {
+        let back = temp_repo("agrupador");
+        let base = back.with_extension("pasta");
+        fs::create_dir_all(base.join("worktrees")).unwrap();
+        fs::create_dir_all(base.join("node_modules/pacote/.git")).unwrap();
+        fs::write(back.join("a.txt"), "1").unwrap();
+        git_ok(&back, &["add", "."]);
+        git_ok(&back, &["commit", "-q", "-m", "inicial"]);
+        git_ok(&back, &["branch", "-m", "main", "master"]);
+        fs::rename(&back, base.join("back")).unwrap();
+        let back = base.join("back");
+        git_ok(&back, &["worktree", "add", "-q", "-b", "feat/y", base.join("worktrees/y").to_str().unwrap()]);
+
+        let repos = repos_in(&base);
+        let nomes: Vec<_> = repos.iter().map(|r| (r.name.as_str(), r.worktree)).collect();
+        assert_eq!(nomes, [("back", false), ("worktrees/y", true)]);
+        // Aberta direto, a pasta é o próprio repositório; e master serve de base.
+        assert_eq!(repos_in(&back).len(), 1);
+        assert_eq!(main_branch(&back).as_deref(), Some("master"));
+        assert!(branch_diffs_at(&back).unwrap().is_empty());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
     fn diffs_recusa_repositorio_sem_main() {
         let repo = temp_repo("sem-main");
         git_ok(&repo, &["checkout", "-q", "--orphan", "outra"]);
         let err = branch_diffs_at(&repo).unwrap_err();
-        assert!(err.contains("main"));
+        assert!(err.contains("principal"));
         let _ = fs::remove_dir_all(&repo);
     }
 }

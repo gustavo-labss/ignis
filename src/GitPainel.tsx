@@ -1,5 +1,7 @@
+import { semGit } from "./semGit";
 import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { ask } from "@tauri-apps/plugin-dialog";
 import { buildLayout, corDaBranch, parseGraph } from "./gitGrafo";
 import { ArvoreGit } from "./ArvoreGit";
 import { DesignIcon } from "./DesignIcon";
@@ -34,6 +36,10 @@ type Carga =
   | { tab: GitTab; ok: true; dados: unknown }
   | { tab: GitTab; ok: false; erro: string };
 
+/** Caminhos de uma linha do status: um, ou dois quando foi renomeado. O git põe aspas se houver espaço. */
+const caminhos = (texto: string) =>
+  texto.split(" -> ").map((c) => (/^".*"$/.test(c) ? c.slice(1, -1).replace(/\\(["\\])/g, "$1") : c));
+
 /** Lê a saída de `git status --short --branch` em frases e lista de arquivos. */
 export function parseGitStatus(text: string) {
   const lines = text.split("\n");
@@ -62,9 +68,12 @@ export function parseGitStatus(text: string) {
 
   const files = body
     .filter((l) => l.trim().length > 0)
-    .map((l) => ({ code: l.slice(0, 2), path: l.slice(3), staged: l[0] !== " " && l[0] !== "?" }));
+    .map((l) => ({ code: l.slice(0, 2), path: caminhos(l.slice(3)).slice(-1)[0], caminhos: caminhos(l.slice(3)), staged: l[0] !== " " && l[0] !== "?" }));
 
-  return { branch: branch || "(sem branch)", sync, upstream, files };
+  // Há o que enviar: commits à frente ou uma branch que ainda não existe no servidor.
+  const enviar = !branch.startsWith("HEAD") && !!branch && !header.startsWith("No commits") && (ahead > 0 || !upstream || track.includes("gone"));
+
+  return { branch: branch || "(sem branch)", sync, upstream, ahead, enviar, files };
 }
 
 type FileKind = "modificado" | "novo" | "apagado";
@@ -93,9 +102,12 @@ export function GitPainel({
   root,
   version,
   onStatus,
+  onMudou,
 }: {
   root: string;
   version: number;
+  /** Depois de um commit ou envio: as outras telas releem o Git. */
+  onMudou: () => void;
   onStatus: (msg: string) => void;
 }) {
   const [tab, setTab] = useState<GitTab>("status");
@@ -126,13 +138,13 @@ export function GitPainel({
   if (!pronto) {
     corpo = <p className="ui-nota">Lendo o Git…</p>;
   } else if (!pronto.ok) {
-    corpo = tab === "diff" && pronto.erro.includes("main") ? (
-      <Aviso texto="A comparação precisa de uma branch chamada main." />
+    corpo = tab === "diff" && pronto.erro.includes("principal") ? (
+      <Aviso texto="A comparação precisa de uma branch main, master ou develop." />
     ) : (
-      <Aviso texto="Não foi possível ler o Git desta pasta." />
+      <Aviso texto={semGit(pronto.erro) ? "Nenhum repositório Git nesta pasta." : "Não foi possível ler o Git desta pasta."} />
     );
   } else if (tab === "status") {
-    corpo = <StatusView texto={String(pronto.dados)} />;
+    corpo = <StatusView key={root} repo={root} texto={String(pronto.dados)} onStatus={onStatus} onMudou={onMudou} />;
   } else if (tab === "branches") {
     corpo = <BranchesView lista={pronto.dados as BranchInfo[]} />;
   } else if (tab === "log") {
@@ -205,17 +217,81 @@ function Selo({ letra }: { letra: "M" | "A" | "D" }) {
   return <span className={`gp-selo gp-selo-${letra.toLowerCase()}`}>{letra}</span>;
 }
 
-function StatusView({ texto }: { texto: string }) {
+function StatusView({
+  repo,
+  texto,
+  onStatus,
+  onMudou,
+}: {
+  repo: string;
+  texto: string;
+  onStatus: (msg: string) => void;
+  onMudou: () => void;
+}) {
   const s = parseGitStatus(texto);
   const [mensagem, setMensagem] = useState("");
+  // Guarda os desmarcados: um arquivo novo na lista já entra marcado.
+  const [fora, setFora] = useState<Set<string>>(new Set());
+  const [ocupado, setOcupado] = useState<"commit" | "envio" | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
   const total = s.files.length;
+  const escolhidos = s.files.filter((f) => !fora.has(f.path));
+  const nomeRepo = repo.split("/").pop();
+
+  const alternar = (path: string) =>
+    setFora((prev) => {
+      const novo = new Set(prev);
+      if (!novo.delete(path)) novo.add(path);
+      return novo;
+    });
+
+  const executar = async (tipo: "commit" | "envio", tarefa: () => Promise<void>) => {
+    setOcupado(tipo);
+    setErro(null);
+    try {
+      await tarefa();
+    } catch (e) {
+      setErro(String(e));
+    } finally {
+      setOcupado(null);
+      onMudou();
+    }
+  };
+
+  const fazerCommit = async () => {
+    const lista = escolhidos.slice(0, 12).map((f) => `• ${f.path}`);
+    if (escolhidos.length > 12) lista.push(`e mais ${escolhidos.length - 12}`);
+    const sim = await ask(`Fazer commit em ${nomeRepo}, na branch ${s.branch}?\n\n${lista.join("\n")}`, { title: "Commit", kind: "info" });
+    if (!sim) return;
+    await executar("commit", async () => {
+      const feito = await invoke<string>("git_commit", {
+        repo,
+        message: mensagem,
+        paths: escolhidos.flatMap((f) => f.caminhos),
+        all: escolhidos.length === total,
+      });
+      setMensagem("");
+      setFora(new Set());
+      onStatus(`Commit feito: ${feito}`);
+    });
+  };
+
+  const enviar = async () => {
+    const oque = s.ahead ? `${s.ahead} ${s.ahead === 1 ? "commit" : "commits"} da branch ${s.branch}` : `a branch ${s.branch}`;
+    const sim = await ask(`Enviar ${oque} de ${nomeRepo} para ${s.upstream ?? "origin"}?`, { title: "Enviar", kind: "info" });
+    if (!sim) return;
+    await executar("envio", async () => {
+      await invoke("git_push", { repo });
+      onStatus("Enviado.");
+    });
+  };
   const grupos: { kind: FileKind; rotulo: string; cor: string }[] = [
     { kind: "modificado", rotulo: "Modificados", cor: "var(--neo-texto-2)" },
     { kind: "novo", rotulo: "Novos", cor: "var(--success)" },
     { kind: "apagado", rotulo: "Removidos", cor: "var(--error)" },
   ];
   const contagem = (kind: FileKind) => s.files.filter((f) => kindOf(f.code) === kind).length;
-  const commitRotulo = `Fazer commit${total ? ` de ${total} ${total === 1 ? "arquivo" : "arquivos"}` : ""}`;
+  const commitRotulo = `Fazer commit${escolhidos.length ? ` de ${escolhidos.length} ${escolhidos.length === 1 ? "arquivo" : "arquivos"}` : ""}`;
 
   // "em dia com origin/main" vira duas linhas: o estado e o nome remoto, sem quebrar no meio.
   const remoto = s.upstream && s.sync.endsWith(s.upstream) ? s.upstream : null;
@@ -261,6 +337,15 @@ function StatusView({ texto }: { texto: string }) {
                 titulo={nomeDoArquivo(f.path)}
                 sub={pastaDoArquivo(f.path)}
                 textoCompleto={f.path}
+                inicio={
+                  <input
+                    type="checkbox"
+                    className="gp-marca"
+                    checked={!fora.has(f.path)}
+                    onChange={() => alternar(f.path)}
+                    aria-label={`Incluir ${f.path} no commit`}
+                  />
+                }
                 fim={<Selo letra={seloDe(kindOf(f.code))} />}
               />
             ))}
@@ -277,10 +362,15 @@ function StatusView({ texto }: { texto: string }) {
           value={mensagem}
           onChange={(e) => setMensagem(e.target.value)}
         />
-        <Botao bloco desativado dica="Commit e envio ainda não estão ligados neste painel.">
-          {commitRotulo}
+        <Botao bloco desativado={!!ocupado || !escolhidos.length || !mensagem.trim()} onClick={fazerCommit}>
+          {ocupado === "commit" ? "Fazendo commit…" : commitRotulo}
         </Botao>
-        <p className="ui-nota">Commit ainda não ligado aqui.</p>
+        {s.enviar && (
+          <Botao bloco desativado={!!ocupado} onClick={enviar}>
+            {ocupado === "envio" ? "Enviando…" : s.ahead ? `Enviar ${s.ahead} ${s.ahead === 1 ? "commit" : "commits"}` : "Enviar branch"}
+          </Botao>
+        )}
+        {erro && <p className="ui-nota ui-nota-erro gp-erro">{erro}</p>}
       </div>
     </>
   );
@@ -301,7 +391,7 @@ function BranchesView({ lista }: { lista: BranchInfo[] }) {
       key={b.name}
       titulo={nome}
       sub={`${b.current ? "atual · " : ""}↑ ${setaDe(b.ahead)} · ↓ ${setaDe(b.behind)}`}
-      textoCompleto={`${b.name}\n${setaDe(b.ahead)} à frente e ${setaDe(b.behind)} atrás da main`}
+      textoCompleto={`${b.name}\n${setaDe(b.ahead)} à frente e ${setaDe(b.behind)} atrás da principal`}
       inicio={<span className="gp-bolinha" style={{ background: corDaBranch(b.name) }} aria-hidden="true" />}
       selecionado={b.current}
     />
@@ -337,7 +427,7 @@ function BranchesView({ lista }: { lista: BranchInfo[] }) {
         </>
       )}
 
-      <p className="ui-nota">↑ à frente da main, ↓ atrás. A bolinha é a cor da branch no Histórico.</p>
+      <p className="ui-nota">↑ à frente da branch principal, ↓ atrás. A bolinha é a cor da branch no Histórico.</p>
     </>
   );
 }
@@ -398,9 +488,9 @@ function DiffView({ lista }: { lista: BranchDiffFile[] }) {
         <p className="ui-nota">Verde entra, vermelho sai.</p>
       </Cartao>
 
-      <h3 className="gp-titulo">Arquivos contra a main</h3>
+      <h3 className="gp-titulo">Arquivos contra a principal</h3>
       {lista.length === 0 ? (
-        <Aviso texto="Nenhuma branch tem mudança contra a main." />
+        <Aviso texto="Nenhuma branch tem mudança contra a branch principal." />
       ) : (
         <Cartao className="gp-lista">
           <ul className="gp-diffs">

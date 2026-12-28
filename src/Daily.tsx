@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { ask } from "@tauri-apps/plugin-dialog";
 import {
   SECTIONS,
   emptyDaily,
@@ -99,6 +100,21 @@ export function Daily({ root, version, onStatus }: Props) {
     }
   };
 
+  const removeDay = async () => {
+    if (!(await ask(`Excluir a daily de ${longDate(date)}? Não dá para desfazer.`, { title: "Daily", kind: "warning" }))) return;
+    window.clearTimeout(timer.current);
+    pending.current = null;
+    try {
+      await invoke("daily_delete", { root, date });
+      edits.current += 1;
+      setDoc(emptyDaily());
+      setDays((prev) => prev.filter((d) => d !== date));
+      onStatus("Daily excluída.");
+    } catch (e) {
+      onStatus(`Não consegui excluir a daily: ${e}`);
+    }
+  };
+
   const copy = async () => {
     const text = SECTIONS.map((s) => `${s.label}:\n${doc[s.id].trim() || "-"}`).join("\n\n");
     try {
@@ -128,6 +144,11 @@ export function Daily({ root, version, onStatus }: Props) {
         <Botao tamanho="p" onClick={copy} desativado={!ready}>
           Copiar
         </Botao>
+        {days.includes(date) && (
+          <Botao tamanho="p" variante="perigo" onClick={removeDay} desativado={!ready}>
+            Excluir
+          </Botao>
+        )}
       </header>
       <div className="daily-board">
         {SECTIONS.map((s) => (

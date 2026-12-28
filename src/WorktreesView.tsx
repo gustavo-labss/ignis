@@ -31,9 +31,9 @@ function stateOf(w: WorktreeStatus): { label: string; tone: Tone } {
 }
 
 function aheadText(w: WorktreeStatus): string {
-  if (w.ahead_of_main === null) return "main não encontrada";
-  if (w.ahead_of_main === 0) return "sem commits à frente da main";
-  return `${w.ahead_of_main} ${w.ahead_of_main === 1 ? "commit" : "commits"} à frente da main`;
+  if (w.ahead_of_main === null) return "branch principal não encontrada";
+  if (w.ahead_of_main === 0) return "sem commits à frente da principal";
+  return `${w.ahead_of_main} ${w.ahead_of_main === 1 ? "commit" : "commits"} à frente da principal`;
 }
 
 function changesText(w: WorktreeStatus): string {

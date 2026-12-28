@@ -75,30 +75,51 @@ pub struct Note {
     text: String,
     /// Última mudança, em milissegundos desde 1970.
     changed: u64,
+    archived: bool,
 }
 
-fn list_notes(dir: &Path) -> Vec<Note> {
-    let mut notes: Vec<Note> = fs::read_dir(dir)
+/// Anotações arquivadas ficam numa subpasta, com o mesmo nome.
+const ARCHIVE: &str = "arquivadas";
+
+fn notes_in(dir: &Path, archived: bool) -> impl Iterator<Item = Note> {
+    fs::read_dir(dir)
         .into_iter()
         .flatten()
         .flatten()
-        .filter_map(|e| {
+        .filter_map(move |e| {
             let id = e.file_name().to_str()?.strip_suffix(".md")?.to_string();
             let changed = e.metadata().ok()?.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_millis() as u64;
-            Some(Note { text: fs::read_to_string(e.path()).ok()?, id, changed })
+            Some(Note { text: fs::read_to_string(e.path()).ok()?, id, changed, archived })
         })
         .filter(|n| safe_token(&n.id, 64))
-        .collect();
+}
+
+fn list_notes(dir: &Path) -> Vec<Note> {
+    let mut notes: Vec<Note> = notes_in(dir, false).chain(notes_in(&dir.join(ARCHIVE), true)).collect();
     notes.sort_by_key(|n| std::cmp::Reverse(n.changed));
     notes
 }
 
-/// Texto vazio apaga a anotação.
-fn save_note(dir: &Path, id: &str, text: &str) -> Result<(), String> {
+/// Arquivo da anotação, arquivada ou não. Uma nova fica fora do arquivo.
+fn note_file(dir: &Path, id: &str) -> Result<PathBuf, String> {
     if !safe_token(id, 64) {
         return Err("Anotação inválida".into());
     }
-    let file = dir.join(format!("{id}.md"));
+    let name = format!("{id}.md");
+    let archived = dir.join(ARCHIVE).join(&name);
+    Ok(if archived.exists() { archived } else { dir.join(name) })
+}
+
+fn archive_note(dir: &Path, id: &str, archived: bool) -> Result<(), String> {
+    let from = note_file(dir, id)?;
+    let to = if archived { dir.join(ARCHIVE) } else { dir.to_path_buf() };
+    fs::create_dir_all(&to).map_err(|e| e.to_string())?;
+    fs::rename(&from, to.join(format!("{id}.md"))).map_err(|e| e.to_string())
+}
+
+/// Texto vazio apaga a anotação.
+fn save_note(dir: &Path, id: &str, text: &str) -> Result<(), String> {
+    let file = note_file(dir, id)?;
     if text.trim().is_empty() {
         return match fs::remove_file(file) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
@@ -122,6 +143,11 @@ pub fn notes_list() -> Result<Vec<Note>, String> {
 #[tauri::command]
 pub fn note_save(id: String, text: String) -> Result<(), String> {
     save_note(&notes_dir()?, &id, &text)
+}
+
+#[tauri::command]
+pub fn note_archive(id: String, archived: bool) -> Result<(), String> {
+    archive_note(&notes_dir()?, &id, archived)
 }
 
 fn dates(root: &Path) -> Vec<String> {
@@ -152,6 +178,13 @@ pub fn daily_dates(root: String, state: State<AppState>) -> Result<Vec<String>, 
     Ok(dates(&known_root(&state, &root)?))
 }
 
+/// Apaga a daily de um dia.
+#[tauri::command]
+pub fn daily_delete(root: String, date: String, state: State<AppState>) -> Result<(), String> {
+    let file = board_file(&known_root(&state, &root)?, &format!("daily/{date}.md"))?;
+    fs::remove_file(file).map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -173,6 +206,13 @@ mod tests {
         save_note(&dir, "a1", "Ideia: ação").unwrap();
         assert_eq!(list_notes(&dir)[0].text, "Ideia: ação");
         assert!(save_note(&dir, "../fora", "x").is_err());
+        // Arquivar guarda o texto; restaurar traz de volta; excluir vale também no arquivo.
+        archive_note(&dir, "a1", true).unwrap();
+        assert!(list_notes(&dir)[0].archived);
+        archive_note(&dir, "a1", false).unwrap();
+        assert!(!list_notes(&dir)[0].archived);
+        assert_eq!(list_notes(&dir)[0].text, "Ideia: ação");
+        archive_note(&dir, "a1", true).unwrap();
         save_note(&dir, "a1", " \n").unwrap();
         save_note(&dir, "a1", "").unwrap();
         assert!(list_notes(&dir).is_empty());

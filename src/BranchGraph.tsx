@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { PR_ESTADO, PrCorner, PrDetails, prEstado, type Pr } from "./PrPanel";
 import { WorktreesView } from "./WorktreesView";
@@ -504,11 +504,14 @@ function CommitDetails({ commit }: { commit: Commit }) {
 
 export function BranchGraph({
   root,
+  seletor,
   version,
   full,
   onToggleFull,
 }: {
   root: string;
+  /** Escolha do repositório, quando a pasta aberta tem mais de um. */
+  seletor?: ReactNode;
   version: number;
   /** Tela cheia: a aba esconde as duas barras (controlado pelo App). */
   full: boolean;
@@ -695,6 +698,7 @@ export function BranchGraph({
   const head = (
     <div className="graph-head">
       <div className="graph-head-lado">
+        {seletor}
         {sub === "grafo" && !error && (
           <Dica texto="Commits de todas as branches">
             <span className="muted small graph-count">{commits.length} commits</span>

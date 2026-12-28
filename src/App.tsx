@@ -31,7 +31,7 @@ import { Botao, BotaoIcone, MenuSegmentado, TextoCortavel } from "./ui";
 import { gravarArquivo, naoSalvos } from "./arquivosAbertos";
 import { Kanban, useKanban } from "./Kanban";
 import { Anotacoes } from "./Anotacoes";
-import { Bot } from "./Bot";
+import { RepoSelect, prepararRepos, type Repo } from "./Repos";
 import { MOD, isMac, toLf } from "./platform";
 import { useModalNaoSalvo } from "./ModalNaoSalvo";
 import "./App.css";
@@ -40,7 +40,7 @@ import "./PainelDireito.css";
 import "./Quadros.css";
 
 type OpenFile = { path: string; name: string; content: string; saved: string; disco: string };
-type View = "editor" | "terminals" | "graph" | "kanban" | "notas" | "bot";
+type View = "editor" | "terminals" | "graph" | "kanban" | "notas";
 
 const ASK_MODE_KEY = "minicode.askMode";
 // Padrão: perguntas no terminal. Só vira "tela" se o usuário escolher isso em Ajustes.
@@ -127,7 +127,10 @@ export default function App() {
   // Kanban e anotações usam também o espaço do painel da direita.
   const amplo = view === "kanban" || view === "notas";
   const quadro = useKanban(root, treeVersion, setStatus);
-  const [perguntaBot, setPerguntaBot] = useState<{ text: string; n: number } | null>(null);
+  // Repositórios da pasta aberta e o que está em uso no Git, no Grafo e nos PRs.
+  const [repos, setRepos] = useState<Repo[]>([]);
+  const [repo, setRepo] = useState<string | null>(null);
+  const pastaGit = repo ?? root;
   const [terms, setTerms] = useState<TermInfo[]>([]);
   const [activeTermId, setActiveTermId] = useState<string | null>(null);
   // Perguntas de modelo e esforço abertas (sem escolha salva, ou quando o usuário pede outra).
@@ -187,7 +190,7 @@ export default function App() {
     invoke<string>("git_status")
       .then((raw) => setBranch(parseBranch(raw)))
       .catch(() => setBranch(null));
-  }, [root, treeVersion]);
+  }, [root, repo, treeVersion]);
 
   // Perguntas sobre edições não salvas (trocar de pasta, fechar e conflito com o disco).
   const { perguntar, modal: modalNaoSalvo } = useModalNaoSalvo(root);
@@ -196,8 +199,10 @@ export default function App() {
     if (!(await liberarPendentes("trocar"))) return;
     try {
       const opened = await invoke<string>("open_workspace", { path: picked });
+      const achados = await prepararRepos(opened);
       setRoot(opened);
-      setPerguntaBot(null);
+      setRepos(achados.repos);
+      setRepo(achados.repo);
       setFiles([]);
       setActivePath(null);
       setTreeVersion((v) => v + 1);
@@ -577,9 +582,6 @@ export default function App() {
       case "viewNotas":
         setView("notas");
         break;
-      case "viewBot":
-        setView("bot");
-        break;
       case "panelGit":
         abrirAbaDoPainel("git");
         break;
@@ -692,8 +694,12 @@ export default function App() {
     { id: "graph", rotulo: "Grafo", icone: <Icon name="graph" /> },
     { id: "kanban", rotulo: "Kanban", icone: <Icon name="kanban" /> },
     { id: "notas", rotulo: "Anotações", icone: <Icon name="notas" /> },
-    { id: "bot", rotulo: "Bot", icone: <Icon name="bot" /> },
   ];
+
+  const seletorRepo =
+    root && repo && repos.length > 1 ? (
+      <RepoSelect root={root} repos={repos} valor={repo} onMudar={setRepo} onStatus={setStatus} />
+    ) : null;
 
   // Ajustes na base da barra lateral; em tela cheia do Grafo, que oculta a barra, na base da própria aba.
   // O popover abre só na faixa que está à vista.
@@ -776,6 +782,7 @@ export default function App() {
               {root ? (
                 <FileTree
                   root={root}
+                  pastaGit={pastaGit ?? root}
                   version={treeVersion}
                   activePath={activePath}
                   onOpenFile={openFile}
@@ -839,7 +846,8 @@ export default function App() {
             <div className={`view ${view === "graph" ? "" : "hidden"}`}>
               {root ? (
                 <BranchGraph
-                  root={root}
+                  root={pastaGit ?? root}
+                  seletor={seletorRepo}
                   version={treeVersion}
                   full={fullGraph}
                   onToggleFull={() => setGraphFull((v) => !v)}
@@ -857,17 +865,10 @@ export default function App() {
                 <div className={`view ${view === "kanban" ? "" : "hidden"}`}>
                   <Kanban
                     board={quadro}
-                    onAskBot={(text) => {
-                      setPerguntaBot((prev) => ({ text, n: (prev?.n ?? 0) + 1 }));
-                      setView("bot");
-                    }}
                   />
                 </div>
                 <div className={`view ${view === "notas" ? "" : "hidden"}`}>
                   <Anotacoes key={root} root={root} version={treeVersion} onStatus={setStatus} />
-                </div>
-                <div className={`view ${view === "bot" ? "" : "hidden"}`}>
-                  <Bot key={root} draft={perguntaBot} onAddCards={quadro.add} onStatus={setStatus} />
                 </div>
               </>
             )}
@@ -885,10 +886,13 @@ export default function App() {
 
         <SidePanel
           root={root}
+          pastaGit={pastaGit}
+          seletor={seletorRepo}
+          onMudou={() => setTreeVersion((v) => v + 1)}
           version={treeVersion}
           activeFile={active}
           // Pasta sem repositório: o erro cru do git não vai para a barra de baixo.
-          onStatus={(msg) => setStatus(semGit(msg) ? "Esta pasta não usa Git." : msg)}
+          onStatus={(msg) => setStatus(semGit(msg) ? "Nenhum repositório Git nesta pasta." : msg)}
           tab={panelTab}
           onTab={setPanelTab}
           recolhido={panelCollapsed}

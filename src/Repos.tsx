@@ -1,0 +1,57 @@
+import { invoke } from "@tauri-apps/api/core";
+
+export type Repo = { path: string; name: string; worktree: boolean };
+
+const chave = (root: string) => `icarus.repo:${root}`;
+
+/** Acha os repositórios da pasta aberta e já deixa um em uso: o último escolhido nela ou o primeiro. */
+export async function prepararRepos(root: string): Promise<{ repos: Repo[]; repo: string | null }> {
+  try {
+    const repos = await invoke<Repo[]>("git_repos");
+    const salvo = localStorage.getItem(chave(root));
+    const repo = (repos.find((r) => r.path === salvo) ?? repos[0])?.path ?? null;
+    if (repo) await invoke("git_select_repo", { path: repo });
+    return { repos, repo };
+  } catch {
+    // Sem Git a pasta abre do mesmo jeito.
+    return { repos: [], repo: null };
+  }
+}
+
+type Props = {
+  root: string;
+  repos: Repo[];
+  valor: string;
+  onMudar: (path: string) => void;
+  onStatus: (msg: string) => void;
+};
+
+/** Escolha do repositório que o painel do Git, o Grafo e os PRs mostram. */
+export function RepoSelect({ root, repos, valor, onMudar, onStatus }: Props) {
+  const mudar = async (path: string) => {
+    try {
+      await invoke("git_select_repo", { path });
+      localStorage.setItem(chave(root), path);
+      onMudar(path);
+    } catch (e) {
+      onStatus(String(e));
+    }
+  };
+  const opcoes = (worktree: boolean) =>
+    repos
+      .filter((r) => r.worktree === worktree)
+      .map((r) => (
+        <option key={r.path} value={r.path}>
+          {r.name}
+        </option>
+      ));
+  return (
+    <label className="repo-select">
+      <span className="ui-rotulo">Repositório</span>
+      <select className="seletor" value={valor} onChange={(e) => mudar(e.target.value)}>
+        {opcoes(false)}
+        {repos.some((r) => r.worktree) && <optgroup label="Worktrees">{opcoes(true)}</optgroup>}
+      </select>
+    </label>
+  );
+}

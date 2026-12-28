@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { MOD } from "./platform";
 import { UsageCard } from "./UsagePanel";
@@ -18,9 +18,13 @@ const ABAS: ItemMenu<PanelTab>[] = [
 
 type Props = {
   root: string | null;
+  /** Repositório em uso: a pasta aberta ou uma dentro dela. */
+  pastaGit: string | null;
+  seletor: ReactNode;
   version: number;
   activeFile: ActiveFile | null;
   onStatus: (msg: string) => void;
+  onMudou: () => void;
   tab: PanelTab;
   onTab: (tab: PanelTab) => void;
   /** Painel recolhido: fica uma faixa de 48 px com os ícones Git e Claude. */
@@ -33,9 +37,12 @@ type Props = {
 /** Coluna da direita: Git e Claude. Pull requests ficam na aba Grafo. */
 export function SidePanel({
   root,
+  pastaGit,
+  seletor,
   version,
   activeFile,
   onStatus,
+  onMudou,
   tab,
   onTab,
   recolhido,
@@ -82,7 +89,8 @@ export function SidePanel({
       </div>
       <div className="panel-body" role="tabpanel" aria-label={tab === "git" ? "Git" : "Claude"}>
         {!root && <p className="ui-nota">Abra uma pasta para usar este painel.</p>}
-        {root && tab === "git" && <GitPainel root={root} version={version} onStatus={onStatus} />}
+        {root && tab === "git" && seletor}
+        {root && tab === "git" && <GitPainel root={pastaGit ?? root} version={version} onStatus={onStatus} onMudou={onMudou} />}
         {root && tab === "claude" && (
           <ClaudeView root={root} activeFile={activeFile} onStatus={onStatus} />
         )}

@@ -13,10 +13,9 @@ export const ICON_NODES = {
     ["path", {"d":"M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8z"}],
     ["path", {"d":"M15 3v6h6M7 13h8M7 17h5"}],
   ],
-  "aba-bot": [
-    ["path", {"d":"M12 8V4H8"}],
-    ["rect", {"x":"4","y":"8","width":"16","height":"12","rx":"2"}],
-    ["path", {"d":"M2 14h2M20 14h2M15 13v2M9 13v2"}],
+  "arquivar": [
+    ["rect", {"x":"2","y":"3","width":"20","height":"5","rx":"1"}],
+    ["path", {"d":"M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"}],
   ],
   "aba-editor": [
     ["path", {"d":"m16 18 6-6-6-6"}],
