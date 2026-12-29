@@ -270,7 +270,8 @@ const REGRAS_LIVRE = `- Você pode ler e alterar arquivos, rodar comandos e usar
 - Commit, push e PR, só quando o pedido disser. Sem pedido claro, também não apague branches, não altere banco de dados e não mexa em produção.
 - Se uma ação for barrada, tente outro caminho permitido e siga com o resto; no fim, diga o que ficou de fora.`;
 const REGRAS_NAVEGADOR = `- Você tem um navegador só seu, com as ferramentas mcp__navegador__*: abre páginas, clica, digita, move o mouse e tira prints. Use quando a tarefa pedir para ver ou mexer num site; para o resto, comandos são mais rápidos.
-- Nunca digite senha nem código de acesso. Se um site pedir login, pare e diga ao usuário para entrar nele em Configurar > Navegador > Entrar nos sites.
+- Quando o usuário pedir, faça login e digite a senha ou o código de acesso: use o que ele passar na conversa ou o que o navegador já tem salvo. Nunca repita a senha na resposta nem a grave em arquivo, log ou memória. Se o site pedir algo que só o usuário tem (código por SMS ou e-mail, passkey), pare e peça a ele.
+- Sem esse pedido, se um site pedir login, pare e diga ao usuário para entrar nele em Configurar > Navegador > Entrar nos sites.
 - Não compre, não pague e não envie mensagem a outras pessoas sem o usuário ter pedido exatamente isso.`;
 const REGRAS_TRAVADO = "- Não faça commit, push nem abra PR; isso está bloqueado. Deixe pronto e diga o que falta o usuário fazer.";
 const REGRAS_RESPOSTA = `- Responda em português, começando pelo resultado.
