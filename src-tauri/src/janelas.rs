@@ -10,7 +10,7 @@ use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 /// Tela, nome no título da janela e tamanho em que ela nasce.
 const TELAS: [(&str, &str, f64, f64); 5] = [
     ("editor", "Editor", 1000.0, 720.0),
-    ("graph", "Grafo", 1100.0, 760.0),
+    ("graph", "Git", 1100.0, 760.0),
     ("kanban", "Kanban", 1100.0, 700.0),
     ("notas", "Anotações", 960.0, 680.0),
     ("quadros", "Quadros", 1200.0, 780.0),

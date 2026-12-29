@@ -1,0 +1,255 @@
+/* Grafo de commits (docs/prototipos/git-ignis). Só variáveis do tema, do neo.css e das medidas do Git. */
+@import "./medidas.css";
+
+.git-grafo {
+  /* Oito trilhas: as seis do tema e duas misturas. A trilha 0 é a da branch principal. */
+  --git-lane-0: var(--lane-0);
+  --git-lane-1: var(--lane-1);
+  --git-lane-2: var(--lane-2);
+  --git-lane-3: var(--lane-3);
+  --git-lane-4: var(--lane-4);
+  --git-lane-5: var(--lane-5);
+  --git-lane-6: color-mix(in srgb, var(--lane-3) 50%, var(--lane-5));
+  --git-lane-7: color-mix(in srgb, var(--lane-2) 45%, var(--text-muted));
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  color: var(--text);
+}
+
+.gg-rolagem {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+}
+
+.gg-rolagem:focus-visible {
+  outline: var(--neo-foco-largura) solid var(--accent);
+  outline-offset: calc(-1 * var(--neo-foco-largura));
+}
+
+.gg-cabecalho,
+.gg-linha {
+  display: grid;
+  align-items: center;
+}
+
+.gg-cabecalho {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  height: var(--git-linha);
+  border-bottom: 1px solid var(--linha-moldura);
+  background: var(--bg-1);
+  color: var(--text-muted);
+  font-size: var(--ui-texto-p);
+}
+
+.gg-cabecalho > span {
+  position: relative;
+  min-width: 0;
+  padding: 0 12px;
+  overflow: hidden;
+  line-height: var(--git-linha);
+  white-space: nowrap;
+}
+
+/* O autor, a data e o código alinham com o texto das linhas. */
+.gg-cabecalho > span:nth-child(n + 4) {
+  padding: 0;
+}
+
+.gg-puxador {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 8px;
+  height: 100%;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.gg-puxador::after {
+  content: "";
+  position: absolute;
+  top: 8px;
+  right: 0;
+  bottom: 8px;
+  width: 1px;
+  background: var(--linha-moldura);
+}
+
+.gg-puxador:hover::after {
+  background: var(--accent);
+}
+
+.gg-corpo {
+  position: relative;
+}
+
+.gg-desenho {
+  position: absolute;
+  left: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.gg-ligacao {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.gg-fundo {
+  fill: var(--bg-1);
+}
+
+.gg-no {
+  fill-opacity: 0.28;
+  stroke-width: 1.75;
+}
+
+.gg-iniciais {
+  fill: var(--text-strong);
+  font-weight: 600;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.gg-anel {
+  fill: none;
+  stroke: var(--text-strong);
+  stroke-width: 1.5;
+}
+
+.gg-linha {
+  position: absolute;
+  right: 0;
+  left: 0;
+  cursor: default;
+}
+
+.gg-linha:hover {
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+}
+
+.gg-linha[aria-selected="true"] {
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+.gg-linha.apagada > * {
+  opacity: 0.28;
+}
+
+.gg-etiquetas {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  padding-left: 10px;
+}
+
+.gg-etiqueta {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: var(--git-etiqueta);
+  max-height: 100%;
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, var(--c) 55%, var(--bg-1));
+  border-radius: var(--git-r);
+  background: color-mix(in srgb, var(--c) 22%, var(--bg-1));
+  font-size: var(--ui-texto-p);
+  cursor: pointer;
+}
+
+.gg-etiqueta .icone {
+  --icone: 12px;
+}
+
+.gg-etiqueta-nome {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gg-etiqueta.atual {
+  border-color: var(--c);
+  background: var(--c);
+  color: var(--bg-1);
+  font-weight: 600;
+}
+
+.gg-etiqueta.tag {
+  border-color: var(--linha-moldura);
+  background: var(--bg-1);
+  color: var(--text-muted);
+}
+
+.gg-etiquetas .gg-mais.ui-botao.ui-p {
+  min-width: var(--git-etiqueta);
+  height: var(--git-etiqueta);
+  max-height: 100%;
+  padding: 0 4px;
+  border: 1px solid var(--linha-moldura);
+  border-radius: var(--git-r);
+  background: var(--bg-1);
+  color: var(--text-muted);
+}
+
+.gg-assunto,
+.gg-dado {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gg-assunto {
+  padding: 0 12px;
+}
+
+.gg-dado {
+  padding-right: 8px;
+  color: var(--text-muted);
+  font-size: var(--ui-texto-p);
+}
+
+.gg-codigo {
+  font-family: var(--fonte-mono);
+}
+
+.gg-linha.juncao .gg-assunto,
+.gg-linha.sem-commit .gg-assunto {
+  color: var(--text-muted);
+}
+
+.gg-linha.sem-commit .gg-assunto {
+  font-style: italic;
+}
+
+.gg-vazio,
+.gg-rodape {
+  display: flex;
+  justify-content: center;
+  padding: 12px;
+}
+
+.gg-zoom {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 5;
+  display: flex;
+  border: 1px solid var(--linha-moldura);
+  border-radius: var(--git-r);
+  background: var(--bg-3);
+}

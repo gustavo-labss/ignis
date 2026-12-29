@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { useSincronia } from "./sincronia";
-import { tempoRelativo } from "./gitGrafo";
+import { tempoRelativo } from "./tempo";
 import { BotaoIcone, Icone } from "./ui";
 import "./Conta.css";
 

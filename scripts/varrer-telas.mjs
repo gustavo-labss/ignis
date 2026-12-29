@@ -1,6 +1,6 @@
 // Abre cada tela do IGNIS com backend simulado (dados de exemplo, bem longos), captura em 1440x900,
 // 1100x700 e 900x560 e lista os elementos com scrollWidth > clientWidth ou scrollHeight > clientHeight,
-// o que sai da janela e as medidas de alinhamento (topo das colunas, "Abrir pasta", controles do Grafo).
+// o que sai da janela e as medidas de alinhamento (topo das colunas, "Abrir pasta", tela cheia do Git).
 //
 // Uso:  npm run build && node scripts/varrer-telas.mjs [pasta-das-capturas] [parte-do-nome-da-tela]
 //       npm run telas            tira os prints em .provas/telas
@@ -49,8 +49,8 @@ function instalarSimulacao() {
   const raw = [
     linha(1, [2, 6], "HEAD -> main, origin/main, tag: v2.0.0-candidata-para-revisao", "Merge pull request #12 from exemplo/feat/relatorios-exportaveis"),
     linha(6, [2], "origin/feat/relatorios-exportaveis, feat/relatorios-exportaveis", "Gera relatórios exportáveis em CSV e PDF com os filtros que a pessoa escolheu na tela"),
-    linha(3, [2], `origin/${longa}, ${longa}`, "Renova a sessão sozinha quando o token está perto de expirar, sem perder o que foi digitado"),
     linha(4, [3], "", "Acrescenta o provedor externo e os testes de retorno com erro"),
+    linha(3, [2], `origin/${longa}, ${longa}`, "Renova a sessão sozinha quando o token está perto de expirar, sem perder o que foi digitado"),
     linha(5, [2], "origin/fix/porta-por-ambiente, fix/porta-por-ambiente", "Lê a porta pela variável PORT"),
     linha(2, [7], "", "Documenta requisitos, instalação passo a passo e um exemplo de teste para quem chega agora"),
     linha(7, [8], "", "Adiciona rota /health"),
@@ -85,19 +85,12 @@ function instalarSimulacao() {
     open_workspace: raiz,
     "plugin:dialog|open": raiz,
     git_graph: raw,
-    github_prs: JSON.stringify(prs),
-    github_pr_detail: JSON.stringify({ ...prs[0], body: "Descrição de exemplo do PR.", additions: 240, deletions: 31, files: arquivos.map((path) => ({ path, additions: 80, deletions: 10 })), commits: [], reviews: [], statusCheckRollup: [] }),
-    git_commit_files: arquivos.map((a, i) => `${"MAD"[i]}\t${a}`).join("\n"),
+    pr_list: JSON.stringify(prs),
+    pr_detail: JSON.stringify({ ...prs[0], files: arquivos.map((path) => ({ path, additions: 80, deletions: 10 })) }),
+    git_worktree_details: [{ path: `${raiz}-wt-1`, changes: 12, base: "main", ahead: 2 }],
     git_worktrees: worktrees,
     git_status: status,
     git_diff: diff,
-    git_log: "a1b2c3d (HEAD -> main) Merge pull request #12",
-    git_branches: `* main\n  ${longa}\n  remotes/origin/main`,
-    git_branch_info: [
-      { name: "main", remote: false, current: true, tip: "a1b2c3d", ahead: 0, behind: 0 },
-      { name: longa, remote: false, current: false, tip: "b2c3d4e", ahead: 2, behind: 1 },
-      { name: `origin/${longa}`, remote: true, current: false, tip: "b2c3d4e", ahead: 2, behind: 1 },
-    ],
     git_branch_diffs: arquivos.map((path) => ({ branch: longa, path, added: 120, removed: 14 })),
     git_repos: [{ path: raiz, name: "projeto-de-demonstracao", worktree: false }, { path: `${raiz}/front`, name: "front", worktree: false }],
     git_envs: [{ id: "dev", label: "dev", name: "develop" }, { id: "main", label: "main", name: "main" }],
@@ -107,7 +100,6 @@ function instalarSimulacao() {
       { name: "feat/relatorios-exportaveis", date: quando, author: "Pessoa de Exemplo", subject: "Gera relatórios em CSV e PDF", ahead: 0, state: "juntada", local: false, remote: true, pr: 12 },
       { name: "teste/rascunho", date: quando, author: "Outra Pessoa", subject: "Primeiro commit", ahead: 0, state: "igual", local: true, remote: false, pr: null },
     ] },
-    git_worktree_details: [],
     project_tasks: [],
     pastas_existem: [true, true, true, true],
     navegador_estado: "Chrome",
@@ -277,7 +269,6 @@ function varrer() {
   linhaDe("cabecalhos", [
     ["arquivosTitulo", ".sidebar-top .pane-title"], ["recolherEsq", ".sidebar-top button"],
     ["abasArquivo", ".view:not(.hidden) .abas-trilho"], ["abasTerminal", ".view:not(.hidden) .term-bar [role=tablist]"],
-    ["grafo", ".view:not(.hidden) .graph-head [role=tablist]"],
     ["menuDireita", ".panel-top [role=tablist]"], ["recolherDir", ".panel-top button[aria-expanded]"],
   ]);
   const naFaixa = [...document.querySelectorAll(".topbar .marca-planeta, .brand, .topbar-inicio .ui-botao, .root-name, .root-branch, .view-switch [role=tablist]")]
@@ -290,20 +281,6 @@ function varrer() {
     const rotulos = [...document.querySelectorAll(".root-name .ui-corte, .root-branch .ui-corte")].map((e) => `${e.textContent.slice(0, 8)}=${e.clientWidth}px`);
     achados.push(`faixa  vaoMin=${Math.min(...vaos).toFixed(1)}  ${rotulos.join(" ")}  abas=${[...document.querySelectorAll(".view-switch [role=tablist] [role=tab]")].map((e) => e.textContent.trim()).join("|")}`);
   }
-  // Etiqueta do grafo colada ou passando do quadro (o corte do quadro não aparece como texto cortado).
-  for (const quadro of document.querySelectorAll(".graph-stage")) {
-    const q = quadro.getBoundingClientRect();
-    for (const e of quadro.querySelectorAll(".bg-pill, .ref, .bg-label .ui-corte")) {
-      const r = e.getBoundingClientRect();
-      if (!r.width || r.bottom < q.top || r.top > q.bottom) continue;
-      const esq = r.left - q.left, dir = q.right - r.right;
-      if (esq < 10 || dir < 10) achados.push(`ETIQUETA FORA DO QUADRO  ${e.textContent.trim().slice(0, 30)}  folga esq=${esq.toFixed(0)} dir=${dir.toFixed(0)}`);
-    }
-    for (const p of quadro.querySelectorAll(".bg-pill-num, .bg-pill-state")) {
-      const r = p.getBoundingClientRect(), pai = p.closest(".bg-pill").getBoundingClientRect();
-      if (r.width && (r.right > pai.right - 2 || r.left < pai.left + 2 || pai.right > q.right - 8)) achados.push(`ESTADO DO PR CORTADO  ${p.textContent}  dentroDaPilula=${(pai.right - r.right).toFixed(0)} doQuadro=${(q.right - pai.right).toFixed(0)}`);
-    }
-  }
   // Bordas visíveis que sobraram (o visual novo usa sombra, não linha).
   for (const e of document.querySelectorAll("body *")) {
     if (!e.getClientRects().length || e.closest(".cm-editor, .xterm")) continue;
@@ -315,8 +292,7 @@ function varrer() {
     colunas: document.querySelector(".workspace:not(.hidden)")?.style.gridTemplateColumns,
     topoEsquerda: caixa(".sidebar-top button"),
     topoDireita: caixa(".panel-top button[aria-expanded]"),
-    seletorGrafo: caixa(".graph-head [role=tablist]"),
-    telaCheia: caixa(".graph-head button", "Tela cheia"),
+    telaCheia: caixa(".git-barra button[aria-label='Tela cheia']"),
   };
   for (const [chave, v] of Object.entries(medidas)) if (v) achados.push(`medida  ${chave}  ${v}`);
   const botao = [...document.querySelectorAll(".topbar button")].find((b) => b.textContent.trim() === "Abrir pasta");
@@ -439,6 +415,12 @@ try {
     await sleep(450);
   };
 
+  const abrirGit = () => aba("^Git");
+  // Na tela estreita a lista do Git começa fechada.
+  const mostrarLista = async () => {
+    if (!(await rodar(`!!document.querySelector(".git-lista")`))) await clicar(".git-barra button", "^Mostrar ou esconder a lista$");
+  };
+
   const ajustes = (secao) => async () => {
     await clicar("button", "^Configurações$");
     await clicar(".config-menu button", `^${secao}`);
@@ -454,7 +436,16 @@ try {
       for (const n of ["Formulario", "server", "README"]) await clicar(".tree-row", n);
     }],
     ["terminais", async () => aba("^Terminais")],
-    ["grafo", async () => aba("^Grafo")],
+    ["git", async () => abrirGit()],
+    ["git-branch", async () => { await abrirGit(); await mostrarLista(); await clicar(".git-lista button", "^feat/autenticacao"); }],
+    ["git-commit", async () => { await abrirGit(); await clicar(".gg-linha", "Renova a sess"); }],
+    ["git-pr", async () => { await abrirGit(); await mostrarLista(); await clicar(".git-lista button", "^#14"); }],
+    ["git-worktree", async () => { await abrirGit(); await mostrarLista(); await clicar(".git-lista button", "wt-feat"); }],
+    ["git-etiquetas", async () => { await abrirGit(); await clicar(".gg-mais", "^Mais"); }],
+    ["git-ambiente", async () => { await abrirGit(); await clicar(".git-barra button", "^Ambiente"); }],
+    ["git-enviar", async () => { await abrirGit(); await clicar(".git-barra button", "^Push"); }],
+    ["git-busca", async () => { await abrirGit(); await rodar(`document.querySelector(".git-busca input").focus()`); await enviar("Input.insertText", { text: "porta" }); await sleep(300); }],
+    ["git-nova-worktree", async () => { await abrirGit(); await mostrarLista(); await clicar(".git-lista button", "^Nova worktree$"); }],
     ["kanban", async () => aba("^Kanban")],
     ["kanban-nova-com-anexo", async () => { await aba("^Kanban"); await anexarImagens(".kb-add"); }],
     ["kanban-editar-com-anexo", async () => { await aba("^Kanban"); await clicar(".kb-open", "Corrigir"); await anexarImagens(".kb-form"); }],
@@ -471,9 +462,6 @@ try {
     ["quadros-tela-cheia", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^Pegar o próximo"); await clicar("button", "^Tela cheia$"); await clicar("button", "^Mostrar tudo"); }],
     ["quadros-desenho", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^Rascunho"); await clicar("button", "^Lápis"); }],
     ["quadros-lista", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); }],
-    ["git-status", async () => aba("^Status")],
-    ["git-historico", async () => aba("^Hist")],
-    ["git-diff", async () => aba("^Diff")],
     ["claude", async () => aba("^Claude")],
     ["conta", ajustes("Conta")],
     ["temas", ajustes("Temas")],
@@ -481,12 +469,12 @@ try {
     ["skills", ajustes("Skills")],
     ["exportar", ajustes("Exportar")],
     ["atalhos", ajustes("Atalhos")],
-    ["coluna-esquerda-maxima", async () => { await aba("^Grafo"); await arrastar(0, janela - 5); }],
-    ["coluna-direita-maxima", async () => { await aba("^Grafo"); await arrastar(1, 5); }],
-    ["grafo-sem-git", async () => aba("^Grafo"), "sem-git"],
+    ["coluna-esquerda-maxima", async () => { await abrirGit(); await arrastar(0, janela - 5); }],
+    ["coluna-direita-maxima", async () => { await abrirGit(); await aba("^Claude"); await arrastar(1, 5); }],
+    ["git-sem-git", async () => abrirGit(), "sem-git"],
     ["boas-vindas", async () => {}, "vazio"],
     ["janela-editor", async () => {}, "", "tela-editor"],
-    ["janela-grafo", async () => {}, "", "tela-graph"],
+    ["janela-git", async () => {}, "", "tela-graph"],
     ["janela-kanban", async () => {}, "", "tela-kanban"],
     ["janela-anotacoes", async () => {}, "", "tela-notas"],
     ["janela-quadros", async () => { await sleep(1500); await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^Pegar o próximo"); await clicar("button", "^Mostrar tudo"); }, "", "tela-quadros"],
@@ -495,6 +483,7 @@ try {
     }],
     ["barras-recolhidas", async () => {
       await aba("^Kanban");
+      await aba("^Claude");
       await clicar("button", "^Minimizar barra da esquerda$");
       await clicar("button", "^Minimizar barra da direita$");
     }],

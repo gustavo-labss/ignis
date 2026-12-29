@@ -13,14 +13,6 @@ export const DESENHOS = {
     ["path", {"d":"m16 18 6-6-6-6"}],
     ["path", {"d":"m8 6-6 6 6 6"}],
   ],
-  "aba-grafo": [
-    ["circle", {"cx":"5","cy":"6","r":"3"}],
-    ["path", {"d":"M5 9v6"}],
-    ["circle", {"cx":"5","cy":"18","r":"3"}],
-    ["path", {"d":"M12 3v18"}],
-    ["circle", {"cx":"19","cy":"6","r":"3"}],
-    ["path", {"d":"M16 15.7A9 9 0 0 0 19 9"}],
-  ],
   "aba-kanban": [
     ["path", {"d":"M5 3v14"}],
     ["path", {"d":"M12 3v8"}],
@@ -101,6 +93,13 @@ export const DESENHOS = {
   ],
   comandos: [
     ["path", {"d":"M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"}],
+  ],
+  computador: [
+    ["path", {"d":"M5 5h14v11H5zM2 19h20"}],
+  ],
+  etiqueta: [
+    ["path", {"d":"M3 3h8l10 10-8 8L3 11z"}],
+    ["path", {"d":"M7.5 7.5h.01"}],
   ],
   commit: [
     ["circle", {"cx":"12","cy":"12","r":"3"}],

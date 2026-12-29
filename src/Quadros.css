@@ -42,17 +42,6 @@
   max-width: 240px;
 }
 
-/* O mesmo recuo do que vem embaixo no painel do Git. */
-.panel-body > .repo-select {
-  margin-bottom: var(--esp-cartao);
-  padding: 0 var(--esp-dentro) 0 6px;
-}
-
-.panel-body > .repo-select .seletor {
-  flex: 1;
-  max-width: none;
-}
-
 /* ----- Kanban ----- */
 
 .kanban-tela {
@@ -542,16 +531,6 @@
 .daily-days button.active {
   background: var(--bg-3);
   color: var(--accent);
-}
-
-/* No topo do Grafo o lugar é pouco: fica só a lista, com o nome para leitor de tela. */
-.graph-head-lado .repo-select .ui-rotulo {
-  display: none;
-}
-
-.graph-head-lado .repo-select .seletor {
-  min-width: 90px;
-  max-width: 180px;
 }
 
 .kanban-filtro {
