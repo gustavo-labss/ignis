@@ -1090,7 +1090,8 @@ fn abrir_terminal(app: &AppHandle, state: &AppState, abertura: Abertura) -> Resu
     };
     cmd.cwd(&cwd);
     cmd.env("TERM", "xterm-256color");
-    cmd.env("PATH", platform::search_path());
+    // O Node do projeto (.nvmrc) na frente, como num terminal normal.
+    cmd.env("PATH", platform::project_path(&cwd));
     if !is_shell {
         for (chave, valor) in agentes::ambiente(&id) {
             cmd.env(chave, valor);

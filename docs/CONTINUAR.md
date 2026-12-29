@@ -69,6 +69,23 @@ cd src-tauri
 cargo test --locked
 ```
 
+### Achar o Node como o Finder faz (Mac e Linux)
+
+Um app aberto pelo Finder recebe um PATH curto, sem o Node do nvm, do fnm ou do Volta. Para provar que
+o IGNIS acha o Node assim mesmo, rode o teste com esse PATH curto (ele depende do Node deste
+computador, por isso não entra no `cargo test` normal):
+
+```bash
+cd src-tauri
+cargo test --locked --no-run                       # mostra o caminho do executável de teste
+env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+  <executável de teste> --ignored --nocapture finder
+```
+
+Ele imprime onde achou o Node. Acrescentando `SHELL=/bin/zsh` e apontando `NVM_DIR`, `FNM_DIR` e
+`VOLTA_HOME` para uma pasta vazia, a busca passa a depender só da pergunta ao shell do usuário.
+Pelo Finder mesmo: abra o app, crie um bot com navegador e veja se ele reclama de Node.
+
 ## Combinado entre os computadores
 
 - Antes de começar: `git pull`. Ao terminar: `git push`. Sempre em `ignis/atual`.

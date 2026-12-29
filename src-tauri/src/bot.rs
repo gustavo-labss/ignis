@@ -278,7 +278,7 @@ fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
             return Err("Feche a janela do navegador deste bot antes: ele usa a mesma.".into());
         }
         // Na primeira vez o Playwright é baixado, e isso passa do tempo que o Claude Code espera.
-        cmd.arg("--mcp-config").arg(navegador::mcp_config(&bot_dir(base, &job.id)?)?).env("MCP_TIMEOUT", "120000");
+        cmd.arg("--mcp-config").arg(navegador::mcp_config(&bot_dir(base, &job.id)?, Some(cwd))?).env("MCP_TIMEOUT", "120000");
     }
     if let Some(s) = &job.sessao {
         cmd.args(["--resume", s]);
@@ -287,7 +287,9 @@ fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
         cmd.envs([("GIT_CONFIG_COUNT", "1"), ("GIT_CONFIG_KEY_0", "core.hooksPath"), ("GH_TOKEN", "bloqueado"), ("GITHUB_TOKEN", "bloqueado")])
             .env("GIT_CONFIG_VALUE_0", platform::shown(&write_locks(base)?));
     }
-    cmd.current_dir(platform::plain(cwd))
+    // O Node do projeto (.nvmrc) na frente: o Claude Code e o npx que ele abrir usam esse.
+    cmd.env("PATH", platform::project_path(cwd))
+        .current_dir(platform::plain(cwd))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
