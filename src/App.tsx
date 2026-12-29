@@ -33,7 +33,7 @@ import { Ico, Icon } from "./Icons";
 import { isShortcut, type CommandId } from "./commands";
 import { CommandPalette } from "./CommandPalette";
 import { AbasArquivos } from "./AbasArquivos";
-import { BotaoIcone, Dica, MenuDeContexto, TextoCortavel, type OpcaoDoMenu } from "./ui";
+import { Botao, BotaoIcone, Dica, MenuDeContexto, Modal, TextoCortavel, type OpcaoDoMenu } from "./ui";
 import { gravarArquivo, naoSalvos } from "./arquivosAbertos";
 import { Kanban, useKanban } from "./Kanban";
 import { trazerConteudoAntigo } from "./board";
@@ -209,9 +209,12 @@ export default function App() {
 
   // A mudança de nome move os dados de pasta (ver src-tauri/src/migracao.rs). Quando não dá certo,
   // o app segue na pasta antiga e diz isso aqui: ele nunca abre vazio em silêncio.
+  // Vai numa janela que fica até a pessoa fechar: na barra de status, a primeira pasta aberta
+  // escrevia "Pasta aberta." por cima e o aviso sumia sem ninguém ter lido.
+  const [avisoDaMigracao, setAvisoDaMigracao] = useState<string | null>(null);
   useEffect(() => {
     invoke<string | null>("migracao_aviso")
-      .then((aviso) => aviso && setStatus(aviso))
+      .then((aviso) => aviso && setAvisoDaMigracao(aviso))
       .catch(() => {});
   }, []);
 
@@ -932,6 +935,15 @@ export default function App() {
       {menuDaBarra && <MenuDeContexto x={menuDaBarra.x} y={menuDaBarra.y} rotulo="Itens da barra" opcoes={opcoesDaBarra()} onFechar={() => setMenuDaBarra(null)} />}
       {palette && <CommandPalette onRun={runCommand} onClose={() => setPalette(false)} />}
       {modalNaoSalvo}
+
+      <Modal
+        aberto={avisoDaMigracao !== null}
+        titulo="Seus dados não foram copiados"
+        onFechar={() => setAvisoDaMigracao(null)}
+        rodape={<Botao onClick={() => setAvisoDaMigracao(null)}>Entendi</Botao>}
+      >
+        <p>{avisoDaMigracao}</p>
+      </Modal>
 
       <footer className="statusbar">
         <BotaoIcone

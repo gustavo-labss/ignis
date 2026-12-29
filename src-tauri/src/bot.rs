@@ -287,7 +287,8 @@ fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
         cmd.envs([("GIT_CONFIG_COUNT", "1"), ("GIT_CONFIG_KEY_0", "core.hooksPath"), ("GH_TOKEN", "bloqueado"), ("GITHUB_TOKEN", "bloqueado")])
             .env("GIT_CONFIG_VALUE_0", platform::shown(&write_locks(base)?));
     }
-    cmd.current_dir(platform::plain(cwd))
+    // `cwd` vem de `folder`, já na forma simples.
+    cmd.current_dir(cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -346,11 +347,18 @@ fn folder(pasta: &str, state: &State<AppState>) -> Result<PathBuf, String> {
     if pasta.trim().is_empty() {
         return root_of(state).map_err(|_| "Abra uma pasta ou escolha a pasta do bot".to_string());
     }
+    pasta_do_bot(pasta)
+}
+
+/// A pasta que o bot indicou, na forma simples. No Windows `canonicalize` devolve `\\?\C:\...`,
+/// que o cmd.exe não aceita, e é por ele que passa o Claude Code instalado por npm.
+/// A pasta aberta (`root_of`) e `inside_root` já vêm assim.
+fn pasta_do_bot(pasta: &str) -> Result<PathBuf, String> {
     let path = Path::new(pasta);
     if !path.is_absolute() || !path.is_dir() {
         return Err(format!("A pasta do bot não existe: {pasta}"));
     }
-    path.canonicalize().map_err(|e| e.to_string())
+    path.canonicalize().map(|p| platform::plain(&p)).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -450,6 +458,17 @@ mod tests {
         move_bot(&lixo, &base, "b1").unwrap();
         assert_eq!(list(&base)[0].memoria, "x");
         let _ = fs::remove_dir_all(&base);
+    }
+
+    /// O terminal do bot passa esta pasta direto para o cmd.exe, que recusa `\\?\C:\...`.
+    #[test]
+    fn pasta_do_bot_vem_na_forma_simples() {
+        let dir = std::env::temp_dir();
+        let pasta = pasta_do_bot(&dir.display().to_string()).unwrap();
+        assert!(!pasta.display().to_string().starts_with(r"\\?\"), "{}", pasta.display());
+        assert!(pasta.is_dir());
+        assert!(pasta_do_bot("nao-e-absoluto").is_err());
+        assert!(pasta_do_bot(&dir.join("ignis-nao-existe-mesmo").display().to_string()).is_err());
     }
 
     #[test]
