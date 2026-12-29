@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { FormularioConta } from "./FormularioConta";
 import { useSincronia } from "./sincronia";
-import { IgnisMark } from "./Brand";
+import { NomeIgnis, Planeta } from "./Marca";
 import { SHORTCUTS, rotuloAtalho } from "./commands";
 import { Botao } from "./ui";
 
@@ -55,22 +55,29 @@ function EscolhaDaConta() {
 /** Tela inicial, mostrada quando nenhuma pasta está aberta. */
 export function Welcome({ onOpenFolder, onOpenPalette }: Props) {
   return (
+    // O conteúdo vai num bloco só, com margem automática: assim ele fica no meio da tela e,
+    // em janela baixa, dá para rolar até o topo em vez de o logo ficar cortado.
     <section className="welcome ig-horizonte" aria-label="Início">
-      <IgnisMark size={160} />
-      <h1>Comece seu voo.</h1>
-      <p className="welcome-sub">Abra uma pasta e escreva o próximo projeto, sem distrações.</p>
-      <div className="welcome-actions">
-        <Botao variante="primario" tamanho="g" onClick={onOpenFolder}>
-          Abrir pasta
-        </Botao>
-        <Botao tamanho="g" desativado dica="Abra uma pasta primeiro: o terminal começa dentro dela">
-          Novo terminal
-        </Botao>
-        <Botao tamanho="g" onClick={onOpenPalette}>
-          Comandos <kbd>{rotuloAtalho(SHORTCUTS.palette)}</kbd>
-        </Botao>
+      <div className="welcome-conteudo">
+        <div className="welcome-marca">
+          <Planeta tamanho={160} className="welcome-planeta" />
+          <NomeIgnis altura={30} className="welcome-nome" />
+        </div>
+        <h1>Comece um projeto.</h1>
+        <p className="welcome-sub">Abra uma pasta e escreva o próximo projeto, sem distrações.</p>
+        <div className="welcome-actions">
+          <Botao variante="primario" tamanho="g" onClick={onOpenFolder}>
+            Abrir pasta
+          </Botao>
+          <Botao tamanho="g" desativado dica="Abra uma pasta primeiro: o terminal começa dentro dela">
+            Novo terminal
+          </Botao>
+          <Botao tamanho="g" onClick={onOpenPalette}>
+            Comandos <kbd>{rotuloAtalho(SHORTCUTS.palette)}</kbd>
+          </Botao>
+        </div>
+        <EscolhaDaConta />
       </div>
-      <EscolhaDaConta />
     </section>
   );
 }

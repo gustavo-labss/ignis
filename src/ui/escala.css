@@ -14,4 +14,10 @@
   --ui-alt-p: 28px;
   --ui-alt-m: 36px;
   --ui-alt-g: 40px;
+
+  /* Marca na tela inicial. Em janela baixa ela encolhe sozinha, pela altura da janela,
+     para o logo não ficar cortado em cima. */
+  --ui-marca-inicio: min(160px, 20vh);
+  --ui-nome-inicio: min(30px, 4vh);
+  --ui-larg-inicio: 420px; /* largura confortável do bloco de boas-vindas */
 }

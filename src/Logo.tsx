@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getVersion } from "@tauri-apps/api/app";
-import { IgnisMark } from "./Brand";
+import { Planeta } from "./Marca";
 import { DesignIcon } from "./DesignIcon";
 import { Botao } from "./ui";
 import "./Logo.css";
@@ -74,7 +74,7 @@ export function Logo({ projeto, recarregando, onRecarregar, noDisco, aoLado }: I
       }}
     >
       <button type="button" className={noDisco ? "topo-logo no-disco" : "topo-logo"} aria-label="Sobre o IGNIS" aria-expanded={aberto} onClick={() => mudar(true, 0)}>
-        <IgnisMark size={22} />
+        <Planeta tamanho={22} />
       </button>
       {/* Fora da faixa do topo: ali, arrastar move a janela em vez de selecionar o texto. */}
       {aberto &&

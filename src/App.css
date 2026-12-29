@@ -205,31 +205,46 @@ code {
   letter-spacing: 0.02em;
 }
 
-.ignis-mark {
-  display: block;
-  flex: none;
-}
-
 .workspace.hidden {
   display: none;
 }
 
 /* ----- Tela inicial (sem pasta aberta) ----- */
+/* A margem automática do conteúdo centraliza sem cortar: quando não cabe, a rolagem
+   começa no topo, ao contrário do que acontece com justify-content: center. */
 .welcome {
   flex: 1;
   min-height: 0;
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 32px;
+  overflow: auto;
   text-align: center;
 }
 
-.welcome .ignis-mark {
-  margin-bottom: 10px;
-  filter: drop-shadow(0 12px 32px rgba(0, 0, 0, 0.45));
+.welcome-conteudo {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--ig-esp-5);
+  padding: var(--ig-esp-8);
+}
+
+.welcome-marca {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--ig-esp-5);
+  margin-bottom: var(--ig-esp-3);
+}
+
+.welcome-planeta {
+  width: var(--ui-marca-inicio);
+  height: var(--ui-marca-inicio);
+}
+
+.welcome-nome {
+  width: auto;
+  height: var(--ui-nome-inicio);
 }
 
 .welcome h1 {
