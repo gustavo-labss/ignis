@@ -337,6 +337,11 @@ export function terminalTheme(c: ThemeColors): ITheme {
     cursor: c.textStrong,
     cursorAccent: c.termBg,
     selectionBackground: c.selection,
+    // O xterm desenha a própria barra de rolagem. A cor é a mesma do resto do aplicativo
+    // (src/rolagem.css); a espessura e o "sempre à vista" ficam lá e no Terminals.tsx.
+    scrollbarSliderBackground: c.accent,
+    scrollbarSliderHoverBackground: c.accent,
+    scrollbarSliderActiveBackground: c.accent,
     ...ansi,
   };
 }

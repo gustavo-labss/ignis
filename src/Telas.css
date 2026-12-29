@@ -56,7 +56,6 @@
   background: var(--bg-neo);
   box-shadow: var(--neo-elevado-pequeno);
   overflow-x: auto;
-  scrollbar-width: none;
 }
 
 .aba {

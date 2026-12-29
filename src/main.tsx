@@ -8,6 +8,7 @@ import { JanelaTerminais } from "./JanelaTerminais";
 import { janelaAtual, type NomeDaJanela } from "./janelas";
 import "./neo.css";
 import "./Telas.css";
+import "./rolagem.css";
 
 const JANELAS: Record<NomeDaJanela, () => React.JSX.Element> = { main: App, terminais: JanelaTerminais, bots: JanelaBots };
 const Janela = JANELAS[janelaAtual()] ?? App;

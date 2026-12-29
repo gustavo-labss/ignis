@@ -42,7 +42,6 @@
   box-sizing: border-box;
   padding: 0 4px;
   overflow-x: auto;
-  scrollbar-width: none;
   border-radius: var(--neo-r-pilula);
   background: var(--bg-neo);
   box-shadow: var(--neo-elevado-pequeno);

@@ -82,7 +82,6 @@
   padding: 0 6px;
   border-radius: var(--neo-r-pilula);
   overflow-x: auto;
-  scrollbar-width: none;
 }
 .ui-seg.ui-seg-esticado {
   width: 100%;
