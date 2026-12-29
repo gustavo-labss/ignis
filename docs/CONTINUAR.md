@@ -77,9 +77,8 @@ Achados lendo o código. Nenhum foi visto acontecendo num Windows.
    Fica em `run()`, em `src-tauri/src/verificar.rs`. Para repetir: num projeto em que o ESLint ou o `dotnet`
    leve mais de 3 minutos, espere o aviso "demorou demais" e procure `node` ou `dotnet` no Gerenciador de Tarefas.
 4. **O botão Atualizar não tem o que baixar.** O repositório novo ainda não tem nenhuma versão publicada.
-   As últimas compilações da `main` no GitHub, em 28/12, nem começaram, com a mensagem "account is locked
-   due to a billing issue" (conta travada por cobrança). Não sabemos se continua assim depois da mudança
-   para `gustavo-labss`.
+   As compilações do GitHub voltaram a funcionar em `gustavo-labss`: em 29/12 saíram os instaladores de
+   Windows e Mac de uma branch antiga, ainda Icarus. O IGNIS ainda não foi compilado lá.
 
 ## O que conferir no Windows
 
@@ -118,6 +117,5 @@ cargo test --locked
 ## Combinado entre os computadores
 
 - Antes de começar: `git pull`. Ao terminar: `git push`. Sempre em `ignis/atual`.
-- Nada vai direto para a `main`: cada push nela publica uma versão nova, quando as compilações do GitHub
-  estiverem funcionando.
+- Nada vai direto para a `main`: cada push nela publica uma versão nova.
 - O que a equipe está fazendo só aparece em `ignis/atual` depois de revisado e testado.
