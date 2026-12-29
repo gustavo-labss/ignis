@@ -1,0 +1,11 @@
+/* As medidas da tela de Git, do desenho (docs/prototipos/git-ignis/ESPEC.md). Ficam aqui para não alargar a
+   escala do resto do aplicativo. */
+:root {
+  --git-linha: 32px;
+  --git-etiqueta: 24px;
+  --git-arquivo: 44px;
+  --git-lista: 248px;
+  --git-lista-por-cima: 264px;
+  --git-detalhe: 316px;
+  --git-r: 8px;
+}

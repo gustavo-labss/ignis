@@ -102,6 +102,13 @@ export const DESENHOS = {
   comandos: [
     ["path", {"d":"M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"}],
   ],
+  computador: [
+    ["path", {"d":"M5 5h14v11H5zM2 19h20"}],
+  ],
+  etiqueta: [
+    ["path", {"d":"M3 3h8l10 10-8 8L3 11z"}],
+    ["path", {"d":"M7.5 7.5h.01"}],
+  ],
   commit: [
     ["circle", {"cx":"12","cy":"12","r":"3"}],
     ["line", {"x1":"3","x2":"9","y1":"12","y2":"12"}],

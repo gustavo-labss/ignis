@@ -32,6 +32,7 @@ const DONOS = [
   "src/ui/escala-ignis.css",
   "src/ui/escala.css",
   "src/neo.css",
+  "src/git/medidas.css",
   "src/themes.ts",
   "src/temaIgnis.ts",
 ];
@@ -73,6 +74,7 @@ const DESENHOS = [
   "src/BotAvatar.tsx",
   "src/Marca.tsx",
   "src/Mascote.tsx",
+  "src/git/Grafo.tsx",
   "src/Onda.tsx",
   "src/UsagePanel.tsx",
   "src/quadros/Itens.tsx",
