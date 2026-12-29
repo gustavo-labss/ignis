@@ -53,3 +53,13 @@ test("a regra vale para tudo e pinta a barra com a cor de destaque do tema", () 
   assert.match(css, /--cor-da-rolagem:[^;]*var\(--accent\)/, "a cor é a do tema, não uma escrita na mão");
   assert.match(css, /background-clip:\s*padding-box/, "é o que transforma a barra larga num traço fino");
 });
+
+test("o quadro do kanban rola só para os lados, e cada coluna rola os cartões dela", () => {
+  // A barra de baixo ocupa 7px. Com `overflow-y` livre, eles viravam uma segunda barra, em pé, sem nada para rolar.
+  // As duas regras andam juntas: esconder no quadro só é seguro porque a coluna rola sozinha.
+  const css = readFileSync(join(SRC, "Quadros.css"), "utf8");
+  const regra = (seletor) => css.match(new RegExp(`^\\${seletor} \\{[^}]*\\}`, "m"))?.[0] ?? "";
+  assert.match(regra(".kanban"), /overflow-x:\s*auto/);
+  assert.match(regra(".kanban"), /overflow-y:\s*hidden/);
+  assert.match(regra(".kb-cards"), /overflow-y:\s*auto/);
+});

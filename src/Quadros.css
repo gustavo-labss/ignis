@@ -83,6 +83,9 @@
   gap: var(--esp-itens);
   padding: var(--esp-cartao);
   overflow-x: auto;
+  /* Só para os lados: quem rola para baixo é cada coluna. Sem isto, os 7px da barra de baixo
+     viravam uma segunda barra, em pé, sem nada para rolar. */
+  overflow-y: hidden;
 }
 
 .kb-column {
