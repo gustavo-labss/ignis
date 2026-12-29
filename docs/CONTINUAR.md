@@ -42,9 +42,10 @@ Os testes da interface pedem Node 24 ou mais novo (`node --version`).
 - Tema IGNIS como padrão, cores novas e logo do planeta.
 - Endereço do repositório trocado para `gustavo-labss/ignis`, inclusive no botão Atualizar.
 
-**Regra do visual:** a 0.7.0 é a referência. Só mudam nome, logo e cores. Hoje esta branch ainda mostra menus,
-botões, abas e tela inicial diferentes: isso está sendo desfeito e chega aqui num próximo envio. Depois, num
-commit separado, entra a letra nova da interface (GFS Neohellenic). Detalhes em [PLANO.md](PLANO.md).
+**Regra do visual:** a 0.7.0 é a referência. Só mudam nome, logo e cores. Desde 29/12, menus,
+botões, abas, tela inicial e confirmações estão de volta como eram. Única diferença de arrumação: em janela
+baixa, a tela inicial rola até o topo em vez de cortar o logo. Falta, num commit separado, a letra nova da
+interface (GFS Neohellenic). Detalhes em [PLANO.md](PLANO.md).
 
 ## Quem está com o quê
 
@@ -53,7 +54,7 @@ Para ninguém fazer o mesmo trabalho em dobro. Atualizado em 29/12/2026.
 | Em andamento com a equipe | Onde mexe |
 |---|---|
 | Teste das etapas 1 e 2 no Mac (ainda sem relatório final) | só testa |
-| Volta ao visual da 0.7.0, bug 5 da lista abaixo e, depois, a letra nova | `Barra`, `Onda`, `neo.css`, `src/ui/`, `Telas.css`, `Terminais.css`, `Welcome.tsx`, `App.css`, `Conta.css`, `src/assets/marca/`, confirmações de excluir, `scripts/guarda-visual.mjs` |
+| Letra nova da interface e o que o teste achar no visual | `Barra`, `Onda`, `neo.css`, `src/ui/`, `Telas.css`, `Terminais.css`, `Welcome.tsx`, `App.css`, `Conta.css`, `src/assets/marca/`, confirmações de excluir, `scripts/guarda-visual.mjs` |
 | Tela de Git nova, pelo [protótipo](prototipos/git/LEIA-ME.md). Reservada: começa depois do teste das etapas 1 e 2 | `GitPainel`, `GrafoView`, `Grafo.css`, `gitGrafo.ts`, `ArvoreGit`, `BranchesTree`, `WorktreesView`, `PrPanel`, `Ambientes`, `ArvoreAmbiente`, `Repos`, a ligação deles em `App.tsx` e `PaineisLaterais.tsx`, a parte de Git de `lib.rs`, `pr.rs`, `ambientes.rs` |
 
 **Livre para o Gustavo, no Windows:**
@@ -66,8 +67,7 @@ Se um bug cair num arquivo da tabela, anote os passos aqui e envie: a equipe cor
 
 ## Bugs abertos
 
-Os de 1 a 4 foram achados lendo o código; nenhum foi visto acontecendo num Windows. O 5 aparece nas
-fotos do teste no Mac.
+Todos foram achados lendo o código; nenhum foi visto acontecendo num Windows.
 
 1. **Terminal de bot com pasta própria (Windows): corrigido em 29/12, falta conferir num Windows.**
    A pasta ia no formato `\\?\C:\...`, que o `cmd` não aceita. Para conferir: crie um bot com uma pasta fora
@@ -85,7 +85,6 @@ fotos do teste no Mac.
 4. **O botão Atualizar não tem o que baixar.** O repositório novo ainda não tem nenhuma versão publicada.
    As compilações do GitHub voltaram a funcionar em `gustavo-labss`: em 29/12 saíram os instaladores de
    Windows e Mac de uma branch antiga, ainda Icarus. O IGNIS ainda não foi compilado lá.
-5. **O brilho do planeta aparece cortado em quadrado na tela inicial.** Só visual.
 
 ## O que conferir no Windows
 
@@ -109,11 +108,13 @@ fotos do teste no Mac.
 
 ## Próximos passos, nesta ordem
 
-1. Voltar ao visual da 0.7.0, corrigir os bugs que aparecerem e fechar nome e marca.
+1. Voltar ao visual da 0.7.0 (feito em 29/12, em teste), pôr a letra nova, corrigir os bugs que aparecerem e
+   fechar nome e marca.
 2. ~~Achar o Node instalado por nvm, fnm ou Volta e encerrar também os filhos de um processo.~~ **Feito em
    29/12**, em `src-tauri/src/platform.rs`: o `.nvmrc` do projeto manda na versão do Node, e fechar um
    terminal leva junto o shell, o Claude Code e os comandos dele, inclusive os que ficaram em segundo plano.
-   Quem sai da sessão de propósito (`setsid`, daemon com `nohup`) continua rodando, como num terminal normal.
+   Só continua rodando o serviço que se desligou por completo do terminal (como o do `tmux` ou do Docker).
+   Um comando aberto só com `nohup ... &` também é encerrado.
 3. Tela de Git nova, igual ao [protótipo](prototipos/git/LEIA-ME.md): primeiro só leitura; depois commit,
    push, pull, branches e stash; por fim PRs, worktrees, cherry-pick, revert e IA.
 4. Autocompletar que entende o código: React, Node e Nest; depois Vue; depois Angular. Se houver gente

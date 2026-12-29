@@ -1,0 +1,60 @@
+/* Fica na divisa entre a barra e a página, por cima da linha da página. */
+.onda {
+  position: absolute;
+  z-index: 1;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.onda-cima {
+  bottom: 0;
+  left: 0;
+}
+
+.onda-esquerda {
+  top: 0;
+  right: 0;
+}
+
+.onda-direita {
+  top: 0;
+  left: 0;
+}
+
+.onda svg {
+  position: absolute;
+  overflow: visible;
+}
+
+.onda-cheia {
+  fill: var(--moldura);
+  /* Cobre a linha da página embaixo da onda. */
+  stroke: var(--moldura);
+  stroke-width: 3;
+}
+
+.onda-linha {
+  fill: none;
+  stroke: var(--linha-moldura);
+}
+
+.onda-disco {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.onda-disco svg {
+  position: static;
+  color: inherit;
+  width: 18px;
+  height: 18px;
+}

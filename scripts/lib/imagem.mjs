@@ -192,6 +192,30 @@ export function firmarAlfa(img, dureza = 3) {
   return img;
 }
 
+/**
+ * Esmaece o alfa num anel, para a imagem não terminar num corte reto.
+ * `inicio` e `fim` são frações do lado da caixa, medidas do centro: até `inicio` nada muda,
+ * em `fim` o alfa chega a zero, e no meio a passagem é suave (smoothstep). Não redesenha nada:
+ * só multiplica o alfa que já existe.
+ */
+export function esmaecerBorda(img, inicio, fim) {
+  const cx = (img.w - 1) / 2;
+  const cy = (img.h - 1) / 2;
+  const r0 = inicio * img.w;
+  const r1 = fim * img.w;
+  for (let y = 0; y < img.h; y++) {
+    for (let x = 0; x < img.w; x++) {
+      const r = Math.hypot(x - cx, y - cy);
+      if (r <= r0) continue;
+      const t = Math.min(1, (r - r0) / (r1 - r0));
+      const fator = 1 - t * t * (3 - 2 * t);
+      const i = (y * img.w + x) * 4 + 3;
+      img.px[i] = Math.round(img.px[i] * fator);
+    }
+  }
+  return img;
+}
+
 /** Contraste em torno do cinza médio; o alfa não muda. */
 export function contraste(img, fator) {
   for (let i = 0; i < img.px.length; i += 4) {

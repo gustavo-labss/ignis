@@ -51,8 +51,4 @@
   --ig-larg-lista: 240px; /* coluna da lista com detalhe */
   --ig-larg-texto: 420px; /* linha de texto confortável */
   --ig-larg-trilho: 180px; /* barra de progresso do estado da tela */
-
-  /* Janela baixa: abaixo desta altura não sobra margem para o horizonte, e o fundo fica liso.
-     O valor também vale como medida permitida na consulta @media que faz essa troca. */
-  --ig-janela-baixa: 600px;
 }

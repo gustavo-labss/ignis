@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { ask } from "@tauri-apps/plugin-dialog";
 import { COLECOES, descricaoDaSkill, listarSkills, nomeLivre, type ArquivoMd } from "./colecoes";
 import { participar } from "./sincronia";
 import { Botao, Campo, ItemLista, Lista } from "./ui";
 import { useTroca } from "./useTroca";
-import { useConfirmacao } from "./ui/useConfirmacao";
 
 /** Cabeçalho que o Claude Code espera numa skill. */
 const modelo = (nome: string) => `---
@@ -19,7 +19,6 @@ Escreva aqui as instruções.
 
 /** Seção "Skills": um .md por skill, na pasta do usuário, salvo sozinho enquanto se digita. */
 export function TelaSkills() {
-  const { confirmar, dialogo } = useConfirmacao();
   const [pasta, setPasta] = useState("");
   const [skills, setSkills] = useState<ArquivoMd[] | null>(null);
   const [aberta, setAberta] = useState<string | null>(null);
@@ -115,13 +114,7 @@ export function TelaSkills() {
 
   const excluir = async () => {
     if (!atual) return;
-    const sim = await confirmar({
-      titulo: "Excluir esta skill?",
-      texto: "O arquivo .md da skill é apagado da pasta. Não dá para desfazer.",
-      detalhes: [atual.nome],
-      rotuloConfirmar: "Excluir",
-      perigo: true,
-    });
+    const sim = await ask(`Excluir a skill "${atual.nome}"? Não dá para desfazer.`, { title: "Skills", kind: "warning" });
     if (!sim) return;
     window.clearTimeout(timer.current);
     pendente.current = null;
@@ -136,7 +129,6 @@ export function TelaSkills() {
 
   return (
     <>
-      {dialogo}
       <p className="ui-nota">Cada skill é um arquivo .md em {pasta || "…"}</p>
       <div className="config-acoes">
         <Botao variante="primario" desativado={!skills} onClick={nova}>
