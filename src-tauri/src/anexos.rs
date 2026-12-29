@@ -1,8 +1,9 @@
-//! Imagens das mensagens aos bots, em `~/.config/ignis/bots/<id>/anexos/`.
+//! Imagens das mensagens aos bots, em `~/.config/ignis/bots/<id>/anexos/`, e das tarefas do Kanban,
+//! em `~/.config/ignis/anexos-kanban/`.
 //! Ficam só neste computador: a sincronização leva apenas os arquivos listados em sincronia/dados.rs.
 
 use crate::bot::{bot_dir, bots_dir};
-use crate::platform;
+use crate::{platform, status_dir};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use std::fs;
 use std::io::Write;
@@ -11,6 +12,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const PASTA: &str = "anexos";
+/// Imagens dos cartões do Kanban, ao lado do kanban.json.
+const PASTA_KANBAN: &str = "anexos-kanban";
 const MAX_BYTES: usize = 5 * 1024 * 1024;
 const GRANDE: &str = "A imagem passa de 5 MB. Escolha uma menor.";
 const TIPO: &str = "Só dá para anexar imagem PNG, JPG, GIF ou WebP.";
@@ -49,6 +52,10 @@ fn gravar(base: &Path, id: &str, nome: &str, texto: &str) -> Result<PathBuf, Str
     if !bot.join("bot.md").is_file() {
         return Err("Bot não encontrado".into());
     }
+    gravar_em(&pasta(&bot), nome, texto)
+}
+
+fn gravar_em(dir: &Path, nome: &str, texto: &str) -> Result<PathBuf, String> {
     let extensao = nome.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
     if !["png", "jpg", "jpeg", "gif", "webp"].contains(&extensao.as_str()) {
         return Err(TIPO.into());
@@ -66,8 +73,7 @@ fn gravar(base: &Path, id: &str, nome: &str, texto: &str) -> Result<PathBuf, Str
 
     static SEQUENCIA: AtomicU32 = AtomicU32::new(0);
     let erro = |e: std::io::Error| format!("Não consegui guardar a imagem: {e}");
-    let dir = pasta(&bot);
-    fs::create_dir_all(&dir).map_err(erro)?;
+    fs::create_dir_all(dir).map_err(erro)?;
     let agora = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis());
     let apelido = apelido(nome);
     // O relógio separa uma execução da outra; a sequência, duas imagens no mesmo instante.
@@ -94,6 +100,34 @@ fn gravar(base: &Path, id: &str, nome: &str, texto: &str) -> Result<PathBuf, Str
 pub fn bot_anexo_gravar(id: String, nome: String, base64: String) -> Result<String, String> {
     let caminho = gravar(&bots_dir()?, &id, &nome, &base64)?;
     Ok(platform::shown(&platform::plain(&caminho)))
+}
+
+/// A imagem de um cartão em "data:", para a miniatura. Do caminho vale só o nome: nada fora da pasta é lido.
+fn ler_em(dir: &Path, caminho: &str) -> Result<String, String> {
+    let nome = caminho.rsplit(['/', '\\']).next().unwrap_or_default();
+    let erro = |e: std::io::Error| format!("Não consegui abrir a imagem: {e}");
+    let arquivo = dir.join(nome);
+    if fs::metadata(&arquivo).map_err(erro)?.len() > MAX_BYTES as u64 {
+        return Err(GRANDE.into());
+    }
+    let bytes = fs::read(&arquivo).map_err(erro)?;
+    let tipo = match formato(&bytes).ok_or(TIPO)? {
+        "jpg" => "jpeg",
+        outro => outro,
+    };
+    Ok(format!("data:image/{tipo};base64,{}", STANDARD.encode(&bytes)))
+}
+
+/// Guarda a imagem de uma tarefa e devolve o caminho dela, que vai no cartão para os agentes abrirem.
+#[tauri::command(async)]
+pub fn kanban_anexo_gravar(nome: String, base64: String) -> Result<String, String> {
+    let caminho = gravar_em(&status_dir()?.join(PASTA_KANBAN), &nome, &base64)?;
+    Ok(platform::shown(&platform::plain(&caminho)))
+}
+
+#[tauri::command(async)]
+pub fn kanban_anexo_ler(caminho: String) -> Result<String, String> {
+    ler_em(&status_dir()?.join(PASTA_KANBAN), &caminho)
 }
 
 #[cfg(test)]
@@ -160,6 +194,20 @@ mod tests {
             assert!(gravar(&d, id, nome, texto).is_err(), "{id} {nome} {texto}");
         }
         assert!(!pasta(&d.join("b1")).exists() && !d.join("sumido").exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn imagem_de_cartao_e_lida_so_da_pasta_dela() {
+        let d = base("cartao");
+        let dir = d.join(PASTA_KANBAN);
+        let gravada = gravar_em(&dir, "tela.png", &STANDARD.encode(PNG)).unwrap();
+        let esperado = format!("data:image/png;base64,{}", STANDARD.encode(PNG));
+        assert_eq!(ler_em(&dir, gravada.to_str().unwrap()), Ok(esperado));
+        fs::write(d.join("fora.png"), PNG).unwrap();
+        for ruim in ["", "..", "../fora.png", r"..\fora.png", "sumida.png"] {
+            assert!(ler_em(&dir, ruim).is_err(), "{ruim}");
+        }
         let _ = fs::remove_dir_all(&d);
     }
 

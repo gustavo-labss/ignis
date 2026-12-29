@@ -215,7 +215,7 @@ fn arquivar(base: &Path, lista: &str) -> Result<bool, String> {
 
 // ---------- O que é de cada conta ----------
 
-const DA_CONTA: [&str; 10] = ["kanban.json", "daily", "notas", "skills", "quadros", "quadros-excluidos", "bots", "bots-excluidos", "perfis.json", "importados.txt"];
+const DA_CONTA: [&str; 11] = ["kanban.json", "anexos-kanban", "daily", "notas", "skills", "quadros", "quadros-excluidos", "bots", "bots-excluidos", "perfis.json", "importados.txt"];
 /// Pasta do que foi feito sem entrar em conta nenhuma.
 pub const SEM_CONTA: &str = "sem-conta";
 

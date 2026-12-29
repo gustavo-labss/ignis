@@ -226,8 +226,53 @@
   color: var(--error);
 }
 
+/* A coluna é estreita: as miniaturas ficam numa linha que rola de lado, para o campo não sumir. */
 .kb-add {
+  flex: none;
   padding: var(--esp-itens);
+}
+
+.kb-add .anexos {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+
+.kb-add .anexo {
+  flex: none;
+}
+
+.kb-add .kb-aviso {
+  max-height: calc(var(--ui-alt-g) * 3);
+  overflow-y: auto;
+}
+
+.kb-add-linha {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-dentro);
+}
+
+.kb-add-linha .ui-campo-caixa {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Imagem sendo arrastada para cá. */
+.kb-add.soltando,
+.kb-form.soltando {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.kb-aviso {
+  margin: 0 0 var(--esp-itens);
+}
+
+.kb-imagens {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--esp-dentro);
+  font-size: var(--ui-texto-p);
+  color: var(--text-2);
 }
 
 .kb-form {
