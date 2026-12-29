@@ -67,7 +67,7 @@ export function Quadros({ onStatus, onAbrirBot, telaCheia, onTelaCheia }: Props)
         escrita.current = { bloco: b.id, em: agora };
         alterar(id, (q) => ({ ...q, itens: q.itens.map((i) => (i.id === b.id ? b : i)) }), passo);
       },
-      executar: (so) => void executarFluxo(id, so),
+      executar: (parte) => void executarFluxo(id, parte),
       parar: () => pararFluxo(id),
       ligar: (sim) => void ligarAutomacao(id, sim).catch((e) => onStatus(String(e))),
     }),

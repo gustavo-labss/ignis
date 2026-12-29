@@ -11,20 +11,20 @@ export type InfoDoProjeto = {
   onRecarregar: () => void;
 };
 
-/** Logo com o cartão de informações, que aparece ao passar o mouse, clicar ou focar. */
-export function Logo({ projeto, recarregando, onRecarregar, noDisco, aoLado }: InfoDoProjeto & { noDisco?: boolean; aoLado?: boolean }) {
+/** Logo no meio do rodapé, com o cartão de informações, que abre para cima ao passar o mouse, clicar ou focar. */
+export function Logo({ projeto, recarregando, onRecarregar }: InfoDoProjeto) {
   const [aberto, setAberto] = useState(false);
   const [versao, setVersao] = useState("");
   const espera = useRef<number | undefined>(undefined);
   const caixa = useRef<HTMLDivElement>(null);
   const cartao = useRef<HTMLDivElement>(null);
-  const [lugar, setLugar] = useState({ left: 0, top: 0 });
+  const [lugar, setLugar] = useState({ left: 0, bottom: 0 });
 
   useLayoutEffect(() => {
     if (!aberto) return;
     const medir = () => {
       const r = caixa.current!.getBoundingClientRect();
-      setLugar(aoLado ? { left: r.right + 8, top: r.top } : { left: (r.left + r.right) / 2, top: r.bottom + 8 });
+      setLugar({ left: (r.left + r.right) / 2, bottom: window.innerHeight - r.top + 8 });
     };
     // O texto selecionado mantém o cartão aberto; um clique fora fecha.
     const fora = (e: PointerEvent) => {
@@ -38,7 +38,7 @@ export function Logo({ projeto, recarregando, onRecarregar, noDisco, aoLado }: I
       window.removeEventListener("resize", medir);
       window.removeEventListener("pointerdown", fora, true);
     };
-  }, [aberto, aoLado]);
+  }, [aberto]);
 
   const selecionando = () => {
     const s = window.getSelection();
@@ -72,13 +72,13 @@ export function Logo({ projeto, recarregando, onRecarregar, noDisco, aoLado }: I
         mudar(false, 0);
       }}
     >
-      <button type="button" className={noDisco ? "topo-logo no-disco" : "topo-logo"} aria-label="Sobre o IGNIS" aria-expanded={aberto} onClick={() => mudar(true, 0)}>
+      <button type="button" className="topo-logo" aria-label="Sobre o IGNIS" aria-expanded={aberto} onClick={() => mudar(true, 0)}>
         <Planeta tamanho={22} />
       </button>
-      {/* Fora da faixa do topo: ali, arrastar move a janela em vez de selecionar o texto. */}
+      {/* Fora do rodapé, que corta o que passa da altura dele. */}
       {aberto &&
         createPortal(
-        <div ref={cartao} className={aoLado ? "topo-cartao ao-lado" : "topo-cartao"} style={lugar} tabIndex={-1} role="group" aria-label="Informações do IGNIS">
+        <div ref={cartao} className="topo-cartao" style={lugar} tabIndex={-1} role="group" aria-label="Informações do IGNIS">
           <strong className="topo-nome">IGNIS {versao}</strong>
           <span className="topo-dado">Gerado em {new Date(__GERADO_EM__).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</span>
           {projeto && (

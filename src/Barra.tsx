@@ -16,12 +16,10 @@ type Props = {
   onAbrir: (id: ItemId) => void;
   /** Botão direito na barra ou num item dela. */
   onMenu: (e: MouseEvent, barra: BarraId, item: ItemId | null) => void;
-  /** Vai no meio dos itens, na barra de cima, ou antes deles. */
-  logo?: ReactNode;
 };
 
 /** Uma barra de ícones na borda da janela, com a onda no item aberto. */
-export function Barra({ id, nome, borda, itens, valor, onAbrir, onMenu, logo }: Props) {
+export function Barra({ id, nome, borda, itens, valor, onAbrir, onMenu }: Props) {
   const caixa = useRef<HTMLDivElement>(null);
   const [medida, setMedida] = useState<{ comprimento: number; antes: number; alvo: number | null }>({ comprimento: 0, antes: 0, alvo: null });
   const deitada = borda === "cima";
@@ -52,7 +50,6 @@ export function Barra({ id, nome, borda, itens, valor, onAbrir, onMenu, logo }: 
 
   const telas = itens.filter((i) => ehVisao(i.id));
   const focavel = aberto?.id ?? telas[0]?.id;
-  // As metades são um menu só para o teclado: as setas passam por cima do logo.
   const teclas = (e: KeyboardEvent) => {
     const passo = ["ArrowRight", "ArrowDown"].includes(e.key) ? 1 : ["ArrowLeft", "ArrowUp"].includes(e.key) ? -1 : 0;
     if (!passo || (e.target as HTMLElement).getAttribute("role") !== "tab") return;
@@ -62,35 +59,10 @@ export function Barra({ id, nome, borda, itens, valor, onAbrir, onMenu, logo }: 
     caixa.current?.querySelectorAll<HTMLElement>('[role="tab"]')[proximo]?.focus();
   };
 
-  const grupo = (lista: ItemDaBarra[], rotulo: string) => (
-    <div className="barra-itens" role="tablist" aria-orientation={deitada ? "horizontal" : "vertical"} aria-label={rotulo}>
-      {lista.map((i) => {
-        const tela = ehVisao(i.id);
-        return (
-          <Dica key={i.id} texto={i.rotulo} className="barra-vaga">
-            <button
-              type="button"
-              role={tela ? "tab" : undefined}
-              aria-selected={tela ? i.id === valor : undefined}
-              aria-label={i.rotulo}
-              tabIndex={!tela || i.id === focavel ? 0 : -1}
-              className={`barra-item${i.id === valor ? " ativo" : ""}`}
-              onClick={() => onAbrir(i.id)}
-              onContextMenu={(e) => onMenu(e, id, i.id)}
-            >
-              {i.icone}
-            </button>
-          </Dica>
-        );
-      })}
-    </div>
-  );
-  const metade = Math.ceil(itens.length / 2);
-
   return (
     <div
       ref={caixa}
-      className={`barra barra-${borda} menu-${id}${logo ? " com-logo" : ""}`}
+      className={`barra barra-${borda} menu-${id}`}
       data-dicas={deitada ? undefined : borda}
       onKeyDown={teclas}
       onContextMenu={(e) => !e.defaultPrevented && onMenu(e, id, null)}
@@ -98,18 +70,27 @@ export function Barra({ id, nome, borda, itens, valor, onAbrir, onMenu, logo }: 
       <Onda borda={borda} comprimento={medida.comprimento} antes={medida.antes} alvo={medida.alvo}>
         {ultimo.current}
       </Onda>
-      {deitada && logo ? (
-        <>
-          {grupo(itens.slice(0, metade), nome)}
-          {logo}
-          {grupo(itens.slice(metade), `${nome}, continuação`)}
-        </>
-      ) : (
-        <>
-          {logo}
-          {grupo(itens, nome)}
-        </>
-      )}
+      <div className="barra-itens" role="tablist" aria-orientation={deitada ? "horizontal" : "vertical"} aria-label={nome}>
+        {itens.map((i) => {
+          const tela = ehVisao(i.id);
+          return (
+            <Dica key={i.id} texto={i.rotulo} className="barra-vaga">
+              <button
+                type="button"
+                role={tela ? "tab" : undefined}
+                aria-selected={tela ? i.id === valor : undefined}
+                aria-label={i.rotulo}
+                tabIndex={!tela || i.id === focavel ? 0 : -1}
+                className={`barra-item${i.id === valor ? " ativo" : ""}`}
+                onClick={() => onAbrir(i.id)}
+                onContextMenu={(e) => onMenu(e, id, i.id)}
+              >
+                {i.icone}
+              </button>
+            </Dica>
+          );
+        })}
+      </div>
     </div>
   );
 }

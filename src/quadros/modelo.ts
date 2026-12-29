@@ -231,26 +231,26 @@ export function semItens(q: Quadro, ids: ReadonlySet<string>): Quadro {
   return { ...q, itens: q.itens.filter((i) => !ids.has(i.id)), ligacoes: q.ligacoes.filter((l) => !ids.has(l.id) && !ids.has(l.de) && !ids.has(l.para)) };
 }
 
+/** Um id novo para cada item que vai ser duplicado. Separado da cópia, que pode precisar ser refeita sobre outra versão. */
+export const idsDaCopia = (ids: ReadonlySet<string>) => new Map([...ids].map((i) => [i, novoId()]));
 /** Cópias dos itens, um pouco ao lado, com as ligações que havia entre eles. */
-export function duplicar(q: Quadro, ids: ReadonlySet<string>): { quadro: Quadro; novos: string[] } {
-  const novo = new Map([...ids].map((i) => [i, novoId()]));
+export function duplicar(q: Quadro, novo: ReadonlyMap<string, string>): Quadro {
   const itens = q.itens.filter((i) => novo.has(i.id)).map((i) => ({ ...i, id: novo.get(i.id)!, x: i.x + 24, y: i.y + 24 }));
   const ligacoes = q.ligacoes.filter((l) => novo.has(l.de) && novo.has(l.para)).map((l) => ({ ...l, id: novoId(), de: novo.get(l.de)!, para: novo.get(l.para)! }));
-  return { quadro: { ...q, itens: [...q.itens, ...itens], ligacoes: [...q.ligacoes, ...ligacoes] }, novos: itens.map((i) => i.id) };
+  return { ...q, itens: [...q.itens, ...itens], ligacoes: [...q.ligacoes, ...ligacoes] };
 }
 
-/** Dá para chegar em `alvo` saindo de `de`? */
-function chega(ligacoes: Ligacao[], de: string, alvo: string): boolean {
+/** Tudo o que se alcança seguindo as linhas a partir destes blocos, com eles junto. */
+export function alcance(ligacoes: Ligacao[], de: string[]): Set<string> {
   const vistos = new Set<string>();
-  const fila = [de];
+  const fila = [...de];
   while (fila.length) {
-    const i = fila.pop()!;
-    if (i === alvo) return true;
+    const i = fila.shift()!;
     if (vistos.has(i)) continue;
     vistos.add(i);
     fila.push(...ligacoes.filter((l) => l.de === i).map((l) => l.para));
   }
-  return false;
+  return vistos;
 }
 
 /** Liga dois blocos, ou diz por que não dá. Não há volta: uma automação sempre termina. */
@@ -259,7 +259,7 @@ export function conectar(q: Quadro, de: string, porta: Porta, para: string): Qua
   if (!alvo || !ehBloco(alvo) || de === para) return "";
   if (alvo.tipo === "gatilho") return "O gatilho é o começo: nada chega nele.";
   if (q.ligacoes.some((l) => l.de === de && l.porta === porta && l.para === para)) return "";
-  if (chega(q.ligacoes, para, de)) return "Essa ligação faria a automação rodar em círculo.";
+  if (alcance(q.ligacoes, [para]).has(de)) return "Essa ligação faria a automação rodar em círculo.";
   return { ...q, ligacoes: [...q.ligacoes, ligar(de, porta, para)] };
 }
 

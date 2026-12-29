@@ -1,10 +1,12 @@
 // Como uma automação roda. Quem fala com os bots, com as anotações e com o Kanban chega por `Maos`,
 // então estas regras são testadas sem o aplicativo (testes/fluxo.test.ts).
-import { ehBloco, type Agente, type Bloco, type Condicao, type Porta, type Quadro, type Saida } from "./modelo.ts";
+import { alcance, ehBloco, type Agente, type Bloco, type Condicao, type Porta, type Quadro, type Saida } from "./modelo.ts";
 
 export type Resultado = {
   ok: boolean;
   texto: string;
+  /** Dados "nome: valor" que o caminho juntou até aqui, para as próximas etapas. */
+  campos?: Record<string, string>;
   /** Porta por onde seguiu, numa condição. */
   porta?: Porta;
   em: number;
@@ -28,6 +30,21 @@ export function lerCampos(resposta: string): Record<string, string> {
 }
 const chave = (s: string) => s.trim().toLowerCase();
 
+/** Os campos que foram pedidos pelo nome exato, que pode ter qualquer sinal: "PR aberto?", "status/PR". */
+export function lerPedidos(resposta: string, nomes: string[]): Record<string, string> {
+  const campos: Record<string, string> = {};
+  const limpa = (s: string) => s.replace(/^[\s>*_`-]+|[*_`\s]+$/g, "");
+  for (const linha of resposta.split("\n")) {
+    const texto = limpa(linha);
+    for (const nome of nomes) {
+      if (!chave(texto).startsWith(chave(nome))) continue;
+      const m = texto.slice(nome.trim().length).match(/^[*_`\s]*:([\s\S]*)$/);
+      if (m) campos[chave(nome)] = limpa(m[1]);
+    }
+  }
+  return campos;
+}
+
 /** "Sim", "yes" e "true" são a mesma resposta; acento, caixa e ponto final não contam. */
 const normal = (s: string) => {
   const t = s.normalize("NFD").replace(/\p{M}/gu, "").trim().toLowerCase().replace(/[.!]+$/, "");
@@ -49,18 +66,24 @@ export const preencher = (texto: string, recebido: string, campos: Record<string
 
 const seguintes = (q: Quadro, id: string) => q.ligacoes.filter((l) => l.de === id).map((l) => q.itens.find((i) => i.id === l.para)!);
 
-/** Campos que as condições logo depois deste agente vão ler, ou que os textos seguintes usam. */
-function camposPedidos(q: Quadro, a: Agente): string[] {
-  const nomes = new Set<string>();
-  for (const b of seguintes(q, a.id)) {
-    if (b.tipo === "condicao" && b.campo.trim()) nomes.add(b.campo.trim());
-    const depois = b.tipo === "condicao" ? [b, ...seguintes(q, b.id)] : [b];
-    for (const d of depois) {
-      const texto = d.tipo === "saida" ? `${d.titulo} ${d.texto}` : d.tipo === "agente" ? d.pedido : "";
-      for (const m of texto.matchAll(/\{([^{}\n]{1,40})\}/g)) if (chave(m[1]) !== "resultado") nomes.add(m[1].trim());
+/** Campos que as etapas seguintes vão ler, até o próximo bot: ele é quem responde dali em diante. */
+export function camposPedidos(q: Quadro, a: Agente): string[] {
+  const nomes = new Map<string, string>();
+  const pede = (nome: string) => chave(nome) && chave(nome) !== "resultado" && !nomes.has(chave(nome)) && nomes.set(chave(nome), nome.trim());
+  const vistos = new Set<string>();
+  const fila = seguintes(q, a.id);
+  while (fila.length) {
+    const b = fila.shift()!;
+    if (vistos.has(b.id)) continue;
+    vistos.add(b.id);
+    if (b.tipo === "condicao") {
+      pede(b.campo);
+      fila.push(...seguintes(q, b.id));
     }
+    const texto = b.tipo === "saida" ? `${b.titulo} ${b.texto}` : b.tipo === "agente" ? b.pedido : "";
+    for (const m of texto.matchAll(/\{([^{}\n]{1,40})\}/g)) pede(m[1]);
   }
-  return [...nomes];
+  return [...nomes.values()];
 }
 
 export function pedidoDo(q: Quadro, a: Agente, recebido: string, campos: Record<string, string>): string {
@@ -81,6 +104,8 @@ export function falta(b: Bloco): string {
 type Opcoes = {
   /** Só esta etapa, com o que as anteriores já tinham devolvido. */
   so?: string;
+  /** Gatilhos que dispararam; sem isto, todos. Num quadro com dois, um não puxa o caminho do outro. */
+  de?: string[];
   resultados?: Resultados;
   parado?: () => boolean;
   /** Etapa que começou, e depois o resultado dela. */
@@ -91,11 +116,9 @@ type Opcoes = {
  * Roda a automação a partir dos gatilhos, na ordem das ligações. Uma etapa roda uma vez, quando tudo o que
  * leva a ela já terminou, e só se algum caminho chegou até ela. Uma falha para só o caminho dela.
  */
-export async function rodarFluxo(q: Quadro, maos: Maos, { so, resultados = {}, parado = () => false, aoMudar }: Opcoes): Promise<{ ok: boolean; rodaram: number }> {
+export async function rodarFluxo(q: Quadro, maos: Maos, { so, de, resultados = {}, parado = () => false, aoMudar }: Opcoes): Promise<{ ok: boolean; rodaram: number }> {
   const blocos = q.itens.filter(ehBloco);
   const feitos: Resultados = so ? { ...resultados } : {};
-  /** Campos de tudo o que já rodou neste caminho. */
-  const juntos: Record<string, Record<string, string>> = {};
   const chegadas = (id: string) => q.ligacoes.filter((l) => l.para === id);
   const vale = (l: { de: string; porta: Porta }) => {
     const r = feitos[l.de];
@@ -105,18 +128,17 @@ export async function rodarFluxo(q: Quadro, maos: Maos, { so, resultados = {}, p
   const executar = async (b: Bloco): Promise<Resultado> => {
     const vindos = chegadas(b.id).filter(vale);
     const recebido = vindos.map((l) => feitos[l.de].texto).filter(Boolean).join("\n\n");
-    const campos = Object.assign({}, ...vindos.map((l) => juntos[l.de] ?? lerCampos(feitos[l.de].texto)));
-    juntos[b.id] = campos;
-    const pronto = (texto: string, resto: Partial<Resultado> = {}): Resultado => ({ ok: true, texto, em: Date.now(), ...resto });
+    const campos: Record<string, string> = Object.assign({}, ...vindos.map((l) => feitos[l.de].campos ?? lerCampos(feitos[l.de].texto)));
+    const pronto = (texto: string, resto: Partial<Resultado> = {}): Resultado => ({ ok: true, texto, campos, em: Date.now(), ...resto });
     const problema = falta(b);
     if (problema) return pronto(problema, { ok: false });
     if (b.tipo === "gatilho") return pronto("");
     if (b.tipo === "agente") {
       const r = await maos.perguntar(b.bot, pedidoDo(q, b, recebido, campos));
-      if (r.ok) juntos[b.id] = { ...campos, ...lerCampos(r.texto) };
-      return pronto(r.texto, { ok: r.ok });
+      return pronto(r.texto, { ok: r.ok, campos: { ...campos, ...lerCampos(r.texto), ...lerPedidos(r.texto, camposPedidos(q, b)) } });
     }
     // A condição só escolhe o caminho: o que ela recebeu segue para a próxima etapa.
+    if (b.tipo === "condicao" && b.campo.trim() && campos[chave(b.campo)] === undefined) return pronto(`A resposta não trouxe o campo "${b.campo.trim()}".`, { ok: false });
     if (b.tipo === "condicao") return pronto(recebido, { porta: avaliar(b, recebido, campos) ? "sim" : "nao" });
     const texto = preencher(b.texto, recebido, campos).trim() || recebido;
     await maos.entregar(b, preencher(b.titulo, recebido, campos).trim() || q.nome, texto);
@@ -145,7 +167,15 @@ export async function rodarFluxo(q: Quadro, maos: Maos, { so, resultados = {}, p
     const vez = blocos.filter((b) => !passados.has(b.id) && chegadas(b.id).every((l) => passados.has(l.de)));
     if (!vez.length) break;
     vez.forEach((b) => passados.add(b.id));
-    await Promise.all(vez.filter((b) => b.tipo === "gatilho" || chegadas(b.id).some(vale)).map(rodar));
+    await Promise.all(vez.filter((b) => (b.tipo === "gatilho" && (!de || de.includes(b.id))) || chegadas(b.id).some(vale)).map(rodar));
   }
   return { ok, rodaram };
 }
+
+/** A pasta que um gatilho de commit vigia é a do primeiro bot no caminho dele. */
+export const primeiroBot = (q: Quadro, gatilho: string): Agente | undefined => {
+  for (const id of alcance(q.ligacoes, [gatilho])) {
+    const b = q.itens.find((i) => i.id === id);
+    if (b?.tipo === "agente" && b.bot) return b;
+  }
+};

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { FormaNaTela, NotaNaTela, Risco, TextoNaTela } from "./Itens";
 import { Ligacoes, type Portas } from "./Ligacoes";
 import {
-  caixaDe, caixaDeTodos, comZoom, conectar, duplicar, ehBloco, ehForma, ehTraco, enquadrar, novoId, semItens, seTocam, simplificar, temTamanho,
+  caixaDe, caixaDeTodos, comZoom, conectar, duplicar, ehBloco, ehForma, ehTraco, enquadrar, idsDaCopia, novoId, semItens, seTocam, simplificar, temTamanho,
   type Bloco, type Caixa, type Camera, type Cor, type FormaId, type Item, type Medidas, type Porta, type Quadro,
 } from "./modelo";
 
@@ -167,18 +167,56 @@ export function Tela(p: Props) {
         irPara({ ...cam.current, x: cam.current.x - dx, y: cam.current.y - dy });
       }
     };
+    // A pinça no Mac chega como gesto, com a escala desde o começo dele.
+    let inicio = 1;
+    const gestoDaPinca = (e: Event) => {
+      e.preventDefault();
+      const g = e as Event & { scale?: number; clientX?: number; clientY?: number };
+      if (e.type === "gesturestart") return void (inicio = cam.current.z);
+      const r = el.getBoundingClientRect();
+      irPara(comZoom(cam.current, inicio * (g.scale ?? 1), (g.clientX ?? 0) - r.left, (g.clientY ?? 0) - r.top));
+    };
     el.addEventListener("wheel", roda, { passive: false });
-    return () => el.removeEventListener("wheel", roda);
+    el.addEventListener("gesturestart", gestoDaPinca);
+    el.addEventListener("gesturechange", gestoDaPinca);
+    return () => {
+      el.removeEventListener("wheel", roda);
+      el.removeEventListener("gesturestart", gestoDaPinca);
+      el.removeEventListener("gesturechange", gestoDaPinca);
+    };
   }, [irPara]);
+
+  /** O que recebe o teclado fora da vista faz a câmera andar até ele. */
+  const trazer = (el: Element) => {
+    const [t, r] = [raiz.current!.getBoundingClientRect(), el.getBoundingClientRect()];
+    const falta = (de: number, ate: number, min: number, max: number) => (ate > max ? Math.max(max - ate, min - de) : de < min ? min - de : 0);
+    const [dx, dy] = [falta(r.left, r.right, t.left + 20, t.right - 20), falta(r.top, r.bottom, t.top + 70, t.bottom - 80)];
+    if (dx || dy) irPara({ ...cam.current, x: cam.current.x + dx, y: cam.current.y + dy });
+  };
 
   // ----- Mudanças -----
   const alterar = (f: (q: Quadro) => Quadro, passo = true) => p.onAlterar?.(f, passo);
-  const trocarItem = (id: string, f: (i: Item) => Item, passo = true) => alterar((x) => ({ ...x, itens: x.itens.map((i) => (i.id === id ? f(i) : i)) }), passo);
+  const trocarItem = (id: string, f: (i: Item) => Item, passo = true) =>
+    alterar((x) => {
+      const itens = x.itens.map((i) => (i.id === id ? f(i) : i));
+      return itens.every((i, n) => i === x.itens[n]) ? x : { ...x, itens };
+    }, passo);
+  /** Texto que já tem um passo guardado para desfazer. Um item recém-criado já guardou o dele. */
+  const comPasso = useRef<string | null>(null);
+  const digitar = (id: string, texto: string) => {
+    const item = q.current.itens.find((i) => i.id === id);
+    if (!item || !("texto" in item) || item.texto === texto) return;
+    if (comPasso.current !== id) p.onMarcar?.();
+    comPasso.current = id;
+    trocarItem(id, (i) => ("texto" in i && i.texto !== texto ? { ...i, texto } : i), false);
+  };
   const escrever = (id: string, texto: string) => {
     setEditando(null);
+    comPasso.current = null;
     // Um texto que ficou vazio não tem o que mostrar.
     if (!texto.trim() && q.current.itens.some((i) => i.id === id && i.tipo === "texto")) alterar((x) => semItens(x, new Set([id])), false);
-    else trocarItem(id, (i) => ("texto" in i && i.texto !== texto ? { ...i, texto } : i));
+    else digitar(id, texto);
+    comPasso.current = null;
   };
   const idEm = (x: number, y: number) => document.elementFromPoint(x, y)?.closest<SVGElement | HTMLElement>("[data-id]")?.dataset.id;
   const apagarEm = (x: number, y: number) => {
@@ -237,6 +275,7 @@ export function Tela(p: Props) {
       if (ferramenta === "texto") {
         p.onFerramenta("escolher");
         raiz.current!.releasePointerCapture(e.pointerId);
+        comPasso.current = id;
         return setEditando(id);
       }
       return porGesto({ tipo: "criar", id, de: ponto, andou: false });
@@ -322,7 +361,10 @@ export function Tela(p: Props) {
       // Só clicou: nasce no tamanho de costume.
       if (!g.andou) trocarItem(g.id, (i) => (i.tipo === "seta" ? { ...i, dx: 140 } : { ...i, w: i.tipo === "nota" ? 180 : 160, h: i.tipo === "nota" ? 140 : 90 } as Item), false);
       else trocarItem(g.id, (i) => (temTamanho(i) ? { ...i, x: Math.round(i.x), y: Math.round(i.y), w: Math.max(24, Math.round(i.w)), h: Math.max(24, Math.round(i.h)) } : i), false);
-      if (ferramenta === "nota") setEditando(g.id);
+      if (ferramenta === "nota") {
+        comPasso.current = g.id;
+        setEditando(g.id);
+      }
       return p.onFerramenta("escolher");
     }
     if (g.tipo === "ligar") {
@@ -332,7 +374,10 @@ export function Tela(p: Props) {
       if (!alvo || !ehBloco(alvo)) return p.onSoltar?.(g.de, g.porta, ponto, { x: e.clientX, y: e.clientY });
       const r = conectar(quadro, g.de, g.porta, alvo.id);
       if (typeof r === "string") return r ? p.onAviso?.(r) : undefined;
-      alterar(() => r);
+      alterar((x) => {
+        const novo = conectar(x, g.de, g.porta, alvo.id);
+        return typeof novo === "string" ? x : novo;
+      });
     }
   };
 
@@ -348,6 +393,7 @@ export function Tela(p: Props) {
     const novo: Item = { id: novoId(), tipo: "texto", cor, x: Math.round(ponto.x), y: Math.round(ponto.y - 12), texto: "" };
     alterar((x) => ({ ...x, itens: [...x.itens, novo] }));
     setSelecao(new Set([novo.id]));
+    comPasso.current = novo.id;
     setEditando(novo.id);
   };
 
@@ -367,9 +413,9 @@ export function Tela(p: Props) {
     if (mod && tecla === "a") return feito(), setSelecao(new Set(quadro.itens.map((i) => i.id)));
     if (mod && tecla === "d" && selecao.size) {
       feito();
-      const { quadro: novo, novos } = duplicar(quadro, selecao);
-      alterar(() => novo);
-      return setSelecao(new Set(novos));
+      const novos = idsDaCopia(selecao);
+      alterar((x) => duplicar(x, novos));
+      return setSelecao(new Set(novos.values()));
     }
     if (mod || e.altKey) return;
     if ((e.key === "Delete" || e.key === "Backspace") && selecao.size) {
@@ -383,7 +429,12 @@ export function Tela(p: Props) {
       const n = e.shiftKey ? 20 : 4;
       return alterar((x) => ({ ...x, itens: x.itens.map((i) => (selecao.has(i.id) ? { ...i, x: i.x + passo[0] * n, y: i.y + passo[1] * n } : i)) }), !e.repeat);
     }
-    if (e.key === "Escape") return setSelecao(new Set()), p.onFerramenta("escolher");
+    if (e.key === "Escape" && (selecao.size || ferramenta !== "escolher")) {
+      // Primeiro solta o que está na mão; só o Esc seguinte sai da tela cheia.
+      feito();
+      setSelecao(new Set());
+      return p.onFerramenta("escolher");
+    }
     if (e.key === "Enter" && selecao.size === 1) {
       const item = quadro.itens.find((i) => selecao.has(i.id));
       if (item && "texto" in item && !ehBloco(item)) return feito(), setEditando(item.id);
@@ -392,10 +443,12 @@ export function Tela(p: Props) {
   };
 
   // ----- Desenho -----
+  // As formas menores ficam por cima: uma dentro da outra continua ao alcance do clique.
+  const formas = useMemo(() => quadro.itens.filter(ehForma).sort((a, b) => b.w * b.h - a.w * a.h), [quadro.itens]);
   const riscos = useMemo(() => quadro.itens.filter((i) => ehTraco(i) || i.tipo === "seta"), [quadro.itens]);
   const unico = selecao.size === 1 ? quadro.itens.find((i) => selecao.has(i.id)) : undefined;
   const alca = !leitura && unico && !editando && (temTamanho(unico) ? { x: unico.x + unico.w, y: unico.y + unico.h } : unico.tipo === "seta" ? { x: unico.x + unico.dx, y: unico.y + unico.dy } : null);
-  const comTexto = (i: Item) => ({ selecionado: selecao.has(i.id), editando: editando === i.id, onTexto: (t: string) => escrever(i.id, t) });
+  const comTexto = (i: Item) => ({ selecionado: selecao.has(i.id), editando: editando === i.id, onEscrever: (t: string) => digitar(i.id, t), onTexto: (t: string) => escrever(i.id, t) });
   const cursor = gesto?.tipo === "andar" ? "agarrando" : espaco || ferramenta === "mao" || leitura ? "mao" : ferramenta;
 
   return (
@@ -414,6 +467,8 @@ export function Tela(p: Props) {
       onKeyDown={teclou}
       onKeyUp={(e) => e.key === " " && setEspaco(false)}
       onBlur={() => setEspaco(false)}
+      onFocus={(e) => e.target !== e.currentTarget && !gestoRef.current && trazer(e.target)}
+      onInput={(e) => (e.target as HTMLElement).isContentEditable && trazer(e.target as Element)}
       onContextMenu={(e) => {
         if ((e.target as Element).closest(CONTROLES)) return;
         e.preventDefault();
@@ -421,7 +476,7 @@ export function Tela(p: Props) {
       }}
     >
       <div ref={mundo} className="q-mundo" style={{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.z})` }}>
-        {quadro.itens.filter(ehForma).map((i) => <FormaNaTela key={i.id} item={i} {...comTexto(i)} />)}
+        {formas.map((i) => <FormaNaTela key={i.id} item={i} {...comTexto(i)} />)}
         {quadro.itens.map((i) => (i.tipo === "nota" ? <NotaNaTela key={i.id} item={i} {...comTexto(i)} /> : null))}
         <Ligacoes quadro={quadro} portas={portas} selecao={selecao} rodando={p.rodando ?? []} solta={gesto?.tipo === "ligar" ? gesto : null} />
         {quadro.itens.filter(ehBloco).map((i) => (

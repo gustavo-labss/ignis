@@ -1,8 +1,8 @@
 // As regras das automações do quadro: o que passa de uma etapa para a outra e por qual caminho segue.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { avaliar, lerCampos, pedidoDo, preencher, rodarFluxo, type Maos } from "../src/quadros/fluxo.ts";
-import { caixaDe, comZoom, conectar, duplicar, enquadrar, formatarQuadro, lerQuadro, novoBloco, novoQuadro, organizar, semItens, simplificar, type Agente, type Condicao, type Quadro, type Saida } from "../src/quadros/modelo.ts";
+import { avaliar, lerCampos, lerPedidos, primeiroBot, pedidoDo, preencher, rodarFluxo, type Maos } from "../src/quadros/fluxo.ts";
+import { caixaDe, comZoom, conectar, duplicar, enquadrar, idsDaCopia, formatarQuadro, lerQuadro, novoBloco, novoQuadro, organizar, semItens, simplificar, type Agente, type Condicao, type Quadro, type Saida } from "../src/quadros/modelo.ts";
 
 const quadro = (): Quadro & { a: Agente; c: Condicao; s: Saida } => {
   const g = novoBloco("gatilho", 0, 0);
@@ -105,8 +105,8 @@ test("grava e lê igual; o que não entende fica de fora e arquivo quebrado não
 test("excluir leva as ligações, duplicar refaz as de dentro", () => {
   const q = quadro();
   assert.equal(semItens(q, new Set([q.a.id])).ligacoes.length, 1);
-  const { quadro: d, novos } = duplicar(q, new Set([q.a.id, q.c.id]));
-  assert.deepEqual([d.itens.length, d.ligacoes.length, novos.length], [6, 4, 2]);
+  const d = duplicar(q, idsDaCopia(new Set([q.a.id, q.c.id])));
+  assert.deepEqual([d.itens.length, d.ligacoes.length], [6, 4]);
 });
 
 test("o zoom mantém o ponto embaixo do mouse e o enquadrar mostra tudo", () => {
@@ -130,4 +130,43 @@ test("organizar põe cada etapa depois da anterior", () => {
   const o = organizar(baguncado, new Map());
   assert.deepEqual(o.itens.map((i) => i.x), [0, 410, 820, 1230]);
   assert.equal(caixaDe(o.itens[0], new Map()).w, 300);
+});
+
+test("campo pedido pelo nome exato, com qualquer sinal", () => {
+  assert.deepEqual(lerPedidos("Ok.\n**PR aberto?:** sim\n- status/PR: em revisão\ntem erro (sim/não): não", ["PR aberto?", "status/PR", "tem erro (sim/não)"]), {
+    "pr aberto?": "sim", "status/pr": "em revisão", "tem erro (sim/não)": "não",
+  });
+});
+
+test("condições em fila: o bot é avisado das duas e as duas leem a resposta dele", async () => {
+  let q: Quadro = quadro();
+  const c2 = { ...novoBloco("condicao", 0, 0), campo: "urgente", operador: "igual", valor: "sim" } as Condicao;
+  const s2 = { ...novoBloco("saida", 0, 0), texto: "urgente" } as Saida;
+  q = { ...q, itens: [...q.itens, c2, s2] };
+  q = conectar(conectar(q, q.itens[2].id, "sim", c2.id) as Quadro, c2.id, "sim", s2.id) as Quadro;
+  const [entregues, pedidos]: [string[][], string[]] = [[], []];
+  await rodarFluxo(q, maos("iniciou: sim\nurgente: sim\ncard: 1", entregues, pedidos), { aoMudar: () => {} });
+  assert.match(pedidos[0], /urgente: valor/);
+  assert.ok(entregues.some((e) => e[1] === "urgente"));
+});
+
+test("sem o campo na resposta, a condição avisa em vez de escolher um caminho", async () => {
+  const q = quadro();
+  const saiu: Record<string, unknown> = {};
+  const r = await rodarFluxo(q, maos("esqueci"), { aoMudar: (b, x) => (saiu[b] = x) });
+  assert.deepEqual(r, { ok: false, rodaram: 3 });
+  assert.match((saiu[q.c.id] as { texto: string }).texto, /não trouxe o campo "iniciou"/);
+});
+
+test("dois gatilhos no mesmo quadro: só roda o caminho do que disparou", async () => {
+  let q = novoQuadro("automacao", "Dois começos");
+  const g2 = novoBloco("gatilho", 0, 400);
+  const b2 = { ...novoBloco("agente", 400, 400), bot: "publicar" } as Agente;
+  q = { ...q, itens: [q.itens[0], { ...q.itens[1], bot: "relatorio" } as Agente, q.itens[2], g2, b2] };
+  q = conectar(q, g2.id, "", b2.id) as Quadro;
+  const chamados: string[] = [];
+  const m: Maos = { ...maos(""), perguntar: async (b) => (chamados.push(b), { ok: true, texto: "ok" }) };
+  await rodarFluxo(q, m, { de: [q.itens[0].id], aoMudar: () => {} });
+  assert.deepEqual(chamados, ["relatorio"]);
+  assert.equal(primeiroBot(q, g2.id)?.bot, "publicar");
 });

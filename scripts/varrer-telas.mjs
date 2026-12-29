@@ -99,6 +99,12 @@ function instalarSimulacao() {
     git_branch_diffs: arquivos.map((path) => ({ branch: longa, path, added: 120, removed: 14 })),
     git_repos: [{ path: raiz, name: "projeto-de-demonstracao", worktree: false }, { path: `${raiz}/front`, name: "front", worktree: false }],
     git_envs: [{ id: "dev", label: "dev", name: "develop" }, { id: "main", label: "main", name: "main" }],
+    git_env_tree: { date: quando, author: "Pessoa de Exemplo", subject: "Merge pull request #12", total: 4, children: [
+      { name: longa, date: quando, author: "Pessoa de Exemplo com Sobrenome Comprido", subject: "Renova a sessão sozinha", ahead: 2, state: "aberta", local: true, remote: true, pr: 14 },
+      { name: "fix/porta-por-ambiente", date: quando, author: "Outra Pessoa", subject: "Lê a porta pela variável PORT", ahead: 1, state: "aberta", local: true, remote: true, pr: 13 },
+      { name: "feat/relatorios-exportaveis", date: quando, author: "Pessoa de Exemplo", subject: "Gera relatórios em CSV e PDF", ahead: 0, state: "juntada", local: false, remote: true, pr: 12 },
+      { name: "teste/rascunho", date: quando, author: "Outra Pessoa", subject: "Primeiro commit", ahead: 0, state: "igual", local: true, remote: false, pr: null },
+    ] },
     git_worktree_details: [],
     project_tasks: [],
     pastas_existem: [true, true, true, true],
@@ -298,7 +304,8 @@ function varrer() {
 }
 
 // ---------- roteiro ----------
-const preview = spawn("npx", ["vite", "preview", "--port", String(PORTA_APP), "--strictPort", ...(process.env.DIST ? ["--outDir", process.env.DIST] : [])], { cwd: RAIZ, stdio: "ignore" });
+// O Vite direto, e não pelo npx: assim encerrar() fecha o servidor, e não só quem o chamou.
+const preview = spawn(process.execPath, [join(RAIZ, "node_modules", "vite", "bin", "vite.js"), "preview", "--port", String(PORTA_APP), "--strictPort", ...(process.env.DIST ? ["--outDir", process.env.DIST] : [])], { cwd: RAIZ, stdio: "ignore" });
 const perfil = mkdtempSync(join(tmpdir(), "ignis-chrome-"));
 const chrome = spawn(CHROME, ["--headless=new", `--remote-debugging-port=${PORTA_CDP}`, `--user-data-dir=${perfil}`, ...(process.getuid?.() === 0 ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore" });
 const encerrar = () => {

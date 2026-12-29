@@ -60,7 +60,7 @@ fn conflito(nome: &str, t: Tres, computador: &str, out: &mut Juntado) -> String 
         return conversas(&t);
     }
     if nome.ends_with(".json") {
-        return json(&t, !nome.starts_with("preferencias/"));
+        return json(&t, !nome.starts_with("preferencias/") && !nome.starts_with("quadros/"));
     }
     if nome.starts_with("daily/") || nome.ends_with("/memoria.md") {
         return texto(t.base.unwrap_or(nada), t.aqui, t.la, true).0;

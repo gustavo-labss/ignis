@@ -354,6 +354,7 @@ const assinar = (f: () => void) => {
 export const useBots = () => useSyncExternalStore(assinar, () => loja);
 /** Os bots agora, para quem não é tela. */
 export const botsAgora = () => loja.bots ?? [];
+export const botOcupado = (id: string) => !!loja.rodando[id];
 
 const trocar = (id: string, f: (b: Bot) => Bot) => mudar({ bots: loja.bots?.map((b) => (b.id === id ? f(b) : b)) ?? null });
 const gravar = (id: string, file: string, text: string) => invoke<void>("bot_write", { id, file, text });
@@ -639,6 +640,8 @@ async function atender(chefe: Bot, pedidos: PedidoDeBot[], origem: Origem): Prom
   return [...feitos, ...(await Promise.all(tarefas))];
 }
 
+/** Terminaram agora por causa de um commit, e a marca nova ainda está sendo lida. */
+const fechando = new Set<string>();
 let conferindo = false;
 /** Uma volta do relógio: dispara os bots cujo horário venceu ou cuja pasta tem commit novo. */
 export async function conferirGatilhos(root: string | null, onFim: (b: Bot, e: Execucao) => void) {
@@ -649,7 +652,7 @@ export async function conferirGatilhos(root: string | null, onFim: (b: Bot, e: E
     for (const bot of loja.bots ?? []) {
       const { config: c, estado, id } = bot;
       const pasta = c.pasta || root;
-      if (loja.rodando[id] || !pasta || !c.funcao.trim() || inativo(bot)) continue;
+      if (loja.rodando[id] || fechando.has(id) || !pasta || !c.funcao.trim() || inativo(bot)) continue;
       if (c.computador && c.computador !== computador) continue;
       let motivo = "";
       const marca = vencido(c, estado, new Date());
@@ -666,7 +669,14 @@ export async function conferirGatilhos(root: string | null, onFim: (b: Bot, e: E
         await gravarEstado(id, { head: agora });
         if (mesmaPasta) motivo = "commit novo";
       }
-      if (motivo) void rodarBot(id, motivo).then((e) => e && onFim(bot, e));
+      if (!motivo) continue;
+      fechando.add(id);
+      void rodarBot(id, motivo).then(async (e) => {
+        if (e) onFim(bot, e);
+        // O commit que ele mesmo fez não conta: senão ele se chamaria de novo, para sempre.
+        const head = motivo === "commit novo" && (await invoke<string | null>("bot_head", { folder: pasta }));
+        if (head) await gravarEstado(id, { head: `${pasta}|${head}` });
+      }).catch(() => {}).finally(() => fechando.delete(id));
     }
   } finally {
     conferindo = false;

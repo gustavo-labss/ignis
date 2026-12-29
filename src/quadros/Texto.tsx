@@ -6,11 +6,15 @@ type Props = {
   /** Mostrado enquanto está vazio. */
   dica?: string;
   className?: string;
+  /** A cada tecla, para nada do que foi escrito depender de clicar fora. */
+  onEscrever: (texto: string) => void;
   onPronto: (texto: string) => void;
 };
 
+const lido = (e: HTMLElement) => e.innerText.replace(/\n$/, "");
+
 /** Texto que se edita no próprio lugar e cresce com o que se escreve. Esc ou clicar fora terminam. */
-export function TextoNoLugar({ valor, editando, dica, className, onPronto }: Props) {
+export function TextoNoLugar({ valor, editando, dica, className, onEscrever, onPronto }: Props) {
   const el = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (el.current && !editando) el.current.textContent = valor;
@@ -42,10 +46,14 @@ export function TextoNoLugar({ valor, editando, dica, className, onPronto }: Pro
       spellCheck={false}
       onKeyDown={(e) => {
         if (!editando) return;
-        e.stopPropagation();
-        if (e.key === "Escape") e.currentTarget.blur();
+        // Atalho com Ctrl ou Cmd continua sendo do aplicativo, como salvar o arquivo aberto.
+        if (!e.ctrlKey && !e.metaKey) e.stopPropagation();
+        if (e.key !== "Escape") return;
+        // O teclado volta para a tela, e as teclas das ferramentas continuam valendo.
+        e.currentTarget.closest<HTMLElement>(".q-tela")?.focus({ preventScroll: true });
       }}
-      onBlur={(e) => editando && onPronto(e.currentTarget.innerText.replace(/\n$/, ""))}
+      onInput={(e) => editando && onEscrever(lido(e.currentTarget))}
+      onBlur={(e) => editando && onPronto(lido(e.currentTarget))}
     />
   );
 }

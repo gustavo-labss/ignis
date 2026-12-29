@@ -2,10 +2,10 @@
 import { useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { esteComputador } from "../computador";
-import { botsAgora, inativo, pararBot, rodarBot, vencido, type Config } from "../robos";
+import { botOcupado, botsAgora, inativo, pararBot, rodarBot, vencido, type Config } from "../robos";
 import { juntando, participar } from "../sincronia";
-import { rodarFluxo, type Maos, type Resultado, type Resultados } from "./fluxo";
-import { ehBloco, formatarQuadro, lerQuadro, novoQuadro, type Gatilho, type Quadro, type Saida } from "./modelo";
+import { primeiroBot, rodarFluxo, type Maos, type Resultado, type Resultados } from "./fluxo";
+import { alcance, ehBloco, formatarQuadro, lerQuadro, novoQuadro, type Gatilho, type Quadro, type Saida } from "./modelo";
 
 export type Execucao = { desde: number; /** Etapas rodando agora. */ blocos: string[] };
 export type Aviso = { id: number; quadro: string; titulo: string; texto: string };
@@ -21,7 +21,7 @@ type Loja = {
 
 const RESULTADOS = "ignis.quadros.resultados";
 const GATILHOS = "ignis.quadros.gatilhos";
-/** Do que uma etapa respondeu, quanto fica guardado para mostrar depois. */
+/** Do que uma etapa respondeu, quanto fica guardado depois de fechar. Nesta sessão fica tudo. */
 const MAX_TEXTO = 6000;
 
 const lerLocal = <T,>(chave: string, padrao: T): T => {
@@ -70,15 +70,38 @@ const dizer = (msg: string) => vizinhos?.onStatus(msg);
 // ---------- Disco ----------
 
 const ESPERA = 500;
+/** Um arquivo preso por outro programa (antivírus, backup) costuma soltar logo. */
+const TENTAR_DE_NOVO = 3000;
+/** O maior quadro que a conta leva (MAX_BYTES em sincronia/dados.rs). */
+const MAX_NA_CONTA = 900_000;
 const pendentes = new Map<string, number>();
 const gravando = new Set<Promise<unknown>>();
+const grandes = new Set<string>();
+
+function agendar(id: string, espera = ESPERA) {
+  window.clearTimeout(pendentes.get(id));
+  pendentes.set(id, window.setTimeout(() => {
+    // Enquanto a sincronização grava, o disco é dela.
+    const trava = juntando();
+    if (trava) void trava.then(() => gravar(id));
+    else gravar(id);
+  }, espera));
+}
 
 function gravar(id: string) {
   window.clearTimeout(pendentes.get(id));
   pendentes.delete(id);
   const q = achar(id);
   if (!q) return;
-  const p = invoke("quadro_save", { id, text: formatarQuadro(q) }).catch((e) => dizer(`Não consegui salvar o quadro: ${e}`));
+  const text = formatarQuadro(q);
+  if (text.length > MAX_NA_CONTA && !grandes.has(id)) {
+    grandes.add(id);
+    dizer(`${q.nome} ficou grande demais para ir para a conta. Continua salvo neste computador.`);
+  }
+  const p = invoke("quadro_save", { id, text }).catch((e) => {
+    dizer(`Não consegui salvar o quadro: ${e}. Tento de novo em instantes.`);
+    if (!pendentes.has(id)) agendar(id, TENTAR_DE_NOVO);
+  });
   gravando.add(p);
   void p.finally(() => gravando.delete(p));
 }
@@ -88,29 +111,45 @@ export async function gravarQuadros() {
   await Promise.all(gravando);
 }
 
+/**
+ * O que mudou aqui enquanto a sincronização gravava. A tela mostra na hora; quando o quadro volta do disco,
+ * com o que veio do outro computador, as mesmas mudanças são feitas de novo por cima.
+ */
+const aRefazer = new Map<string, ((q: Quadro) => Quadro)[]>();
+
 export async function carregarQuadros() {
   const lista = await invoke<{ id: string; texto: string }[]>("quadros_list");
   const quebrados: string[] = [];
   const quadros: Quadro[] = [];
+  const refazer = new Map(aRefazer);
+  aRefazer.clear();
   for (const { id, texto } of lista) {
+    const antes = achar(id);
+    const mudancas = refazer.get(id);
     // O que está sendo mexido agora vale mais que o disco.
-    const aqui = pendentes.has(id) && achar(id);
-    if (aqui) {
-      quadros.push(aqui);
+    if (antes && !mudancas && pendentes.has(id)) {
+      quadros.push(antes);
       continue;
     }
     try {
-      const lido = lerQuadro(id, texto);
-      const antes = achar(id);
-      if (antes && formatarQuadro(antes) === formatarQuadro(lido)) quadros.push(antes);
+      const lido = (mudancas ?? []).reduce((q, f) => f(q), lerQuadro(id, texto));
+      if (antes && formatarQuadro({ ...antes, em: lido.em }) === formatarQuadro(lido)) quadros.push(antes);
       else {
         // Mudou por fora: desfazer agora apagaria o que veio do outro computador.
         historia.delete(id);
         quadros.push(lido);
       }
+      if (mudancas) agendar(id);
     } catch {
       quebrados.push(id);
     }
+  }
+  // Excluído no outro computador enquanto era mexido aqui: fica o que mudou.
+  for (const id of refazer.keys()) {
+    const q = !lista.some((l) => l.id === id) && achar(id);
+    if (!q) continue;
+    quadros.push(q);
+    agendar(id);
   }
   mudar({ quebrados, quadros: quadros.sort((a, b) => b.em - a.em) });
 }
@@ -125,8 +164,7 @@ const MAX_PASSOS = 100;
 
 function trocar(q: Quadro) {
   mudar({ quadros: loja.quadros?.map((x) => (x.id === q.id ? q : x)) ?? null });
-  window.clearTimeout(pendentes.get(q.id));
-  pendentes.set(q.id, window.setTimeout(() => gravar(q.id), ESPERA));
+  agendar(q.id);
 }
 
 /** Guarda como o quadro está, para o próximo Desfazer voltar aqui. Um arraste inteiro é um passo só. */
@@ -138,18 +176,24 @@ export function marcar(id: string) {
   historia.set(id, { antes: [...h.antes, q].slice(-MAX_PASSOS), depois: [] });
 }
 
+/** Muda na hora. `f` pode ser chamada de novo sobre outra versão do quadro, então só mexe no que é dela. */
 export function alterar(id: string, f: (q: Quadro) => Quadro, passo = true) {
-  // Enquanto a sincronização grava, quem chega espera (são milissegundos).
-  const espera = juntando();
-  if (espera) return void espera.then(() => alterar(id, f, passo));
   const q = achar(id);
   const novo = q && f(q);
   if (!q || !novo || novo === q) return;
+  const trava = juntando();
+  if (trava) {
+    if (!aRefazer.size) void trava.then(() => aRefazer.clear());
+    aRefazer.set(id, [...(aRefazer.get(id) ?? []), f]);
+  }
   if (passo) marcar(id);
   trocar({ ...novo, em: Date.now() });
 }
 
 function voltar(id: string, de: "antes" | "depois", para: "antes" | "depois") {
+  // Aqui volta o quadro inteiro: espera, para não passar por cima do que está chegando.
+  const trava = juntando();
+  if (trava) return void trava.then(() => voltar(id, de, para));
   const h = historia.get(id);
   const q = achar(id);
   if (!h || !q) return;
@@ -194,7 +238,9 @@ export async function restaurarQuadro(id: string) {
 
 const parados = new Set<string>();
 /** Bots que cada automação está usando agora, para poder pará-los. */
-const usando = new Map<string, Set<string>>();
+const usando = new Map<string, string[]>();
+const pausa = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
+const PARADA = "Parada por você";
 let proximoAviso = 1;
 export const fecharAviso = (id: number) => mudar({ avisos: loja.avisos.filter((a) => a.id !== id) });
 
@@ -214,17 +260,22 @@ async function entregar(q: Quadro, s: Saida, titulo: string, texto: string) {
 
 const maosDe = (q: Quadro): Maos => ({
   perguntar: async (id, pedido) => {
-    const bot = botsAgora().find((b) => b.id === id);
-    if (!bot) throw new Error("Este bot não existe mais. Escolha outro.");
-    if (inativo(bot)) throw new Error(`${bot.config.nome} está inativo. ${inativo(bot)}`);
-    const meus = usando.get(q.id) ?? new Set<string>();
-    usando.set(q.id, meus.add(id));
-    try {
-      const e = await rodarBot(id, `automação ${q.nome}`, { pedido });
-      if (!e) throw new Error(`${bot.config.nome} está ocupado com outra tarefa agora.`);
-      return e;
-    } finally {
-      meus.delete(id);
+    for (let vez = 0; ; vez++) {
+      if (parados.has(q.id)) throw PARADA;
+      const bot = botsAgora().find((b) => b.id === id);
+      if (!bot) throw new Error("Este bot não existe mais. Escolha outro.");
+      if (inativo(bot)) throw new Error(`${bot.config.nome} está inativo. ${inativo(bot)}`);
+      if (!botOcupado(id)) {
+        usando.set(q.id, [...(usando.get(q.id) ?? []), id]);
+        const e = await rodarBot(id, `automação ${q.nome}`, { pedido }).finally(() => {
+          const meus = usando.get(q.id) ?? [];
+          usando.set(q.id, meus.filter((_, i) => i !== meus.indexOf(id)));
+        });
+        if (e) return e;
+      }
+      // Ocupado com outra tarefa: espera a vez em vez de perder a execução.
+      if (!vez) dizer(`${q.nome}: esperando ${bot.config.nome} ficar livre.`);
+      await pausa(1000);
     }
   },
   entregar: (s, titulo, texto) => entregar(q, s, titulo, texto),
@@ -236,26 +287,33 @@ const porRodando = (id: string, e: Execucao | null) => {
 };
 const porResultado = (id: string, resultados: Resultados) => {
   const todos = { ...loja.resultados, [id]: resultados };
-  gravarLocal(RESULTADOS, todos);
+  const curtos = Object.entries(todos).map(([q, rs]) => [q, Object.fromEntries(Object.entries(rs).map(([b, r]) => [b, { ...r, texto: r.texto.slice(0, MAX_TEXTO) }]))]);
+  gravarLocal(RESULTADOS, Object.fromEntries(curtos));
   mudar({ resultados: todos });
 };
 
-/** Roda a automação inteira ou, com `so`, uma etapa. */
-export async function executarFluxo(id: string, so?: string): Promise<void> {
+/** O que rodar: o caminho destes gatilhos ou só uma etapa. Sem nada, todos os gatilhos. */
+export type Parte = { de?: string[]; so?: string };
+
+export async function executarFluxo(id: string, { de, so }: Parte = {}): Promise<void> {
   const q = achar(id);
   if (!q || loja.rodando[id]) return;
   parados.delete(id);
   const desde = Date.now();
-  if (!so) porResultado(id, {});
+  if (!so) {
+    // Os resultados de antes saem só do caminho que vai rodar.
+    const saem = de ? alcance(q.ligacoes, de) : null;
+    porResultado(id, Object.fromEntries(Object.entries(loja.resultados[id] ?? {}).filter(([b]) => saem && !saem.has(b))));
+  }
   porRodando(id, { desde, blocos: [] });
   const aoMudar = (bloco: string, r: Resultado | "rodando") => {
     const agora = loja.rodando[id]?.blocos.filter((b) => b !== bloco) ?? [];
     if (r === "rodando") return porRodando(id, { desde, blocos: [...agora, bloco] });
-    porResultado(id, { ...loja.resultados[id], [bloco]: { ...r, texto: r.texto.slice(0, MAX_TEXTO) } });
+    porResultado(id, { ...loja.resultados[id], [bloco]: r });
     porRodando(id, { desde, blocos: agora });
   };
   try {
-    const { ok } = await rodarFluxo(q, maosDe(q), { so, resultados: loja.resultados[id], parado: () => parados.has(id), aoMudar });
+    const { ok } = await rodarFluxo(q, maosDe(q), { de, so, resultados: loja.resultados[id], parado: () => parados.has(id), aoMudar });
     dizer(parados.has(id) ? `${q.nome}: parada por você.` : ok ? `${q.nome} terminou.` : `${q.nome} não terminou: veja a etapa em vermelho.`);
   } finally {
     porRodando(id, null);
@@ -265,7 +323,7 @@ export async function executarFluxo(id: string, so?: string): Promise<void> {
 export function pararFluxo(id: string) {
   if (!loja.rodando[id]) return;
   parados.add(id);
-  usando.get(id)?.forEach((b) => void pararBot(b));
+  new Set(usando.get(id)).forEach((b) => void pararBot(b));
 }
 
 // ---------- Disparar sozinha ----------
@@ -280,6 +338,14 @@ export const gatilhosDe = (q: Quadro) => q.itens.filter((i): i is Gatilho => ehB
 const comoBot = (g: Gatilho) => ({ gatilho: g.quando, hora: g.hora, cada: g.cada }) as Config;
 
 type Marca = { ultimo?: number; head?: string };
+/** Na memória também: sem espaço para gravar, um horário já atendido não pode voltar a disparar. */
+let marcas: Record<string, Marca> | null = null;
+const cabeca = async (pasta: string) => {
+  const head = await invoke<string | null>("bot_head", { folder: pasta });
+  return head && `${pasta}|${head}`;
+};
+/** Terminaram agora, e a marca do commit delas ainda está sendo lida. */
+const fechando = new Set<string>();
 let conferindo = false;
 /** Uma volta do relógio: roda as automações ligadas aqui cujo horário venceu ou cuja pasta tem commit novo. */
 export async function conferirAutomacoes(pastaAberta: string | null) {
@@ -287,35 +353,47 @@ export async function conferirAutomacoes(pastaAberta: string | null) {
   conferindo = true;
   try {
     const computador = await esteComputador();
-    const marcas = lerLocal<Record<string, Marca>>(GATILHOS, {});
+    const antes = marcas ?? lerLocal<Record<string, Marca>>(GATILHOS, {});
     const vivas: Record<string, Marca> = {};
-    const disparar: string[] = [];
+    const disparar = new Map<string, { de: string[]; commits: { marca: Marca; pasta: string }[] }>();
     for (const q of loja.quadros) {
       if (!q.ligada || q.computador !== computador) continue;
       for (const g of gatilhosDe(q)) {
         // Mudar o horário é começar a contar de novo: um que já passou hoje não dispara na hora.
         const chave = [q.id, g.id, g.quando, g.hora, g.cada].join("|");
-        const marca = (vivas[chave] = marcas[chave] ?? { ultimo: Date.now() });
-        if (loja.rodando[q.id]) continue;
+        const marca = (vivas[chave] = antes[chave] ?? { ultimo: Date.now() });
+        // Rodando agora: o horário fica por atender e dispara na volta seguinte.
+        if (loja.rodando[q.id] || fechando.has(q.id)) continue;
+        const vez = disparar.get(q.id) ?? { de: [], commits: [] };
         if (g.quando === "commit") {
-          const agente = q.itens.find((i) => i.tipo === "agente");
-          const pasta = botsAgora().find((b) => b.id === (agente?.tipo === "agente" && agente.bot))?.config.pasta || pastaAberta;
-          const head = pasta && (await invoke<string | null>("bot_head", { folder: pasta }));
-          const agora = head && `${pasta}|${head}`;
-          if (!agora || agora === marca.head) continue;
-          if (marca.head?.startsWith(`${pasta}|`)) disparar.push(q.id);
+          const bot = botsAgora().find((b) => b.id === primeiroBot(q, g.id)?.bot);
+          const pasta = bot?.config.pasta || pastaAberta;
+          const agora = pasta && (await cabeca(pasta));
+          if (!pasta || !agora || agora === marca.head) continue;
+          const mesmaPasta = marca.head?.startsWith(`${pasta}|`);
           marca.head = agora;
+          if (!mesmaPasta) continue;
+          vez.commits.push({ marca, pasta });
         } else {
           const venceu = vencido(comoBot(g), marca, new Date());
           if (venceu === null) continue;
           marca.ultimo = venceu;
-          disparar.push(q.id);
         }
+        vez.de.push(g.id);
+        disparar.set(q.id, vez);
       }
     }
     // Anotado antes de rodar: se o IGNIS fechar no meio, não repete sem fim.
+    marcas = vivas;
     gravarLocal(GATILHOS, vivas);
-    new Set(disparar).forEach((id) => void executarFluxo(id));
+    for (const [id, { de, commits }] of disparar) {
+      fechando.add(id);
+      void executarFluxo(id, { de }).then(async () => {
+        // O commit que os próprios bots fizeram não conta: senão a automação se chamaria de novo, para sempre.
+        for (const { marca, pasta } of commits) marca.head = (await cabeca(pasta)) || marca.head;
+        if (commits.length && marcas) gravarLocal(GATILHOS, marcas);
+      }).catch(() => {}).finally(() => fechando.delete(id));
+    }
   } finally {
     conferindo = false;
   }

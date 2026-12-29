@@ -774,9 +774,6 @@ export default function App() {
       valor={view}
       onAbrir={abrirItem}
       onMenu={abrirMenuDaBarra}
-      logo={
-        <Logo projeto={root ? { pasta: root, branch, repositorios: repos.length } : null} recarregando={recarregando} onRecarregar={recarregar} aoLado={menuNoLado} />
-      }
     />
   );
   const barraLateral = (lado: LadoId) => (
@@ -970,23 +967,28 @@ export default function App() {
       </Modal>
 
       <footer className="statusbar">
-        <BotaoIcone
-          className="statusbar-config"
-          rotulo="Configurações"
-          tamanho="p"
-          icone={<Icone nome="ajustes" />}
-          ativo={view === "config"}
-          onClick={() => (view === "config" ? fecharConfig() : abrirConfig())}
-        />
-        <div className="statusbar-text">
-          <TextoCortavel texto={status} />
+        <div className="statusbar-lado">
+          <BotaoIcone
+            className="statusbar-config"
+            rotulo="Configurações"
+            tamanho="p"
+            icone={<Icone nome="ajustes" />}
+            ativo={view === "config"}
+            onClick={() => (view === "config" ? fecharConfig() : abrirConfig())}
+          />
+          <div className="statusbar-text">
+            <TextoCortavel texto={status} />
+          </div>
         </div>
-        {active && visivel("editor") && (
-          <ProblemasDoArquivo contagem={contagem} onIr={() => editorRef.current && irParaProximo(editorRef.current)} />
-        )}
-        <Nuvem onAbrir={() => abrirConfig("conta")} onStatus={setStatus} />
-        <BotaoAtualizar antes={() => liberarRef.current("janela")} onStatus={setStatus} />
-        <UsageRing />
+        <Logo projeto={root ? { pasta: root, branch, repositorios: repos.length } : null} recarregando={recarregando} onRecarregar={recarregar} />
+        <div className="statusbar-lado statusbar-fim">
+          {active && visivel("editor") && (
+            <ProblemasDoArquivo contagem={contagem} onIr={() => editorRef.current && irParaProximo(editorRef.current)} />
+          )}
+          <Nuvem onAbrir={() => abrirConfig("conta")} onStatus={setStatus} />
+          <BotaoAtualizar antes={() => liberarRef.current("janela")} onStatus={setStatus} />
+          <UsageRing />
+        </div>
       </footer>
 
       {terminais.modal}

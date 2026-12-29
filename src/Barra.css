@@ -19,12 +19,6 @@
   margin: 0 auto;
 }
 
-/* As duas metades têm a mesma largura, então o logo fica no meio exato. */
-.barra-cima.com-logo {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-}
-
 .barra-itens {
   display: flex;
   align-items: center;
@@ -32,6 +26,7 @@
 }
 
 .barra-cima .barra-itens {
+  flex: 1;
   justify-content: space-around;
 }
 

@@ -6,6 +6,8 @@
   flex: 1;
   min-height: 0;
   overflow: hidden;
+  overflow: clip;
+  container-type: inline-size;
 }
 
 /* ----- Tela ----- */
@@ -13,7 +15,9 @@
 .q-tela {
   position: absolute;
   inset: 0;
+  /* Cortada, e não rolável: focar um campo fora da vista rolaria a tela por baixo da câmera. */
   overflow: hidden;
+  overflow: clip;
   outline: none;
   touch-action: none;
   user-select: none;
@@ -588,6 +592,17 @@ path.q-solta {
   font-size: var(--ui-texto-p);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* Coluna do meio apertada: o seletor encolhe para as barras caberem em duas linhas. */
+@container (max-width: 34rem) {
+  .q-atual {
+    max-width: 8rem;
+  }
+
+  .q-ferramentas .q-barra {
+    gap: 0;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

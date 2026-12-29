@@ -8,17 +8,34 @@
 
 /* ----- Barra de estado (a faixa do topo fica em Topo.css) ----- */
 
+/* Os dois lados têm a mesma largura, então o logo fica no meio exato. */
 .statusbar {
-  display: flex;
+  display: grid;
   flex: none;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
-  gap: 8px;
   height: var(--ui-alt-p);
   padding: 0 calc(var(--neo-vao) * 2);
   background: var(--moldura);
   color: var(--text-muted);
   font-size: var(--ui-texto-p);
   white-space: nowrap;
+}
+
+.statusbar-lado {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* As janelas separadas só têm o texto. */
+.statusbar > .statusbar-text {
+  grid-column: 1 / -1;
+}
+
+.statusbar-fim {
+  justify-content: flex-end;
 }
 
 /* Engrenagem pequena, no canto esquerdo. */

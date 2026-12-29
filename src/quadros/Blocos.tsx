@@ -4,6 +4,7 @@ import { BotAvatar } from "../BotAvatar";
 import { inativo, type Bot } from "../robos";
 import { Botao, BotaoIcone, Campo, Icone, Liga, Seletor, type NomeDeIcone } from "../ui";
 import { falta, type Resultado } from "./fluxo";
+import type { Parte } from "./loja";
 import type { Agente, Bloco, Condicao, Destino, Gatilho, Operador, Quando, Quadro, Saida, TipoDeBloco } from "./modelo";
 
 export const NOMES: Record<TipoDeBloco, { nome: string; icone: NomeDeIcone }> = {
@@ -78,7 +79,7 @@ function HaQuanto({ desde }: { desde: number }) {
 
 export type AcoesDoBloco = {
   mudar: (b: Bloco) => void;
-  executar: (so?: string) => void;
+  executar: (parte: Parte) => void;
   parar: () => void;
   ligar: (ligada: boolean) => void;
 };
@@ -112,7 +113,7 @@ function Etapa({ b, ocupada, rodando, desde, acoes }: Pick<Props, "ocupada" | "r
     );
   const problema = falta(b);
   return (
-    <Botao bloco tamanho="p" icone={<Icone nome="rodar" />} desativado={ocupada || !!problema} dica={problema || undefined} onClick={() => acoes.executar(b.id)}>
+    <Botao bloco tamanho="p" icone={<Icone nome="rodar" />} desativado={ocupada || !!problema} dica={problema || undefined} onClick={() => acoes.executar({ so: b.id })}>
       Executar etapa
     </Botao>
   );
@@ -140,7 +141,7 @@ function BlocoGatilho({ b, estado, quadro, ocupada, desde, acoes }: De<Gatilho>)
           Parar · <HaQuanto desde={desde} />
         </Botao>
       ) : (
-        <Botao bloco variante="primario" icone={<Icone nome="rodar" />} onClick={() => acoes.executar()}>
+        <Botao bloco variante="primario" icone={<Icone nome="rodar" />} onClick={() => acoes.executar({ de: [b.id] })}>
           Executar automação
         </Botao>
       )}
