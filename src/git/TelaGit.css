@@ -1,0 +1,476 @@
+/* Tela de Git (docs/prototipos/git-ignis). O que recolhe com pouca largura vem das classes postas pela tela
+   (larguras.ts); aqui só o desenho. */
+@import "./medidas.css";
+
+.git-tela {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--ui-texto);
+}
+
+.git-centro {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.git-corpo {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.git-vazio {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px;
+  text-align: center;
+}
+
+.git-lendo {
+  flex: 1;
+  padding: 16px;
+  text-align: center;
+}
+
+/* ----- Barra ----- */
+
+.git-barra {
+  display: grid;
+  grid-template: "onde acoes fim" / auto auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  padding: 12px 8px 10px;
+  border-bottom: 1px solid var(--linha-moldura);
+}
+
+.git-barra.em-duas {
+  grid-template: "onde onde" "acoes fim" / auto minmax(0, 1fr);
+}
+
+.git-barra-onde {
+  grid-area: onde;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.git-barra-acoes {
+  grid-area: acoes;
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+}
+
+.git-barra-fim {
+  grid-area: fim;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+
+.git-barra .ui-botao.ui-m {
+  height: var(--git-linha);
+  border-radius: var(--git-r);
+}
+
+.git-barra .ui-botao.ui-botao-icone-so {
+  width: var(--git-linha);
+}
+
+.git-barra .git-acao.ui-botao {
+  min-width: var(--git-linha);
+  padding: 0 8px;
+}
+
+.git-barra-onde > .ui-dica-ancora {
+  flex: 0 1 auto;
+}
+
+.git-barra .git-branch-atual {
+  min-width: 0;
+  max-width: var(--git-branch);
+  flex: 0 1 auto;
+  color: var(--accent);
+}
+
+.git-barra .repo-select {
+  min-width: 0;
+}
+
+.git-barra .repo-select .ui-rotulo {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.git-barra .repo-select .seletor {
+  height: var(--git-linha);
+  max-width: var(--git-repo);
+}
+
+.git-contador {
+  display: inline-block;
+  min-width: 16px;
+  padding: 0 4px;
+  border-radius: var(--git-r);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: var(--ui-texto-p);
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+}
+
+.git-barra .git-busca {
+  flex: 1;
+  max-width: var(--git-busca);
+}
+
+.git-barra.em-duas .git-busca {
+  max-width: none;
+}
+
+.git-barra .git-busca .ui-campo {
+  height: var(--git-linha);
+  border-radius: var(--git-r);
+}
+
+.git-achados {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--ui-texto-p);
+  white-space: nowrap;
+}
+
+/* ----- Lista ----- */
+
+.git-lista {
+  flex: none;
+  width: var(--git-lista);
+  min-height: 0;
+  padding: 8px;
+  overflow: hidden auto;
+  border-right: 1px solid var(--linha-moldura);
+  background: var(--bg-1);
+}
+
+.lista-por-cima .git-lista {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 8;
+  width: var(--git-lista-por-cima);
+  max-width: 100%;
+  box-shadow: var(--neo-elevado);
+}
+
+.git-lista .ui-item,
+.git-lista .ui-item .ui-item-principal {
+  min-height: var(--git-linha);
+  border-radius: var(--git-r);
+}
+
+.git-lista .ui-item .ui-item-inicio {
+  justify-content: center;
+  width: 16px;
+  color: var(--text-muted);
+}
+
+.git-secao {
+  margin-top: 8px;
+}
+
+.git-secao-topo {
+  display: flex;
+  align-items: center;
+}
+
+.git-lista .git-secao-titulo.ui-botao {
+  flex: 1;
+  justify-content: flex-start;
+  height: var(--git-linha);
+  padding: 0 8px;
+  color: var(--text);
+  font-weight: 600;
+}
+
+.git-secao-titulo small {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.git-nota {
+  padding: 4px 8px 4px var(--git-linha);
+}
+
+.git-bolinha {
+  width: 8px;
+  height: 8px;
+  border-radius: 100%;
+}
+
+.git-destaque {
+  color: var(--accent);
+}
+
+.git-ok,
+.git-pr.aberto {
+  color: var(--success);
+}
+
+.git-saiu {
+  color: var(--error);
+}
+
+.git-atencao {
+  color: var(--warning);
+}
+
+.git-pr.mesclado {
+  color: var(--accent);
+}
+
+.git-pr.rascunho,
+.git-pr.fechado {
+  color: var(--text-muted);
+}
+
+/* ----- Detalhe ----- */
+
+.git-detalhe {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: var(--git-detalhe);
+  max-width: 100%;
+  min-height: 0;
+  border-left: 1px solid var(--linha-moldura);
+  background: var(--bg-1);
+}
+
+.detalhe-por-cima .git-detalhe {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 9;
+  box-shadow: var(--neo-elevado);
+}
+
+.git-detalhe > header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 8px 8px 16px;
+}
+
+.git-detalhe h2,
+.git-detalhe h3 {
+  margin: 0;
+  font-size: var(--ui-texto);
+  font-weight: 600;
+}
+
+.git-detalhe-corpo {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 0 16px 16px;
+  overflow: hidden auto;
+}
+
+/* Nada encolhe: com muita coisa, o corpo rola. */
+.git-detalhe-corpo > * {
+  flex: none;
+}
+
+.git-detalhe > footer {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 16px 16px;
+  border-top: 1px solid var(--linha-moldura);
+}
+
+.git-detalhe .git-titulo {
+  font-size: var(--ui-texto-titulo);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.git-detalhe .git-subtitulo {
+  margin-top: 8px;
+}
+
+.git-dados {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px 12px;
+  margin: 0;
+}
+
+.git-dados dt {
+  color: var(--text-muted);
+}
+
+.git-dados dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.git-dados dd small {
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--ui-texto-p);
+}
+
+.git-dados .git-link.ui-botao {
+  max-width: 100%;
+  height: auto;
+  padding: 0;
+  color: var(--accent);
+  font-size: var(--ui-texto);
+}
+
+.git-dados .git-link + .git-link {
+  margin-left: 8px;
+}
+
+.git-codigo,
+.git-dados .git-link.git-codigo.ui-botao {
+  font-family: var(--fonte-mono);
+  font-size: var(--ui-texto-p);
+}
+
+.git-marcar-tudo {
+  font-weight: 600;
+}
+
+.git-totais {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--text-muted);
+}
+
+.git-totais b {
+  font-size: var(--ui-numero);
+}
+
+.git-totais span {
+  margin-left: auto;
+}
+
+.git-barrinha {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  width: 36px;
+  height: 4px;
+}
+
+.git-barrinha.total {
+  width: 100%;
+}
+
+.git-barrinha i {
+  border-radius: var(--git-r);
+  background: var(--success);
+}
+
+.git-barrinha i + i {
+  background: var(--error);
+}
+
+.git-arquivos {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.git-arquivos li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--git-arquivo);
+}
+
+.git-arquivos .ui-dica-ancora {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.git-arquivo-nome {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  width: 100%;
+}
+
+.git-arquivo-nome small {
+  color: var(--text-muted);
+  font-size: var(--ui-texto-p);
+}
+
+.git-letra {
+  flex: none;
+  width: 14px;
+  color: var(--accent);
+  font-size: var(--ui-texto-p);
+  font-weight: 600;
+  text-align: center;
+}
+
+.git-letra.A {
+  color: var(--success);
+}
+
+.git-letra.D {
+  color: var(--error);
+}
+
+.git-numeros {
+  flex: none;
+  font-size: var(--ui-texto-p);
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* ----- Janela da nova worktree ----- */
+
+.git-nova-worktree {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.git-botoes {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}

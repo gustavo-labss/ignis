@@ -4,8 +4,8 @@ import { createPortal } from "react-dom";
 import { emit, emitTo } from "@tauri-apps/api/event";
 import { Anotacoes } from "./Anotacoes";
 import { esquecerSimbolos } from "./autocompletar";
-import { useDadosDeFora, useLiberar } from "./entreJanelas";
-import { GrafoView } from "./GrafoView";
+import { contarAsJanelas, useDadosDeFora, useLiberar } from "./entreJanelas";
+import { TelaGit } from "./git/TelaGit";
 import { soltarTela, telaDaqui, useAoFechar, useEvento, usePastaAberta, useRecados, type TelaSolta } from "./janelas";
 import { Kanban, useKanban } from "./Kanban";
 import { ultimoNome } from "./platform";
@@ -89,12 +89,16 @@ function TelaGrafo({ root, onStatus }: Miolo) {
   useDadosDeFora((assunto) => assunto === "git" && mudou());
   const { repos, repo, setRepo } = useRepositorios(root);
   return (
-    <GrafoView
+    <TelaGit
       root={repo ?? root}
       seletor={repo && repos.length > 1 ? <RepoSelect root={root} repos={repos} valor={repo} onMudar={setRepo} onStatus={onStatus} /> : null}
       ativo
       onStatus={onStatus}
       version={versao}
+      onMudou={() => {
+        mudou();
+        contarAsJanelas("git");
+      }}
     />
   );
 }

@@ -5,6 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { buildLayout, parseGraph } from "./gitGrafo";
 import { ArvoreGit } from "./ArvoreGit";
+import { parseGitStatus } from "./git/status";
 import { Botao, Campo, Cartao, Dica, ItemLista, Lista, MenuSegmentado, TextoCortavel, type ItemMenu, useMais, Icone } from "./ui";
 import "./GitPainel.css";
 
@@ -20,46 +21,6 @@ const GIT_TABS: ItemMenu<GitTab>[] = [
 
 /** Linhas de um arquivo numa branch, contra a main (git_branch_diffs). */
 type BranchDiffFile = { branch: string; path: string; added: number; removed: number };
-
-/** Caminhos de uma linha do status: um, ou dois quando foi renomeado. O git põe aspas se houver espaço. */
-const caminhos = (texto: string) =>
-  texto.split(" -> ").map((c) => (/^".*"$/.test(c) ? c.slice(1, -1).replace(/\\(["\\])/g, "$1") : c));
-
-/** Lê a saída de `git status --short --branch` em frases e lista de arquivos. */
-export function parseGitStatus(text: string) {
-  const lines = text.split("\n");
-  const header = lines[0]?.startsWith("## ") ? lines[0].slice(3) : "";
-  const body = header ? lines.slice(1) : lines;
-
-  const bracket = header.indexOf(" [");
-  const track = bracket >= 0 ? header.slice(bracket + 2, -1) : "";
-  const names = bracket >= 0 ? header.slice(0, bracket) : header;
-  const dots = names.indexOf("...");
-  let branch = dots >= 0 ? names.slice(0, dots) : names;
-  const upstream = dots >= 0 ? names.slice(dots + 3) : null;
-  if (branch.startsWith("No commits yet on ")) branch = branch.slice("No commits yet on ".length);
-
-  const ahead = Number(track.match(/ahead (\d+)/)?.[1] ?? 0);
-  const behind = Number(track.match(/behind (\d+)/)?.[1] ?? 0);
-  const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
-  let sync: string;
-  if (branch.startsWith("HEAD")) sync = "sem branch (HEAD solto)";
-  else if (!upstream) sync = "branch ainda não enviada ao servidor";
-  else if (track.includes("gone")) sync = `a branch remota ${upstream} foi apagada`;
-  else if (ahead && behind) sync = `${ahead} ${plural(ahead, "commit", "commits")} à frente e ${behind} atrás de ${upstream}`;
-  else if (ahead) sync = `${ahead} ${plural(ahead, "commit", "commits")} à frente de ${upstream}`;
-  else if (behind) sync = `${behind} ${plural(behind, "commit", "commits")} atrás de ${upstream}`;
-  else sync = `em dia com ${upstream}`;
-
-  const files = body
-    .filter((l) => l.trim().length > 0)
-    .map((l) => ({ code: l.slice(0, 2), path: caminhos(l.slice(3)).slice(-1)[0], caminhos: caminhos(l.slice(3)), staged: l[0] !== " " && l[0] !== "?" }));
-
-  // Há o que enviar: commits à frente ou uma branch que ainda não existe no servidor.
-  const enviar = !branch.startsWith("HEAD") && !!branch && !header.startsWith("No commits") && (ahead > 0 || !upstream || track.includes("gone"));
-
-  return { branch: branch || "(sem branch)", sync, upstream, ahead, enviar, files };
-}
 
 type FileKind = "modificado" | "novo" | "apagado";
 

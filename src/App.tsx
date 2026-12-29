@@ -7,7 +7,7 @@ import { FileTree } from "./FileTree";
 import { PainelClaudeVista, PainelGitVista } from "./PaineisLaterais";
 import { semGit } from "./semGit";
 import { UsageRing } from "./UsagePanel";
-import { GrafoView } from "./GrafoView";
+import { TelaGit } from "./git/TelaGit";
 import { BotaoAtualizar } from "./BotaoAtualizar";
 import type { TermInfo } from "./Terminals";
 import { EVENTO_DEVOLVIDOS, useTerminais } from "./useTerminais";
@@ -780,13 +780,17 @@ export default function App() {
           {!soltas.has("graph") &&
             vista(
               "graph",
-              <GrafoView
+              <TelaGit
                 root={pastaGit ?? root}
                 // Só onde o do painel do Git não está à vista, para não repetir.
                 seletor={!visivel("git") ? seletorRepo : null}
                 ativo={visivel("graph")}
                 onStatus={setStatus}
                 version={treeVersion}
+                onMudou={() => {
+                  setTreeVersion((v) => v + 1);
+                  contarAsJanelas("git");
+                }}
                 full={fullGraph}
                 onToggleFull={() => view === "graph" && setGraphFull((v) => !v)}
                 onNovaJanela={() => emJanela("graph")}

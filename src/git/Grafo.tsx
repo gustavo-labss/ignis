@@ -240,7 +240,9 @@ export function Grafo({ commits, principal, escolhido, onEscolher, onAbrirEtique
           )}
         </span>
         <span />
-        <span className="gg-assunto">{c.assunto}</span>
+        <span className="gg-assunto" title={c.assunto}>
+          {c.assunto}
+        </span>
         {col.autor && <span className="gg-dado">{c.autor}</span>}
         {col.data && <span className="gg-dado">{c.data ? tempoRelativo(c.data, agora) : ""}</span>}
         {col.codigo && <span className="gg-dado gg-codigo">{c.sha === SEM_COMMIT ? "" : c.sha.slice(0, 7)}</span>}

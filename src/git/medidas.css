@@ -8,4 +8,8 @@
   --git-lista-por-cima: 264px;
   --git-detalhe: 316px;
   --git-r: 8px;
+  /* Larguras máximas na barra. */
+  --git-busca: 240px;
+  --git-branch: 190px;
+  --git-repo: 150px;
 }

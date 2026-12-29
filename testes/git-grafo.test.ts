@@ -94,6 +94,8 @@ test("com pouca largura somem colunas, textos da barra e o Detalhe passa a abrir
   const apertada = largurasDaTela(680);
   assert.deepEqual([apertada.detalhe, apertada.detalhePorCima, apertada.centro], [false, true, 680]);
   assert.equal(largurasDaTela(680, true).detalhe, true);
+  // Em 1440 a lista fica ao lado; em 1280, por cima.
+  assert.equal(largurasDaTela(990).listaPorCima, false);
   assert.equal(largurasDaTela(862).listaPorCima, true);
   assert.deepEqual([largurasDaTela(1600).soIcones, largurasDaTela(1600).barraEmDuas], [false, false]);
 

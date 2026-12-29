@@ -15,7 +15,9 @@ export function largurasDaTela(tela: number, detalheAberto?: boolean) {
     detalhe,
     detalhePorCima,
     centro,
-    listaPorCima: centro < 680,
+    // A ESPEC fala em 680, mas a margem do app é maior que a do desenho: em 1440 sobram 674 ao lado do
+    // Detalhe, e ali a lista tem de ficar encaixada.
+    listaPorCima: centro < 660,
     soIcones: centro < 1148,
     barraEmDuas: centro < 760,
     soValorDoAmbiente: centro < 480,
