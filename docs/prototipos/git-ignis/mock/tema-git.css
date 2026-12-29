@@ -1,0 +1,44 @@
+/* Variáveis da tela de Git -> tema IGNIS. O Dev pode copiar este bloco como está.
+   Nenhuma chave nova em TOKENS: tudo sai das variáveis que applyTheme() já escreve na raiz. */
+.git-tela, .git-detalhe {
+  --frame: var(--bg-2);
+  --panel: var(--bg-1);
+  --ig: var(--bg-1);
+  --up: var(--bg-3);
+  --line: color-mix(in srgb, var(--border) 70%, var(--bg-1));   /* = --linha-moldura */
+  --ink: var(--text);
+  --ink-forte: var(--text-strong);                              /* era #fff */
+  --dim: var(--text-muted);
+  --ac: var(--accent);
+  --sobre-ac: var(--on-accent);                                 /* era #08111f, #0b1626 e #0d1a2e */
+  --ok: var(--success);
+  --del: var(--error);
+  --hover: color-mix(in srgb, var(--text) 8%, var(--bg-3));     /* era #383b3e */
+  --ac-hover: color-mix(in srgb, var(--accent) 85%, var(--text-strong)); /* era #6ea6fc */
+  --sel-fundo: var(--bg-3);                                     /* era #33363b */
+  --sel-texto: color-mix(in srgb, var(--accent) 55%, var(--text-strong)); /* era #8db8fc */
+  --num-linha: var(--text-muted);                               /* era #7d8086 */
+  --diff-mais: color-mix(in srgb, var(--success) 14%, transparent);
+  --diff-menos: color-mix(in srgb, var(--error) 14%, transparent);
+  --veu: var(--neo-veu, rgba(11, 12, 16, .6));                  /* era #000a */
+  --sombra: 0 8px 24px rgba(0, 0, 0, .3);                       /* era #0008 e #0009 */
+
+  --ignis-bg: var(--bg-1);
+  --ignis-panel: var(--bg-2);                                   /* era #262829: menu, popover, janela */
+  --ignis-ink: var(--ink);
+  --ignis-dim: var(--dim);
+  --ignis-line: var(--line);
+  --ignis-accent: var(--ac);
+  --ignis-mono: ui-monospace, Menlo, Consolas, monospace;
+  --ignis-font: "IGNIS Texto", -apple-system, "Segoe UI", system-ui, sans-serif;
+
+  /* 8 trilhas: as 6 do tema + 2 misturas. Trilha 0 é a da branch principal. */
+  --ignis-lane-0: var(--lane-0);
+  --ignis-lane-1: var(--lane-1);
+  --ignis-lane-2: var(--lane-2);
+  --ignis-lane-3: var(--lane-3);
+  --ignis-lane-4: var(--lane-4);
+  --ignis-lane-5: var(--lane-5);
+  --ignis-lane-6: color-mix(in srgb, var(--lane-3) 50%, var(--lane-5));
+  --ignis-lane-7: color-mix(in srgb, var(--lane-2) 45%, var(--text-muted));
+}
