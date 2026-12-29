@@ -105,6 +105,9 @@ Todos foram achados lendo o código; nenhum foi visto acontecendo num Windows.
     negado (os error 5)", anote: a troca do arquivo não insiste como a cópia dos dados (`write`, em `bot.rs`).
 11. **Trava do Chrome:** com o navegador de um bot aberto, ver se o arquivo preso se chama mesmo `lockfile` e se
     há outro preso na pasta do perfil.
+12. **Sobra de cópia interrompida:** com o IGNIS fechado, crie a pasta vazia `%USERPROFILE%\.config\ignis.copiando-999999`
+    e abra o app. Ela tem que sumir, e as pastas `ignis` e `minicode` ficam como estavam (`limpar_sobras`, em
+    `migracao.rs`).
 
 ## Próximos passos, nesta ordem
 
