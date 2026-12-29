@@ -106,7 +106,7 @@ export function Anotacoes({ version, importadas, onStatus }: Props) {
     if (nota.text.trim()) {
       const sim = await confirmar({
         titulo: "Excluir esta anotação?",
-        texto: "A anotação sai desta lista e das outras máquinas. Não dá para desfazer.",
+        texto: "A anotação sai desta lista. Se você usa conta, sai também dos seus outros computadores. Não dá para desfazer.",
         detalhes: [tituloDaNota(nota.text)],
         rotuloConfirmar: "Excluir",
         perigo: true,

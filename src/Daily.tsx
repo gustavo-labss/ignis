@@ -110,7 +110,7 @@ export function Daily({ version, onStatus }: Props) {
   const removeDay = async () => {
     const sim = await confirmar({
       titulo: "Excluir esta daily?",
-      texto: `A daily de ${longDate(date)} some desta lista e das outras máquinas. Não dá para desfazer.`,
+      texto: `A daily de ${longDate(date)} some desta lista. Se você usa conta, sai também dos seus outros computadores. Não dá para desfazer.`,
       rotuloConfirmar: "Excluir",
       perigo: true,
     });
