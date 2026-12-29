@@ -1,7 +1,7 @@
 // A tela de Git, única: barra, lista, grafo e Detalhe. Aqui fica o que está escolhido e o que as partes dividem.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { abrirPrDaBranch } from "../Ambientes";
+import { abrirPrDaBranch } from "./abrirPr";
 import { semGit } from "../semGit";
 import { Botao, useConfirmacao, type OpcaoDoMenu } from "../ui";
 import { BarraDoGit } from "./BarraDoGit";

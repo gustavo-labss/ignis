@@ -1,6 +1,6 @@
 // O grafo de commits: linhas em SVG, texto em HTML e só o trecho à vista é desenhado.
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react";
-import { tempoRelativo } from "../gitGrafo";
+import { tempoRelativo } from "../tempo";
 import { Botao, BotaoIcone, Icone, MenuDeContexto, type OpcaoDoMenu } from "../ui";
 import { SEM_COMMIT, caminho, desenhar, iniciais, type Commit, type Etiqueta } from "./historico";
 import { colunasDoGrafo, type Arrastadas } from "./larguras";

@@ -47,7 +47,7 @@ type Props = {
   onStatus: (msg: string) => void;
 };
 
-/** Escolha do repositório que o painel do Git, o Grafo e os PRs mostram. */
+/** Escolha do repositório que a tela de Git mostra. */
 export function RepoSelect({ root, repos, valor, onMudar, onStatus }: Props) {
   const mudar = async (path: string) => {
     try {

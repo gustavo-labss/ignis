@@ -4,8 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { FileTree } from "./FileTree";
-import { PainelClaudeVista, PainelGitVista } from "./PaineisLaterais";
-import { semGit } from "./semGit";
+import { PainelClaudeVista } from "./PaineisLaterais";
 import { UsageRing } from "./UsagePanel";
 import { TelaGit } from "./git/TelaGit";
 import { BotaoAtualizar } from "./BotaoAtualizar";
@@ -139,13 +138,13 @@ export default function App() {
   const sairDoMeio = useCallback((id: VisaoId) => setView((v) => (v === id ? primeiraTela(id) : v)), [primeiraTela]);
   const barrasRef = useRef(barras);
   barrasRef.current = barras;
-  // Tela cheia do Grafo: esconde as duas barras só na aba Grafo. Sai sozinha ao trocar de aba.
+  // Tela cheia do Git: esconde as duas barras só na tela do Git. Sai sozinha ao trocar de aba.
   const [graphFull, setGraphFull] = useState(false);
-  /** Só o grafo e os quadros usam a tela inteira. */
+  /** Só o Git e os quadros usam a tela inteira. */
   const podeTelaCheia = view === "graph" || view === "quadros";
   const fullGraph = graphFull && podeTelaCheia;
   const quadro = useKanban(root ? ultimoNome(root) : "", treeVersion, setStatus);
-  // Repositórios da pasta aberta e o que está em uso no Git, no Grafo e nos PRs.
+  // Repositórios da pasta aberta e o que está em uso no Git.
   const [repos, setRepos] = useState<Repo[]>([]);
   const [repo, setRepo] = useState<string | null>(null);
   const pastaGit = repo ?? root;
@@ -504,14 +503,11 @@ export default function App() {
       case "viewBots":
         abrirVisao("bots");
         break;
-      case "panelGit":
-        abrirVisao("git");
-        break;
       case "panelClaude":
         abrirVisao("claude");
         break;
       case "focusPrs":
-        // Os PRs são uma das visões da aba Grafo.
+        // Os PRs ficam na lista da tela de Git.
         abrirVisao("graph");
         break;
       case "settings":
@@ -567,14 +563,13 @@ export default function App() {
   const DADOS: Record<ItemId, Omit<ItemDaBarra, "id">> = {
     editor: { rotulo: "Editor", icone: <Icone nome="aba-editor" /> },
     terminals: { rotulo: terms.length > 0 ? `Terminais · ${terms.length}` : "Terminais", icone: <Icone nome="aba-terminais" /> },
-    graph: { rotulo: "Grafo", icone: <Icone nome="aba-grafo" /> },
+    graph: { rotulo: "Git", icone: <Icone nome="git-branches" /> },
     kanban: { rotulo: "Kanban", icone: <Icone nome="aba-kanban" /> },
     notas: { rotulo: "Anotações", icone: <Icone nome="aba-notas" /> },
     bots: { rotulo: "Bots", icone: <Icone nome="aba-bots" /> },
     quadros: { rotulo: "Quadros", icone: <Icone nome="aba-quadros" /> },
     arquivos: { rotulo: "Arquivos", icone: <Icone nome="pasta" /> },
     pasta: { rotulo: "Abrir pasta", icone: <Icone nome="pasta-aberta" /> },
-    git: { rotulo: "Git", icone: <Icone nome="git-branches" /> },
     claude: { rotulo: "Claude", icone: <Icone nome="claude" /> },
   };
   const itensDe = (b: BarraId): ItemDaBarra[] => (root ? barras.itens[b].filter((id) => !foraDaqui(id)).map((id) => ({ id, ...DADOS[id] })) : []);
@@ -782,8 +777,7 @@ export default function App() {
               "graph",
               <TelaGit
                 root={pastaGit ?? root}
-                // Só onde o do painel do Git não está à vista, para não repetir.
-                seletor={!visivel("git") ? seletorRepo : null}
+                seletor={seletorRepo}
                 ativo={visivel("graph")}
                 onStatus={setStatus}
                 version={treeVersion}
@@ -830,21 +824,6 @@ export default function App() {
                   />
               </div>
             </>,
-          )}
-          {vista(
-            "git",
-            <PainelGitVista
-              root={pastaGit ?? root}
-              visivel={visivel("git")}
-              seletor={seletorRepo}
-              version={treeVersion}
-              // Pasta sem repositório: o erro cru do git não vai para a barra de baixo.
-              onStatus={(msg) => setStatus(semGit(msg) ? "Nenhum repositório Git nesta pasta." : msg)}
-              onMudou={() => {
-                setTreeVersion((v) => v + 1);
-                contarAsJanelas("git");
-              }}
-            />,
           )}
           {vista("claude", <PainelClaudeVista root={root} activeFile={arquivoAtivo} onStatus={setStatus} />)}
         </>

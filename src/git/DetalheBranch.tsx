@@ -1,7 +1,7 @@
 // Detalhe de uma branch: situação, PR, último commit e o que ela muda em relação à principal.
 import { invoke } from "@tauri-apps/api/core";
 import { Botao, Icone } from "../ui";
-import { tempoRelativo } from "../gitGrafo";
+import { tempoRelativo } from "../tempo";
 import { useLeitura } from "../useLeitura";
 import { ArquivosAlterados } from "./ArquivosAlterados";
 import { situacaoEmTexto, type BranchDaLista } from "./lista";

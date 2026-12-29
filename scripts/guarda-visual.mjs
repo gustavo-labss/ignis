@@ -69,8 +69,6 @@ function semRuido(texto) {
 
 /** Quem desenha com SVG algo que não é ícone: gráfico, grafo, onda do menu, logo e rostos. */
 const DESENHOS = [
-  "src/ArvoreAmbiente.tsx",
-  "src/ArvoreGit.tsx",
   "src/BotAvatar.tsx",
   "src/Marca.tsx",
   "src/Mascote.tsx",

@@ -1,6 +1,6 @@
 // Detalhe de um commit do grafo.
 import { Botao, Icone } from "../ui";
-import { tempoRelativo } from "../gitGrafo";
+import { tempoRelativo } from "../tempo";
 import type { Commit } from "./historico";
 import { Painel } from "./Painel";
 import type { Selecao } from "./tipos";

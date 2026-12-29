@@ -1,7 +1,6 @@
 # Plano do IGNIS
 
-Cópia do plano da equipe em 29/12/2026. O ponto de retomada está em [CONTINUAR.md](CONTINUAR.md).
-Os arquivos `marca/`, `codigo/`, `sistema/`, `ferramentas/` e `original.html` citados aqui são do
+Cópia do plano da equipe em 29/12/2026. No desenho aprovado depois, o Git fica todo no centro e sai da coluna da direita. Desenho em uso: [prototipos/git-ignis](prototipos/git-ignis/ESPEC.md). Branch `ignis/git`.ginal.html` citados aqui são do
 material de design e de testes, que não está neste repositório.
 
 ## Regra do visual (29/12), vale sobre todo o resto
@@ -46,8 +45,8 @@ Pastas por área e arquivos de até 300 linhas. Só começa depois de o Gustavo 
 Pedido do Gustavo em 29/12: as telas de Git seguem o protótipo dele, com o mesmo grafo, as mesmas funções e as mesmas medidas. O Git continua na coluna da direita e no centro. Protótipo: [prototipos/git](prototipos/git/LEIA-ME.md). Branch `ignis/git`.
 
 ### Onde cada parte fica
-- **Direita, aba Git:** o painel Detalhe. Troca Status, Histórico e Diff. Conforme a escolha, mostra Alterações, Commit, Branch, PR, Worktree ou Stash. Abre em Alterações, também com código no centro.
-- **Centro, aba do grafo:** barra (branch atual, Atualizar, Pull, Push com contador, Branch, Stash, busca) e o grafo, no lugar da árvore de hoje. O diff de um arquivo abre no centro, com "Grafo" para voltar e "Próximo".
+- **Detalhe:** dentro do centro, à direita do grafo; quando não cabe, abre por cima. Conforme a escolha, mostra Alterações, Commit, Branch, PR, Worktree ou Stash. A coluna da direita fica com o Claude.
+- **Centro, tela Git:** barra (branch atual, Atualizar, Pull, Push com contador, Branch, Stash, busca) e o grafo. O diff de um arquivo abre no centro, com "Grafo" para voltar e "Próximo".
 - **Lista** (Alterações, Branches, Pull requests, Worktrees, Stash, Tags): dentro do centro, ao lado do grafo, recolhível. A coluna da esquerda continua com os Arquivos. Este lugar é leitura da equipe; o Gustavo ainda pode corrigir.
 - **Visual:** colunas Branch/tag, Grafo, Commit, Autor, Data e SHA; etiquetas, trilhas, faixa colorida, zoom, barras de + e -, gráfico "Commits por dia" e as medidas da tabela do protótipo. Fundo, linhas e texto vêm do tema, não dos cinzas do protótipo. As 8 cores das trilhas viram variáveis derivadas em CSS, sem chave nova em `TOKENS` (`themes.ts`), para não estragar a sincronização com a 0.7.0. Os menus em volta ficam como na 0.7.0, com o disco e a curva.
 

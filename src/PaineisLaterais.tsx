@@ -1,32 +1,10 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { MOD } from "./platform";
 import { UsageCard } from "./UsagePanel";
-import { GitPainel } from "./GitPainel";
 import { Botao, Campo, Dica } from "./ui";
 
 type ActiveFile = { path: string; name: string; content: string };
-
-type GitProps = {
-  root: string;
-  /** Falso quando outra tela cobre o painel. */
-  visivel: boolean;
-  /** Escolha do repositório, quando a pasta tem mais de um. */
-  seletor: ReactNode;
-  version: number;
-  onStatus: (msg: string) => void;
-  onMudou: () => void;
-};
-
-/** Git do repositório em uso: a pasta aberta ou uma dentro dela. Pull requests ficam no Grafo. */
-export function PainelGitVista({ root, visivel, seletor, version, onStatus, onMudou }: GitProps) {
-  return (
-    <div className="panel-body" role="tabpanel" aria-label="Git">
-      {seletor}
-      <GitPainel ativo={visivel} root={root} version={version} onStatus={onStatus} onMudou={onMudou} />
-    </div>
-  );
-}
 
 export function PainelClaudeVista(props: { root: string; activeFile: ActiveFile | null; onStatus: (msg: string) => void }) {
   return (

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { FormularioConta } from "./FormularioConta";
 import { configurarNuvem, excluirConta, lerConta, limparAvisos, sairDaConta, sincronizar, useSincronia } from "./sincronia";
-import { tempoRelativo } from "./gitGrafo";
+import { tempoRelativo } from "./tempo";
 import { Botao, Campo, Cartao } from "./ui";
 
 const VAI = "Anotações, dailies, kanban, skills, bots com função, memória e conversas, tipos de projeto, tema, menus e preferências.";

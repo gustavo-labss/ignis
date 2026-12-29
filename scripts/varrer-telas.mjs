@@ -412,11 +412,7 @@ try {
     await sleep(450);
   };
 
-  // A tela de Git com a largura que o desenho prevê: a coluna da direita recolhida.
-  const abrirGit = async () => {
-    await aba("^Grafo");
-    if (await rodar(`!!document.querySelector('[aria-label="Minimizar barra da direita"]')`)) await clicar("button", "^Minimizar barra da direita$");
-  };
+  const abrirGit = () => aba("^Git");
   // Na tela estreita a lista do Git começa fechada.
   const mostrarLista = async () => {
     if (!(await rodar(`!!document.querySelector(".git-lista")`))) await clicar(".git-barra button", "^Mostrar ou esconder a lista$");
@@ -461,9 +457,6 @@ try {
     ["quadros-tela-cheia", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^Pegar o próximo"); await clicar("button", "^Tela cheia$"); await clicar("button", "^Mostrar tudo"); }],
     ["quadros-desenho", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^Rascunho"); await clicar("button", "^Lápis"); }],
     ["quadros-lista", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); }],
-    ["git-status", async () => aba("^Status")],
-    ["git-historico", async () => aba("^Hist")],
-    ["git-diff", async () => aba("^Diff")],
     ["claude", async () => aba("^Claude")],
     ["conta", ajustes("Conta")],
     ["temas", ajustes("Temas")],
@@ -471,9 +464,9 @@ try {
     ["skills", ajustes("Skills")],
     ["exportar", ajustes("Exportar")],
     ["atalhos", ajustes("Atalhos")],
-    ["coluna-esquerda-maxima", async () => { await aba("^Grafo"); await arrastar(0, janela - 5); }],
-    ["coluna-direita-maxima", async () => { await aba("^Grafo"); await arrastar(1, 5); }],
-    ["git-sem-git", async () => aba("^Grafo"), "sem-git"],
+    ["coluna-esquerda-maxima", async () => { await abrirGit(); await arrastar(0, janela - 5); }],
+    ["coluna-direita-maxima", async () => { await abrirGit(); await aba("^Claude"); await arrastar(1, 5); }],
+    ["git-sem-git", async () => abrirGit(), "sem-git"],
     ["boas-vindas", async () => {}, "vazio"],
     ["janela-editor", async () => {}, "", "tela-editor"],
     ["janela-git", async () => {}, "", "tela-graph"],
@@ -485,6 +478,7 @@ try {
     }],
     ["barras-recolhidas", async () => {
       await aba("^Kanban");
+      await aba("^Claude");
       await clicar("button", "^Minimizar barra da esquerda$");
       await clicar("button", "^Minimizar barra da direita$");
     }],

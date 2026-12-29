@@ -41,7 +41,6 @@ export type CommandId =
   | "newBotsWindow"
   | "newQuadrosWindow"
   | "viewTerminals"
-  | "panelGit"
   | "focusPrs"
   | "viewEditor"
   | "viewGraph"
@@ -70,7 +69,7 @@ export const COMMAND_GROUPS: CommandGroup[] = [
   },
   {
     group: "Git",
-    items: [{ id: "panelGit", label: "Abrir painel Git" }],
+    items: [{ id: "viewGraph", label: "Mostrar Git" }],
   },
   {
     group: "Pull requests",
@@ -80,7 +79,6 @@ export const COMMAND_GROUPS: CommandGroup[] = [
     group: "Exibir",
     items: [
       { id: "viewEditor", label: "Mostrar editor" },
-      { id: "viewGraph", label: "Mostrar grafo" },
       { id: "viewTerminals", label: "Mostrar terminais" },
       { id: "viewKanban", label: "Mostrar kanban" },
       { id: "viewNotas", label: "Mostrar anotações" },
@@ -97,7 +95,7 @@ export const COMMAND_GROUPS: CommandGroup[] = [
     items: [
       { id: "newEditorWindow", label: "Editor em outra janela" },
       { id: "newTerminalWindow", label: "Terminais em outra janela" },
-      { id: "newGraphWindow", label: "Grafo em outra janela" },
+      { id: "newGraphWindow", label: "Git em outra janela" },
       { id: "newKanbanWindow", label: "Kanban em outra janela" },
       { id: "newNotasWindow", label: "Anotações em outra janela" },
       { id: "newBotsWindow", label: "Bots em outra janela" },
