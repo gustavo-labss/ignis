@@ -4,8 +4,8 @@ Proposta, ainda não implementada. Nada neste documento está no código.
 
 Fonte: o modelo NSIS que o Tauri usa para gerar o instalador, na versão que este projeto usa
 (`@tauri-apps/cli` 2.13.1), em `crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi` da tag
-`tauri-cli-v2.13.1`. Não foi possível testar num Windows de verdade: o GitHub Actions do repositório
-não está gerando os instaladores (cobrança bloqueada), então nada aqui foi visto rodando.
+`tauri-cli-v2.13.1`. Nada aqui foi visto rodando
+num Windows de verdade.
 
 ## O que depende do `productName`
 

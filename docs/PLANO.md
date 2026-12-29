@@ -1,0 +1,125 @@
+# Plano do IGNIS
+
+Cópia do plano da equipe em 29/12/2026. O ponto de retomada está em [CONTINUAR.md](CONTINUAR.md).
+Os arquivos `marca/`, `codigo/`, `sistema/`, `ferramentas/` e `original.html` citados aqui são do
+material de design e de testes, que não está neste repositório.
+
+## Etapa 1. Nome (entrega isolada)
+- Icarus vira IGNIS em textos, janelas, `productName`, pacote npm, crate, `ignis_lib`, comando `ignis term`, plugin `ignis:orquestrar`, variáveis `IGNIS_*`, workflow, endereços do repositório, README, docs e nomes de componentes e classes.
+- Sem perder dados. O que muda de nome precisa ler o antigo e copiar uma vez, sem apagar:
+  - chaves `icarus.*` e `minicode.*` do localStorage;
+  - entrada "Icarus" no cofre do sistema (sessão da conta);
+  - pasta `~/.config/minicode` para `~/.config/ignis`;
+  - temas exportados com formato `icarus-theme` continuam importáveis;
+  - `.icarus` em projetos continua sendo lido (`OLD_DIR`).
+- `identifier` `dev.minicode.app`: manter nesta etapa. Trocar faz o macOS criar outro armazenamento e o usuário perder preferências. CTO propõe depois, se valer a pena.
+- Windows: verificar se o instalador com o nome novo deixa o Icarus antigo instalado ao lado e propor a solução.
+- Sincronização: um computador com a 0.7.0 e outro com o IGNIS na mesma conta não podem se estragar.
+- Critério: busca por "icarus" só encontra os pontos de migração, cada um com comentário.
+
+## Etapa 2. Marca e medidas
+- **Selo descartado pelo Gustavo (28/12):** a figura lisa com a tocha, dentro do anel branco (`e1361303.webp`), não entra em lugar nenhum: app, ícones, README, janelas. O `original.html` e as telas em `codigo/` e `sistema/` ainda mostram o selo; nesse ponto, este plano vence.
+- Só dois logos: `marca/planeta.webp` em fundo escuro e `marca/gravura-fundo-claro.webp` em fundo claro, em todos os tamanhos. Onde o desenho usa o selo (22 px no topo, 36 px no diálogo, ícones de 16 a 32 px), entra o planeta. Para ficar nítido em tamanho pequeno, pode recortar o brilho em volta e ajustar o contraste, sem redesenhar a figura.
+- Nome IGNIS sempre pelo SVG, sem carregar fonte da internet (a CSP do app bloqueia).
+- Ícones do app gerados de `marca/` (o ícone pronto tem 512 px; para 1024, compor com o planeta de 1700 px).
+- Tema "IGNIS" novo e padrão; os outros temas continuam. Quem escolheu outro tema à mão não é trocado.
+- Cores: bg #070B16, bg-2 #0B1224, bg-3 #131E3A, line #20305A, text #E6EFFB, muted #8FA6CC, accent #5FA6FF, ok #5FD6B4, warn #F2C078, danger #FF7A90.
+- Letra: sistema 13 px na interface; Menlo em código e terminal.
+- Botão: raio 6, 5x12 px, quatro tipos (principal, normal, discreto, perigo). Campo: raio 6, foco com anel de 3 px. Etiquetas em pílula. Abas com linha de 2 px no item ativo.
+- O item ativo dos menus segue o desenho; a bolinha azul com onda sai.
+- Horizonte só na tela inicial e no carregamento. Editor com fundo liso.
+- Trava no build: botão, cor ou medida solta fora do padrão falha.
+
+## Etapa 3. Componentes
+Faixa de título, Lista + detalhe, Estado da tela, Confirmação, Seletor, Caixa de marcar/Liga, Linha de ajuste, Título de seção, Ícone (três sistemas viram um). Depois, troca tela por tela com foto de antes e depois. Corrigir junto: em Bots, "Criar equipe" cortado com nome de projeto longo.
+
+## Etapa 4. Pastas e arquivos grandes
+Pastas por área e arquivos de até 300 linhas. Só começa depois de o Gustavo confirmar que enviou o que está no computador do trabalho.
+
+## Recursos novos pedidos pelo Gustavo (29/12)
+
+Escopo nas palavras dele: "vamos focar no javascrit por enquanto ok". Primeira versão: JavaScript e TypeScript com React, Node, NestJS, Vue e Angular. C# com .NET 10, Python, Rust e Java ficam para a fase seguinte.
+
+### Ordem
+1. Etapas 1 e 2: aprovação do QA e junção em `ignis/base`.
+2. **Correções de base**, branch `ignis/processos`, pequena: achar o Node e encerrar os filhos do processo no Mac. Vue, Angular e a depuração dependem disso.
+3. **Autocompletar**, branch `ignis/autocompletar`, uma entrega por vez, cada uma com QA:
+   a. TypeScript/JavaScript, com React, Node e Nest;
+   b. Vue, inclusive dentro do template;
+   c. Angular, inclusive dentro do template.
+4. **Depuração**, branch `ignis/depurar`, depois do autocompletar e da etapa 3:
+   a. Node e Nest (e o lado servidor do Next);
+   b. navegador: React, Vue e Angular, em perfil separado.
+5. Fase seguinte: C#, Python, Rust e Java (o que já foi apurado está no fim desta seção).
+
+Etapa 3 em paralelo ao autocompletar, em branch própria. O ponto de encontro é `App.tsx`: o autocompletar só acrescenta ali a ligação do editor, e a etapa 3 deixa para o fim a parte do editor em `App.tsx`, `autocompletar.ts` e `problemas.tsx`. A tela de depuração já nasce com os componentes da etapa 3; o desenho pode começar antes. A etapa 4 continua dependendo do Gustavo. Um cargo por vez.
+
+### Regras dos dois
+- Nada roda nem é baixado por abrir uma pasta. Baixar pede um clique, com nome, origem e tamanho na tela. Depurar só começa por ação do Gustavo.
+- **Confiar no projeto.** Vue e Angular só ligam o servidor depois de um clique em "Confiar neste projeto", lembrado por pasta: o servidor do Vue carrega extensões indicadas pelo próprio projeto (`vueCompilerOptions.plugins`, visto no código). Sem confiança, vale o autocompletar atual.
+- As ferramentas não vão dentro do app: são baixadas para `~/.config/ignis/ferramentas/<nome>/<versão>`. Versão, endereço e código de verificação (hash) ficam fixos no IGNIS; arquivo que não confere é recusado. Sem `npm install`. Nunca usar o executável que veio dentro da pasta do projeto.
+- O servidor inicia ao abrir um arquivo da linguagem e encerra ao fechar o projeto. Medir memória e tempo de abertura antes e depois.
+- Mac e Windows. Visual do design system, textos simples em português.
+- A conversa com as ferramentas passa pelo Rust (comandos e eventos do Tauri). A CSP não é afrouxada.
+- Avisos de licença do que entra no app ou é baixado ficam na tela Sobre.
+
+### Ferramentas (versões, licenças e tamanhos lidos em 29/12)
+| Uso | Ferramenta | Licença | Download | No disco | Precisa de |
+|---|---|---|---|---|---|
+| TS/JS, React, Node, Nest | [TypeScript 7.1.2 nativo](https://github.com/microsoft/TypeScript) | Apache-2.0 | 10,7 a 11,6 MB | cerca de 30 MB | nada |
+| Vue | [Vue language tools 3.4.5](https://github.com/vuejs/language-tools) + [typescript-language-server 6.1.0](https://github.com/typescript-language-server/typescript-language-server) + TypeScript 6.0.3 | MIT, Apache-2.0, Apache-2.0 | 6,2 MB | cerca de 31 MB | Node 22.22.2 ou mais novo |
+| Angular | [Angular language server 22.3.4](https://github.com/angular/angular) + TypeScript 6.0.3 | MIT, Apache-2.0 | 9,6 MB (5,1 MB se o TypeScript 6 já veio com o Vue) | cerca de 52 MB (28 MB) | Node 22.22.3+, 24.15+ ou 26+ |
+| Depurar Node, Nest e navegador | [vscode-js-debug 1.151.0](https://github.com/microsoft/vscode-js-debug) | MIT | 1,3 MB | 3,9 MB | Node; Chrome ou Edge para o navegador |
+| Ligação com o editor (entra no app) | [@codemirror/lsp-client 6.3.2](https://codemirror.net/docs/ref/#lsp-client) | MIT | 72 KB | 340 KB | nada |
+
+O Vue vem do arquivo único publicado no Open VSX (1,2 MB), para não baixar 89 pacotes.
+
+### Por que Vue e Angular usam o TypeScript 6
+- Angular 22 aceita só TypeScript 6.0 e o próprio servidor traz o 6.0.3. O [anúncio do TypeScript 7](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/) manda usar o 6 no editor.
+- Vue: o [TypeScript 7.1](https://devblogs.microsoft.com/typescript/announcing-typescript-7-1/) já aceita uma peça para `.vue` (`@vue/content-mapper`), mas ela é alfa e pede mudança no `tsconfig` do projeto. Rever quando sair estável: tira o Node e boa parte da memória.
+- Projeto Vue usa só o TypeScript 6, para `.vue` e `.ts`; o 7 não inicia. Projeto Angular usa o 7 no `.ts` e o servidor do Angular nos templates.
+
+### Provas do CTO (29/12, Mac Apple Silicon, projetos mínimos, texto não salvo)
+- TypeScript 7: membros reais de biblioteca do projeto (zod) e do serviço injetado no Nest, com tipo. 75 a 85 MB.
+- Vue: membros reais no script, no `{{ }}` e no `v-for`. 514 MB somando os dois servidores, com `tsserver.useSyntaxServer: "never"` (703 MB sem isso). As respostas do template vêm do servidor TypeScript com a peça do Vue; o cliente repassa `tsserver/request` e `tsserver/response`.
+- Angular: membros reais no arquivo HTML, no `@for` e no template dentro do `.ts`. 368 MB.
+- Nest: `nest start` e `nest start --watch`, com parada no `.ts`, entrar no serviço, passar, sair, pausar e parar. Depois de recarregar sozinho, o ponto continuou valendo. Nenhum processo sobrou.
+- Navegador: parada dentro de `App.vue` servido pelo Vite, em perfil separado e temporário. React e Angular no navegador: não testados.
+- Sem medição: Windows, Mac Intel e projetos grandes.
+
+### Correções de base
+- **Node.** `search_path()` só soma três pastas; aberto pelo Finder, o app não vê o Node do nvm. Procurar no `PATH`, depois perguntar uma vez ao terminal do usuário (com limite de tempo, só quando for preciso) e, por fim, nas pastas conhecidas de nvm, fnm e Volta. Respeitar `.nvmrc` quando a versão estiver instalada. Não achou: dizer isso na tela. Prova: app de teste aberto pelo Finder.
+- **Filhos do processo.** `kill_tree` no Mac encerra só o processo principal. Usar grupo de processos: pedir para sair, esperar pouco, forçar. Vale para terminal, bots, servidores e depuração, também ao fechar o app e se o depurador cair.
+
+### Autocompletar
+- Estrutura única: a linguagem declara seu servidor junto dos perfis (`perfis.json`). C#, Python, Rust e Java só ganham o lugar reservado.
+- Entram junto: explicação ao passar o mouse, ir para a definição e erros de tipo na lista de problemas.
+- `autocompletar.ts` usa `override` em C# e JS/TS: a fonte do servidor precisa ser somada ali, senão é ignorada. Sem servidor, ou se ele cair ou demorar, vale o autocompletar atual, sem travar e sem perder texto.
+- Erro de tipo não pode aparecer duas vezes (servidor e verificação ao salvar em `verificar.rs`).
+- **Busca automática de tipos do TypeScript 7.** Por padrão, abrir um `.js` com dependência sem tipos rodou `npm install` sozinho no teste. A opção `disableAutomaticTypeAcquisition` na abertura **não impede**. O que impediu: responder `workspace/configuration` da seção `js/ts` com `tsserver.automaticTypeAcquisition.enabled = false`. Segunda barreira: iniciar esse servidor sem npm no `PATH` (também testado). No TypeScript 6 do Vue, `disableAutomaticTypingAcquisition: true` bastou. Teste automático obrigatório, com pasta desconhecida.
+- Texto vindo do servidor é tratado como não confiável: limpar o HTML antes de mostrar.
+- Pronto quando: o ponto mostra os membros reais com tipo, inclusive de bibliotecas do projeto e de texto não salvo. Em Vue e Angular, também dentro do template.
+- Fora: renomear em todo o projeto, correções automáticas e formatação; Svelte e Astro.
+
+### Depuração
+- O vscode-js-debug abre uma conversa nova para cada processo filho (`startDebugging`): o cliente precisa atender várias ao mesmo tempo e repetir os pontos em todas. Usar o caminho real da pasta: com atalho (`/tmp` em vez de `/private/tmp`), o ponto não parou.
+- Nest: iniciar pelo comando do projeto, normal ou com recarga.
+- Navegador: perfil separado do IGNIS, nunca o pessoal; Chrome ou Edge instalado.
+- Tela desenhada à mão pelo Designer, sem créditos de IA.
+- Pronto quando: clicar na margem cria o ponto de parada; iniciar, pausar, continuar, passar por cima, entrar, sair e parar funcionam; linha atual destacada; variáveis, pilha e saída visíveis; nenhum processo sobra.
+- Fora: ligar a programa já aberto ou a outro computador; ponto de parada com condição; mudar valor de variável; depurar testes; Safari e Firefox.
+
+### O que não dá para prometer por completo
+- **Vue e Angular leves:** num projeto mínimo, 514 MB no Vue e 368 MB no Angular.
+- **Vue e Angular só com o TypeScript 7:** ainda não dá; os dois precisam do 6 e de Node.
+- **Navegador:** só Chrome ou Edge. React e Angular ainda sem teste.
+- **Windows:** sem prova em computador de verdade, nada é dado como pronto lá.
+
+### Revisão
+Testes automáticos com servidor falso (resposta lenta, queda, texto inválido) e com pasta hostil. QA no app de teste com projetos reais de React e Nest; Vue e Angular com exemplos públicos, porque não achamos projeto dele com os dois. Medir memória num repositório real antes de aprovar.
+
+### Guardado para a fase seguinte (apurado em 29/12, pesquisa parada)
+- **C# com .NET 10:** servidor [roslyn-language-server 5.11.0](https://github.com/dotnet/roslyn/blob/main/src/LanguageServer/roslyn-language-server/README.md) (MIT, 66 a 69 MB, cerca de 172 MB no disco). Exige o SDK: 10.0.405, 228,5 a 233,7 MB de download, 675 MB no disco, **não instalado e sem aprovação**. Iniciar com `--telemetryLevel off` e só com projeto confiado, porque o MSBuild pode executar arquivos dele.
+- **Depurar C#:** o vsdbg está proibido, porque a [licença](https://github.com/dotnet/vscode-csharp/blob/main/docs/debugger/Microsoft-.NET-Core-Debugger-licensing-and-Microsoft-Visual-Studio-Code.md) só permite uso nos editores da Microsoft. Candidatos: [netcoredbg 3.2.0-1092](https://github.com/Samsung/netcoredbg) (MIT; no Mac ARM é mantido pela comunidade, sem versão para Mac Intel) e [SharpDbg 0.1.22](https://github.com/MattParkerDev/sharpdbg) (MIT). Nada de C# foi testado.
+- **Python:** [ty 1.5.0](https://github.com/astral-sh/ty) (MIT, 14,9 a 15,9 MB) e [debugpy 1.8.23](https://github.com/microsoft/debugpy) (MIT, 2,5 a 3,4 MB), testados em projeto mínimo.
+- **Rust e Java:** nada apurado.
