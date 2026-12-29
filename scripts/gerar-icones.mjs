@@ -10,6 +10,11 @@
 // o arquivo de 512. Até 32 px o brilho em volta do disco é cortado e o contraste sobe um
 // pouco, senão o ícone vira uma mancha clara. Nada é redesenhado.
 //
+// Margem: a placa não encosta na borda do arquivo. Ela ocupa a mesma área visível da 0.7.0,
+// medida ponto a ponto: 414 de 512 (margem de 9,6 % de cada lado), e o mesmo no 1024 e nos
+// tamanhos do Windows, que na 0.7.0 também usam essa fração. Fora da placa, tudo transparente.
+// No macOS isso importa: o sistema desenha sombra em volta do ícone e corta quem vai até a borda.
+//
 // Uso: node scripts/gerar-icones.mjs [--conferir]
 //   --conferir  só mostra o que mudaria e grava a tira de conferência em /tmp.
 
@@ -34,6 +39,7 @@ const FRACAO_DISCO = 0.855; // parte do lado do quadrado ocupada pelo disco
 const DESCIDA = 0.0098; // o disco fica um pouco abaixo do centro
 const PEQUENO = 32; // até aqui, corta o brilho e levanta o contraste
 const MARGEM_BRILHO = 0.08; // quanto do brilho fica, em fração do diâmetro
+const FRACAO_PLACA = 414 / 512; // área visível da 0.7.0, medida ponto a ponto
 
 const icone = lerImagem(join(MARCA, "icone-app-512.webp"));
 const planeta = lerImagem(join(MARCA, "planeta.webp"));
@@ -48,23 +54,30 @@ function compor1024(lado) {
 }
 
 /** Tamanho pequeno: mesmo enquadramento, brilho cortado e contraste um pouco maior. */
-function comporPequeno(lado) {
-  const caixa = Math.round(DISCO.lado * (1 + MARGEM_BRILHO));
-  const folga = Math.round((caixa - DISCO.lado) / 2);
-  const corte = recortar(planeta, DISCO.x - folga, DISCO.y - folga, caixa, caixa);
-  const alvo = Math.round((lado * FRACAO_DISCO * caixa) / DISCO.lado);
+function comporPequeno(lado, caixa) {
+  const janela = Math.round(DISCO.lado * (1 + MARGEM_BRILHO));
+  const folga = Math.round((janela - DISCO.lado) / 2);
+  const corte = recortar(planeta, DISCO.x - folga, DISCO.y - folga, janela, janela);
+  const alvo = Math.round((lado * FRACAO_DISCO * janela) / DISCO.lado);
   const base = novo(lado, lado, FUNDO);
   const canto = Math.round((lado - alvo) / 2);
   compor(base, redimensionar(corte, alvo), canto, canto + Math.round(lado * DESCIDA));
-  contraste(base, lado <= 16 ? 1.2 : 1.15);
+  contraste(base, caixa <= 16 ? 1.2 : 1.15);
   return aplicarMascara(base, redimensionar(icone, lado));
 }
 
-/** Ícone no tamanho pedido, pela regra de cada faixa. */
-export function iconeEm(lado) {
+/** A placa, no tamanho que ela ocupa dentro do arquivo. */
+function placaEm(lado, caixa) {
   if (lado > icone.w) return compor1024(lado);
-  if (lado <= PEQUENO) return comporPequeno(lado);
+  if (caixa <= PEQUENO) return comporPequeno(lado, caixa);
   return redimensionar(icone, lado);
+}
+
+/** Ícone no tamanho de arquivo pedido: placa centrada, com a margem transparente da 0.7.0. */
+export function iconeEm(caixa) {
+  const lado = Math.round(caixa * FRACAO_PLACA);
+  const canto = Math.round((caixa - lado) / 2);
+  return compor(novo(caixa, caixa), placaEm(lado, caixa), canto, canto);
 }
 
 const PNGS = {
