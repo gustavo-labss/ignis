@@ -73,15 +73,14 @@ export const podeSair = ({ texto, anexos, lendo, enviando }: Rascunho) => !lendo
 type Envio = {
   /** Guarda uma imagem e devolve o caminho dela. */
   gravar: (nome: string, base64: string) => Promise<string>;
-  ocupado: () => boolean;
-  /** Entrega a mensagem ao bot. Resolve em `null` quando ele não a aceitou. */
+  /** Entrega a mensagem ao bot, que a atende ou põe na fila. Resolve em `null` quando ele não a aceitou. */
   enviar: (mensagem: string) => Promise<unknown>;
 };
 
 /** Grava as imagens e manda a mensagem. Se algo falhar, o texto e os anexos continuam no rascunho. */
-export async function enviarRascunho(bot: string, { gravar, ocupado, enviar }: Envio) {
+export async function enviarRascunho(bot: string, { gravar, enviar }: Envio) {
   const antes = rascunhoDe(bot);
-  if (!podeSair(antes) || ocupado()) return;
+  if (!podeSair(antes)) return;
   mudarRascunho(bot, { enviando: true, aviso: "" });
   const caminhos: string[] = [];
   for (const a of antes.anexos) {
@@ -92,11 +91,6 @@ export async function enviarRascunho(bot: string, { gravar, ocupado, enviar }: E
       return;
     }
   }
-  // Ele pode ter começado sozinho (horário, commit) enquanto as imagens eram gravadas.
-  if (ocupado()) {
-    mudarRascunho(bot, { enviando: false, aviso: "Não enviei: ele começou a trabalhar agora. Mande quando ele terminar." });
-    return;
-  }
   mudarRascunho(bot, { texto: "", anexos: [], enviando: false });
   const devolver = (aviso: string) => {
     const agora = rascunhoDe(bot);
@@ -106,7 +100,7 @@ export async function enviarRascunho(bot: string, { gravar, ocupado, enviar }: E
       aviso,
     });
   };
-  // Não se espera aqui: a resposta só vem quando o bot termina.
+  // Não se espera aqui: com o bot livre, a resposta só vem quando ele termina.
   void enviar(comAnexos(antes.texto, caminhos)).then(
     (aceito) => {
       if (aceito === null) devolver("Não enviei: ele não pode receber mensagem agora.");

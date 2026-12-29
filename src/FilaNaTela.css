@@ -1,0 +1,42 @@
+/* Fila de mensagens. A largura é a do campo (ConversaBot.css); ela rola sozinha quando cresce. */
+
+.fila {
+  max-height: 30%;
+  overflow-y: auto;
+}
+
+.fila-titulo {
+  margin: 0 0 var(--esp-dentro);
+  color: var(--neo-texto-2);
+  font-size: var(--ui-texto-p);
+}
+
+.fila ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-dentro);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.fila li {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-itens);
+  padding: var(--esp-dentro) var(--esp-dentro) var(--esp-dentro) var(--esp-cartao);
+  border: 1px dashed var(--linha);
+  border-radius: var(--neo-r-quadrado);
+}
+
+.fila-texto {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.fila-notas {
+  color: var(--neo-texto-2);
+  font-size: var(--ui-texto-p);
+}

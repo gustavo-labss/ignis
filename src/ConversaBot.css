@@ -14,7 +14,8 @@
 }
 
 .conversa-meio,
-.compositor {
+.compositor,
+.conversa > .fila {
   box-sizing: border-box;
   width: 100%;
   max-width: 800px;
@@ -70,6 +71,19 @@ div.conversa-minha {
 
 .conversa-minha > p {
   margin: 0;
+}
+
+/* Recado de outro bot: não usa a cor do que o usuário escreveu. */
+div.conversa-de-bot {
+  border: 1px solid var(--linha);
+  background: var(--bg-2);
+  color: var(--neo-texto);
+}
+
+.conversa-remetente,
+.conversa-interrompida {
+  color: var(--neo-texto-2);
+  font-size: var(--ui-texto-p);
 }
 
 /* Arquivo sendo arrastado por cima: mostra onde soltar. */
@@ -164,10 +178,19 @@ div.conversa-minha {
   background: transparent;
 }
 
-.compositor {
+/* O campo e a fila, logo acima dele, na mesma coluna. */
+.compositor,
+.conversa > .fila {
   flex: none;
   width: calc(100% - 2 * var(--esp-blocos));
   max-width: calc(800px - 2 * var(--esp-blocos));
+}
+
+.conversa > .fila {
+  margin-bottom: var(--esp-itens);
+}
+
+.compositor {
   margin-bottom: var(--esp-blocos);
   padding: 10px;
   border: 1px solid var(--linha);
@@ -204,7 +227,13 @@ div.conversa-minha {
   gap: var(--esp-itens);
 }
 
+/* Em coluna estreita quem cede é o seletor, não os botões. */
+.compositor-pe > .ui-dica-ancora {
+  flex: none;
+}
+
 .compositor-pe .seletor {
+  min-width: 0;
   background-color: transparent;
   box-shadow: none;
   color: var(--neo-texto-2);

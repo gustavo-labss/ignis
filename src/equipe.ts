@@ -2,26 +2,33 @@
 // Não depende de comando nenhum na máquina, então vale também para um bot só de leitura.
 
 export type PedidoDeBot = { tipo: "delegar" | "criar" | "excluir"; nome: string; papel: string; texto: string };
+/** Um recado para outro bot: entra na fila dele. Qualquer bot com equipe pode mandar. */
+export type Recado = { nome: string; urgente: boolean; texto: string };
 
-const BLOCO = /<(delegar|criar-bot)\s+([^>]*)>([\s\S]*?)<\/\1>/g;
+/** Uma passada só: o que estiver dentro de um bloco é texto dele. Trecho de código é deixado como está. */
+const BLOCO = /(```[\s\S]*?```|`[^`\n]*`)|<(delegar|criar-bot|mensagem)\s+([^>]*)>([\s\S]*?)<\/\2>/g;
 /** Sem corpo: `<excluir-bot nome="X"/>`, ou aberto e fechado. */
 const EXCLUIR = /<excluir-bot\s+([^>]*?)\/?>(?:[^<]*<\/excluir-bot>)?/g;
 const atributo = (s: string, nome: string) => s.match(new RegExp(`(?:^|\\s)${nome}\\s*=\\s*"([^"]*)"`))?.[1].trim() ?? "";
 
-/** Separa os pedidos do texto que sobra. Bloco sem nome ou vazio é ignorado. */
-export function lerPedidos(resposta: string): { pedidos: PedidoDeBot[]; texto: string } {
+/** Separa os pedidos e os recados do texto que sobra. Bloco sem nome ou vazio é ignorado. */
+export function lerPedidos(resposta: string): { pedidos: PedidoDeBot[]; recados: Recado[]; texto: string } {
   const pedidos: PedidoDeBot[] = [];
-  const texto = resposta.replace(BLOCO, (_, tag: string, attrs: string, corpo: string) => {
+  const recados: Recado[] = [];
+  const texto = resposta.replace(BLOCO, (tudo, codigo: string | undefined, tag: string, attrs: string, corpo: string) => {
+    if (codigo) return tudo;
     const criar = tag === "criar-bot";
     const nome = atributo(attrs, criar ? "nome" : "para");
-    if (nome && corpo.trim()) pedidos.push({ tipo: criar ? "criar" : "delegar", nome, papel: atributo(attrs, "papel"), texto: corpo.trim() });
+    if (!nome || !corpo.trim()) return "";
+    if (tag === "mensagem") recados.push({ nome, urgente: atributo(attrs, "urgente").toLowerCase() === "sim", texto: corpo.trim() });
+    else pedidos.push({ tipo: criar ? "criar" : "delegar", nome, papel: atributo(attrs, "papel"), texto: corpo.trim() });
     return "";
   }).replace(EXCLUIR, (_, attrs: string) => {
     const nome = atributo(attrs, "nome");
     if (nome) pedidos.push({ tipo: "excluir", nome, papel: "", texto: "Excluir o bot" });
     return "";
   });
-  return { pedidos, texto: texto.trim() };
+  return { pedidos, recados, texto: texto.trim() };
 }
 
 export type Vaga = { nome: string; papel: string; funcao: string; coordena?: boolean; fixado?: boolean };
