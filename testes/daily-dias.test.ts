@@ -1,8 +1,10 @@
 // A lista de dias da daily (DAY-09 e DAY-10): escrever num dia novo tem de fazer "Excluir" e
-// "Dias anotados" aparecerem na hora, e uma leitura atrasada não pode ressuscitar um dia excluído.
+// "Dias anotados" aparecerem na hora, uma leitura atrasada não pode ressuscitar um dia excluído,
+// e um dia que outro computador escreveu de novo tem de voltar.
+// Os testes usam a mesma ListaDeDias da tela, nas mesmas ordens em que a tela a chama.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { comODia, semOsApagados } from "../src/daily-dias.ts";
+import { ListaDeDias, comODia } from "../src/daily-dias.ts";
 
 test("o dia recém-gravado entra na lista, em ordem e sem repetir", () => {
   // Era isto que faltava: a lista só era lida ao trocar de dia, então o dia novo não aparecia
@@ -14,40 +16,47 @@ test("o dia recém-gravado entra na lista, em ordem e sem repetir", () => {
   assert.deepEqual(comODia(["2026-12-29", "2026-12-20"], "2026-12-25"), ["2026-12-29", "2026-12-25", "2026-12-20"]);
 });
 
+test("dia excluído aqui volta quando outro computador escreve nele", () => {
+  const lista = new ListaDeDias();
+  let dias = ["2026-12-29", "2026-12-28"];
+
+  dias = lista.excluiu(dias, "2026-12-29");
+  assert.deepEqual(dias, ["2026-12-28"]);
+
+  // Outro computador da mesma conta grava o dia 29 e a sincronia manda reler.
+  lista.pedindoDoDisco();
+  dias = lista.doDisco(["2026-12-29", "2026-12-28"]);
+  assert.deepEqual(dias, ["2026-12-29", "2026-12-28"], "a releitura tem de confiar no disco");
+});
+
 test("dia excluído não volta com uma leitura que estava a caminho", () => {
-  const apagados = new Set(["2026-12-28"]);
-  assert.deepEqual(semOsApagados(["2026-12-29", "2026-12-28"], apagados), ["2026-12-29"]);
-  // Sem nada excluído, a lista do disco passa inteira.
-  assert.deepEqual(semOsApagados(["2026-12-29"], new Set()), ["2026-12-29"]);
+  const lista = new ListaDeDias();
+  let dias = ["2026-12-29", "2026-12-28"];
+
+  // A leitura sai primeiro; a exclusão acontece enquanto ela ainda está no caminho.
+  lista.pedindoDoDisco();
+  dias = lista.excluiu(dias, "2026-12-29");
+  dias = lista.doDisco(["2026-12-29", "2026-12-28"]);
+  assert.deepEqual(dias, ["2026-12-28"], "o dia excluído voltou sozinho");
 });
 
 test("o caminho inteiro da tela: escrever, excluir, escrever de novo", () => {
-  const apagados = new Set<string>();
+  const lista = new ListaDeDias();
   let dias: string[] = [];
-  const gravou = (dia: string) => {
-    apagados.delete(dia);
-    dias = comODia(dias, dia);
-  };
-  const leu = (doDisco: string[]) => {
-    dias = semOsApagados(doDisco, apagados);
-  };
-  const excluiu = (dia: string) => {
-    apagados.add(dia);
-    dias = dias.filter((d) => d !== dia);
-  };
 
-  gravou("2026-12-29");
+  dias = lista.gravou(dias, "2026-12-29");
   assert.ok(dias.includes("2026-12-29"), 'o botão "Excluir" tem de aparecer logo depois de gravar');
 
-  excluiu("2026-12-29");
+  lista.pedindoDoDisco();
+  dias = lista.excluiu(dias, "2026-12-29");
   assert.deepEqual(dias, []);
   // A leitura pedida antes da exclusão chega agora, ainda com o dia dentro.
-  leu(["2026-12-29"]);
+  dias = lista.doDisco(["2026-12-29"]);
   assert.deepEqual(dias, [], "o dia excluído voltou sozinho");
 
   // A pessoa escreve de novo no mesmo dia: ele volta, agora de propósito.
-  gravou("2026-12-29");
+  dias = lista.gravou(dias, "2026-12-29");
   assert.deepEqual(dias, ["2026-12-29"]);
-  leu(["2026-12-29"]);
+  dias = lista.doDisco(["2026-12-29"]);
   assert.deepEqual(dias, ["2026-12-29"], "o dia gravado de novo não podia sumir na leitura seguinte");
 });
