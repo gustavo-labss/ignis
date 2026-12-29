@@ -62,10 +62,12 @@ type Props = {
   /** Abre esta página numa janela separada. Ausente quando já se está nela. */
   onNovaJanela?: () => void;
   onStatus: (msg: string) => void;
+  /** Bot que outra tela pediu para mostrar. */
+  pedido?: { id: string } | null;
 };
 
 /** Página dos bots: a lista à esquerda e, à direita, a conversa, a configuração e a memória do escolhido. */
-export function Bots({ root, onTerminal, onNovaJanela, onStatus }: Props) {
+export function Bots({ root, onTerminal, onNovaJanela, onStatus, pedido }: Props) {
   const projeto = root?.split("/").filter(Boolean).pop() ?? "";
   const { bots, rodando } = useBots();
   const [aberto, setAberto] = useState<string | null>(null);
@@ -77,6 +79,9 @@ export function Bots({ root, onTerminal, onNovaJanela, onStatus }: Props) {
     setAberto(id);
     setAba(nova);
   };
+  useEffect(() => {
+    if (pedido) abrir(pedido.id, "configurar");
+  }, [pedido]);
   const novos = bot?.estado.novos ?? 0;
   useEffect(() => {
     if (aberto && aba === "conversa" && novos) void marcarVisto(aberto).catch(() => {});

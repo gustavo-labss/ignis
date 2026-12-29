@@ -15,8 +15,8 @@ import { fileURLToPath } from "node:url";
 const RAIZ = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SAIDA = resolve(process.argv[2] ?? join(tmpdir(), "ignis-capturas"));
 const SO = process.argv[3] ?? "";
-const PORTA_APP = 4178;
-const PORTA_CDP = 9333;
+const PORTA_APP = Number(process.env.PORTA ?? 4178);
+const PORTA_CDP = PORTA_APP + 5155;
 const PROGRAMAS = [process.env.PROGRAMFILES, process.env["PROGRAMFILES(X86)"], process.env.LOCALAPPDATA].filter(Boolean);
 const CHROME = [
   process.env.CHROME,
@@ -118,6 +118,24 @@ function instalarSimulacao() {
       historico: i ? "[]" : JSON.stringify([1, 2, 3].map((k) => ({ em: Date.now() - k * 3600000, pedido: "Corrija a agência que some ao salvar", texto: "Feito. Mudei `Agencia.java` e o teste passou.\n\n- validação no servidor\n- mensagem na tela", ok: true, ms: 184000, gatilho: "" }))),
       estado: "{}",
     }))],
+    quadros_list: [
+      { id: "q1", texto: JSON.stringify({ versao: 1, nome: "SISCAD: card automático", tipo: "automacao", ligada: true, computador: "PC-DE-EXEMPLO", em: 3, itens: [
+        { id: "g", tipo: "gatilho", x: 0, y: 0, quando: "dias-uteis", hora: "09:00", cada: 4 },
+        { id: "a", tipo: "agente", x: 410, y: 0, bot: "b0", pedido: "Se já houver um card em andamento, não comece outro. Se não houver, pegue o próximo da fila." },
+        { id: "c", tipo: "condicao", x: 820, y: 0, campo: "iniciou", operador: "igual", valor: "sim" },
+        { id: "s", tipo: "saida", x: 1230, y: -40, destino: "aviso", titulo: "Card {card}", texto: "O time começou o card {card}." },
+        { id: "n", tipo: "nota", x: 1230, y: 340, w: 200, h: 110, cor: "amarelo", texto: "Avisar também no grupo?" },
+      ], ligacoes: [{ id: "l1", de: "g", porta: "", para: "a" }, { id: "l2", de: "a", porta: "", para: "c" }, { id: "l3", de: "c", porta: "sim", para: "s" }] }) },
+      { id: "q2", texto: JSON.stringify({ versao: 1, nome: "Resumo do dia", tipo: "automacao", em: 2, itens: [
+        { id: "g", tipo: "gatilho", x: 0, y: 0, quando: "todo-dia", hora: "18:00" }, { id: "a", tipo: "agente", x: 410, y: 0, bot: "b3", pedido: "Resuma os commits de hoje." }, { id: "s", tipo: "saida", x: 820, y: 0, destino: "anotacao", texto: "{resultado}" },
+      ], ligacoes: [{ id: "l1", de: "g", para: "a" }, { id: "l2", de: "a", para: "s" }] }) },
+      { id: "q3", texto: JSON.stringify({ versao: 1, nome: "Rascunho da tela de login", tipo: "desenho", em: 1, itens: [
+        { id: "r", tipo: "retangulo", x: 0, y: 0, w: 300, h: 360, cor: "tinta", texto: "" }, { id: "r2", tipo: "retangulo", x: 40, y: 90, w: 220, h: 44, cor: "azul", texto: "Email" }, { id: "r3", tipo: "retangulo", x: 40, y: 150, w: 220, h: 44, cor: "azul", texto: "Senha" },
+        { id: "e", tipo: "elipse", x: 420, y: 60, w: 170, h: 90, cor: "verde", texto: "Entrou" }, { id: "d", tipo: "losango", x: 410, y: 230, w: 190, h: 120, cor: "laranja", texto: "Senha certa?" },
+        { id: "f", tipo: "seta", x: 310, y: 290, dx: 90, dy: 0, cor: "tinta" }, { id: "f2", tipo: "seta", x: 505, y: 222, dx: 0, dy: -62, cor: "verde" }, { id: "t", tipo: "texto", x: 40, y: 30, cor: "tinta", texto: "Entrar no sistema" },
+        { id: "p", tipo: "lapis", x: 60, y: 270, cor: "vermelho", pontos: [0, 0, 20, -14, 44, 8, 70, -12, 96, 10, 124, -8, 150, 6, 176, -4] }, { id: "m", tipo: "marca", x: 40, y: 42, cor: "amarelo", pontos: [0, 0, 130, 0] },
+      ], ligacoes: [] }) },
+    ].map((q) => q),
     claude_version: "2.1.0 (Claude Code)",
     claude_usage: JSON.stringify({ five_hour: { used_percentage: 38, resets_at: usoEm(0.1) }, seven_day: { used_percentage: 71, resets_at: usoEm(3) }, updated_at: usoEm(0) }),
     claude_usage_history: JSON.stringify([0, 1, 2, 3, 4, 5].map((i) => ({ at: usoEm(i - 6), five_hour: 10 + i * 9, seven_day: 20 + i * 8 }))),
@@ -132,6 +150,7 @@ function instalarSimulacao() {
   };
   localStorage.clear();
   localStorage.setItem("ignis.semConta", "1");
+  localStorage.setItem("ignis.quadros.resultados", JSON.stringify({ q1: { g: { ok: true, texto: "", em: 1 }, a: { ok: true, texto: "Já existe um card em andamento, então não comecei outro.\n\niniciou: não\ncard: 14161 em andamento", em: 1 }, c: { ok: true, texto: "", porta: "nao", em: 1 } } }));
   // Cenários pela URL: ?cenario=sem-git (pasta sem repositório) e ?cenario=vazio (boas-vindas).
   const cenario = new URLSearchParams(location.search).get("cenario");
   if (cenario === "vazio") respostas.startup_folder = null;
@@ -279,7 +298,7 @@ function varrer() {
 }
 
 // ---------- roteiro ----------
-const preview = spawn("npx", ["vite", "preview", "--port", String(PORTA_APP), "--strictPort"], { cwd: RAIZ, stdio: "ignore" });
+const preview = spawn("npx", ["vite", "preview", "--port", String(PORTA_APP), "--strictPort", ...(process.env.DIST ? ["--outDir", process.env.DIST] : [])], { cwd: RAIZ, stdio: "ignore" });
 const perfil = mkdtempSync(join(tmpdir(), "ignis-chrome-"));
 const chrome = spawn(CHROME, ["--headless=new", `--remote-debugging-port=${PORTA_CDP}`, `--user-data-dir=${perfil}`, ...(process.getuid?.() === 0 ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore" });
 const encerrar = () => {
@@ -375,6 +394,11 @@ try {
     ["bots", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); }],
     ["bots-configurar", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Configurar"); }],
     ["bots-memoria", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Memória"); }],
+    ["quadros-todas", async () => aba("^Quadros")],
+    ["quadros-automacao", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^SISCAD"); await clicar("button", "^Mostrar tudo"); }],
+    ["quadros-tela-cheia", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^SISCAD"); await clicar("button", "^Tela cheia$"); await clicar("button", "^Mostrar tudo"); }],
+    ["quadros-desenho", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^Rascunho"); await clicar("button", "^Lápis"); }],
+    ["quadros-lista", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); }],
     ["git-status", async () => aba("^Status")],
     ["git-historico", async () => aba("^Hist")],
     ["git-diff", async () => aba("^Diff")],

@@ -75,6 +75,9 @@ const DESENHOS = [
   "src/Mascote.tsx",
   "src/Onda.tsx",
   "src/UsagePanel.tsx",
+  "src/quadros/Itens.tsx",
+  "src/quadros/Ligacoes.tsx",
+  "src/quadros/Tela.tsx",
   "src/ui/CaixaDeMarcar.tsx",
   "src/ui/Icone.tsx",
 ];

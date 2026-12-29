@@ -11,8 +11,8 @@ export type BarraId = (typeof BARRAS)[number]["id"];
 export type LadoId = Exclude<BarraId, "principal">;
 
 const PADRAO = {
-  principal: ["editor", "terminals", "graph", "kanban", "notas", "bots"],
-  esquerda: ["arquivos", "pasta"],
+  principal: ["editor", "terminals", "graph", "kanban", "notas", "bots", "quadros"],
+  esquerda: ["pasta", "arquivos"],
   direita: ["git", "claude"],
 } as const satisfies Record<BarraId, readonly string[]>;
 /** Tudo o que pode ir para uma barra. "pasta" é uma ação (abrir pasta); o resto são telas. */
@@ -43,6 +43,8 @@ export function arrumar(salvo: unknown): Estado {
     return (Array.isArray(l) ? l : []).filter((i): i is ItemId => ITENS.includes(i) && !vistos.has(i) && !!vistos.add(i));
   };
   const itens = { principal: lista("principal"), esquerda: lista("esquerda"), direita: lista("direita") };
+  // Até a 0.7.0, Abrir pasta ficava embaixo de Arquivos. Quem não mexeu na barra recebe a ordem nova.
+  if (itens.esquerda.join() === "arquivos,pasta") itens.esquerda.reverse();
   const conhecidos = Array.isArray(s.conhecidos) ? s.conhecidos : ITENS;
   for (const { id: b } of BARRAS) itens[b].push(...PADRAO[b].filter((i) => !vistos.has(i) && !conhecidos.includes(i)));
   const aberta = (b: LadoId) => (itens[b].find((i) => i === s.aberta?.[b] && ehVisao(i)) as VisaoId | undefined) ?? null;

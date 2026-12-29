@@ -412,6 +412,17 @@ mod tests {
     }
 
     #[test]
+    fn quadro_junta_o_que_cada_computador_desenhou() {
+        let q = |itens: &str| format!(r#"{{"nome":"Fluxo","itens":[{itens}],"ligacoes":[]}}"#);
+        let (a, b, c) = (r#"{"id":"a","x":1}"#, r#"{"id":"b","x":2}"#, r#"{"id":"c","x":3}"#);
+        let j = faz(&[("quadros/q.json", &q(a))], &[("quadros/q.json", &q(&format!("{a},{b}")))], &[("quadros/q.json", &q(&format!("{},{c}", a.replace('1', "9"))))]);
+        let v: Value = serde_json::from_str(&j.arquivos["quadros/q.json"]).unwrap();
+        let itens: Vec<(&str, i64)> = v["itens"].as_array().unwrap().iter().map(|i| (i["id"].as_str().unwrap(), i["x"].as_i64().unwrap())).collect();
+        assert_eq!(itens.len(), 3);
+        assert!(itens.contains(&("a", 9)) && itens.contains(&("b", 2)) && itens.contains(&("c", 3)));
+    }
+
+    #[test]
     fn preferencias_da_conta_chegam_num_computador_novo() {
         let p = "preferencias/preferencias.json";
         assert_eq!(faz(&[], &[(p, r#"{"a":1,"b":1}"#)], &[(p, r#"{"a":2,"b":2}"#)]).arquivos[p], r#"{"a":2,"b":2}"#);

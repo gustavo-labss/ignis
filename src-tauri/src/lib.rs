@@ -23,6 +23,7 @@ mod navegador;
 mod perfis;
 mod platform;
 mod pr;
+mod quadros;
 mod simbolos;
 mod sincronia;
 mod texto;
@@ -1414,6 +1415,10 @@ pub fn run() {
             perfis::project_tasks,
             agentes::term_comando,
             agentes::term_contextos,
+            quadros::quadros_list,
+            quadros::quadro_save,
+            quadros::quadro_trash,
+            quadros::quadro_restore,
             bot::bots_list,
             bot::bot_write,
             bot::bot_delete,

@@ -352,6 +352,8 @@ const assinar = (f: () => void) => {
   return () => ouvintes.delete(f);
 };
 export const useBots = () => useSyncExternalStore(assinar, () => loja);
+/** Os bots agora, para quem não é tela. */
+export const botsAgora = () => loja.bots ?? [];
 
 const trocar = (id: string, f: (b: Bot) => Bot) => mudar({ bots: loja.bots?.map((b) => (b.id === id ? f(b) : b)) ?? null });
 const gravar = (id: string, file: string, text: string) => invoke<void>("bot_write", { id, file, text });

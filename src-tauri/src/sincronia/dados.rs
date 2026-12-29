@@ -33,6 +33,7 @@ pub fn conhecido(nome: &str) -> bool {
         ["daily", n] => md(n).is_some_and(|d| is_date(&d)),
         ["notas", n] => md(n).is_some_and(|i| safe_token(&i, 64)),
         ["skills", n] => md(n).is_some_and(|s| safe_name(&s)),
+        ["quadros", n] => n.strip_suffix(".json").is_some_and(|i| safe_token(i, 64)),
         ["preferencias", n] => n.strip_suffix(".json").is_some_and(|p| safe_token(p, 40)),
         ["bots", id, n] => DO_BOT.contains(&n) && bot_dir(Path::new(""), id).is_ok(),
         _ => false,
@@ -84,7 +85,7 @@ fn ler(caminho: &Path) -> Result<Option<Result<String, ()>>, String> {
 
 pub fn retrato(base: &Path) -> Result<Retrato, String> {
     let mut nomes: Vec<String> = vec!["kanban.json".into(), "perfis.json".into()];
-    for dir in ["daily", "notas", "skills"] {
+    for dir in ["daily", "notas", "skills", "quadros"] {
         nomes.extend(listar(&base.join(dir))?.into_iter().map(|n| format!("{dir}/{n}")));
     }
     let arquivadas: Vec<String> = listar(&base.join("notas/arquivadas"))?.into_iter().filter(|n| conhecido(&format!("notas/{n}"))).collect();
@@ -214,7 +215,7 @@ fn arquivar(base: &Path, lista: &str) -> Result<bool, String> {
 
 // ---------- O que é de cada conta ----------
 
-const DA_CONTA: [&str; 8] = ["kanban.json", "daily", "notas", "skills", "bots", "bots-excluidos", "perfis.json", "importados.txt"];
+const DA_CONTA: [&str; 10] = ["kanban.json", "daily", "notas", "skills", "quadros", "quadros-excluidos", "bots", "bots-excluidos", "perfis.json", "importados.txt"];
 /// Pasta do que foi feito sem entrar em conta nenhuma.
 pub const SEM_CONTA: &str = "sem-conta";
 
@@ -267,10 +268,10 @@ mod tests {
 
     #[test]
     fn so_leva_o_que_e_do_usuario() {
-        for bom in ["kanban.json", "daily/2026-12-28.md", "notas/a1.md", "skills/revisão de PR.md", "bots/x1/bot.md", "bots/x1/historico.json", "preferencias/tema.json"] {
+        for bom in ["kanban.json", "daily/2026-12-28.md", "notas/a1.md", "skills/revisão de PR.md", "bots/x1/bot.md", "bots/x1/historico.json", "quadros/q1.json", "preferencias/tema.json"] {
             assert!(conhecido(bom), "{bom}");
         }
-        for ruim in ["", "../x.md", "notas/../../x.md", "notas/a/b.md", "bots/x/estado.json", "bots/../bot.md", "bots/x/navegador/Cookies", "skills/con.md", "claude-settings.json", "daily/x.md", "notas\\x.md"] {
+        for ruim in ["", "../x.md", "notas/../../x.md", "notas/a/b.md", "bots/x/estado.json", "bots/../bot.md", "bots/x/navegador/Cookies", "skills/con.md", "claude-settings.json", "daily/x.md", "notas\\x.md", "quadros/q1.tmp", "quadros/a/b.json"] {
             assert!(!conhecido(ruim), "{ruim}");
         }
     }

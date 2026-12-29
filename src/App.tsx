@@ -38,6 +38,9 @@ import { Bots } from "./Bots";
 import { EVENTO_BOT_NO_TERMINAL } from "./JanelaBots";
 import { useJanelaAberta } from "./janelas";
 import { carregarBots, conferirGatilhos, type Bot } from "./robos";
+import { AvisosDasAutomacoes } from "./quadros/Avisos";
+import { carregarQuadros, conferirAutomacoes, ligarVizinhos } from "./quadros/loja";
+import { Quadros } from "./quadros/Quadros";
 import { Anotacoes } from "./Anotacoes";
 import { RepoSelect, prepararRepos, type Repo } from "./Repos";
 import { MOD, isMac, toLf } from "./platform";
@@ -137,7 +140,9 @@ export default function App() {
   barrasRef.current = barras;
   // Tela cheia do Grafo: esconde as duas barras só na aba Grafo. Sai sozinha ao trocar de aba.
   const [graphFull, setGraphFull] = useState(false);
-  const fullGraph = graphFull && view === "graph";
+  /** Só o grafo e os quadros usam a tela inteira. */
+  const podeTelaCheia = view === "graph" || view === "quadros";
+  const fullGraph = graphFull && podeTelaCheia;
   const quadro = useKanban(root ? folderNameOf(root) : "", treeVersion, setStatus);
   // Repositórios da pasta aberta e o que está em uso no Git, no Grafo e nos PRs.
   const [repos, setRepos] = useState<Repo[]>([]);
@@ -463,6 +468,15 @@ export default function App() {
     };
   }, [receber, abrirVisao]);
 
+  // O que uma automação faz fora do quadro dela.
+  useEffect(() => ligarVizinhos({ onStatus: setStatus, novaTarefa: (title, description) => quadro.add([{ title, description }]), onAnotou: () => setImportadas((n) => n + 1) }));
+  const [botPedido, setBotPedido] = useState<{ id: string } | null>(null);
+  const mostrarBot = (id: string) => {
+    if (botsForaDaqui) return abrirJanelaDosBots();
+    setBotPedido({ id });
+    abrirVisao("bots");
+  };
+
   // Conta: sincroniza sozinho. Os tipos de projeto que vierem de outro computador valem na hora.
   useEffect(() => sincronizarSozinho(), []);
   const recarregarRef = useRef<() => unknown>(recarregar);
@@ -473,8 +487,11 @@ export default function App() {
   const rootRef = useRef(root);
   rootRef.current = root;
   useEffect(() => {
-    const conferir = () =>
-      conferirGatilhos(rootRef.current, (b, e) => setStatus(e.ok ? `${b.config.nome} terminou.` : `${b.config.nome} não terminou: ${e.texto}`)).catch(() => {});
+    void carregarQuadros().catch((e) => setStatus(`Não consegui ler os quadros: ${e}`));
+    const conferir = () => {
+      void conferirAutomacoes(rootRef.current).catch(() => {});
+      return conferirGatilhos(rootRef.current, (b, e) => setStatus(e.ok ? `${b.config.nome} terminou.` : `${b.config.nome} não terminou: ${e.texto}`)).catch(() => {});
+    };
     carregarBots()
       .then(conferir)
       .catch((e) => setStatus(`Não consegui ler os bots: ${e}`));
@@ -541,6 +558,9 @@ export default function App() {
       case "viewNotas":
         abrirVisao("notas");
         break;
+      case "viewQuadros":
+        abrirVisao("quadros");
+        break;
       case "viewBots":
         if (botsForaDaqui) abrirJanelaDosBots();
         else abrirVisao("bots");
@@ -581,12 +601,12 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // Ao sair da aba Grafo, a tela cheia desliga.
+  // Ao sair do grafo e dos quadros, a tela cheia desliga.
   useEffect(() => {
-    if (view !== "graph") setGraphFull(false);
-  }, [view]);
+    if (!podeTelaCheia) setGraphFull(false);
+  }, [podeTelaCheia]);
 
-  // Esc sai da tela cheia do Grafo (o Esc que fecha o detalhe do grafo para antes daqui).
+  // Esc sai da tela cheia (o Esc que fecha o detalhe do grafo ou solta o que está na mão no quadro para antes daqui).
   useEffect(() => {
     if (!fullGraph) return;
     const onKey = (e: KeyboardEvent) => {
@@ -646,6 +666,7 @@ export default function App() {
     kanban: { rotulo: "Kanban", icone: <Icone nome="aba-kanban" /> },
     notas: { rotulo: "Anotações", icone: <Icone nome="aba-notas" /> },
     bots: { rotulo: "Bots", icone: <Icone nome="aba-bots" /> },
+    quadros: { rotulo: "Quadros", icone: <Icone nome="aba-quadros" /> },
     arquivos: { rotulo: "Arquivos", icone: <Icone nome="pasta" /> },
     pasta: { rotulo: "Abrir pasta", icone: <Icone nome="pasta-aberta" /> },
     git: { rotulo: "Git", icone: <Icone nome="git-branches" /> },
@@ -895,7 +916,8 @@ export default function App() {
           )}
           {vista("kanban", <Kanban board={quadro} />)}
           {vista("notas", <Anotacoes version={treeVersion} importadas={importadas} onStatus={setStatus} />)}
-          {vista("bots", <Bots root={root} onNovaJanela={abrirJanelaDosBots} onStatus={setStatus} onTerminal={terminais.abrirBot} />)}
+          {vista("quadros", <Quadros onStatus={setStatus} onAbrirBot={mostrarBot} telaCheia={fullGraph} onTelaCheia={view === "quadros" ? () => setGraphFull((v) => !v) : undefined} />)}
+          {vista("bots", <Bots root={root} pedido={botPedido} onNovaJanela={abrirJanelaDosBots} onStatus={setStatus} onTerminal={terminais.abrirBot} />)}
           {vista(
             "arquivos",
             <>
@@ -933,6 +955,7 @@ export default function App() {
         </>
       )}
 
+      <AvisosDasAutomacoes />
       {menuDaBarra && <MenuDeContexto x={menuDaBarra.x} y={menuDaBarra.y} rotulo="Itens da barra" opcoes={opcoesDaBarra()} onFechar={() => setMenuDaBarra(null)} />}
       {palette && <CommandPalette onRun={runCommand} onClose={() => setPalette(false)} />}
       {modalNaoSalvo}

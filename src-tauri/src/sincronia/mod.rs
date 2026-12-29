@@ -337,7 +337,7 @@ pub fn sync_enviar() -> Result<(), String> {
 /// Uma categoria inteira sumiu daqui (pasta apagada, disco com problema): em vez de apagar na nuvem, ela volta de lá.
 fn proteger(comum: &mut Arquivos, daqui: &Arquivos) {
     comum.retain(|k, _| !k.starts_with("preferencias/") || daqui.contains_key(k));
-    for tipo in ["daily/", "notas/", "skills/", "bots/", "kanban.json"] {
+    for tipo in ["daily/", "notas/", "skills/", "quadros/", "bots/", "kanban.json"] {
         let tinha = comum.keys().filter(|k| k.starts_with(tipo)).count();
         if (tinha >= 3 || (tipo == "kanban.json" && tinha > 0)) && !daqui.keys().any(|k| k.starts_with(tipo)) {
             comum.retain(|k, _| !k.starts_with(tipo));
