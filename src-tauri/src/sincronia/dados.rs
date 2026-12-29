@@ -271,7 +271,7 @@ mod tests {
         for bom in ["kanban.json", "daily/2026-12-28.md", "notas/a1.md", "skills/revisão de PR.md", "bots/x1/bot.md", "bots/x1/historico.json", "quadros/q1.json", "preferencias/tema.json"] {
             assert!(conhecido(bom), "{bom}");
         }
-        for ruim in ["", "../x.md", "notas/../../x.md", "notas/a/b.md", "bots/x/estado.json", "bots/../bot.md", "bots/x/navegador/Cookies", "skills/con.md", "claude-settings.json", "daily/x.md", "notas\\x.md", "quadros/q1.tmp", "quadros/a/b.json"] {
+        for ruim in ["", "../x.md", "notas/../../x.md", "notas/a/b.md", "bots/x/estado.json", "bots/../bot.md", "bots/x/navegador/Cookies", "bots/x/anexos/1-0-foto.png", "skills/con.md", "claude-settings.json", "daily/x.md", "notas\\x.md", "quadros/q1.tmp", "quadros/a/b.json"] {
             assert!(!conhecido(ruim), "{ruim}");
         }
     }
@@ -284,6 +284,8 @@ mod tests {
         poe(&d, "skills/s.md", "S");
         poe(&d, "bots/x/bot.md", "---\nnome: CTO\npasta: C:/Users/g/projetos/siscad-v1\n---\n\nfaz\n");
         poe(&d, "bots/x/estado.json", "{}");
+        // Imagem anexada a uma mensagem: fica só neste computador, e não entra na contagem abaixo.
+        poe(&d, "bots/x/anexos/1-0-foto.png", "imagem");
         poe(&d, "bots/travas.git/pre-commit", "x");
         let r = retrato(&d).unwrap().arquivos;
         assert_eq!(r["bots/x/bot.md"], "---\nnome: CTO\npasta:\norigem: siscad-v1\n---\n\nfaz\n");

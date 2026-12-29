@@ -123,7 +123,8 @@ function instalarSimulacao() {
     bots_list: ["/Exemplo/bots", ["CTO", "Dev", "DBA", "QA"].map((n, i) => ({
       id: `b${i}`, memoria: "Usa tabulação no código.\nOs testes rodam com npm test.",
       bot: `---\nversao: 2\nnome: ${n} projeto-de-demonstracao\nacesso: tudo\npapel: ${["Orquestrador", "Desenvolvedor", "Banco de dados", "Revisor e auditor"][i]}\ngrupo: projeto-de-demonstracao\npasta: ${raiz}\norigem: projeto-de-demonstracao\n${i ? "" : "coordena: sim\n"}---\n\nConduz a equipe do projeto.\n`,
-      historico: i ? "[]" : JSON.stringify([1, 2, 3].map((k) => ({ em: Date.now() - k * 3600000, pedido: "Corrija a agência que some ao salvar", texto: "Feito. Mudei `Agencia.java` e o teste passou.\n\n- validação no servidor\n- mensagem na tela", ok: true, ms: 184000, gatilho: "" }))),
+      // A mais nova foi com imagens anexadas, no formato de src/anexos.ts.
+      historico: i ? "[]" : JSON.stringify([1, 2, 3].map((k) => ({ em: Date.now() - k * 3600000, pedido: "Corrija a agência que some ao salvar" + (k === 1 ? `\n\nImagens anexadas a esta mensagem (abra cada uma com a ferramenta Read):\n${raiz}/anexos/1767000000000-0-tela-de-cadastro-da-agencia-com-nome.png\n${raiz}/anexos/1767000000000-1-erro.png` : ""), texto: "Feito. Mudei `Agencia.java` e o teste passou.\n\n- validação no servidor\n- mensagem na tela", ok: true, ms: 184000, gatilho: "" }))),
       estado: "{}",
     }))],
     quadros_list: [
@@ -394,6 +395,25 @@ try {
   };
   let janela = 0;
 
+  // Solta na conversa três imagens desenhadas na hora e um arquivo que não entra, para aparecer o aviso.
+  const anexarImagens = async () => {
+    await rodar(`(async () => {
+      const dados = new DataTransfer();
+      for (const [nome, cor] of [["tela.png", "teal"], ["erro.png", "firebrick"], ["esboco.png", "slateblue"]]) {
+        const tela = new OffscreenCanvas(320, 200);
+        const c = tela.getContext("2d");
+        c.fillStyle = cor;
+        c.fillRect(0, 0, 320, 200);
+        c.fillStyle = "white";
+        c.fillRect(40, 40, 240, 30);
+        dados.items.add(new File([await tela.convertToBlob({ type: "image/png" })], nome, { type: "image/png" }));
+      }
+      dados.items.add(new File(["x"], "relatorio-de-atendimentos.pdf", { type: "application/pdf" }));
+      document.querySelector(".conversa").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dados }));
+    })()`);
+    await sleep(450);
+  };
+
   const ajustes = (secao) => async () => {
     await clicar("button", "^Configurações$");
     await clicar(".config-menu button", `^${secao}`);
@@ -414,6 +434,7 @@ try {
     ["anotacoes", async () => { await listaDeNotas(); await clicar(".nota-item", "Ideias"); }],
     ["daily", async () => { await listaDeNotas(); await clicar(".nota-item", "Daily"); }],
     ["bots", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); }],
+    ["bots-com-anexo", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await anexarImagens(); }],
     ["bots-configurar", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Configurar"); }],
     ["bots-memoria", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Memória"); }],
     ["quadros-todas", async () => aba("^Quadros")],

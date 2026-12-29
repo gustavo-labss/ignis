@@ -33,6 +33,9 @@
   /* Lado de todo ícone do aplicativo. Para mudar o tamanho deles, é só aqui (ui/Icone.tsx). */
   --icone: 15px;
 
+  /* Lado da miniatura de uma imagem anexada a uma mensagem. */
+  --anexo-miniatura: 64px;
+
   /* Cores do lápis, das formas e das notas nos quadros. A primeira é a do texto, para valer em tema claro. */
   --quadro-tinta: var(--text);
   --quadro-laranja: #ff9a3d;

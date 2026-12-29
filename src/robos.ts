@@ -451,6 +451,9 @@ export const restaurarBot = naPrincipal("restaurarBot", async function(chefe: st
   await gravar(chefe, "historico.json", JSON.stringify(historico));
 });
 
+/** Guarda uma imagem anexada a uma mensagem e devolve o caminho dela, para o agente abrir. `base64` vai sem o "data:". */
+export const gravarAnexo = (id: string, nome: string, base64: string) => invoke<string>("bot_anexo_gravar", { id, nome, base64 });
+
 /** O que está no navegador de um bot agora; null com ele fechado. */
 export type Tela = { titulo: string; url: string; imagem: string };
 export const verNavegador = (id: string) => invoke<Tela | null>("bot_screen", { id });

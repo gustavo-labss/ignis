@@ -2,7 +2,7 @@
 //! Uma execução usa o Claude Code em modo não interativo (`claude -p`), com o login e o plano do usuário.
 //! O que é um bot e quando ele roda fica em src/robos.ts; aqui é o disco e o processo.
 
-use crate::{inside_root, navegador, platform, root_of, safe_token, status_dir, valid_effort, AppState};
+use crate::{anexos, inside_root, navegador, platform, root_of, safe_token, status_dir, valid_effort, AppState};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
@@ -18,7 +18,7 @@ use tauri::State;
 const FILES: &[&str] = &["bot.md", "memoria.md", "historico.json", "estado.json", "sistema.md"];
 const TIMEOUT: Duration = Duration::from_secs(2 * 60 * 60);
 
-fn bots_dir() -> Result<PathBuf, String> {
+pub(crate) fn bots_dir() -> Result<PathBuf, String> {
     Ok(status_dir()?.join("bots"))
 }
 
@@ -217,6 +217,17 @@ fn settings(access: Access) -> serde_json::Value {
     })
 }
 
+/// Deixa o Claude Code ler as imagens anexadas, que ficam fora da pasta de trabalho.
+/// Só a pasta dos anexos, e só quando há uma. `--add-dir` aceita várias pastas, então
+/// o que vier depois dele tem de começar por `--`.
+fn args_dos_anexos(bot: &Path) -> Vec<String> {
+    let dir = anexos::pasta(bot);
+    if !dir.is_dir() {
+        return Vec::new();
+    }
+    vec!["--add-dir".to_string(), platform::plain(&dir).display().to_string()]
+}
+
 /// Travas do Git que recusam commit e push, mesmo que o comando escape das permissões.
 fn write_locks(base: &Path) -> Result<PathBuf, String> {
     let dir = base.join("travas.git");
@@ -265,6 +276,7 @@ fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
     let mut cmd = platform::background(&line[0]);
     cmd.args(&line[1..])
         .args(["-p", "--output-format", "json", "--model", &job.model, "--effort", &job.effort])
+        .args(args_dos_anexos(&bot_dir(base, &job.id)?))
         .arg("--settings")
         .arg(&config)
         .arg("--append-system-prompt-file")
@@ -419,11 +431,13 @@ pub struct BotTerm {
 
 /// Argumentos extras e pasta do terminal de um bot.
 pub fn terminal(bot: &BotTerm, cwd: Option<&str>, state: &State<AppState>) -> Result<(Vec<String>, PathBuf), String> {
-    let system = bot_dir(&bots_dir()?, &bot.id)?.join("sistema.md");
+    let dir = bot_dir(&bots_dir()?, &bot.id)?;
+    let system = dir.join("sistema.md");
     if !system.is_file() {
         return Err("Bot não encontrado".into());
     }
-    let mut args = vec!["--append-system-prompt-file".to_string(), system.display().to_string()];
+    let mut args = args_dos_anexos(&dir);
+    args.extend(["--append-system-prompt-file".to_string(), system.display().to_string()]);
     if let Some(s) = &bot.sessao {
         if !safe_token(s, 64) {
             return Err("Conversa inválida".into());
@@ -481,6 +495,18 @@ mod tests {
         assert!(pasta.is_dir());
         assert!(pasta_do_bot("nao-e-absoluto").is_err());
         assert!(pasta_do_bot(&dir.join("ignis-nao-existe-mesmo").display().to_string()).is_err());
+    }
+
+    #[test]
+    fn so_a_pasta_dos_anexos_entra_no_acesso() {
+        let bot = std::env::temp_dir().join(format!("ignis-add-dir-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&bot);
+        fs::create_dir_all(&bot).unwrap();
+        assert!(args_dos_anexos(&bot).is_empty());
+        fs::create_dir_all(bot.join("anexos")).unwrap();
+        let args = args_dos_anexos(&bot);
+        assert_eq!((args.len(), args[0].as_str(), Path::new(&args[1]).file_name().unwrap().to_str()), (2, "--add-dir", Some("anexos")));
+        let _ = fs::remove_dir_all(&bot);
     }
 
     #[test]

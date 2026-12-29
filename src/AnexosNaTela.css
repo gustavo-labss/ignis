@@ -1,0 +1,56 @@
+/* Imagens anexadas: miniaturas no campo e nomes na mensagem enviada. */
+
+.anexos,
+.anexos-enviados {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.anexos {
+  flex-wrap: wrap;
+  gap: var(--esp-itens);
+  padding-bottom: var(--esp-itens);
+}
+
+.anexo {
+  position: relative;
+  width: var(--anexo-miniatura);
+  height: var(--anexo-miniatura);
+  overflow: hidden;
+  border-radius: var(--neo-r-quadrado);
+  box-shadow: var(--neo-afundado);
+}
+
+.anexo img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* No canto. Quem se posiciona é a âncora da dica, que envolve o botão. */
+.anexo > .ui-dica-ancora {
+  position: absolute;
+  top: 0;
+  right: 0;
+}
+
+/* Fundo próprio para aparecer sobre qualquer imagem. */
+.anexo .anexo-remover.ui-botao {
+  background: var(--bg-2);
+  color: var(--neo-texto);
+}
+
+.anexos-enviados {
+  flex-direction: column;
+  gap: var(--esp-dentro);
+}
+
+.anexos-enviados li {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-dentro);
+  min-width: 0;
+}

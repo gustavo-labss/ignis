@@ -298,6 +298,7 @@ function Detalhe({ bot, aba, onAba, rodando, root, onTerminal, onStatus, onExpor
     await new Promise((r) => window.setTimeout(r));
     const e = await rodarBot(bot.id, "manual", { pedido });
     if (e) onStatus(e.ok ? `${config.nome} respondeu.` : `${config.nome} não terminou: ${e.texto}`);
+    return e;
   };
 
   return (
@@ -324,7 +325,7 @@ function Detalhe({ bot, aba, onAba, rodando, root, onTerminal, onStatus, onExpor
       </div>
       {aba === "conversa" ? (
         <div className="bots-conversa">
-          <ConversaBot bot={bot} root={root} rodando={rodando} onEnviar={(t) => void enviar(t)} onStatus={onStatus} />
+          <ConversaBot bot={bot} root={root} rodando={rodando} onEnviar={enviar} onStatus={onStatus} />
           {comNavegador && navegador && <NavegadorDoBot bot={bot} onFechar={() => mostrarNavegador(false)} onStatus={onStatus} />}
         </div>
       ) : (

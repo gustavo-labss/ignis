@@ -1,6 +1,6 @@
 [package]
 name = "ignis"
-version = "0.7.0"
+version = "0.8.0"
 description = "IGNIS, editor de código minimalista"
 authors = ["you"]
 edition = "2024"
@@ -30,6 +30,7 @@ dunce = "1"
 encoding_rs = "0.8"
 tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
 diffy = "0.5"
+base64 = "0.23"
 
 # O token da conta fica no cofre do sistema: Credenciais do Windows ou Chaves do macOS.
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]

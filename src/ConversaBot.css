@@ -61,6 +61,28 @@
   -webkit-user-select: text;
 }
 
+div.conversa-minha {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-itens);
+  min-width: 0;
+}
+
+.conversa-minha > p {
+  margin: 0;
+}
+
+/* Arquivo sendo arrastado por cima: mostra onde soltar. */
+.conversa.soltando {
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+.compositor-aviso {
+  margin: 0;
+  padding: 0 var(--esp-dentro) var(--esp-itens);
+  font-size: var(--ui-texto-p);
+}
+
 .conversa-gatilho {
   align-self: flex-end;
   color: var(--neo-texto-2);

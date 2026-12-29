@@ -14,6 +14,7 @@ use tauri::menu::{Menu, MenuEvent, MenuItem, MenuItemKind};
 
 mod agentes;
 mod ambientes;
+mod anexos;
 mod arquivos_md;
 mod board;
 mod bot;
@@ -1427,6 +1428,7 @@ pub fn run() {
             quadros::quadro_restore,
             bot::bots_list,
             bot::bot_write,
+            anexos::bot_anexo_gravar,
             bot::bot_delete,
             bot::bot_trash,
             bot::bot_restore,
