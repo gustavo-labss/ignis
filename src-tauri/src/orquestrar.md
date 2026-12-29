@@ -1,23 +1,23 @@
 ---
 name: orquestrar
-description: Orquestra outros agentes do Claude Code em terminais do Icarus com o comando `icarus term` (abrir, listar, mandar recado, ler a tela e fechar). Use quando o usuário pedir para delegar, dividir o trabalho, abrir outro terminal ou agente, acompanhar terminais ou orquestrar, e quando você receber uma tarefa ou um recado de outro terminal. Substitui o Orca e o OpenBot.
+description: Orquestra outros agentes do Claude Code em terminais do IGNIS com o comando `ignis term` (abrir, listar, mandar recado, ler a tela e fechar). Use quando o usuário pedir para delegar, dividir o trabalho, abrir outro terminal ou agente, acompanhar terminais ou orquestrar, e quando você receber uma tarefa ou um recado de outro terminal. Substitui o Orca e o OpenBot.
 ---
 
-# Orquestrar terminais do Icarus
+# Orquestrar terminais do IGNIS
 
-Todo terminal do Claude aberto pelo Icarus tem o comando `icarus term`. Rode pela ferramenta Bash.
+Todo terminal do Claude aberto pelo IGNIS tem o comando `ignis term`. Rode pela ferramenta Bash.
 
 ```bash
-icarus term list                      # terminais do Claude, estado de cada um e qual é o seu
-icarus term open --nome qa --prompt - <<'FIM'
+ignis term list                      # terminais do Claude, estado de cada um e qual é o seu
+ignis term open --nome qa --prompt - <<'FIM'
 Tarefa completa aqui.
 FIM
-icarus term send <id> "recado curto"
-icarus term send <id> - <<'FIM'
+ignis term send <id> "recado curto"
+ignis term send <id> - <<'FIM'
 recado longo, com várias linhas
 FIM
-icarus term read <id> --lines 60      # o que está na tela dele
-icarus term close <id>                # só os que você abriu
+ignis term read <id> --lines 60      # o que está na tela dele
+ignis term close <id>                # só os que você abriu
 ```
 
 `open` aceita `--model`, `--effort` e `--cwd` (pasta dentro da que está aberta). Sem eles: `claude-opus-5-5`, `high` e a sua pasta.
@@ -33,7 +33,7 @@ icarus term close <id>                # só os que você abriu
 
 ## Se você recebeu uma tarefa
 
-Faça o que foi pedido. No fim, ou se travar, responda ao terminal que abriu você com `icarus term send <id>`, dizendo o que fez, o que falta e onde está. Você não abre outros agentes.
+Faça o que foi pedido. No fim, ou se travar, responda ao terminal que abriu você com `ignis term send <id>`, dizendo o que fez, o que falta e onde está. Você não abre outros agentes.
 
 ## Limites
 

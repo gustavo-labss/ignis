@@ -81,7 +81,7 @@ export type Execucao = {
   /** O que ele tentou e a permissão não deixou. */
   negados?: string[];
 };
-/** O que o Icarus anota sobre o bot entre uma execução e outra. */
+/** O que o IGNIS anota sobre o bot entre uma execução e outra. */
 type Estado = {
   /** Última hora marcada já atendida, ou o começo da contagem do "a cada N horas". */
   ultimo?: number;
@@ -110,7 +110,7 @@ export function inativo({ config: c, semPasta }: Bot): string {
 const MAX_HISTORICO = 50;
 /** Memória que vai junto no pedido. O arquivo pode ser maior; valem as anotações mais novas. */
 const MAX_MEMORIA = 20_000;
-/** Com o Icarus fechado na hora marcada, o bot ainda roda se ele abrir dentro deste tempo. */
+/** Com o IGNIS fechado na hora marcada, o bot ainda roda se ele abrir dentro deste tempo. */
 const ATRASO = 4 * 3_600_000;
 
 // ---------- Arquivo do bot ----------
@@ -251,7 +251,7 @@ export function descreverGatilho(c: Config): string {
 
 // ---------- O que o agente recebe ----------
 
-/** Como o bot está sendo usado: na conversa do Icarus, sozinho (horário, commit ou outro bot) ou num terminal. */
+/** Como o bot está sendo usado: na conversa do IGNIS, sozinho (horário, commit ou outro bot) ou num terminal. */
 export type Modo = "conversa" | "sozinho" | "terminal";
 
 const REGRAS_CONVERSA = "- Isto é uma conversa: o usuário lê e responde aqui. Se faltar algo que só ele sabe, faça o que der e pergunte no fim.";
@@ -312,7 +312,7 @@ export async function montarSistema(bot: Bot, modo: Modo, pastaDosBots: string):
     ? [REGRAS_TERMINAL]
     : [modo === "conversa" ? REGRAS_CONVERSA : REGRAS_SOZINHO, bot.config.acesso === "tudo" ? REGRAS_LIVRE : REGRAS_TRAVADO, ...((await comNavegador(bot.config)) ? [REGRAS_NAVEGADOR] : []), REGRAS_RESPOSTA];
   return [
-    `Você é o bot "${nome}", criado pelo usuário no Icarus.`,
+    `Você é o bot "${nome}", criado pelo usuário no IGNIS.`,
     `# Função\n\n${funcao.trim() || "(ainda sem função: ajude no que o usuário pedir)"}`,
     `# Memória das execuções anteriores\n\n${memoria || "(vazia)"}${noTerminal ? `\n\nArquivo: ${pastaDosBots}/${bot.id}/memoria.md` : ""}`,
     ...usadas.map((s) => `# Skill: ${s.nome}\n\n${s.texto.trim()}`),
@@ -652,7 +652,7 @@ export async function conferirGatilhos(root: string | null, onFim: (b: Bot, e: E
       let motivo = "";
       const marca = vencido(c, estado, new Date());
       if (marca !== null) {
-        // Anotado antes de rodar: se o Icarus fechar no meio, não repete sem fim.
+        // Anotado antes de rodar: se o IGNIS fechar no meio, não repete sem fim.
         await gravarEstado(id, { ultimo: marca });
         motivo = "horário";
       } else if (c.gatilho === "commit") {

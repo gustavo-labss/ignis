@@ -1,18 +1,18 @@
 # Conta e sincronização
 
-As contas (email e senha) ficam no Firebase Authentication e os dados no Cloud Firestore. O Icarus fala direto com eles; não há servidor próprio. Sem conta, nada sai do computador.
+As contas (email e senha) ficam no Firebase Authentication e os dados no Cloud Firestore. O IGNIS fala direto com eles; não há servidor próprio. Sem conta, nada sai do computador.
 
-## Preparar a nuvem (uma vez, por quem distribui o Icarus)
+## Preparar a nuvem (uma vez, por quem distribui o IGNIS)
 
 1. Em <https://console.firebase.google.com>, crie um projeto. O plano grátis (Spark) basta e não pede cartão.
 2. **Authentication > Sign-in method:** ligue **Email/senha**. Deixe "Link do email" desligado.
 3. **Authentication > Templates:** escolha o idioma português.
 4. **Firestore Database > Criar banco de dados:** edição **Standard**, modo de **produção**, região `southamerica-east1` (São Paulo). A região não pode ser trocada depois.
 5. **Firestore Database > Regras:** cole o conteúdo de [firestore.rules](firestore.rules) e publique. Sem isso, ninguém consegue gravar.
-6. **Configurações do projeto > Seus apps > Web (`</>`):** registre um app chamado Icarus e copie o trecho `firebaseConfig`.
+6. **Configurações do projeto > Seus apps > Web (`</>`):** registre um app chamado IGNIS e copie o trecho `firebaseConfig`.
 7. Ponha `apiKey` e `projectId` em `src-tauri/src/sincronia/nuvem.json`. Eles identificam o projeto e não são segredo: quem protege os dados são as regras do passo 5.
 
-Para testar antes de compilar, cole o trecho em **Configurações > Conta** do próprio Icarus.
+Para testar antes de compilar, cole o trecho em **Configurações > Conta** do próprio IGNIS.
 
 ## O que fica na nuvem
 

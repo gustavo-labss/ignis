@@ -69,7 +69,7 @@ fn token(conta: &str) -> Result<String, String> {
 
 #[derive(Serialize)]
 pub struct Estado {
-    /// Há uma nuvem configurada neste Icarus, e se ela veio com ele.
+    /// Há uma nuvem configurada neste IGNIS, e se ela veio com ele.
     nuvem: bool,
     embutida: bool,
     conta: Option<Conta>,
@@ -258,7 +258,7 @@ pub fn sync_buscar() -> Result<(), String> {
     let t = token(&c.id)?;
     let raiz = nuvem::raiz(&c.id, &t)?;
     let comum = comum(&base, &c.id);
-    // O que uma versão futura do Icarus guardar fica no índice, sem ser mexido.
+    // O que uma versão futura do IGNIS guardar fica no índice, sem ser mexido.
     let nomes: Vec<&String> = raiz.indice.keys().filter(|n| dados::conhecido(n)).collect();
     let igual = |n: &&&String| comum.get(**n).is_some_and(|t| Some(&nuvem::marca(t)) == raiz.indice.get(**n));
     let faltam: Vec<&String> = nomes.iter().filter(|n| !igual(n)).copied().collect();

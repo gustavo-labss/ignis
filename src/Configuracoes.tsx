@@ -272,7 +272,7 @@ function TelaProjetos({ root, version, onPerfis }: Pick<Props, "root" | "version
   return (
     <>
       <p className="ui-nota">
-        O Icarus reconhece .NET, Node, Rust, Java e Python pelos arquivos do projeto. O tipo define o que some da árvore, os nomes do
+        O IGNIS reconhece .NET, Node, Rust, Java e Python pelos arquivos do projeto. O tipo define o que some da árvore, os nomes do
         autocompletar e os comandos oferecidos ao abrir um terminal.
       </p>
       {root && (
@@ -297,7 +297,7 @@ function TelaProjetos({ root, version, onPerfis }: Pick<Props, "root" | "version
         </>
       )}
       <h3 className="section-title">Seus tipos</h3>
-      <p className="ui-nota">Um tipo novo é somado aos do Icarus. Com o mesmo “id” de um deles, substitui.</p>
+      <p className="ui-nota">Um tipo novo é somado aos do IGNIS. Com o mesmo “id” de um deles, substitui.</p>
       <Campo
         className="config-json"
         multilinha
@@ -315,7 +315,7 @@ function TelaProjetos({ root, version, onPerfis }: Pick<Props, "root" | "version
           Começar de um exemplo
         </Botao>
         <Botao aria-expanded={verPadrao} onClick={() => setVerPadrao((v) => !v)}>
-          {verPadrao ? "Esconder os do Icarus" : "Ver os do Icarus"}
+          {verPadrao ? "Esconder os do IGNIS" : "Ver os do IGNIS"}
         </Botao>
       </div>
       {aviso && (

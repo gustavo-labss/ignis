@@ -286,7 +286,7 @@ mod tests {
 
     #[test]
     fn acha_o_pr_de_cada_branch_no_historico_do_azure() {
-        let dir = std::env::temp_dir().join(format!("icarus-pr-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ignis-pr-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let g = |args: &[&str]| {

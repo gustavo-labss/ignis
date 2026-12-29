@@ -237,7 +237,7 @@ fn current_workspace(state: State<AppState>) -> Option<String> {
     root_of(&state).ok().map(|r| platform::shown(&r))
 }
 
-/// Primeira pasta passada na linha de comando (ex.: `open -a Icarus --args <pasta>`).
+/// Primeira pasta passada na linha de comando (ex.: `open -a IGNIS --args <pasta>`).
 #[tauri::command]
 fn startup_folder() -> Option<String> {
     std::env::args().skip(1).find(|a| Path::new(a).is_dir())
@@ -1049,7 +1049,7 @@ fn abrir_terminal(app: &AppHandle, state: &AppState, abertura: Abertura) -> Resu
         let linha = platform::claude_command();
         // Passando pelo cmd.exe (instalação por npm), um texto livre poderia virar comando.
         if linha.len() > 1 && prompt.is_some() {
-            return Err("Com o Claude Code instalado por npm, abra sem --prompt e mande a tarefa com icarus term send".into());
+            return Err("Com o Claude Code instalado por npm, abra sem --prompt e mande a tarefa com ignis term send".into());
         }
         let mut c = CommandBuilder::from_argv(linha);
         c.args(["--model", model.as_str(), "--effort", effort.as_str()]);
@@ -1204,7 +1204,7 @@ async fn term_window_open(message: serde_json::Value, app: AppHandle) -> Result<
         return app.emit("term-pending", ()).map_err(|e| e.to_string());
     }
     tauri::WebviewWindowBuilder::new(&app, TERM_WINDOW, tauri::WebviewUrl::App("index.html".into()))
-        .title("Icarus - Terminais")
+        .title("IGNIS - Terminais")
         .inner_size(960.0, 640.0)
         .min_inner_size(480.0, 320.0)
         .disable_drag_drop_handler()
@@ -1223,7 +1223,7 @@ async fn bots_window_open(app: AppHandle) -> Result<(), String> {
         return window.set_focus().map_err(|e| e.to_string());
     }
     tauri::WebviewWindowBuilder::new(&app, BOTS_WINDOW, tauri::WebviewUrl::App("index.html".into()))
-        .title("Icarus - Bots")
+        .title("IGNIS - Bots")
         .inner_size(960.0, 680.0)
         .min_inner_size(420.0, 360.0)
         .disable_drag_drop_handler()
@@ -1268,7 +1268,7 @@ fn ao_escolher_menu(app: &AppHandle, event: MenuEvent) {
     }
 }
 
-/// `icarus term ...`, rodado de dentro de um terminal do app (ver agentes.rs).
+/// `ignis term ...`, rodado de dentro de um terminal do app (ver agentes.rs).
 pub fn comando_term(args: &[String]) -> i32 {
     agentes::comando(args)
 }

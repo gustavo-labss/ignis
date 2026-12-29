@@ -1,4 +1,4 @@
-// Abre cada tela do Icarus com backend simulado (dados de exemplo, bem longos), captura em 1440x900,
+// Abre cada tela do IGNIS com backend simulado (dados de exemplo, bem longos), captura em 1440x900,
 // 1100x700 e 900x560 e lista os elementos com scrollWidth > clientWidth ou scrollHeight > clientHeight,
 // o que sai da janela e as medidas de alinhamento (topo das colunas, "Abrir pasta", controles do Grafo).
 //
@@ -11,7 +11,7 @@ import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const RAIZ = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const SAIDA = resolve(process.argv[2] ?? join(tmpdir(), "icarus-capturas"));
+const SAIDA = resolve(process.argv[2] ?? join(tmpdir(), "ignis-capturas"));
 const PORTA_APP = 4178;
 const PORTA_CDP = 9333;
 const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
@@ -181,7 +181,7 @@ function varrer() {
     achados.push(`eixo  ${rotulo}  dif=${dif.toFixed(1)}  ${vistos.map(([n, y]) => `${n}=${y.toFixed(1)}`).join(" ")}`);
   };
   linhaDe("faixa", [
-    ["logo", ".topbar .icarus-mark"], ["Icarus", ".topbar .brand"], ["abrirPasta", ".topbar-inicio .ui-botao"],
+    ["logo", ".topbar .ignis-mark"], ["IGNIS", ".topbar .brand"], ["abrirPasta", ".topbar-inicio .ui-botao"],
     ["pasta", ".root-name"], ["branch", ".root-branch .ui-chip, .root-branch-icone"], ["menu", ".view-switch [role=tablist]"],
   ]);
   linhaDe("cabecalhos", [
@@ -190,7 +190,7 @@ function varrer() {
     ["grafo", ".view:not(.hidden) .graph-head [role=tablist]"],
     ["menuDireita", ".panel-top [role=tablist]"], ["recolherDir", ".panel-top button[aria-expanded]"],
   ]);
-  const naFaixa = [...document.querySelectorAll(".topbar .icarus-mark, .brand, .topbar-inicio .ui-botao, .root-name, .root-branch, .view-switch [role=tablist]")]
+  const naFaixa = [...document.querySelectorAll(".topbar .ignis-mark, .brand, .topbar-inicio .ui-botao, .root-name, .root-branch, .view-switch [role=tablist]")]
     .filter((e) => e.getClientRects().length && !e.matches(".brand"))
     .map((e) => e.getBoundingClientRect())
     .sort((a, b) => a.left - b.left);
@@ -242,7 +242,7 @@ function varrer() {
 
 // ---------- roteiro ----------
 const preview = spawn("npx", ["vite", "preview", "--port", String(PORTA_APP), "--strictPort"], { cwd: RAIZ, stdio: "ignore" });
-const perfil = mkdtempSync(join(tmpdir(), "icarus-chrome-"));
+const perfil = mkdtempSync(join(tmpdir(), "ignis-chrome-"));
 const chrome = spawn(CHROME, ["--headless=new", `--remote-debugging-port=${PORTA_CDP}`, `--user-data-dir=${perfil}`, "--hide-scrollbars", "about:blank"], { stdio: "ignore" });
 const encerrar = () => {
   preview.kill();

@@ -475,7 +475,7 @@ function Configurar({ bot, onStatus, onFazer, onTerminal, onExportar, onExcluido
       ? undefined
       : noutro
         ? `Roda sozinho no computador ${c.computador}.`
-        : "Só neste computador e com o Icarus aberto. Um horário perdido ainda roda em até 4 horas.";
+        : "Só neste computador e com o IGNIS aberto. Um horário perdido ainda roda em até 4 horas.";
   const mudar = (parte: Partial<Config>) => setC({ ...c, ...parte });
 
   const escolherPasta = async () => {
@@ -578,7 +578,7 @@ function Configurar({ bot, onStatus, onFazer, onTerminal, onExportar, onExcluido
             <input type="checkbox" className="config-liga" aria-label="Navegador" checked={c.navegador} onChange={(e) => mudar({ navegador: e.target.checked })} />
           </span>
         </Linha>
-        <Linha nome="Pasta" nota={c.pasta || "A que estiver aberta no Icarus"}>
+        <Linha nome="Pasta" nota={c.pasta || "A que estiver aberta no IGNIS"}>
           <span className="bots-controles">
             {c.pasta && (
               <Botao tamanho="p" variante="fantasma" onClick={() => mudar({ pasta: "", origem: "" })}>

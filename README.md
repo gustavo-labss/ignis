@@ -1,8 +1,8 @@
-# Icarus
+# IGNIS
 
 Editor de código minimalista, para macOS e Windows, para quem trabalha com Git e com o Claude Code. Feito com Tauri (Rust) e React.
 
-![Editor do Icarus: arquivos à esquerda, código no meio e painel do Git à direita](docs/fotos/editor.png)
+![Editor do IGNIS: arquivos à esquerda, código no meio e painel do Git à direita](docs/fotos/editor.png)
 
 <sub>As fotos usam um projeto de exemplo ("loja-api") com dados fictícios.</sub>
 
@@ -29,14 +29,14 @@ Editor de código minimalista, para macOS e Windows, para quem trabalha com Git 
 
 ### Tipos de projeto
 
-O Icarus reconhece .NET, Node, Rust, Java e Python. O tipo define as pastas geradas que somem da árvore (`bin`, `obj`, `dist`), os nomes do autocompletar, a verificação de erros e os comandos oferecidos ao abrir um terminal. Tudo isso está em [`src-tauri/src/perfis.json`](src-tauri/src/perfis.json), e dá para acrescentar ou substituir tipos em Configurações, Tipos de projeto.
+O IGNIS reconhece .NET, Node, Rust, Java e Python. O tipo define as pastas geradas que somem da árvore (`bin`, `obj`, `dist`), os nomes do autocompletar, a verificação de erros e os comandos oferecidos ao abrir um terminal. Tudo isso está em [`src-tauri/src/perfis.json`](src-tauri/src/perfis.json), e dá para acrescentar ou substituir tipos em Configurações, Tipos de projeto.
 
 ### Git
 
 - Commit dos arquivos escolhidos e envio (push) pela tela, com confirmação antes de cada um.
 - Status, histórico e diff da worktree ou do arquivo aberto.
 - Histórico em árvore, com uma linha para cada branch.
-- Pasta com vários repositórios dentro (ex.: `back` e `front`): o Icarus os encontra e você escolhe qual ver.
+- Pasta com vários repositórios dentro (ex.: `back` e `front`): o IGNIS os encontra e você escolhe qual ver.
 - Aba Grafo em árvore, que rola, arrasta e tem zoom (`Ctrl` e a roda do mouse), com três visões: Branches (o ambiente dev, stage, homologação, release ou main no meio e as filhas dos lados), PRs e Worktrees, com busca, filtro e limites para repositórios grandes.
 - Pull requests do GitHub (pelo `gh`) e do Azure DevOps (os concluídos, lidos do histórico, sem login), com link para abrir no navegador.
 
@@ -58,20 +58,20 @@ O Icarus reconhece .NET, Node, Rust, Java e Python. O tipo define as pastas gera
 ### Contexto
 
 - Uma barra no cabeçalho de cada terminal do Claude mostra quanto do contexto está ocupado.
-- Passando do limite (75%, ajustável em Configurações, Terminal), o Icarus manda compactar sozinho, pedindo para guardar o objetivo, as decisões, os arquivos e o que falta. Só faz isso com o Claude parado e sem nada escrito por você no campo.
+- Passando do limite (75%, ajustável em Configurações, Terminal), o IGNIS manda compactar sozinho, pedindo para guardar o objetivo, as decisões, os arquivos e o que falta. Só faz isso com o Claude parado e sem nada escrito por você no campo.
 
 ### Agentes que orquestram outros terminais
 
-Todo terminal do Claude Code aberto pelo Icarus já vem com a skill `icarus:orquestrar` e o comando `icarus term`:
+Todo terminal do Claude Code aberto pelo IGNIS já vem com a skill `ignis:orquestrar` e o comando `ignis term`:
 
 ```
-icarus term list | open | send | read | close
+ignis term list | open | send | read | close
 ```
 
 - O agente pode abrir outros terminais do Claude (até 6), passar uma tarefa, mandar recados, ler a tela e fechar o que abriu. Os novos aparecem como abas.
 - O terminal simples fica de fora. Nenhum recado é enviado a um terminal que está esperando a sua resposta, e um agente aberto por outro não abre mais.
 - O app só ouve em `127.0.0.1` e exige um token que apenas os terminais do Claude dele recebem.
-- As skills do Icarus que não existem (ou estão diferentes) em `~/.claude/skills` vão junto, com o prefixo `icarus:`.
+- As skills do IGNIS que não existem (ou estão diferentes) em `~/.claude/skills` vão junto, com o prefixo `ignis:`.
 
 ### Painel do Claude
 
@@ -89,7 +89,7 @@ Kanban, daily e anotações são os mesmos em qualquer projeto aberto. Cada tare
 
 ### Conta e sincronização
 
-- Dá para usar o Icarus **sem conta** (tudo fica só no computador) ou com uma **conta de email e senha**, com confirmação por email e troca de senha. A escolha aparece na tela inicial e em **Configurações > Conta**.
+- Dá para usar o IGNIS **sem conta** (tudo fica só no computador) ou com uma **conta de email e senha**, com confirmação por email e troca de senha. A escolha aparece na tela inicial e em **Configurações > Conta**.
 - Com conta, anotações, dailies, kanban, skills, bots (função, memória e conversas), tipos de projeto, tema, menus e preferências ficam iguais em todos os computadores. Sincroniza sozinho e ao fechar; sem internet, vai depois.
 - Quando algo muda nos dois lados, as mudanças se juntam; na mesma linha de uma anotação ou skill, ficam as duas versões.
 - Cada conta tem as próprias coisas, mesmo no mesmo computador.
@@ -99,7 +99,7 @@ Kanban, daily e anotações são os mesmos em qualquer projeto aberto. Cada tare
 ### Bots
 
 - Um bot é um agente do Claude Code com uma função, memória própria, skills e hora para rodar: por botão, em horário marcado, a cada algumas horas ou a cada commit novo na pasta.
-- Roda com o Icarus aberto, usando o login e o plano do Claude Code. Começa no modo automático do Claude Code: arquivos, comandos, internet, Azure e Git, sem perguntar, com o próprio Claude Code barrando o que parecer perigoso. Commit, push e PR só quando você pedir. Dá para limitar a "só leitura", a editar ou a comandos sem enviar código.
+- Roda com o IGNIS aberto, usando o login e o plano do Claude Code. Começa no modo automático do Claude Code: arquivos, comandos, internet, Azure e Git, sem perguntar, com o próprio Claude Code barrando o que parecer perigoso. Commit, push e PR só quando você pedir. Dá para limitar a "só leitura", a editar ou a comandos sem enviar código.
 - Cada bot tem um Chrome só dele (precisa do Chrome e do Node.js), com clique, teclado e mouse. O botão **Navegador** mostra ao lado da conversa o que ele está vendo; **Abrir** traz a janela. **Entrar nos sites** abre esse Chrome para você fazer login uma vez.
 - A aba **Conversa** é um chat: cada mensagem continua a anterior, até você clicar em **Nova conversa**.
 - O que ele aprende fica na memória, que você lê e edita. Dá para continuar a conversa num terminal, com confirmação a cada ação.
@@ -119,7 +119,7 @@ Kanban, daily e anotações são os mesmos em qualquer projeto aberto. Cada tare
 
 ### Temas
 
-- Seis temas prontos: VS Code (padrão, cinza e azul), Dracula Dark (fundo negro), Oceano, Icarus Grafite, Dracula e Nord. O Oceano tem fundo negro com tons de verde-água. Um tema novo pode ser feito de seis cores (`temaDaPaleta`, em `src/themes.ts`).
+- Seis temas prontos: VS Code (padrão, cinza e azul), Dracula Dark (fundo negro), Oceano, IGNIS Grafite, Dracula e Nord. O Oceano tem fundo negro com tons de verde-água. Um tema novo pode ser feito de seis cores (`temaDaPaleta`, em `src/themes.ts`).
 - Dá para duplicar, editar as cores, importar e exportar em JSON.
 
 ![Tela de temas](docs/fotos/temas.png)

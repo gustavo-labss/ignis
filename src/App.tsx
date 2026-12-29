@@ -457,7 +457,7 @@ export default function App() {
   recarregarRef.current = recarregar;
   useEffect(() => participar({ reler: (arquivos) => (arquivos === "tudo" || arquivos.includes("perfis.json")) && void recarregarRef.current() }), []);
 
-  // Relógio dos bots: roda com o Icarus aberto, em qualquer tela.
+  // Relógio dos bots: roda com o IGNIS aberto, em qualquer tela.
   const rootRef = useRef(root);
   rootRef.current = root;
   useEffect(() => {

@@ -1,4 +1,4 @@
-// A língua em que um coordenador manda na equipe: blocos na resposta dele, que o Icarus executa.
+// A língua em que um coordenador manda na equipe: blocos na resposta dele, que o IGNIS executa.
 // Não depende de comando nenhum na máquina, então vale também para um bot só de leitura.
 
 export type PedidoDeBot = { tipo: "delegar" | "criar" | "excluir"; nome: string; papel: string; texto: string };

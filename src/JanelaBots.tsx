@@ -24,7 +24,7 @@ export function JanelaBots() {
         onStatus={setStatus}
         onTerminal={(b) => {
           void emitTo("main", EVENTO_BOT_NO_TERMINAL, b);
-          setStatus(`${b.config.nome} aberto no terminal do Icarus.`);
+          setStatus(`${b.config.nome} aberto no terminal do IGNIS.`);
         }}
       />
       </div>

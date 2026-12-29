@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { ITheme } from "@xterm/xterm";
 
-// Temas do Icarus. Cada tema é um conjunto de cores (tokens). Os mesmos valores alimentam
+// Temas do IGNIS. Cada tema é um conjunto de cores (tokens). Os mesmos valores alimentam
 // a interface (variáveis CSS), o editor (CodeMirror), os terminais (xterm) e o grafo de branches.
 
 const DEF = [
@@ -68,10 +68,10 @@ const ANSI_NAMES = [
 export const GRAFITE_ID = "grafite";
 export const DEFAULT_ID = "vscode";
 
-// Grafite: a paleta aprovada do logo (icarus-design/paleta.md).
+// Grafite: a paleta aprovada do logo (ignis-design/paleta.md).
 const GRAFITE: Theme = {
   id: GRAFITE_ID,
-  name: "Icarus Grafite",
+  name: "IGNIS Grafite",
   builtin: true,
   colors: {
     bg0: "#17181e", bg1: "#1e2027", bg2: "#2a2c33", bg3: "#2e3036", border: "#3a3d45", selection: "#3a3d45",

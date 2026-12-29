@@ -15,7 +15,7 @@ const PACOTE: &str = "@playwright/mcp@0.0.88";
 /// Opções que o Playwright também usa: sem elas, no Mac, o login feito aqui não valeria para ele.
 const MESMO_PERFIL: &[&str] = &["--password-store=basic", "--use-mock-keychain", "--no-first-run", "--no-default-browser-check"];
 
-/// Porta sorteada, para o Icarus mostrar a página. Só aceita conexão desta máquina.
+/// Porta sorteada, para o IGNIS mostrar a página. Só aceita conexão desta máquina.
 const PORTA: &str = "--remote-debugging-port=0";
 /// Fora da tela: enquanto o bot trabalha, a janela não aparece na frente do que o usuário faz.
 const ESCONDIDA: &[&str] = &[PORTA, "--window-position=-3000,-3000", "--window-size=1280,860"];
@@ -146,7 +146,7 @@ mod tests {
         if navegador_estado().is_err() {
             return;
         }
-        let bot = std::env::temp_dir().join(format!("icarus navegador {}", std::process::id()));
+        let bot = std::env::temp_dir().join(format!("ignis navegador {}", std::process::id()));
         fs::create_dir_all(&bot).unwrap();
         let read = |p: &Path| serde_json::from_str::<serde_json::Value>(&fs::read_to_string(p).unwrap()).unwrap();
         let args = read(&mcp_config(&bot).unwrap())["mcpServers"]["navegador"]["args"].to_string();

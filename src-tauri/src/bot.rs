@@ -223,7 +223,7 @@ fn write_locks(base: &Path) -> Result<PathBuf, String> {
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     for hook in ["pre-commit", "pre-push", "pre-merge-commit"] {
         let path = dir.join(hook);
-        fs::write(&path, "#!/bin/sh\necho 'Bloqueado: um bot do Icarus nao faz commit nem push sozinho.' >&2\nexit 1\n").map_err(|e| e.to_string())?;
+        fs::write(&path, "#!/bin/sh\necho 'Bloqueado: um bot do IGNIS nao faz commit nem push sozinho.' >&2\nexit 1\n").map_err(|e| e.to_string())?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -434,7 +434,7 @@ mod tests {
 
     #[test]
     fn guarda_e_lista_so_o_que_e_de_bot() {
-        let base = std::env::temp_dir().join(format!("icarus-bots-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("ignis-bots-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         write(&base, "b1", "bot.md", "função").unwrap();
         write(&base, "b1", "memoria.md", "x").unwrap();
@@ -471,7 +471,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn trava_do_git_recusa_commit() {
-        let base = std::env::temp_dir().join(format!("icarus-trava-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("ignis-trava-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         let repo = base.join("repo");
         fs::create_dir_all(&repo).unwrap();

@@ -1,4 +1,4 @@
-//! Arquivos .md: as skills guardadas pelo Icarus e a troca (exportar e importar) com pastas do usuário.
+//! Arquivos .md: as skills guardadas pelo IGNIS e a troca (exportar e importar) com pastas do usuário.
 //! O que cada coleção exporta e como recebe um arquivo fica em src/colecoes.ts; aqui é só o disco.
 
 use crate::{platform, status_dir, texto};
@@ -205,7 +205,7 @@ mod tests {
     use super::*;
 
     fn temp(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("icarus-md-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ignis-md-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
@@ -228,8 +228,8 @@ mod tests {
     fn exporta_e_importa_sem_perder_nada_nem_passar_por_cima() {
         let dir = temp("ida-e-volta");
         let files = [file("Ideia ação", "um\n"), file("arquivadas/velha", "dois")];
-        let first = export_all(&dir, "Icarus notas", &files).unwrap();
-        let second = export_all(&dir, "Icarus notas", &files).unwrap();
+        let first = export_all(&dir, "IGNIS notas", &files).unwrap();
+        let second = export_all(&dir, "IGNIS notas", &files).unwrap();
         assert_ne!(first, second);
         assert_eq!(import(&[first]).unwrap(), files);
         assert!(export_all(&dir, "x", &[file("ok", ""), file("../fora", "")]).is_err());

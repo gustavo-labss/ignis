@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getVersion } from "@tauri-apps/api/app";
-import { IcarusMark } from "./Brand";
+import { IgnisMark } from "./Brand";
 import { DesignIcon } from "./DesignIcon";
 import { Botao } from "./ui";
 import "./Logo.css";
@@ -73,14 +73,14 @@ export function Logo({ projeto, recarregando, onRecarregar, noDisco, aoLado }: I
         mudar(false, 0);
       }}
     >
-      <button type="button" className={noDisco ? "topo-logo no-disco" : "topo-logo"} aria-label="Sobre o Icarus" aria-expanded={aberto} onClick={() => mudar(true, 0)}>
-        <IcarusMark size={22} />
+      <button type="button" className={noDisco ? "topo-logo no-disco" : "topo-logo"} aria-label="Sobre o IGNIS" aria-expanded={aberto} onClick={() => mudar(true, 0)}>
+        <IgnisMark size={22} />
       </button>
       {/* Fora da faixa do topo: ali, arrastar move a janela em vez de selecionar o texto. */}
       {aberto &&
         createPortal(
-        <div ref={cartao} className={aoLado ? "topo-cartao ao-lado" : "topo-cartao"} style={lugar} tabIndex={-1} role="group" aria-label="Informações do Icarus">
-          <strong className="topo-nome">Icarus {versao}</strong>
+        <div ref={cartao} className={aoLado ? "topo-cartao ao-lado" : "topo-cartao"} style={lugar} tabIndex={-1} role="group" aria-label="Informações do IGNIS">
+          <strong className="topo-nome">IGNIS {versao}</strong>
           <span className="topo-dado">Gerado em {new Date(__GERADO_EM__).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</span>
           {projeto && (
             <dl className="topo-dados">

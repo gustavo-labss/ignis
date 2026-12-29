@@ -87,7 +87,7 @@ export function GrafoView({ root, seletor, ativo, onStatus, version, full, onTog
     corpo = (
       <div className="empty">
         <p>Não achei as branches dos ambientes.</p>
-        <p className="muted">O Icarus procura dev, release (homologação) e main (produção).</p>
+        <p className="muted">O IGNIS procura dev, release (homologação) e main (produção).</p>
       </div>
     );
   } else {

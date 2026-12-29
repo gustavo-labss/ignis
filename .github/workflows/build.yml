@@ -32,7 +32,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       # Gravado no app para ele saber se há versão mais nova. Só nas compilações da main.
-      ICARUS_BUILD: ${{ github.ref == 'refs/heads/main' && github.run_number || '' }}
+      IGNIS_BUILD: ${{ github.ref == 'refs/heads/main' && github.run_number || '' }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -56,7 +56,7 @@ jobs:
         run: npm run tauri build -- ${{ matrix.args }}
       - uses: actions/upload-artifact@v4
         with:
-          name: icarus-${{ matrix.name }}
+          name: ignis-${{ matrix.name }}
           path: ${{ matrix.out }}
           if-no-files-found: error
 
@@ -73,7 +73,7 @@ jobs:
           path: dist
           merge-multiple: true
       - name: Publica os instaladores
-        run: gh release create "main-$GITHUB_RUN_NUMBER" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Icarus (main $GITHUB_RUN_NUMBER)" --generate-notes --latest
+        run: gh release create "main-$GITHUB_RUN_NUMBER" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "IGNIS (main $GITHUB_RUN_NUMBER)" --generate-notes --latest
         env:
           GH_TOKEN: ${{ github.token }}
 

@@ -8,8 +8,8 @@ use std::path::PathBuf;
 use std::process::Command;
 use tauri::AppHandle;
 
-const RELEASE: &str = "https://api.github.com/repos/gustvex/icarus/releases/latest";
-const BAIXAR: &str = "https://github.com/gustvex/icarus/releases/download/";
+const RELEASE: &str = "https://api.github.com/repos/gustvex/ignis/releases/latest";
+const BAIXAR: &str = "https://github.com/gustvex/ignis/releases/download/";
 const EXTENSAO: &str = if cfg!(windows) { "-setup.exe" } else { ".dmg" };
 
 #[derive(Deserialize)]
@@ -26,7 +26,7 @@ struct Asset {
 
 /// Número desta compilação. Fora do GitHub Actions da main não há, e o app não se oferece para atualizar.
 fn minha() -> Option<u64> {
-    option_env!("ICARUS_BUILD").and_then(|n| n.parse().ok())
+    option_env!("IGNIS_BUILD").and_then(|n| n.parse().ok())
 }
 
 /// Número e endereço do instalador, se a release é mais nova que `atual`.
@@ -45,7 +45,7 @@ fn escolher(json: &str, atual: u64, extensao: &str) -> Option<(u64, String)> {
 
 fn curl(args: &[&str]) -> Result<Vec<u8>, String> {
     let saida = platform::background("curl")
-        .args(["-fsSL", "-H", "User-Agent: icarus"])
+        .args(["-fsSL", "-H", "User-Agent: ignis"])
         .args(args)
         .output()
         .map_err(|e| e.to_string())?;
@@ -62,7 +62,7 @@ fn procurar() -> Option<(u64, String)> {
 }
 
 fn instalador(numero: u64) -> PathBuf {
-    std::env::temp_dir().join(format!("icarus-main-{numero}{EXTENSAO}"))
+    std::env::temp_dir().join(format!("ignis-main-{numero}{EXTENSAO}"))
 }
 
 /// Número da versão nova, se houver.
@@ -106,8 +106,8 @@ mod tests {
 
     #[test]
     fn so_oferece_versao_mais_nova_e_do_proprio_repositorio() {
-        let json = |tag: &str, url: &str| format!(r#"{{"tag_name":"{tag}","assets":[{{"name":"Icarus-setup.exe","browser_download_url":"{url}"}}]}}"#);
-        let url = format!("{BAIXAR}main-8/Icarus-setup.exe");
+        let json = |tag: &str, url: &str| format!(r#"{{"tag_name":"{tag}","assets":[{{"name":"IGNIS-setup.exe","browser_download_url":"{url}"}}]}}"#);
+        let url = format!("{BAIXAR}main-8/IGNIS-setup.exe");
         assert_eq!(escolher(&json("main-8", &url), 7, "-setup.exe"), Some((8, url.clone())));
         assert_eq!(escolher(&json("main-8", &url), 8, "-setup.exe"), None);
         assert_eq!(escolher(&json("v0.4.0", &url), 7, "-setup.exe"), None);
