@@ -29,7 +29,6 @@
 
 .pr-detalhe .pr-ramo {
   font-family: ui-monospace, Menlo, "Cascadia Mono", Consolas, monospace;
-  word-spacing: normal;
 }
 
 .pr-detalhe .detail-meta {
@@ -38,4 +37,10 @@
 
 .pr-detalhe .file-stat {
   font-size: var(--ui-texto-p);
+}
+
+/* Espaço entre palavras no normal, aqui e em tudo o que está dentro: ver o App.css. */
+.pr-detalhe .pr-ramo,
+.pr-detalhe .pr-ramo * {
+  word-spacing: normal;
 }

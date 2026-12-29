@@ -105,8 +105,14 @@
 .config-json textarea,
 .config-padrao {
   font-family: ui-monospace, Menlo, "SF Mono", "Cascadia Mono", Consolas, monospace;
-  word-spacing: normal;
   font-size: var(--ui-texto-p);
+}
+
+/* Espaço entre palavras no normal, aqui e em tudo o que está dentro: ver o App.css. */
+.config-json textarea,
+.config-padrao,
+.config-padrao * {
+  word-spacing: normal;
 }
 
 .config-padrao {

@@ -34,7 +34,6 @@
   border-radius: var(--neo-r-chip-letra);
   background: var(--bg-1);
   font-family: ui-monospace, Menlo, "Cascadia Mono", Consolas, monospace;
-  word-spacing: normal;
   font-size: 0.93em;
 }
 
@@ -88,4 +87,10 @@
 
 .marcado > :last-child:last-child {
   margin-bottom: 0;
+}
+
+/* Espaço entre palavras no normal, aqui e em tudo o que está dentro: ver o App.css. */
+.marcado code,
+.marcado code * {
+  word-spacing: normal;
 }

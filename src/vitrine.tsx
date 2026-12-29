@@ -18,6 +18,7 @@ import { LinhaDeAjuste } from "./ui/LinhaDeAjuste";
 import { ListaDetalhe } from "./ui/ListaDetalhe";
 import { Seletor } from "./ui/Seletor";
 import { TituloDeSecao } from "./ui/TituloDeSecao";
+import "./letra.css";
 import "./neo.css";
 import "./ui/escala.css";
 import "./ui/ui.css";

@@ -13,10 +13,13 @@
 
    A GFS desenha pequeno. O size-adjust faz a letra ocupar o mesmo espaço visual da letra do
    sistema que estava aqui antes, sem mexer em nenhum font-size, altura ou espaço da 0.7.0.
-   114% é o maior valor em que nada corta nem quebra onde a 0.7.0 não cortava nem quebrava,
-   medido nas 47 telas da varredura em 1440x900, 1100x700 e 900x560. Em 115% a faixa de dias
-   da daily já precisa rolar em 1100x700, e de 117% para cima a etiqueta "MINHAS ANOTAÇÕES · 3"
-   dos Ajustes quebra em duas linhas.
+   120% é o maior valor em que nada corta nem quebra onde a 0.7.0 não cortava nem quebrava,
+   medido nas 47 telas da varredura em 1440x900, 1100x700 e 900x560. Em 121% a linha de cima
+   da daily (data, "Trazer da última daily" e "Copiar") passa da largura da coluna em
+   1100x700. A única coisa que muda antes disso é a faixa de dias da daily, que de 115% para
+   cima precisa deslizar em 1100x700: ela é feita para deslizar (overflow-x: auto, até dez
+   dias), nenhum dia some nem fica cortado. Com o espaço entre palavras acertado, a etiqueta
+   "MINHAS ANOTAÇÕES · 3" dos Ajustes não quebra mais em nenhum valor até 123%.
 
    Peso: a Regular cobre 100 a 500 e a Bold cobre 600 a 900. Sem isso, texto em peso 600
    (que o app usa em títulos e nomes) não acha o arquivo e cai na letra do sistema.
@@ -32,7 +35,7 @@
   font-display: block;
   src: url("./assets/letra/commissioner/Commissioner-VF.ttf") format("truetype");
   unicode-range: U+30-39;
-  size-adjust: 104.8%;
+  size-adjust: 110.3%;
 }
 
 @font-face {
@@ -41,7 +44,7 @@
   font-style: normal;
   font-display: block;
   src: url("./assets/letra/gfsneohellenic/GFSNeohellenic.ttf") format("truetype");
-  size-adjust: 114%;
+  size-adjust: 120%;
 }
 
 @font-face {
@@ -50,5 +53,5 @@
   font-style: normal;
   font-display: block;
   src: url("./assets/letra/gfsneohellenic/GFSNeohellenicBold.ttf") format("truetype");
-  size-adjust: 114%;
+  size-adjust: 120%;
 }

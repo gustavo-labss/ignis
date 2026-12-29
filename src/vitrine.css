@@ -7,6 +7,25 @@ body {
   font-family: "IGNIS Algarismos", "IGNIS Texto", -apple-system, BlinkMacSystemFont, "Inter",
     "Segoe UI", sans-serif;
 }
+
+/* Mesmo aperto de espaço do aplicativo, pelo mesmo motivo: ver o comentário no App.css. */
+:root {
+  --espaco-palavra: -0.165em;
+}
+
+*,
+::placeholder,
+::before,
+::after {
+  word-spacing: var(--espaco-palavra);
+}
+
+code,
+code *,
+kbd,
+kbd * {
+  word-spacing: normal;
+}
 .vitrine {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
