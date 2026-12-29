@@ -11,8 +11,7 @@ import { TelaConta } from "./TelaConta";
 import { TelaSkills } from "./TelaSkills";
 import { TelaTroca } from "./TelaTroca";
 import { Temas } from "./ThemesScreen";
-import { Botao, BotaoIcone, Campo, Cartao, ItemLista, Lista } from "./ui";
-import { DesignIcon } from "./DesignIcon";
+import { Botao, BotaoIcone, Campo, Cartao, ItemLista, Lista, Icone } from "./ui";
 import "./Configuracoes.css";
 
 export type Secao = "conta" | "temas" | "layout" | "editor" | "terminal" | "skills" | "troca" | "projetos" | "atalhos" | "sobre";
@@ -59,7 +58,7 @@ export function Configuracoes({ secao, onSecao, onFechar, root, version, onPerfi
     sobre: () => <TelaSobre root={root} />,
   };
   return (
-    <section className="config" aria-label="Configurações">
+    <section className="config divide-tela" aria-label="Configurações">
       <nav className="config-menu" aria-label="Seções das configurações">
         <h2 className="ui-titulo">Configurações</h2>
         <Lista>
@@ -67,7 +66,7 @@ export function Configuracoes({ secao, onSecao, onFechar, root, version, onPerfi
             <ItemLista key={s.id} titulo={s.nome} selecionado={s.id === secao} onClick={() => onSecao(s.id)} />
           ))}
         </Lista>
-        <Botao bloco onClick={onFechar}>
+        <Botao bloco className="config-voltar" onClick={onFechar}>
           Voltar
         </Botao>
       </nav>
@@ -205,7 +204,7 @@ function TelaTerminal() {
                     <BotaoIcone
                       tamanho="p"
                       rotulo={`Remover ${descrever(r)}`}
-                      icone={<DesignIcon name="fechar" size={14} />}
+                      icone={<Icone nome="fechar" />}
                       onClick={() => {
                         esquecerRecente(r);
                         reler();
@@ -272,7 +271,7 @@ function TelaProjetos({ root, version, onPerfis }: Pick<Props, "root" | "version
   return (
     <>
       <p className="ui-nota">
-        O Icarus reconhece .NET, Node, Rust, Java e Python pelos arquivos do projeto. O tipo define o que some da árvore, os nomes do
+        O IGNIS reconhece .NET, Node, Rust, Java e Python pelos arquivos do projeto. O tipo define o que some da árvore, os nomes do
         autocompletar e os comandos oferecidos ao abrir um terminal.
       </p>
       {root && (
@@ -297,7 +296,7 @@ function TelaProjetos({ root, version, onPerfis }: Pick<Props, "root" | "version
         </>
       )}
       <h3 className="section-title">Seus tipos</h3>
-      <p className="ui-nota">Um tipo novo é somado aos do Icarus. Com o mesmo “id” de um deles, substitui.</p>
+      <p className="ui-nota">Um tipo novo é somado aos do IGNIS. Com o mesmo “id” de um deles, substitui.</p>
       <Campo
         className="config-json"
         multilinha
@@ -315,7 +314,7 @@ function TelaProjetos({ root, version, onPerfis }: Pick<Props, "root" | "version
           Começar de um exemplo
         </Botao>
         <Botao aria-expanded={verPadrao} onClick={() => setVerPadrao((v) => !v)}>
-          {verPadrao ? "Esconder os do Icarus" : "Ver os do Icarus"}
+          {verPadrao ? "Esconder os do IGNIS" : "Ver os do IGNIS"}
         </Botao>
       </div>
       {aviso && (
@@ -356,7 +355,7 @@ function TelaSobre({ root }: { root: string | null }) {
     ["Versão", versao],
     ["Gerado em", new Date(__GERADO_EM__).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })],
     ["Pasta aberta", root ?? "nenhuma"],
-    ["Kanban, daily e anotações", "~/.config/minicode"],
+    ["Kanban, daily e anotações", "~/.config/ignis"],
   ];
   return (
     <Cartao className="config-cartao">

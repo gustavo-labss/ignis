@@ -11,7 +11,7 @@ export type Combinacao = {
 };
 export type Recente = Combinacao & { em: number; favorito: boolean };
 
-const KEY = "icarus.termRecentes";
+const KEY = "ignis.termRecentes";
 const MAXIMO = 30;
 
 const chave = (c: Combinacao) => [c.model, c.effort, c.pasta, c.comando ?? ""].join("|");

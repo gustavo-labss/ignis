@@ -1,11 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ACESSOS, inativo, pararBot, restaurarBot, salvarConfig, sessaoDe, useBots, type Acesso, type Bot, type Execucao } from "./robos";
+import { ACESSOS, botOcupado, gravarAnexo, inativo, pararBot, restaurarBot, salvarConfig, sessaoDe, useBots, type Acesso, type Bot, type Execucao } from "./robos";
 import { BotAvatar } from "./BotAvatar";
 import { BotInativo } from "./BotInativo";
-import { DesignIcon } from "./DesignIcon";
 import { Marcado } from "./Marcado";
 import { tempoRelativo } from "./gitGrafo";
-import { Botao, BotaoIcone } from "./ui";
+import { separarAnexos, TIPOS_ACEITOS } from "./anexos";
+import { anexar, enviarRascunho, mudarRascunho, podeSair, useRascunhoDoBot } from "./rascunhos";
+import { AnexosDaMensagem, Miniaturas, useColarESoltar } from "./AnexosNaTela";
+import { Botao, BotaoDeArquivo, BotaoIcone, Icone } from "./ui";
 import "./ConversaBot.css";
 
 export type Rodando = ReturnType<typeof useBots>["rodando"][string] | undefined;
@@ -13,16 +15,13 @@ export const andamento = (r: NonNullable<Rodando>) => (r.esperando ? `Esperando 
 
 const duracao = (ms: number) => (ms < 60_000 ? `${Math.max(1, Math.round(ms / 1000))} s` : `${Math.round(ms / 60_000)} min`);
 
-/** O que foi escrito e não enviado, por bot: trocar de bot ou de aba não apaga. */
-const rascunhos = new Map<string, string>();
-
 type Props = {
   bot: Bot;
-  /** Pasta aberta no Icarus. */
+  /** Pasta aberta no IGNIS. */
   root: string | null;
   rodando: Rodando;
-  /** Manda a mensagem; vazia faz a função dele. */
-  onEnviar: (texto: string) => void;
+  /** Manda a mensagem; vazia faz a função dele. Resolve em `null` quando o bot não a aceitou. */
+  onEnviar: (texto: string) => Promise<unknown>;
   onStatus: (msg: string) => void;
 };
 
@@ -32,6 +31,7 @@ export function ConversaBot({ bot, root, rodando, onEnviar, onStatus }: Props) {
   const parado = inativo(bot) !== "";
   const rolagem = useRef<HTMLDivElement>(null);
   const ultima = historico[0];
+  const { area, soltando } = useColarESoltar(bot.id, !parado);
   useLayoutEffect(() => {
     const el = rolagem.current;
     if (el) el.scrollTop = el.scrollHeight;
@@ -50,7 +50,7 @@ export function ConversaBot({ bot, root, rodando, onEnviar, onStatus }: Props) {
     return () => o.disconnect();
   }, []);
 
-  const tentar = (e: Execucao) => onEnviar(e.pedido ?? "");
+  const tentar = (e: Execucao) => void onEnviar(e.pedido ?? "");
   const liberar = async (e: Execucao) => {
     try {
       await salvarConfig(bot.id, { ...config, acesso: ACESSOS[0].id });
@@ -61,14 +61,14 @@ export function ConversaBot({ bot, root, rodando, onEnviar, onStatus }: Props) {
   };
 
   return (
-    <div className="conversa">
+    <div className={`conversa${soltando ? " soltando" : ""}`} {...area}>
       <div className="conversa-rolagem" ref={rolagem}>
         <div className="conversa-meio">
           {!ultima && !rodando && (
             <div className="conversa-vazia">
               <BotAvatar {...config} tamanho={56} />
               <p className="muted">{config.papel ? `${config.nome}, ${config.papel.toLowerCase()}.` : config.nome} O que você precisa?</p>
-              {config.funcao.trim() && !parado && <Botao onClick={() => onEnviar("")}>Fazer a função dele agora</Botao>}
+              {config.funcao.trim() && !parado && <Botao onClick={() => void onEnviar("")}>Fazer a função dele agora</Botao>}
             </div>
           )}
           {[...historico].reverse().map((e, i) => (
@@ -101,8 +101,14 @@ const Divisoria = () => <p className="conversa-divisoria">Nova conversa</p>;
 
 /** O lado de quem pediu: o texto do usuário, ou o que disparou. */
 function Minha({ pedido, gatilho }: { pedido?: string; gatilho: string }) {
-  if (pedido) return <p className="conversa-minha">{pedido}</p>;
-  return <p className="conversa-gatilho">{gatilho === "manual" ? "Fazer a função" : gatilho}</p>;
+  if (!pedido) return <p className="conversa-gatilho">{gatilho === "manual" ? "Fazer a função" : gatilho}</p>;
+  const { texto, caminhos } = separarAnexos(pedido);
+  return (
+    <div className="conversa-minha">
+      {texto && <p>{texto}</p>}
+      {caminhos.length > 0 && <AnexosDaMensagem caminhos={caminhos} />}
+    </div>
+  );
 }
 
 type TrocaProps = { bot: Bot; e: Execucao; separar: boolean; onTentar?: () => void; onLiberar?: () => void; onStatus: (m: string) => void };
@@ -156,7 +162,7 @@ function Troca({ bot, e, separar, onTentar, onLiberar, onStatus }: TrocaProps) {
           <span>
             {tempoRelativo(new Date(e.em).toISOString())} · {duracao(e.ms)}
           </span>
-          {e.ok && <BotaoIcone rotulo="Copiar resposta" tamanho="p" icone={<DesignIcon name="duplicar" size={14} />} onClick={copiar} />}
+          {e.ok && <BotaoIcone rotulo="Copiar resposta" tamanho="p" icone={<Icone nome="duplicar" />} onClick={copiar} />}
           {e.negados && onLiberar && (
             <Botao tamanho="p" onClick={onLiberar}>
               Liberar tudo e tentar de novo
@@ -187,12 +193,9 @@ function Andamento({ rodando }: { rodando: NonNullable<Rodando> }) {
 }
 
 function Compositor({ bot, rodando, onEnviar, onStatus }: Omit<Props, "rodando" | "root"> & { rodando: boolean }) {
-  const [texto, setTexto] = useState(rascunhos.get(bot.id) ?? "");
+  const rascunho = useRascunhoDoBot(bot.id);
+  const { texto, anexos, aviso, enviando } = rascunho;
   const campo = useRef<HTMLTextAreaElement>(null);
-  const escrever = (t: string) => {
-    setTexto(t);
-    rascunhos.set(bot.id, t);
-  };
   // Cresce com o texto até o limite do CSS.
   useLayoutEffect(() => {
     const el = campo.current!;
@@ -201,22 +204,32 @@ function Compositor({ bot, rodando, onEnviar, onStatus }: Omit<Props, "rodando" 
   }, [texto]);
   useEffect(() => campo.current?.focus(), []);
 
-  const podeEnviar = !rodando && !!texto.trim();
+  const podeEnviar = !rodando && podeSair(rascunho);
   const enviar = () => {
     if (!podeEnviar) return;
-    onEnviar(texto);
-    escrever("");
+    void enviarRascunho(bot.id, {
+      gravar: (nome, base64) => gravarAnexo(bot.id, nome, base64),
+      ocupado: () => botOcupado(bot.id),
+      enviar: onEnviar,
+    });
   };
 
   return (
     <div className="compositor">
+      {aviso && (
+        <p className="compositor-aviso bots-erro" role="alert">
+          {aviso}
+        </p>
+      )}
+      <Miniaturas bot={bot.id} anexos={anexos} travado={enviando} />
       <textarea
         ref={campo}
         rows={1}
         aria-label={`Mensagem para ${bot.config.nome}`}
         placeholder={`Mensagem para ${bot.config.nome}`}
         value={texto}
-        onChange={(e) => escrever(e.target.value)}
+        readOnly={enviando}
+        onChange={(e) => mudarRascunho(bot.id, { texto: e.target.value })}
         onKeyDown={(e) => {
           if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
           e.preventDefault();
@@ -224,6 +237,7 @@ function Compositor({ bot, rodando, onEnviar, onStatus }: Omit<Props, "rodando" 
         }}
       />
       <div className="compositor-pe">
+        <BotaoDeArquivo rotulo="Anexar imagem" tamanho="p" desativado={enviando} icone={<Icone nome="anexo" />} aceita={TIPOS_ACEITOS.join(",")} onArquivos={(a) => void anexar(bot.id, a)} />
         <select
           className="seletor"
           aria-label="Permissão"
@@ -238,9 +252,9 @@ function Compositor({ bot, rodando, onEnviar, onStatus }: Omit<Props, "rodando" 
         </select>
         <span className="espaco" />
         {rodando ? (
-          <BotaoIcone className="compositor-enviar" rotulo="Parar" icone={<i className="compositor-parar" />} onClick={() => void pararBot(bot.id)} />
+          <BotaoIcone className="compositor-enviar" rotulo="Parar" icone={<Icone nome="parar" className="compositor-parar" />} onClick={() => void pararBot(bot.id)} />
         ) : (
-          <BotaoIcone className="compositor-enviar" rotulo="Enviar" desativado={!podeEnviar} icone={<DesignIcon name="enviar" size={16} />} onClick={enviar} />
+          <BotaoIcone className="compositor-enviar" rotulo="Enviar" desativado={!podeEnviar} icone={<Icone nome="enviar" />} onClick={enviar} />
         )}
       </div>
     </div>

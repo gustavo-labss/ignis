@@ -1,7 +1,7 @@
 // Preferências do editor e do terminal, escolhidas na página de configurações. Valem nas duas janelas.
 import { useSyncExternalStore } from "react";
 
-const KEY = "icarus.preferencias";
+const KEY = "ignis.preferencias";
 
 export const POSICOES = [
   { id: "cima", nome: "Em cima" },

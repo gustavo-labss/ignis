@@ -1,0 +1,17 @@
+/* Marca do IGNIS. Sem cor própria: o nome segue a cor do texto em volta. */
+.marca {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--esp-itens);
+  min-width: 0;
+}
+.marca-planeta {
+  display: block;
+  flex: 0 0 auto;
+  object-fit: contain;
+  user-select: none;
+}
+.marca-nome {
+  display: block;
+  flex: 0 0 auto;
+}

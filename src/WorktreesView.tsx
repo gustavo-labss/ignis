@@ -2,9 +2,8 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { abrirPrDaBranch, descricaoDoAmbiente, type Ambiente } from "./Ambientes";
 import { ArvoreAmbiente } from "./ArvoreAmbiente";
-import { DesignIcon } from "./DesignIcon";
 import { semGit } from "./semGit";
-import { Botao, Campo } from "./ui";
+import { Botao, Campo, Icone } from "./ui";
 import { useLeitura } from "./useLeitura";
 
 /** Uma worktree como o backend (`git_worktrees`) devolve. */
@@ -61,7 +60,7 @@ function Cartao({ w, d, onAbrir, abrindo }: { w: WorktreeStatus; d?: Detalhe; ab
       <span className="aa-assunto">{w.branch ?? `sem branch (em ${w.head})`}</span>
       <span className="aa-linha">
         <span className={`aa-situacao ${estado.tone === "ok" ? "juntada" : estado.tone === "warn" ? "atencao" : ""}`}>{estado.label}</span>
-        {w.is_current && <span className="aa-dado">em uso no Icarus</span>}
+        {w.is_current && <span className="aa-dado">em uso no IGNIS</span>}
         {terminais > 0 && <span className="aa-dado">{terminais === 1 ? "1 terminal" : `${terminais} terminais`}</span>}
       </span>
       <span className="aa-dado">{d ? `${changesText(d)} · ${aheadText(d)}` : w.prunable ? "a pasta não existe mais" : "Lendo…"}</span>
@@ -70,7 +69,7 @@ function Cartao({ w, d, onAbrir, abrindo }: { w: WorktreeStatus; d?: Detalhe; ab
           <Botao
             tamanho="p"
             variante="fantasma"
-            icone={<DesignIcon name="abrir-externo" size={14} />}
+            icone={<Icone nome="abrir-externo" />}
             desativado={abrindo}
             onClick={() => onAbrir(w)}
             aria-label={`Abrir o PR de ${w.name}`}

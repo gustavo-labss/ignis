@@ -2,11 +2,12 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Capability for the main and terminal windows",
-  "windows": ["main", "terminais", "bots"],
+  "windows": ["main", "terminais", "bots", "tela-*"],
   "permissions": [
     "core:default",
     "core:window:allow-destroy",
     "core:window:allow-start-dragging",
+    "core:window:allow-request-user-attention",
     "opener:default",
     "dialog:default"
   ]

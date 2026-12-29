@@ -1,0 +1,612 @@
+/* Quadros: a tela infinita, os itens de desenho e os blocos das automações.
+   As cores do lápis são --quadro-* (neo.css); o resto vem do tema. */
+
+.q-modulo {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  overflow: clip;
+  container-type: inline-size;
+}
+
+/* ----- Tela ----- */
+
+.q-tela {
+  position: absolute;
+  inset: 0;
+  /* Cortada, e não rolável: focar um campo fora da vista rolaria a tela por baixo da câmera. */
+  overflow: hidden;
+  overflow: clip;
+  outline: none;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  background-image: radial-gradient(circle, var(--linha) 1px, transparent 1px);
+}
+
+.q-cursor-mao {
+  cursor: grab;
+}
+
+.q-cursor-agarrando,
+.q-cursor-agarrando * {
+  cursor: grabbing !important;
+}
+
+.q-cursor-lapis,
+.q-cursor-marca,
+.q-cursor-borracha,
+.q-cursor-nota,
+.q-cursor-seta,
+.q-cursor-retangulo,
+.q-cursor-elipse,
+.q-cursor-losango {
+  cursor: crosshair;
+}
+
+.q-cursor-texto {
+  cursor: text;
+}
+
+.q-mundo {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  transform-origin: 0 0;
+}
+
+.q-item {
+  position: absolute;
+}
+
+.q-desenhos,
+.q-ligacoes {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.q-area {
+  position: absolute;
+  border: 1px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  pointer-events: none;
+}
+
+.q-alca {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  background: var(--bg-1);
+  cursor: nwse-resize;
+}
+
+/* ----- Desenho ----- */
+
+.q-risco path {
+  fill: none;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.q-risco-marca path:not(.q-pega) {
+  stroke-width: 16;
+  opacity: 0.35;
+}
+
+/* A área que se clica é maior do que o traço que se vê. */
+.q-risco .q-pega,
+.q-ligacao .q-pega {
+  stroke: transparent;
+  stroke-width: 16;
+  pointer-events: stroke;
+}
+
+.q-risco.q-selecionado {
+  filter: drop-shadow(0 0 2px var(--accent)) drop-shadow(0 0 4px var(--accent));
+}
+
+.q-forma {
+  display: grid;
+  place-items: center;
+}
+
+.q-forma > svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  fill-opacity: 0.08;
+  stroke-width: 2;
+}
+
+.q-forma > .q-escrita {
+  position: relative;
+  max-width: 80%;
+  text-align: center;
+}
+
+.q-nota {
+  display: grid;
+  place-items: center;
+  padding: var(--esp-cartao);
+  border-radius: var(--neo-r-chip-letra);
+  background: color-mix(in srgb, var(--q-cor) 24%, var(--bg-1));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--q-cor) 55%, transparent);
+}
+
+.q-nota > .q-escrita {
+  width: 100%;
+  text-align: center;
+}
+
+.q-texto {
+  min-width: 12px;
+  font-size: var(--ui-texto-titulo);
+}
+
+/* O nome de cada automação, na visão de todas. */
+.q-leitura .q-texto {
+  font-size: var(--ui-numero);
+  font-weight: 600;
+}
+
+.q-leitura .q-item {
+  cursor: pointer;
+}
+
+.q-texto > .q-escrita {
+  width: max-content;
+  max-width: var(--quadro-texto);
+}
+
+.q-escrita {
+  color: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  outline: none;
+}
+
+.q-escrita[contenteditable] {
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.q-escrita:empty::before {
+  content: attr(data-dica);
+  color: var(--text-muted);
+}
+
+.q-forma.q-selecionado,
+.q-nota.q-selecionado,
+.q-texto.q-selecionado {
+  outline: 1px solid var(--accent);
+  outline-offset: 4px;
+}
+
+/* ----- Ligações ----- */
+
+.q-ligacao path,
+path.q-ligacao {
+  fill: none;
+  stroke: var(--text-muted);
+  stroke-width: 2;
+}
+
+.q-ligacao:hover path:not(.q-pega),
+.q-ligacao.q-selecionado path:not(.q-pega),
+path.q-solta {
+  stroke: var(--accent);
+}
+
+.q-correndo path:not(.q-pega) {
+  stroke: var(--accent);
+  stroke-dasharray: 8 8;
+  animation: q-corre 0.6s linear infinite;
+}
+
+@keyframes q-corre {
+  to {
+    stroke-dashoffset: -16;
+  }
+}
+
+/* ----- Blocos ----- */
+
+.q-bloco {
+  width: var(--quadro-bloco);
+}
+
+.q-bloco-nome {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-dentro);
+  padding: 0 0 var(--esp-itens) var(--esp-dentro);
+  color: var(--neo-texto-2);
+  font-size: var(--ui-texto-p);
+  font-weight: 600;
+  cursor: grab;
+}
+
+.q-bloco-corpo {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-itens);
+  padding: var(--esp-cartao);
+  border-radius: var(--neo-r-modal);
+  background: var(--bg-2);
+  box-shadow: inset 0 0 0 1px var(--linha);
+  cursor: grab;
+}
+
+.q-selecionado > .q-bloco > .q-bloco-corpo {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.q-rodando > .q-bloco-corpo {
+  box-shadow: inset 0 0 0 1px var(--accent), 0 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+.q-errado > .q-bloco-corpo {
+  box-shadow: inset 0 0 0 1px var(--error);
+}
+
+.q-certo > .q-bloco-nome > .icone {
+  color: var(--success);
+}
+
+.q-errado > .q-bloco-nome > .icone {
+  color: var(--error);
+}
+
+.q-quem {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--esp-itens);
+}
+
+.q-quem > :last-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.q-lado-a-lado {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--esp-itens);
+}
+
+.q-bloco .ui-campo-area {
+  resize: none;
+}
+
+/* Bolinha por onde a linha entra ou sai. A área de clique é maior do que ela. */
+.q-porta {
+  position: absolute;
+  top: 28px;
+  width: var(--quadro-porta);
+  height: var(--quadro-porta);
+  border: 2px solid var(--bg-1);
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+
+.q-porta::before {
+  content: "";
+  position: absolute;
+  inset: calc(-1 * var(--neo-vao));
+}
+
+.q-porta-entra {
+  left: calc(var(--quadro-porta) / -2);
+}
+
+.q-porta-sai {
+  right: calc(var(--quadro-porta) / -2);
+  background: var(--accent);
+  cursor: crosshair;
+}
+
+.q-caminho {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: var(--ui-alt-p);
+  padding: 0 var(--esp-itens);
+  border-radius: var(--neo-r-chip-letra);
+  background: var(--bg-1);
+  color: var(--neo-texto-2);
+}
+
+.q-caminho > .q-porta {
+  top: calc(50% - var(--quadro-porta) / 2);
+  right: calc(-1 * var(--esp-cartao) - var(--quadro-porta) / 2);
+}
+
+.q-seguiu {
+  color: var(--text-strong);
+}
+
+.q-seguiu > .icone {
+  color: var(--success);
+}
+
+.q-resposta {
+  padding: var(--esp-itens) var(--esp-cartao) var(--esp-cartao);
+  border-radius: var(--neo-r-chip-letra);
+  background: var(--bg-1);
+}
+
+.q-resposta-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--text-muted);
+  font-size: var(--ui-texto-p);
+}
+
+.q-resposta-topo .ui-botao {
+  background: transparent;
+}
+
+.q-resposta-erro .q-resposta-topo {
+  color: var(--error);
+}
+
+.q-resposta-texto {
+  max-height: 10rem;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--ui-texto-p);
+  cursor: text;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* Na visão geral o bloco é só um resumo, e clicar abre. */
+.q-resumo {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-itens);
+  min-height: var(--ui-alt-p);
+}
+
+.q-resumo-titulo {
+  font-weight: 600;
+}
+
+.q-resumo-sub {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--neo-texto-2);
+  font-size: var(--ui-texto-p);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.q-ramo {
+  position: absolute;
+  right: var(--esp-cartao);
+  color: var(--text-muted);
+  font-size: var(--ui-texto-p);
+}
+
+.q-ramo > .q-porta {
+  top: 4px;
+  right: calc(-1 * var(--esp-cartao) - var(--quadro-porta) / 2);
+}
+
+.q-ramo-sim {
+  top: 4px;
+}
+
+.q-ramo-nao {
+  bottom: 4px;
+}
+
+/* ----- Barras por cima da tela ----- */
+
+.q-alto {
+  position: absolute;
+  top: var(--esp-itens);
+  right: var(--esp-cartao);
+  left: var(--esp-cartao);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--esp-itens);
+  pointer-events: none;
+}
+
+.q-alto > * {
+  pointer-events: auto;
+}
+
+.q-atual {
+  max-width: 16rem;
+}
+
+.q-pe {
+  position: absolute;
+  right: var(--esp-cartao);
+  bottom: var(--esp-cartao);
+  left: var(--esp-cartao);
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.q-ferramentas {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--esp-itens);
+  min-width: 0;
+}
+
+.q-barra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  gap: var(--esp-dentro);
+  padding: var(--esp-dentro);
+  border-radius: var(--neo-r-modal);
+  background: var(--bg-2);
+  box-shadow: var(--neo-elevado);
+  pointer-events: auto;
+}
+
+.q-barra .ui-botao:not(.ui-ativo, .ui-botao-primario) {
+  background: transparent;
+}
+
+.q-barra-solta {
+  box-shadow: none;
+  background: transparent;
+}
+
+.q-divisa {
+  width: 1px;
+  height: 1.25rem;
+  margin: 0 var(--esp-dentro);
+  background: var(--linha);
+}
+
+.q-zoom {
+  margin-left: auto;
+}
+
+.q-porcento {
+  min-width: 52px;
+  justify-content: center;
+}
+
+.q-cor i {
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+}
+
+.q-cor.ui-ativo i {
+  box-shadow: 0 0 0 2px var(--bg-2), 0 0 0 4px var(--accent);
+}
+
+.q-opcao {
+  justify-content: flex-start;
+}
+
+.q-recado {
+  max-width: 20rem;
+  color: var(--neo-texto-2);
+  font-size: var(--ui-texto-p);
+}
+
+.q-recado-erro {
+  color: var(--error);
+}
+
+.q-lista {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-dentro);
+}
+
+.q-grupo {
+  margin: var(--esp-itens) var(--esp-itens) 0;
+  color: var(--text-muted);
+  font-size: var(--ui-texto-p);
+}
+
+.q-criar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--esp-itens);
+  margin-top: var(--esp-itens);
+}
+
+.q-vazio {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.q-vazio > * {
+  pointer-events: auto;
+}
+
+/* ----- Avisos das automações ----- */
+
+.q-avisos {
+  position: fixed;
+  right: var(--esp-folga);
+  bottom: calc(var(--ui-alt-p) + var(--esp-folga));
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-itens);
+  width: var(--quadro-aviso);
+}
+
+.q-aviso {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--esp-itens);
+  padding: var(--esp-cartao);
+  border-radius: var(--neo-r-modal);
+  background: var(--bg-2);
+  box-shadow: var(--neo-elevado);
+}
+
+.q-aviso > .icone {
+  margin-top: 6px;
+  color: var(--accent);
+}
+
+.q-aviso-textos {
+  flex: 1;
+  min-width: 0;
+}
+
+.q-aviso-textos p {
+  max-height: 10rem;
+  margin: 0;
+  overflow-y: auto;
+  color: var(--neo-texto-2);
+  font-size: var(--ui-texto-p);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Coluna do meio apertada: o seletor encolhe para as barras caberem em duas linhas. */
+@container (max-width: 34rem) {
+  .q-atual {
+    max-width: 8rem;
+  }
+
+  .q-ferramentas .q-barra {
+    gap: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .q-correndo path:not(.q-pega) {
+    animation: none;
+  }
+}

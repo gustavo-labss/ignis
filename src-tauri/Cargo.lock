@@ -1526,26 +1526,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "icarus"
-version = "0.7.0"
-dependencies = [
- "diffy",
- "dunce",
- "encoding_rs",
- "keyring",
- "notify",
- "portable-pty",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-opener",
- "tokio",
- "tungstenite",
-]
-
-[[package]]
 name = "ico"
 version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1663,6 +1643,27 @@ checksum = "cb68373c0d6620ef8105e855e7745e18b0d00d3bdb07fb532e434244cdb9a714"
 dependencies = [
  "icu_normalizer",
  "icu_properties",
+]
+
+[[package]]
+name = "ignis"
+version = "0.8.0"
+dependencies = [
+ "base64 0.23.1",
+ "diffy",
+ "dunce",
+ "encoding_rs",
+ "keyring",
+ "notify",
+ "portable-pty",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-opener",
+ "tokio",
+ "tungstenite",
 ]
 
 [[package]]

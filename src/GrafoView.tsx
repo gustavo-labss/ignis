@@ -2,11 +2,9 @@ import { useEffect, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { MenuAmbientes, type Ambiente } from "./Ambientes";
 import { BranchesTree } from "./BranchesTree";
-import { DesignIcon } from "./DesignIcon";
-import { Icon } from "./Icons";
 import { PrsView } from "./PrPanel";
 import { semGit } from "./semGit";
-import { BotaoIcone, MenuSegmentado } from "./ui";
+import { BotaoIcone, BotaoNovaJanela, MenuSegmentado, Icone } from "./ui";
 import { useLeitura } from "./useLeitura";
 import { WorktreesView } from "./WorktreesView";
 import "./Grafo.css";
@@ -22,14 +20,16 @@ type Props = {
   onStatus: (msg: string) => void;
   version: number;
   /** Tela cheia: a aba esconde as duas barras (controlado pelo App). */
-  full: boolean;
-  onToggleFull: () => void;
+  full?: boolean;
+  /** Ausente na janela só dela, que não tem barras para esconder. */
+  onToggleFull?: () => void;
+  onNovaJanela?: () => void;
 };
 
-const AMBIENTE_KEY = "icarus.ambiente";
+const AMBIENTE_KEY = "ignis.ambiente";
 
 /** Aba Grafo: branches de um ambiente, PRs e worktrees. */
-export function GrafoView({ root, seletor, ativo, onStatus, version, full, onToggleFull }: Props) {
+export function GrafoView({ root, seletor, ativo, onStatus, version, full = false, onToggleFull, onNovaJanela }: Props) {
   const [aba, setAba] = useState<Aba>("branches");
   const [escolhido, setEscolhido] = useState(() => localStorage.getItem(AMBIENTE_KEY) ?? "main");
   // PRs e worktrees começam com todos os ambientes; a escolha delas não muda a das branches.
@@ -87,7 +87,7 @@ export function GrafoView({ root, seletor, ativo, onStatus, version, full, onTog
     corpo = (
       <div className="empty">
         <p>Não achei as branches dos ambientes.</p>
-        <p className="muted">O Icarus procura dev, release (homologação) e main (produção).</p>
+        <p className="muted">O IGNIS procura dev, release (homologação) e main (produção).</p>
       </div>
     );
   } else {
@@ -102,9 +102,9 @@ export function GrafoView({ root, seletor, ativo, onStatus, version, full, onTog
           <MenuSegmentado
             rotulo="Visões do grafo"
             itens={[
-              { id: "branches", rotulo: "Branches", icone: <Icon name="graph" size={14} /> },
-              { id: "prs", rotulo: "PRs", icone: <Icon name="pr" size={14} /> },
-              { id: "worktrees", rotulo: "Worktrees", icone: <DesignIcon name="git-branches" size={14} /> },
+              { id: "branches", rotulo: "Branches", icone: <Icone nome="aba-grafo" /> },
+              { id: "prs", rotulo: "PRs", icone: <Icone nome="pr-aberto" /> },
+              { id: "worktrees", rotulo: "Worktrees", icone: <Icone nome="git-branches" /> },
             ]}
             valor={aba}
             onMudar={setAba}
@@ -113,21 +113,20 @@ export function GrafoView({ root, seletor, ativo, onStatus, version, full, onTog
         <div className="graph-head-lado fim">
           <BotaoIcone
             rotulo="Atualizar"
-            tamanho="g"
+            tamanho="m"
             onClick={() => setRecarga((n) => n + 1)}
-            icone={<DesignIcon name="atualizar" size={16} />}
+            icone={<Icone nome="atualizar" />}
           />
-          <BotaoIcone
-            rotulo="Tela cheia"
-            tamanho="g"
-            ativo={full}
-            onClick={onToggleFull}
-            icone={
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
-              </svg>
-            }
-          />
+          <BotaoNovaJanela tamanho="m" onClick={onNovaJanela} />
+          {onToggleFull && (
+            <BotaoIcone
+              rotulo="Tela cheia"
+              tamanho="m"
+              ativo={full}
+              onClick={onToggleFull}
+              icone={<Icone nome="tela-cheia" />}
+            />
+          )}
         </div>
       </div>
       {aba === "prs" && menu}

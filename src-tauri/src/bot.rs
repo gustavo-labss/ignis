@@ -1,8 +1,8 @@
-//! Bots: cada um é uma pasta em `~/.config/minicode/bots/<id>` com a função (bot.md), a memória e o histórico.
+//! Bots: cada um é uma pasta em `~/.config/ignis/bots/<id>` com a função (bot.md), a memória e o histórico.
 //! Uma execução usa o Claude Code em modo não interativo (`claude -p`), com o login e o plano do usuário.
 //! O que é um bot e quando ele roda fica em src/robos.ts; aqui é o disco e o processo.
 
-use crate::{inside_root, navegador, platform, root_of, safe_token, status_dir, valid_effort, AppState};
+use crate::{anexos, inside_root, navegador, platform, root_of, safe_token, status_dir, valid_effort, AppState};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
@@ -18,7 +18,7 @@ use tauri::State;
 const FILES: &[&str] = &["bot.md", "memoria.md", "historico.json", "estado.json", "sistema.md"];
 const TIMEOUT: Duration = Duration::from_secs(2 * 60 * 60);
 
-fn bots_dir() -> Result<PathBuf, String> {
+pub(crate) fn bots_dir() -> Result<PathBuf, String> {
     Ok(status_dir()?.join("bots"))
 }
 
@@ -217,13 +217,24 @@ fn settings(access: Access) -> serde_json::Value {
     })
 }
 
+/// Deixa o Claude Code ler as imagens anexadas, que ficam fora da pasta de trabalho.
+/// Só a pasta dos anexos, e só quando há uma. `--add-dir` aceita várias pastas, então
+/// o que vier depois dele tem de começar por `--`.
+fn args_dos_anexos(bot: &Path) -> Vec<String> {
+    let dir = anexos::pasta(bot);
+    if !dir.is_dir() {
+        return Vec::new();
+    }
+    vec!["--add-dir".to_string(), platform::plain(&dir).display().to_string()]
+}
+
 /// Travas do Git que recusam commit e push, mesmo que o comando escape das permissões.
 fn write_locks(base: &Path) -> Result<PathBuf, String> {
     let dir = base.join("travas.git");
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     for hook in ["pre-commit", "pre-push", "pre-merge-commit"] {
         let path = dir.join(hook);
-        fs::write(&path, "#!/bin/sh\necho 'Bloqueado: um bot do Icarus nao faz commit nem push sozinho.' >&2\nexit 1\n").map_err(|e| e.to_string())?;
+        fs::write(&path, "#!/bin/sh\necho 'Bloqueado: um bot do IGNIS nao faz commit nem push sozinho.' >&2\nexit 1\n").map_err(|e| e.to_string())?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -265,6 +276,7 @@ fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
     let mut cmd = platform::background(&line[0]);
     cmd.args(&line[1..])
         .args(["-p", "--output-format", "json", "--model", &job.model, "--effort", &job.effort])
+        .args(args_dos_anexos(&bot_dir(base, &job.id)?))
         .arg("--settings")
         .arg(&config)
         .arg("--append-system-prompt-file")
@@ -278,7 +290,7 @@ fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
             return Err("Feche a janela do navegador deste bot antes: ele usa a mesma.".into());
         }
         // Na primeira vez o Playwright é baixado, e isso passa do tempo que o Claude Code espera.
-        cmd.arg("--mcp-config").arg(navegador::mcp_config(&bot_dir(base, &job.id)?)?).env("MCP_TIMEOUT", "120000");
+        cmd.arg("--mcp-config").arg(navegador::mcp_config(&bot_dir(base, &job.id)?, Some(cwd))?).env("MCP_TIMEOUT", "120000");
     }
     if let Some(s) = &job.sessao {
         cmd.args(["--resume", s]);
@@ -287,7 +299,10 @@ fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
         cmd.envs([("GIT_CONFIG_COUNT", "1"), ("GIT_CONFIG_KEY_0", "core.hooksPath"), ("GH_TOKEN", "bloqueado"), ("GITHUB_TOKEN", "bloqueado")])
             .env("GIT_CONFIG_VALUE_0", platform::shown(&write_locks(base)?));
     }
-    cmd.current_dir(platform::plain(cwd))
+    // O Node do projeto (.nvmrc) na frente: o Claude Code e o npx que ele abrir usam esse.
+    // `cwd` vem de `folder`, já na forma simples.
+    cmd.env("PATH", platform::project_path(cwd))
+        .current_dir(cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -346,11 +361,18 @@ fn folder(pasta: &str, state: &State<AppState>) -> Result<PathBuf, String> {
     if pasta.trim().is_empty() {
         return root_of(state).map_err(|_| "Abra uma pasta ou escolha a pasta do bot".to_string());
     }
+    pasta_do_bot(pasta)
+}
+
+/// A pasta que o bot indicou, na forma simples. No Windows `canonicalize` devolve `\\?\C:\...`,
+/// que o cmd.exe não aceita, e é por ele que passa o Claude Code instalado por npm.
+/// A pasta aberta (`root_of`) e `inside_root` já vêm assim.
+fn pasta_do_bot(pasta: &str) -> Result<PathBuf, String> {
     let path = Path::new(pasta);
     if !path.is_absolute() || !path.is_dir() {
         return Err(format!("A pasta do bot não existe: {pasta}"));
     }
-    path.canonicalize().map_err(|e| e.to_string())
+    path.canonicalize().map(|p| platform::plain(&p)).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -377,17 +399,27 @@ pub fn pastas_existem(pastas: Vec<String>) -> Vec<bool> {
 
 #[tauri::command]
 pub fn bot_stop(id: String) {
-    if let Some(r) = RUNNING.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|r| r.get(&id)) {
-        r.stopped.store(true, Ordering::Relaxed);
-        platform::kill_tree(r.pid);
+    // Marca e pega o número ainda com a trava; encerrar é demorado e fica para fora dela.
+    let pid = {
+        let guard = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+        guard.as_ref().and_then(|r| r.get(&id)).map(|r| {
+            r.stopped.store(true, Ordering::Relaxed);
+            r.pid
+        })
+    };
+    if let Some(pid) = pid {
+        platform::kill_tree(pid);
     }
 }
 
 /// Encerra o que estiver rodando, quando o app fecha.
+/// Todos os bots recebem o pedido juntos: dez bots não podem virar dez esperas em fila.
 pub fn stop_all() {
-    if let Some(running) = RUNNING.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-        running.values().for_each(|r| platform::kill_tree(r.pid));
-    }
+    let pids: Vec<u32> = {
+        let guard = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+        guard.as_ref().map(|r| r.values().map(|r| r.pid).collect()).unwrap_or_default()
+    };
+    platform::pedir_saida(&pids, false).forcar_em_ate(platform::ESPERA_PARA_SAIR);
 }
 
 /// Bot aberto num terminal: ali o Claude Code pede confirmação normalmente.
@@ -399,11 +431,13 @@ pub struct BotTerm {
 
 /// Argumentos extras e pasta do terminal de um bot.
 pub fn terminal(bot: &BotTerm, cwd: Option<&str>, state: &State<AppState>) -> Result<(Vec<String>, PathBuf), String> {
-    let system = bot_dir(&bots_dir()?, &bot.id)?.join("sistema.md");
+    let dir = bot_dir(&bots_dir()?, &bot.id)?;
+    let system = dir.join("sistema.md");
     if !system.is_file() {
         return Err("Bot não encontrado".into());
     }
-    let mut args = vec!["--append-system-prompt-file".to_string(), system.display().to_string()];
+    let mut args = args_dos_anexos(&dir);
+    args.extend(["--append-system-prompt-file".to_string(), system.display().to_string()]);
     if let Some(s) = &bot.sessao {
         if !safe_token(s, 64) {
             return Err("Conversa inválida".into());
@@ -434,7 +468,7 @@ mod tests {
 
     #[test]
     fn guarda_e_lista_so_o_que_e_de_bot() {
-        let base = std::env::temp_dir().join(format!("icarus-bots-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("ignis-bots-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         write(&base, "b1", "bot.md", "função").unwrap();
         write(&base, "b1", "memoria.md", "x").unwrap();
@@ -450,6 +484,29 @@ mod tests {
         move_bot(&lixo, &base, "b1").unwrap();
         assert_eq!(list(&base)[0].memoria, "x");
         let _ = fs::remove_dir_all(&base);
+    }
+
+    /// O terminal do bot passa esta pasta direto para o cmd.exe, que recusa `\\?\C:\...`.
+    #[test]
+    fn pasta_do_bot_vem_na_forma_simples() {
+        let dir = std::env::temp_dir();
+        let pasta = pasta_do_bot(&dir.display().to_string()).unwrap();
+        assert!(!pasta.display().to_string().starts_with(r"\\?\"), "{}", pasta.display());
+        assert!(pasta.is_dir());
+        assert!(pasta_do_bot("nao-e-absoluto").is_err());
+        assert!(pasta_do_bot(&dir.join("ignis-nao-existe-mesmo").display().to_string()).is_err());
+    }
+
+    #[test]
+    fn so_a_pasta_dos_anexos_entra_no_acesso() {
+        let bot = std::env::temp_dir().join(format!("ignis-add-dir-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&bot);
+        fs::create_dir_all(&bot).unwrap();
+        assert!(args_dos_anexos(&bot).is_empty());
+        fs::create_dir_all(bot.join("anexos")).unwrap();
+        let args = args_dos_anexos(&bot);
+        assert_eq!((args.len(), args[0].as_str(), Path::new(&args[1]).file_name().unwrap().to_str()), (2, "--add-dir", Some("anexos")));
+        let _ = fs::remove_dir_all(&bot);
     }
 
     #[test]
@@ -471,7 +528,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn trava_do_git_recusa_commit() {
-        let base = std::env::temp_dir().join(format!("icarus-trava-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("ignis-trava-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         let repo = base.join("repo");
         fs::create_dir_all(&repo).unwrap();

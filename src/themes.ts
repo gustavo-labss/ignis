@@ -1,7 +1,9 @@
 import { useSyncExternalStore } from "react";
 import type { ITheme } from "@xterm/xterm";
+// Com extensão: assim o `node --test` de testes/ resolve o arquivo sem passar pelo Vite.
+import { IGNIS, IGNIS_ID } from "./temaIgnis.ts";
 
-// Temas do Icarus. Cada tema é um conjunto de cores (tokens). Os mesmos valores alimentam
+// Temas do IGNIS. Cada tema é um conjunto de cores (tokens). Os mesmos valores alimentam
 // a interface (variáveis CSS), o editor (CodeMirror), os terminais (xterm) e o grafo de branches.
 
 const DEF = [
@@ -66,12 +68,15 @@ const ANSI_NAMES = [
 ] as const;
 
 export const GRAFITE_ID = "grafite";
-export const DEFAULT_ID = "vscode";
+/** O tema do VS Code, que era o padrão da 0.7.0. Só vale quando está gravado como escolha. */
+export const VSCODE_ID = "vscode";
+/** Tema de quem não tem escolha gravada: o IGNIS. */
+export const DEFAULT_ID = IGNIS_ID;
 
-// Grafite: a paleta aprovada do logo (icarus-design/paleta.md).
+// Grafite: a paleta aprovada do logo (ignis-design/paleta.md).
 const GRAFITE: Theme = {
   id: GRAFITE_ID,
-  name: "Icarus Grafite",
+  name: "IGNIS Grafite",
   builtin: true,
   colors: {
     bg0: "#17181e", bg1: "#1e2027", bg2: "#2a2c33", bg3: "#2e3036", border: "#3a3d45", selection: "#3a3d45",
@@ -264,7 +269,7 @@ const DRACULA_DARK = sobreNegro("dracula-dark", "Dracula Dark", DRACULA.colors, 
 
 // VS Code: os cinzas e o azul do tema escuro padrão dele. O azul do texto é mais claro que o dos botões, para dar leitura.
 const VSCODE: Theme = {
-  id: DEFAULT_ID,
+  id: VSCODE_ID,
   name: "VS Code",
   builtin: true,
   colors: {
@@ -280,7 +285,7 @@ const VSCODE: Theme = {
 };
 
 /** Um tema pronto novo é uma linha aqui. */
-export const BUILTIN_THEMES: Theme[] = [VSCODE, DRACULA_DARK, OCEANO, GRAFITE, DRACULA, NORD];
+export const BUILTIN_THEMES: Theme[] = [IGNIS, VSCODE, DRACULA_DARK, OCEANO, GRAFITE, DRACULA, NORD];
 
 // ---------- Aplicação ao vivo ----------
 
@@ -332,17 +337,22 @@ export function terminalTheme(c: ThemeColors): ITheme {
     cursor: c.textStrong,
     cursorAccent: c.termBg,
     selectionBackground: c.selection,
+    // O xterm desenha a própria barra de rolagem. A cor é a mesma do resto do aplicativo
+    // (src/rolagem.css); a espessura e o "sempre à vista" ficam lá e no Terminals.tsx.
+    scrollbarSliderBackground: `${c.accent}73`,
+    scrollbarSliderHoverBackground: c.accent,
+    scrollbarSliderActiveBackground: c.accent,
     ...ansi,
   };
 }
 
 // ---------- Estado e armazenamento (localStorage) ----------
 
-const STORAGE_KEY = "icarus.temas.v1";
+const STORAGE_KEY = "ignis.temas.v1";
 
 /** Aumenta quando o tema padrão muda. Quem estava num padrão antigo passa para o novo uma vez; depois, a escolha vale. */
 const PADRAO = 4;
-const PADROES_ANTIGOS = [GRAFITE_ID, "dracula", "oceano", "dracula-dark"];
+const PADROES_ANTIGOS = [GRAFITE_ID, "dracula", "oceano", "dracula-dark", VSCODE_ID];
 type Stored = { active: string; custom: Theme[]; padrao: number };
 
 function isTheme(v: unknown): v is Theme {
@@ -351,27 +361,81 @@ function isTheme(v: unknown): v is Theme {
   return typeof t.id === "string" && typeof t.name === "string" && !!t.colors && validColors(t.colors) === null;
 }
 
+/**
+ * Marcador só deste computador, fora do JSON do tema: não vai para a conta nem para a nuvem.
+ * Existindo ele, a passagem para o tema IGNIS já foi avaliada e não se repete.
+ */
+export const MARCA_PADRAO_IGNIS = "ignis.temaPadrao";
+
+/**
+ * Qual tema vale na abertura.
+ *
+ * `ativo` é o tema guardado depois da migração de `padrao`, e é `null` quando não há nada
+ * guardado. Sem nada guardado vale o IGNIS, sempre: a conta apaga as chaves ao entrar ou sair
+ * quando o outro lado não tem preferências, e isso não pode virar uma volta para o VS Code.
+ * Na primeira passagem (`jaPassou` falso), quem estava no `vscode`, que era o padrão da 0.7.0,
+ * também vem para o IGNIS, uma vez só. Depois do marcador, o tema gravado manda: quem escolheu
+ * `vscode` à mão fica nele. Qualquer outro tema fica como está, inclusive tema próprio.
+ *
+ * Função pura: o teste confere cada caso sem depender do armazenamento.
+ */
+export function escolherTemaPadrao(ativo: string | null, jaPassou: boolean): string {
+  if (ativo === null) return DEFAULT_ID;
+  if (jaPassou) return ativo;
+  return ativo === VSCODE_ID ? DEFAULT_ID : ativo;
+}
+
+/** O marcador já existe? Sem armazenamento, finge que sim: nada é trocado às escondidas. */
+function jaPassouPeloIgnis(): boolean {
+  try {
+    return localStorage.getItem(MARCA_PADRAO_IGNIS) !== null;
+  } catch {
+    return true;
+  }
+}
+
+function marcarPassagem(): void {
+  try {
+    localStorage.setItem(MARCA_PADRAO_IGNIS, "1");
+  } catch {
+    // Sem espaço: a regra roda de novo na próxima abertura, e dá no mesmo.
+  }
+}
+
 function readStored(): Stored {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { active: DEFAULT_ID, custom: [], padrao: PADRAO };
+    const jaPassou = jaPassouPeloIgnis();
+    if (!raw) {
+      const active = escolherTemaPadrao(null, jaPassou);
+      if (!jaPassou) {
+        marcarPassagem();
+        writeStored({ active, custom: [], padrao: PADRAO });
+      }
+      return { active, custom: [], padrao: PADRAO };
+    }
     const parsed = JSON.parse(raw) as Partial<Stored>;
     let active = typeof parsed.active === "string" ? parsed.active : DEFAULT_ID;
-    if ((parsed.padrao ?? 0) < PADRAO) {
-      if (PADROES_ANTIGOS.includes(active)) active = DEFAULT_ID;
+    const padraoAntigo = (parsed.padrao ?? 0) < PADRAO;
+    // Padrão velho: o tema vinha do app, não da pessoa, então vale o padrão de agora.
+    if (padraoAntigo && PADROES_ANTIGOS.includes(active)) active = DEFAULT_ID;
+    const escolhido = escolherTemaPadrao(active, jaPassou);
+    if (!jaPassou) marcarPassagem();
+    if (padraoAntigo || escolhido !== active) {
       // Grava sobre o conteúdo original, para não perder nenhum tema personalizado.
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...parsed, active, padrao: PADRAO }));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...parsed, active: escolhido, padrao: PADRAO }));
       } catch {
         // Sem espaço para gravar: a migração roda de novo na próxima abertura.
       }
     }
     return {
-      active,
+      active: escolhido,
       custom: Array.isArray(parsed.custom) ? parsed.custom.filter(isTheme).map((t) => ({ ...t, builtin: false })) : [],
       padrao: PADRAO,
     };
   } catch {
+    // JSON ilegível: nada gravado que dê para ler, então vale o padrão de agora.
     return { active: DEFAULT_ID, custom: [], padrao: PADRAO };
   }
 }
@@ -400,7 +464,7 @@ export function listThemes(): Theme[] {
 }
 
 export function findTheme(id: string): Theme {
-  return listThemes().find((t) => t.id === id) ?? VSCODE;
+  return listThemes().find((t) => t.id === id) ?? IGNIS;
 }
 
 /** Tema em uso agora: o de pré-visualização (ao passar o mouse) ou o ativo. */
@@ -465,7 +529,9 @@ applyTheme(currentTheme());
 
 // ---------- Exportar e importar (JSON) ----------
 
-const FORMAT = "icarus-theme";
+const FORMAT = "ignis-theme";
+/** O arquivo que o Icarus exportava. Continua sendo aceito na importação, para ninguém perder tema salvo. */
+const FORMATO_ANTIGO = "icarus-theme";
 
 /** Confere as cores: todas as chaves conhecidas, nenhuma extra, todas em #rrggbb. */
 export function validColors(colors: unknown): string | null {
@@ -495,7 +561,9 @@ export function parseThemeJson(text: string): { ok: true; name: string; colors: 
   }
   if (!data || typeof data !== "object") return { ok: false, error: "O conteúdo precisa ser um objeto JSON." };
   const obj = data as Record<string, unknown>;
-  if (obj.format !== FORMAT) return { ok: false, error: `Formato desconhecido: o campo "format" deve ser "${FORMAT}".` };
+  if (obj.format !== FORMAT && obj.format !== FORMATO_ANTIGO) {
+    return { ok: false, error: `Formato desconhecido: o campo "format" deve ser "${FORMAT}".` };
+  }
   if (typeof obj.name !== "string" || obj.name.trim().length === 0 || obj.name.trim().length > 40) {
     return { ok: false, error: "O nome do tema deve ter de 1 a 40 caracteres." };
   }

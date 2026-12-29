@@ -1,14 +1,29 @@
-/* Componentes base do Icarus. Cores e raios só por variáveis (neo.css / tema); tamanhos pela escala. */
+/* Componentes base do IGNIS. Cores e raios só por variáveis (neo.css / tema); tamanhos pela escala. */
 @import "./escala.css";
 
 /* ----- Utilidades ----- */
 .ui-corte {
   display: block;
+  /* A letra desce abaixo da linha no "g" e no "ç": a folga entra na área que não é cortada
+     e sai de volta pela margem, então nada muda de lugar. */
+  padding-block: 0.15em;
+  margin-block: -0.15em;
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.icone {
+  display: block;
+  flex: none;
+  width: var(--icone);
+  height: var(--icone);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .ui-so-leitor {
   position: absolute;
@@ -82,7 +97,6 @@
   padding: 0 6px;
   border-radius: var(--neo-r-pilula);
   overflow-x: auto;
-  scrollbar-width: none;
 }
 .ui-seg.ui-seg-esticado {
   width: 100%;
@@ -300,6 +314,7 @@
 
 /* ----- Campo ----- */
 .ui-campo-caixa {
+  position: relative; /* segura o rótulo só de leitor de tela dentro da área que rola */
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -319,6 +334,7 @@
   box-shadow: var(--neo-afundado);
   color: var(--neo-texto);
   font-size: var(--ui-texto);
+  text-overflow: ellipsis;
 }
 .ui-campo-caixa .ui-campo-area {
   height: auto;

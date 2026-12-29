@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
+import { IconeDeArquivo, IconeDePasta } from "./IconesDeArquivo";
 import { invoke } from "@tauri-apps/api/core";
-import { Chevron, FileIcon, FolderIcon } from "./Icons";
-import { Botao, Dica } from "./ui";
+import { Botao, Dica, Icone } from "./ui";
 
 export type Entry = { name: string; path: string; is_dir: boolean };
 
@@ -127,12 +127,13 @@ function DirList({ dirPath, depth, version, activePath, onOpenFile, states }: Di
               className={`tree-row file${entry.path === activePath ? " selected ui-ativo" : ""}${
                 states(entry.path) ? ` git-${states(entry.path)}` : ""
               }`}
-              style={{ paddingLeft: BASE + depth * LEVEL + 16 }}
+              // Pula a seta das pastas e o vão dela: o ícone do arquivo fica embaixo do da pasta.
+              style={{ paddingLeft: `calc(${BASE + depth * LEVEL}px + var(--icone) + 6px)` }}
               aria-current={entry.path === activePath || undefined}
               onClick={() => onOpenFile(entry.path)}
             >
               <Guides depth={depth} />
-              <FileIcon name={entry.name} />
+              <IconeDeArquivo nome={entry.name} />
               <span className="tree-name ui-corte">{entry.name}</span>
               {states(entry.path) === "mod" && <span className="tree-marca">M</span>}
             </Botao>
@@ -171,8 +172,8 @@ function FolderRow({
           aria-expanded={expanded}
         >
           <Guides depth={depth} />
-          <Chevron open={expanded} />
-          <FolderIcon open={expanded} />
+          <Icone nome="seta-direita" className={`chev${expanded ? " open" : ""}`} />
+          <IconeDePasta aberta={expanded} />
           <span className="tree-name ui-corte">{entry.name}</span>
         </Botao>
       </Dica>

@@ -11,13 +11,20 @@ const DISCO = 36;
 const FOLGA = 5;
 /** Perto do canto da página a onda encurta, para não passar dele. */
 const CANTO = 14;
+/** Meio da linha da página, que tem 1px: a onda passa por ele e emenda sem degrau. */
+const LINHA = 0.5;
 
-/** Curva da onda em volta de `c`. `u` corre ao longo da barra; `v` entra na página. */
-function curva(borda: Borda, antes: number, c: number, altura: number, meia: number): string {
-  const p = (u: number, v: number) => (borda === "cima" ? `${u} ${v}` : borda === "esquerda" ? `${v} ${u}` : `${-v} ${u}`);
+/** Curva da onda em volta de `c` e a área entre ela e a barra. `u` corre ao longo da barra; `v` entra na página. */
+function curva(borda: Borda, antes: number, c: number, altura: number, meia: number): { linha: string; area: string } {
+  const p = (u: number, dentro: number) => {
+    const v = dentro + LINHA;
+    return borda === "cima" ? `${u} ${v}` : borda === "esquerda" ? `${v} ${u}` : `${-v} ${u}`;
+  };
   const e = Math.max(0, Math.min(meia, c + antes - CANTO));
   const d = meia;
-  return `M ${p(c - e, 0)} C ${p(c - e * 0.55, 0)}, ${p(c - e * 0.5, altura)}, ${p(c, altura)} C ${p(c + d * 0.5, altura)}, ${p(c + d * 0.55, 0)}, ${p(c + d, 0)}`;
+  const linha = `M ${p(c - e, 0)} C ${p(c - e * 0.55, 0)}, ${p(c - e * 0.5, altura)}, ${p(c, altura)} C ${p(c + d * 0.5, altura)}, ${p(c + d * 0.55, 0)}, ${p(c + d, 0)}`;
+  // A área começa um pouco dentro da barra e cobre a linha da página embaixo da onda.
+  return { linha, area: `${linha} L ${p(c + d, -2)} L ${p(c - e, -2)} Z` };
 }
 
 type Props = {
@@ -35,6 +42,7 @@ type Props = {
 export function Onda({ borda, comprimento, antes, alvo, children }: Props) {
   const cheia = useRef<SVGPathElement>(null);
   const linha = useRef<SVGPathElement>(null);
+  const desenho = useRef<SVGSVGElement>(null);
   const disco = useRef<HTMLSpanElement>(null);
   // Posição e velocidade ao longo da barra, e o quanto a onda está aberta (0 a 1).
   const mola = useRef<{ x: number; v: number; a: number } | null>(null);
@@ -47,8 +55,10 @@ export function Onda({ borda, comprimento, antes, alvo, children }: Props) {
       const pressa = Math.min(1, Math.abs(v) / 1800);
       const altura = ONDA * a * (1 - 0.5 * pressa);
       const d = curva(borda, antes, x, altura, MEIA * (1 + 0.45 * pressa));
-      cheia.current?.setAttribute("d", d);
-      linha.current?.setAttribute("d", d);
+      cheia.current?.setAttribute("d", d.area);
+      linha.current?.setAttribute("d", d.linha);
+      // Desfeita, não deixa rastro por cima da linha da página.
+      if (desenho.current) desenho.current.style.visibility = a ? "" : "hidden";
       const el = disco.current;
       if (!el) return;
       const fora = altura - FOLGA - DISCO / 2;
@@ -90,7 +100,7 @@ export function Onda({ borda, comprimento, antes, alvo, children }: Props) {
 
   return (
     <span className={`onda onda-${borda}`} aria-hidden="true">
-      <svg width={1} height={1}>
+      <svg ref={desenho} width={1} height={1}>
         <path ref={cheia} className="onda-cheia" />
         <path ref={linha} className="onda-linha" />
       </svg>

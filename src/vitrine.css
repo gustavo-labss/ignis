@@ -1,0 +1,72 @@
+/* Só a página da vitrine (foto de entrega). Nada daqui entra no aplicativo. */
+/* A fonte fica no body, e não só na vitrine: o diálogo de confirmação abre num portal, fora
+   dela, e sem isto saía com a fonte do navegador. No aplicativo quem dá a fonte é o :root. */
+body {
+  margin: 0;
+  background: var(--bg-0);
+  font-family: "IGNIS Algarismos", "IGNIS Texto", -apple-system, BlinkMacSystemFont, "Inter",
+    "Segoe UI", sans-serif;
+}
+
+/* Mesmo aperto de espaço do aplicativo, pelo mesmo motivo: ver o comentário no App.css. */
+:root {
+  --espaco-palavra: -0.165em;
+}
+
+*,
+::placeholder,
+::before,
+::after {
+  word-spacing: var(--espaco-palavra);
+}
+
+code,
+code *,
+kbd,
+kbd * {
+  word-spacing: normal;
+}
+.vitrine {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--ig-esp-6);
+  padding: var(--ig-esp-6);
+  background: var(--bg-0);
+}
+.vitrine .painel {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: var(--ig-borda) solid var(--border);
+  border-radius: var(--ig-r-g);
+  font-size: var(--ig-texto);
+  line-height: var(--ig-entrelinha);
+}
+.vitrine .corpo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ig-esp-8);
+  padding: var(--ig-esp-6);
+}
+.vitrine .linha {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ig-esp-6);
+}
+.vitrine .dois {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--ig-esp-5);
+}
+.vitrine .icones {
+  gap: var(--ig-esp-5);
+  color: var(--text-muted);
+}
+.vitrine .marca {
+  padding-top: var(--ig-esp-5);
+  border-top: var(--ig-borda) solid var(--border);
+}
+.vitrine .ig-lista-detalhe {
+  height: calc(var(--ig-alt-item) * 6);
+}

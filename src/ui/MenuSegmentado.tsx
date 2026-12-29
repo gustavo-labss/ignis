@@ -22,7 +22,7 @@ type Props<T extends string> = {
 };
 
 /**
- * Menu principal do Icarus: pílula de 40 px (altura única) com o item ativo afundado. Os rótulos nunca cortam nem quebram:
+ * Menu principal do IGNIS: pílula de 40 px (altura única) com o item ativo afundado. Os rótulos nunca cortam nem quebram:
  * sem espaço (o do próprio menu, não o da janela) ele aperta o espaçamento, depois tira os ícones para
  * manter os nomes legíveis e, só então, mostra apenas ícones com o nome na Dica.
  */
@@ -76,7 +76,7 @@ export function MenuSegmentado<T extends string>({ itens, valor, onMudar, rotulo
           {i.icone}
         </span>
       )}
-      {d !== "icones" && <span>{i.rotulo}</span>}
+      {d !== "icones" && <span className="ui-corte">{i.rotulo}</span>}
     </>
   );
 
@@ -106,7 +106,7 @@ export function MenuSegmentado<T extends string>({ itens, valor, onMudar, rotulo
         {itens.map((i) => {
           const ativo = i.id === valor;
           return (
-            <Dica key={i.id} texto={densidade === "icones" ? i.rotulo : ""} className="ui-seg-vaga">
+            <Dica key={i.id} texto={i.rotulo} soCortado={densidade !== "icones"} className="ui-seg-vaga">
               <button
                 type="button"
                 role="tab"

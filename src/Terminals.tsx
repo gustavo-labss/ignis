@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { isMac } from "./platform";
+import { isMac, ultimoNome } from "./platform";
 import { invoke } from "@tauri-apps/api/core";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
@@ -12,8 +12,7 @@ import { anotarTeclas } from "./contexto";
 import { useContextos, type Contexto } from "./useContextos";
 import { ouvirPreferencias, preferencias } from "./preferencias";
 import { ModelPicker } from "./ModelPicker";
-import { DesignIcon } from "./DesignIcon";
-import { Botao, BotaoIcone, Dica } from "./ui";
+import { Botao, BotaoIcone, BotaoNovaJanela, Dica, Icone } from "./ui";
 import { Mascote, type Estado, type Forma } from "./Mascote";
 import "./Terminais.css";
 
@@ -42,7 +41,7 @@ export type TermInfo = {
 export function nomeDo(s: TermInfo, pastaAtual: string | null): string {
   if (s.bot) return s.bot.nome;
   const nome = s.nome ?? s.comando ?? sessionName(s.model);
-  return s.pasta === pastaAtual ? nome : `${nome} · ${nomePasta(s.pasta)}`;
+  return s.pasta === pastaAtual ? nome : `${nome} · ${ultimoNome(s.pasta)}`;
 }
 
 /** O processo roda fora da pasta aberta (ela foi trocada depois)? */
@@ -101,6 +100,20 @@ export function TerminalPane({ id, active }: { id: string; active: boolean }) {
     termRef.current = term;
     telas.set(id, term);
 
+    // A barra do terminal fica à vista enquanto houver histórico acima da tela. O xterm some
+    // com ela sozinho e as classes dele não servem de sinal, então quem marca é esta classe,
+    // conferida a cada desenho, rolagem, mudança de tamanho e troca de buffer. No buffer
+    // alternativo (vim, less) não há o que rolar e a barra não aparece.
+    const verRolagem = () => {
+      const b = term.buffer.active;
+      host.classList.toggle("term-rolavel", b.type === "normal" && b.baseY > 0);
+    };
+    const desenhou = term.onRender(verRolagem);
+    const rolou = term.onScroll(verRolagem);
+    const mudouTamanho = term.onResize(verRolagem);
+    const trocouBuffer = term.buffer.onBufferChange(verRolagem);
+    verRolagem();
+
     const unsub = subscribeTerm(id, {
       data: (bytes) => term.write(bytes),
       exit: () => term.write("\r\n\x1b[90m[sessão encerrada]\x1b[0m\r\n"),
@@ -134,6 +147,10 @@ export function TerminalPane({ id, active }: { id: string; active: boolean }) {
       observer.disconnect();
       unsubPrefs();
       unsubTheme();
+      desenhou.dispose();
+      rolou.dispose();
+      mudouTamanho.dispose();
+      trocouBuffer.dispose();
       input.dispose();
       unsub();
       term.dispose();
@@ -218,7 +235,6 @@ function useEstados(sessions: TermInfo[]): Record<string, Estado> {
   return estados;
 }
 
-const nomePasta = (caminho: string) => caminho.split("/").filter(Boolean).pop() ?? caminho;
 
 /** Faixa sob o cabeçalho: terminal rodando em outra pasta (M8) e sessão encerrada, com reabrir (B5). */
 function AvisoPainel({ s, pastaAtual, onReopen }: { s: TermInfo; pastaAtual: string | null; onReopen: (id: string) => void }) {
@@ -226,7 +242,7 @@ function AvisoPainel({ s, pastaAtual, onReopen }: { s: TermInfo; pastaAtual: str
   if (!outra && !s.ended) return null;
   const texto = !outra
     ? "Sessão encerrada."
-    : `${s.ended ? "Encerrado. Rodava" : "Rodando"} em outra pasta: ${nomePasta(s.pasta)}`;
+    : `${s.ended ? "Encerrado. Rodava" : "Rodando"} em outra pasta: ${ultimoNome(s.pasta)}`;
   return (
     <div className="term-aviso">
       {s.erro ? (
@@ -265,7 +281,7 @@ function TerminalVazio({ onNovo, onSimples, onNovaJanela }: { onNovo: () => void
           Terminal simples
         </Botao>
         {onNovaJanela && (
-          <Botao tamanho="g" icone={<DesignIcon name="abrir-externo" size={16} />} onClick={onNovaJanela}>
+          <Botao tamanho="g" icone={<Icone nome="abrir-externo" />} onClick={onNovaJanela}>
             Abrir em outra janela
           </Botao>
         )}
@@ -314,7 +330,7 @@ function CabecalhoPainel({
       <BotaoIcone
         tamanho="p"
         rotulo={`Fechar ${name}`}
-        icone={<DesignIcon name="fechar" size={14} />}
+        icone={<Icone nome="fechar" />}
         onClick={(e) => {
           e.stopPropagation();
           onClose(s.id);
@@ -420,7 +436,7 @@ function AbasTerminais({
                 </Dica>
                 {!soIcone && (
                   <button type="button" className="term-aba-fechar" aria-label={`Fechar ${name}`} onClick={() => onClose(s.id)}>
-                    <DesignIcon name="fechar" size={12} />
+                    <Icone nome="fechar" />
                   </button>
                 )}
               </span>
@@ -463,10 +479,8 @@ export function TerminalSurface({
           onEscolher={onSelect}
           onClose={onClose}
         />
-        <BotaoIcone rotulo="Novo terminal" icone={<span className="term-mais">+</span>} onClick={onAdd} />
-        {onNovaJanela && (
-          <BotaoIcone rotulo="Levar para outra janela" icone={<DesignIcon name="abrir-externo" size={16} />} onClick={onNovaJanela} />
-        )}
+        <BotaoIcone rotulo="Novo terminal" icone={<Icone nome="mais" />} onClick={onAdd} />
+        <BotaoNovaJanela rotulo="Levar para outra janela" tamanho="m" onClick={onNovaJanela} />
       </div>
       <div className="term-body">
         {sessions.length === 0 && <TerminalVazio onNovo={onAdd} onSimples={onOpenSimples} onNovaJanela={onNovaJanela} />}

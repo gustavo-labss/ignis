@@ -241,9 +241,16 @@
   cursor: pointer;
 }
 
-.usage-ring svg {
+.usage-ring svg,
+.claude-marca {
   display: block;
   flex: none;
+  width: var(--icone);
+  height: var(--icone);
+}
+
+.claude-marca {
+  color: var(--accent);
 }
 
 .usage-ring:hover,

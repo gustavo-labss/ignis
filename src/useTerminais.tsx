@@ -237,7 +237,7 @@ export function useTerminais({ root, onStatus, naJanela = false, onMostrar, onVa
       if (!term.ended) {
         const sure = await ask(
           `Trocar o esforço para ${effortName(effort)} reabre este terminal${root && term.pasta !== root && !term.pasta.startsWith(`${root}/`) ? " na pasta aberta agora" : ""}. A conversa atual será perdida. Continuar?`,
-          { title: "Icarus", kind: "warning" },
+          { title: "IGNIS", kind: "warning" },
         );
         if (!sure) return;
       }
@@ -269,7 +269,7 @@ export function useTerminais({ root, onStatus, naJanela = false, onMostrar, onVa
     setActiveTermId((cur) => cur ?? novos[0].id);
   }, []);
 
-  // Terminais que os agentes abrem, leem e fecham com `icarus term`. O app avisa só a janela
+  // Terminais que os agentes abrem, leem e fecham com `ignis term`. O app avisa só a janela
   // em que os terminais estão, por isso cada uma escuta com o próprio nome.
   useEffect(() => {
     const aqui = { target: naJanela ? "terminais" : "main" };

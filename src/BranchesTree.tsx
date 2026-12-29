@@ -2,9 +2,8 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { abrirPrDaBranch, descricaoDoAmbiente, type Ambiente } from "./Ambientes";
 import { ArvoreAmbiente } from "./ArvoreAmbiente";
-import { DesignIcon } from "./DesignIcon";
 import { tempoRelativo } from "./gitGrafo";
-import { Botao, Campo, Dica } from "./ui";
+import { Botao, Campo, Dica, Icone } from "./ui";
 import { useLeitura } from "./useLeitura";
 
 type Filha = {
@@ -149,7 +148,7 @@ export function BranchesTree({
                   <Botao
                     tamanho="p"
                     variante="fantasma"
-                    icone={<DesignIcon name="abrir-externo" size={14} />}
+                    icone={<Icone nome="abrir-externo" />}
                     desativado={abrindo === f.name}
                     onClick={() => abrir(f)}
                     aria-label={`${f.pr ? `Abrir PR ${f.pr}` : "Abrir PR"} de ${f.name}`}

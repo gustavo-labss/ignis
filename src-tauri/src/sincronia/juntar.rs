@@ -6,7 +6,7 @@ use diffy::{ConflictStyle, MergeOptions};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Nome do arquivo na nuvem (o caminho dele na pasta do Icarus) e o conteúdo.
+/// Nome do arquivo na nuvem (o caminho dele na pasta do IGNIS) e o conteúdo.
 pub type Arquivos = BTreeMap<String, String>;
 
 /// Ids das anotações arquivadas, um por linha.
@@ -60,7 +60,7 @@ fn conflito(nome: &str, t: Tres, computador: &str, out: &mut Juntado) -> String 
         return conversas(&t);
     }
     if nome.ends_with(".json") {
-        return json(&t, !nome.starts_with("preferencias/"));
+        return json(&t, !nome.starts_with("preferencias/") && !nome.starts_with("quadros/"));
     }
     if nome.starts_with("daily/") || nome.ends_with("/memoria.md") {
         return texto(t.base.unwrap_or(nada), t.aqui, t.la, true).0;
@@ -409,6 +409,17 @@ mod tests {
         let r = faz(&[("bots/x/bot.md", &b), ("bots/x/memoria.md", "a")], &[], &[("bots/x/bot.md", &b), ("bots/x/memoria.md", "b")]);
         assert_eq!(r.arquivos.len(), 2);
         assert!(faz(&[("bots/x/bot.md", &b), ("bots/x/memoria.md", "a")], &[], &[("bots/x/bot.md", &b), ("bots/x/memoria.md", "a")]).arquivos.is_empty());
+    }
+
+    #[test]
+    fn quadro_junta_o_que_cada_computador_desenhou() {
+        let q = |itens: &str| format!(r#"{{"nome":"Fluxo","itens":[{itens}],"ligacoes":[]}}"#);
+        let (a, b, c) = (r#"{"id":"a","x":1}"#, r#"{"id":"b","x":2}"#, r#"{"id":"c","x":3}"#);
+        let j = faz(&[("quadros/q.json", &q(a))], &[("quadros/q.json", &q(&format!("{a},{b}")))], &[("quadros/q.json", &q(&format!("{},{c}", a.replace('1', "9"))))]);
+        let v: Value = serde_json::from_str(&j.arquivos["quadros/q.json"]).unwrap();
+        let itens: Vec<(&str, i64)> = v["itens"].as_array().unwrap().iter().map(|i| (i["id"].as_str().unwrap(), i["x"].as_i64().unwrap())).collect();
+        assert_eq!(itens.len(), 3);
+        assert!(itens.contains(&("a", 9)) && itens.contains(&("b", 2)) && itens.contains(&("c", 3)));
     }
 
     #[test]

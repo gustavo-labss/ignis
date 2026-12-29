@@ -1,8 +1,8 @@
 // As preferências que acompanham a conta. Ficam no navegador do app; aqui se junta o que vai e se aplica o que vem.
 const CHAVES = {
-  tema: "icarus.temas.v1",
-  preferencias: "icarus.preferencias",
-  barras: "icarus.barras",
+  tema: "ignis.temas.v1",
+  preferencias: "ignis.preferencias",
+  barras: "ignis.barras",
 } as const;
 type Nome = keyof typeof CHAVES;
 export type Prefs = Partial<Record<Nome, string>>;

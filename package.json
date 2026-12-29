@@ -1,12 +1,15 @@
 {
-  "name": "icarus",
+  "name": "ignis",
   "private": true,
-  "version": "0.7.0",
+  "version": "0.8.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "node scripts/guarda-visual.mjs && tsc && vite build",
+    "test": "node --test \"testes/*.test.*\"",
     "preview": "vite preview",
+    "telas": "node scripts/telas.mjs",
+    "provar": "node scripts/provar.mjs",
     "tauri": "tauri",
     "versao": "node scripts/versao.mjs"
   },

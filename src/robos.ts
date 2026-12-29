@@ -5,8 +5,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { isoDate, newId } from "./board";
 import { DEFAULT_EFFORT, DEFAULT_MODEL, EFFORTS, MODELS } from "./claudeOptions";
 import { esteComputador } from "./computador";
-import { espalhar, ligarPonte, naPrincipal } from "./ponteDeBots";
-import { janelaAtual } from "./janelas";
+import { canal, naPrincipal } from "./ponte";
+import { naJanelaPrincipal } from "./janelas";
 import { FORMAS } from "./Mascote";
 import { participar } from "./sincronia";
 import { listarSkills, nomeLivre } from "./colecoes";
@@ -81,7 +81,7 @@ export type Execucao = {
   /** O que ele tentou e a permissão não deixou. */
   negados?: string[];
 };
-/** O que o Icarus anota sobre o bot entre uma execução e outra. */
+/** O que o IGNIS anota sobre o bot entre uma execução e outra. */
 type Estado = {
   /** Última hora marcada já atendida, ou o começo da contagem do "a cada N horas". */
   ultimo?: number;
@@ -110,7 +110,7 @@ export function inativo({ config: c, semPasta }: Bot): string {
 const MAX_HISTORICO = 50;
 /** Memória que vai junto no pedido. O arquivo pode ser maior; valem as anotações mais novas. */
 const MAX_MEMORIA = 20_000;
-/** Com o Icarus fechado na hora marcada, o bot ainda roda se ele abrir dentro deste tempo. */
+/** Com o IGNIS fechado na hora marcada, o bot ainda roda se ele abrir dentro deste tempo. */
 const ATRASO = 4 * 3_600_000;
 
 // ---------- Arquivo do bot ----------
@@ -251,7 +251,7 @@ export function descreverGatilho(c: Config): string {
 
 // ---------- O que o agente recebe ----------
 
-/** Como o bot está sendo usado: na conversa do Icarus, sozinho (horário, commit ou outro bot) ou num terminal. */
+/** Como o bot está sendo usado: na conversa do IGNIS, sozinho (horário, commit ou outro bot) ou num terminal. */
 export type Modo = "conversa" | "sozinho" | "terminal";
 
 const REGRAS_CONVERSA = "- Isto é uma conversa: o usuário lê e responde aqui. Se faltar algo que só ele sabe, faça o que der e pergunte no fim.";
@@ -312,7 +312,7 @@ export async function montarSistema(bot: Bot, modo: Modo, pastaDosBots: string):
     ? [REGRAS_TERMINAL]
     : [modo === "conversa" ? REGRAS_CONVERSA : REGRAS_SOZINHO, bot.config.acesso === "tudo" ? REGRAS_LIVRE : REGRAS_TRAVADO, ...((await comNavegador(bot.config)) ? [REGRAS_NAVEGADOR] : []), REGRAS_RESPOSTA];
   return [
-    `Você é o bot "${nome}", criado pelo usuário no Icarus.`,
+    `Você é o bot "${nome}", criado pelo usuário no IGNIS.`,
     `# Função\n\n${funcao.trim() || "(ainda sem função: ajude no que o usuário pedir)"}`,
     `# Memória das execuções anteriores\n\n${memoria || "(vazia)"}${noTerminal ? `\n\nArquivo: ${pastaDosBots}/${bot.id}/memoria.md` : ""}`,
     ...usadas.map((s) => `# Skill: ${s.nome}\n\n${s.texto.trim()}`),
@@ -343,15 +343,18 @@ const mudar = (parte: Partial<Loja>) => {
   ouvintes.forEach((f) => f());
   espalhar(loja);
 };
-ligarPonte((l) => mudar(l));
+const espalhar = canal<Loja>("bots", (l) => mudar(l));
 
-// Só a principal lê e grava bots; a janela separada recebe dela.
-if (janelaAtual() === "main") participar({ reler: () => carregarBots() });
+// Só a principal lê e grava bots; as outras janelas recebem dela.
+if (naJanelaPrincipal) participar({ reler: () => carregarBots() });
 const assinar = (f: () => void) => {
   ouvintes.add(f);
   return () => ouvintes.delete(f);
 };
 export const useBots = () => useSyncExternalStore(assinar, () => loja);
+/** Os bots agora, para quem não é tela. */
+export const botsAgora = () => loja.bots ?? [];
+export const botOcupado = (id: string) => !!loja.rodando[id];
 
 const trocar = (id: string, f: (b: Bot) => Bot) => mudar({ bots: loja.bots?.map((b) => (b.id === id ? f(b) : b)) ?? null });
 const gravar = (id: string, file: string, text: string) => invoke<void>("bot_write", { id, file, text });
@@ -448,6 +451,9 @@ export const restaurarBot = naPrincipal("restaurarBot", async function(chefe: st
   await gravar(chefe, "historico.json", JSON.stringify(historico));
 });
 
+/** Guarda uma imagem anexada a uma mensagem e devolve o caminho dela, para o agente abrir. `base64` vai sem o "data:". */
+export const gravarAnexo = (id: string, nome: string, base64: string) => invoke<string>("bot_anexo_gravar", { id, nome, base64 });
+
 /** O que está no navegador de um bot agora; null com ele fechado. */
 export type Tela = { titulo: string; url: string; imagem: string };
 export const verNavegador = (id: string) => invoke<Tela | null>("bot_screen", { id });
@@ -471,11 +477,11 @@ export const equipeDe = (bot: Bot): Bot[] =>
 
 const naEquipe = (chefe: Bot, nome: string) => equipeDe(chefe).find((b) => b.config.nome.toLowerCase() === nome.trim().toLowerCase());
 
-/** Para o bot e, se ele coordena, quem ele chamou. */
+/** Para só este bot. Quem ele chamou é independente: continua até terminar e guarda o resultado na própria conversa. */
 export const pararBot = naPrincipal("pararBot", async function(id: string) {
   parados.add(id);
-  const chamados = [...chamadosPor].filter(([, pai]) => pai === id).map(([filho]) => filho);
-  await Promise.all([invoke("bot_stop", { id }), ...chamados.map(pararBot)]);
+  soltar.get(id)?.();
+  await invoke("bot_stop", { id });
 });
 
 // ---------- Execução ----------
@@ -489,7 +495,10 @@ const MAX_CRIADOS = 5;
 const MAX_NIVEIS = 3;
 
 const parados = new Set<string>();
+/** Quem cada bot chamou e ainda não respondeu: o chamado aponta para quem chamou. */
 const chamadosPor = new Map<string, string>();
+/** Tira da espera o coordenador que foi parado enquanto a equipe trabalhava. */
+const soltar = new Map<string, () => void>();
 
 /** De onde veio a execução: a fila de quem chamou quem e o que já foi gasto nela. */
 type Origem = { caminho: string[]; gasto: { chamadas: number; criados: number } };
@@ -552,7 +561,9 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
       }
       const nomes = pedidos.map((p) => p.nome).join(", ");
       mudar({ rodando: { ...loja.rodando, [id]: { ...andando, esperando: nomes } } });
-      const feitos = await atender(bot, pedidos, daqui);
+      if (parados.has(id)) throw PARADO;
+      const parada = new Promise<never>((_, falhar) => soltar.set(id, () => falhar(PARADO)));
+      const feitos = await Promise.race([atender(bot, pedidos, daqui), parada]);
       if (parados.has(id)) throw PARADO;
       mudar({ rodando: { ...loja.rodando, [id]: andando } });
       passos.push(...feitos.map(({ volta: _, ...p }) => p));
@@ -562,8 +573,11 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
     exec = { em, ms: Date.now() - em, gatilho, ok: true, texto: lerPedidos(resposta).texto || "Terminou sem nada a dizer." };
     await gravarEstado(id, { sessao: conversa.sessao ?? undefined, pastaDaSessao: c.pasta });
   } catch (e) {
-    exec = { em, ms: Date.now() - em, gatilho, ok: false, texto: String(e) };
+    const seguem = [...chamadosPor].filter(([filho, pai]) => pai === id && loja.rodando[filho]).map(([filho]) => achar(filho)?.config.nome);
+    const aviso = e === PARADO && seguem.length ? `. Continuam trabalhando: ${seguem.join(", ")}. O resultado fica na conversa de cada um.` : "";
+    exec = { em, ms: Date.now() - em, gatilho, ok: false, texto: `${e}${aviso}` };
   }
+  soltar.delete(id);
   if (texto0 && manual) exec.pedido = texto0;
   if (nova) exec.nova = true;
   if (passos.length) exec.passos = passos;
@@ -637,6 +651,8 @@ async function atender(chefe: Bot, pedidos: PedidoDeBot[], origem: Origem): Prom
   return [...feitos, ...(await Promise.all(tarefas))];
 }
 
+/** Terminaram agora por causa de um commit, e a marca nova ainda está sendo lida. */
+const fechando = new Set<string>();
 let conferindo = false;
 /** Uma volta do relógio: dispara os bots cujo horário venceu ou cuja pasta tem commit novo. */
 export async function conferirGatilhos(root: string | null, onFim: (b: Bot, e: Execucao) => void) {
@@ -647,12 +663,12 @@ export async function conferirGatilhos(root: string | null, onFim: (b: Bot, e: E
     for (const bot of loja.bots ?? []) {
       const { config: c, estado, id } = bot;
       const pasta = c.pasta || root;
-      if (loja.rodando[id] || !pasta || !c.funcao.trim() || inativo(bot)) continue;
+      if (loja.rodando[id] || fechando.has(id) || !pasta || !c.funcao.trim() || inativo(bot)) continue;
       if (c.computador && c.computador !== computador) continue;
       let motivo = "";
       const marca = vencido(c, estado, new Date());
       if (marca !== null) {
-        // Anotado antes de rodar: se o Icarus fechar no meio, não repete sem fim.
+        // Anotado antes de rodar: se o IGNIS fechar no meio, não repete sem fim.
         await gravarEstado(id, { ultimo: marca });
         motivo = "horário";
       } else if (c.gatilho === "commit") {
@@ -664,7 +680,14 @@ export async function conferirGatilhos(root: string | null, onFim: (b: Bot, e: E
         await gravarEstado(id, { head: agora });
         if (mesmaPasta) motivo = "commit novo";
       }
-      if (motivo) void rodarBot(id, motivo).then((e) => e && onFim(bot, e));
+      if (!motivo) continue;
+      fechando.add(id);
+      void rodarBot(id, motivo).then(async (e) => {
+        if (e) onFim(bot, e);
+        // O commit que ele mesmo fez não conta: senão ele se chamaria de novo, para sempre.
+        const head = motivo === "commit novo" && (await invoke<string | null>("bot_head", { folder: pasta }));
+        if (head) await gravarEstado(id, { head: `${pasta}|${head}` });
+      }).catch(() => {}).finally(() => fechando.delete(id));
     }
   } finally {
     conferindo = false;

@@ -7,21 +7,25 @@ use std::fs;
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use tauri::{AppHandle, Emitter, Manager, State};
 #[cfg(target_os = "macos")]
 use tauri::menu::{Menu, MenuEvent, MenuItem, MenuItemKind};
 
 mod agentes;
 mod ambientes;
+mod anexos;
 mod arquivos_md;
 mod board;
 mod bot;
 mod chrome;
+mod janelas;
+mod migracao;
 mod navegador;
 mod perfis;
 mod platform;
 mod pr;
+mod quadros;
 mod simbolos;
 mod sincronia;
 mod texto;
@@ -237,7 +241,7 @@ fn current_workspace(state: State<AppState>) -> Option<String> {
     root_of(&state).ok().map(|r| platform::shown(&r))
 }
 
-/// Primeira pasta passada na linha de comando (ex.: `open -a Icarus --args <pasta>`).
+/// Primeira pasta passada na linha de comando (ex.: `open -a IGNIS --args <pasta>`).
 #[tauri::command]
 fn startup_folder() -> Option<String> {
     std::env::args().skip(1).find(|a| Path::new(a).is_dir())
@@ -897,11 +901,25 @@ fn id_taken<V>(terms: &HashMap<String, V>, id: &str) -> bool {
     terms.contains_key(id)
 }
 
-const STATUS_DIR: &str = ".config/minicode";
+/// Pasta de dados desta sessão, decidida uma vez na abertura (ver migracao.rs). Fica aqui, e não
+/// num cálculo a cada chamada, porque a mudança de `~/.config/minicode` para `~/.config/ignis`
+/// pode falhar: nesse caso o app passa a sessão inteira na pasta antiga, sem trocar no meio.
+static PASTA_DADOS: OnceLock<PathBuf> = OnceLock::new();
+/// Recado para a tela quando a mudança de pasta não deu certo.
+static AVISO_DA_PASTA: OnceLock<Option<String>> = OnceLock::new();
 
 fn status_dir() -> Result<PathBuf, String> {
+    if let Some(pasta) = PASTA_DADOS.get() {
+        return Ok(pasta.clone());
+    }
     let home = platform::home_dir().ok_or("Pasta pessoal não encontrada")?;
-    Ok(home.join(STATUS_DIR))
+    Ok(home.join(migracao::NOVA))
+}
+
+/// Aviso a mostrar na barra de estado quando os dados não puderam mudar de pasta.
+#[tauri::command]
+fn migracao_aviso() -> Option<String> {
+    AVISO_DA_PASTA.get().cloned().flatten()
 }
 
 /// Cria um script que salva o JSON de status do Claude Code (inclui o uso do plano).
@@ -1049,7 +1067,7 @@ fn abrir_terminal(app: &AppHandle, state: &AppState, abertura: Abertura) -> Resu
         let linha = platform::claude_command();
         // Passando pelo cmd.exe (instalação por npm), um texto livre poderia virar comando.
         if linha.len() > 1 && prompt.is_some() {
-            return Err("Com o Claude Code instalado por npm, abra sem --prompt e mande a tarefa com icarus term send".into());
+            return Err("Com o Claude Code instalado por npm, abra sem --prompt e mande a tarefa com ignis term send".into());
         }
         let mut c = CommandBuilder::from_argv(linha);
         c.args(["--model", model.as_str(), "--effort", effort.as_str()]);
@@ -1075,7 +1093,8 @@ fn abrir_terminal(app: &AppHandle, state: &AppState, abertura: Abertura) -> Resu
     };
     cmd.cwd(&cwd);
     cmd.env("TERM", "xterm-256color");
-    cmd.env("PATH", platform::search_path());
+    // O Node do projeto (.nvmrc) na frente, como num terminal normal.
+    cmd.env("PATH", platform::project_path(&cwd));
     if !is_shell {
         for (chave, valor) in agentes::ambiente(&id) {
             cmd.env(chave, valor);
@@ -1183,12 +1202,55 @@ fn term_close(id: String, state: State<AppState>) -> Result<(), String> {
 
 fn fechar(state: &AppState, id: &str) -> Result<(), String> {
     let removed = state.terms.lock().map_err(|e| e.to_string())?.remove(id);
-    if let Some(mut session) = removed {
-        let _ = session.child.kill();
-        let _ = session.child.wait();
+    if let Some(session) = removed {
+        // A aba some na hora: pedir, esperar e forçar acontece fora da linha principal,
+        // que é quem desenha a janela.
+        std::thread::spawn(move || encerrar(vec![session], platform::ESPERA_PARA_SAIR));
     }
     Ok(())
 }
+
+/// Encerra terminais com tudo o que eles abriram: o shell, o Claude Code e os comandos deles.
+/// Todos recebem o pedido juntos e esperam uma vez só; `limite` vale para o conjunto.
+fn encerrar(sessions: Vec<TermSession>, limite: std::time::Duration) {
+    let pids: Vec<u32> = sessions.iter().filter_map(|s| s.child.process_id()).collect();
+    let pedido = platform::pedir_saida(&pids, true);
+    for mut session in sessions {
+        // Recolher o shell numa thread à parte: enquanto ninguém o recolhe, ele continua
+        // na lista do sistema e pareceria vivo, segurando a espera até o fim do limite.
+        // Ela termina sozinha quando o processo sai, e fecha o terminal ao sair daqui.
+        std::thread::spawn(move || {
+            let fim = std::time::Instant::now() + limite;
+            loop {
+                match session.child.try_wait() {
+                    // Saiu, ou nem dá para saber: não há mais o que fazer aqui.
+                    Ok(Some(_)) | Err(_) => return,
+                    Ok(None) if std::time::Instant::now() >= fim => break,
+                    Ok(None) => std::thread::sleep(std::time::Duration::from_millis(10)),
+                }
+            }
+            // Rede de segurança: passou do limite e o shell continua de pé, então o pedido não
+            // chegou nele (o `ps` ou o `taskkill` podem ter falhado). Encerrar pelo próprio filho
+            // é o que resta; sem isso esta espera não acabaria nunca e a aba ficaria aberta.
+            // Como ninguém o recolheu ainda, o número continua sendo dele: não acerta outro.
+            let _ = session.child.kill();
+            let _ = session.child.wait();
+        });
+    }
+    pedido.forcar_em_ate(limite);
+}
+
+/// Fecha todos os terminais, quando o app fecha: nada fica rodando por trás.
+fn fechar_todos(state: &AppState) {
+    let Ok(mut terms) = state.terms.lock() else { return };
+    let sessions: Vec<TermSession> = terms.drain().map(|(_, session)| session).collect();
+    // Solta a trava antes de encerrar: ninguém fica esperando por ela enquanto o app sai.
+    drop(terms);
+    encerrar(sessions, FECHAR_APP);
+}
+
+/// Fechar o app não pode demorar: dez terminais esperam este tempo juntos, não cada um o seu.
+const FECHAR_APP: std::time::Duration = std::time::Duration::from_secs(1);
 
 const TERM_WINDOW: &str = "terminais";
 
@@ -1204,7 +1266,7 @@ async fn term_window_open(message: serde_json::Value, app: AppHandle) -> Result<
         return app.emit("term-pending", ()).map_err(|e| e.to_string());
     }
     tauri::WebviewWindowBuilder::new(&app, TERM_WINDOW, tauri::WebviewUrl::App("index.html".into()))
-        .title("Icarus - Terminais")
+        .title("IGNIS - Terminais")
         .inner_size(960.0, 640.0)
         .min_inner_size(480.0, 320.0)
         .disable_drag_drop_handler()
@@ -1223,7 +1285,7 @@ async fn bots_window_open(app: AppHandle) -> Result<(), String> {
         return window.set_focus().map_err(|e| e.to_string());
     }
     tauri::WebviewWindowBuilder::new(&app, BOTS_WINDOW, tauri::WebviewUrl::App("index.html".into()))
-        .title("Icarus - Bots")
+        .title("IGNIS - Bots")
         .inner_size(960.0, 680.0)
         .min_inner_size(420.0, 360.0)
         .disable_drag_drop_handler()
@@ -1268,13 +1330,26 @@ fn ao_escolher_menu(app: &AppHandle, event: MenuEvent) {
     }
 }
 
-/// `icarus term ...`, rodado de dentro de um terminal do app (ver agentes.rs).
+/// `ignis term ...`, rodado de dentro de um terminal do app (ver agentes.rs).
 pub fn comando_term(args: &[String]) -> i32 {
     agentes::comando(args)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Antes de qualquer coisa que grave: os dados saem de ~/.config/minicode e vão para
+    // ~/.config/ignis. Roda antes do amostrador de uso, dos agentes e das janelas.
+    // Quem está construindo o IGNIS testa numa pasta à parte, sem tocar nos dados de verdade nem
+    // disputar os bots com o IGNIS instalado (ver scripts/provar.mjs). Só existe no build de desenvolvimento.
+    #[cfg(debug_assertions)]
+    if let Some(pasta) = std::env::var_os("IGNIS_DADOS").filter(|v| !v.is_empty()) {
+        let _ = PASTA_DADOS.set(pasta.into());
+    }
+    if let (None, Some(home)) = (PASTA_DADOS.get(), platform::home_dir()) {
+        let escolha = migracao::escolher_pasta(&home);
+        let _ = PASTA_DADOS.set(escolha.pasta);
+        let _ = AVISO_DA_PASTA.set(escolha.aviso);
+    }
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
     let builder = builder.menu(menu_do_app).on_menu_event(ao_escolher_menu);
@@ -1294,15 +1369,19 @@ pub fn run() {
             }
             if window.label() == "main" {
                 bot::stop_all();
+                fechar_todos(&window.app_handle().state::<AppState>());
                 window.app_handle().exit(0);
             } else if window.label() == TERM_WINDOW {
                 // O item Terminais volta para o menu da principal.
                 let _ = window.app_handle().emit("term-window", false);
             } else if window.label() == BOTS_WINDOW {
                 let _ = window.app_handle().emit("bots-window", false);
+            } else {
+                janelas::fechou(window.app_handle(), window.label());
             }
         })
         .invoke_handler(tauri::generate_handler![
+            migracao_aviso,
             open_workspace,
             startup_folder,
             list_dir,
@@ -1332,6 +1411,9 @@ pub fn run() {
             atualizar::atualizacao_instalar,
             term_window_open,
             bots_window_open,
+            janelas::janela_abrir,
+            janelas::janela_recados,
+            janelas::janela_mostrar,
             term_window_take,
             term_open,
             term_history,
@@ -1340,8 +1422,13 @@ pub fn run() {
             perfis::project_tasks,
             agentes::term_comando,
             agentes::term_contextos,
+            quadros::quadros_list,
+            quadros::quadro_save,
+            quadros::quadro_trash,
+            quadros::quadro_restore,
             bot::bots_list,
             bot::bot_write,
+            anexos::bot_anexo_gravar,
             bot::bot_delete,
             bot::bot_trash,
             bot::bot_restore,
@@ -1420,7 +1507,7 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let base = std::env::temp_dir().join(format!("minicode-test-{name}-{}-{nanos}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("ignis-test-{name}-{}-{nanos}", std::process::id()));
         fs::create_dir_all(base.join("workspace/src")).unwrap();
         fs::write(base.join("workspace/src/main.rs"), "fn main() {}").unwrap();
         fs::write(base.join("secret.txt"), "fora").unwrap();
@@ -1824,7 +1911,7 @@ mod git_painel_tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let dir = std::env::temp_dir().join(format!("minicode-git-{name}-{}-{nanos}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ignis-git-{name}-{}-{nanos}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let dir = platform::plain(&dir.canonicalize().unwrap());
         git_ok(&dir, &["init", "-q", "-b", "main"]);

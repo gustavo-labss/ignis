@@ -1,14 +1,15 @@
 //! Kanban, daily e anotações: arquivos de texto na pasta do usuário, iguais em qualquer projeto.
 //! Nunca ficam dentro de um repositório, então não vão junto num commit.
 
-use crate::{platform, root_of, safe_token, status_dir, AppState};
+use crate::{janelas::contar, platform, root_of, safe_token, status_dir, AppState};
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
-use tauri::State;
+use tauri::{State, WebviewWindow};
 
 /// Pasta usada até a versão 0.1, dentro de cada projeto. Hoje só é lida, para trazer o que havia nela.
+/// O nome continua `.icarus` de propósito: ela está nos projetos das pessoas e só o nome antigo a encontra.
 const OLD_DIR: &str = ".icarus";
 /// Projetos cujo conteúdo antigo já foi trazido, um caminho por linha.
 const IMPORTED: &str = "importados.txt";
@@ -126,13 +127,17 @@ pub fn notes_list() -> Result<Vec<Note>, String> {
 }
 
 #[tauri::command]
-pub fn note_save(id: String, text: String) -> Result<(), String> {
-    save_note(&notes_dir()?, &id, &text)
+pub fn note_save(id: String, text: String, window: WebviewWindow) -> Result<(), String> {
+    save_note(&notes_dir()?, &id, &text)?;
+    contar(&window, "notas");
+    Ok(())
 }
 
 #[tauri::command]
-pub fn note_archive(id: String, archived: bool) -> Result<(), String> {
-    archive_note(&notes_dir()?, &id, archived)
+pub fn note_archive(id: String, archived: bool, window: WebviewWindow) -> Result<(), String> {
+    archive_note(&notes_dir()?, &id, archived)?;
+    contar(&window, "notas");
+    Ok(())
 }
 
 fn dates(base: &Path) -> Vec<String> {
@@ -153,8 +158,10 @@ pub fn board_read(name: String) -> Result<Option<String>, String> {
 }
 
 #[tauri::command]
-pub fn board_write(name: String, content: String) -> Result<(), String> {
-    write(&status_dir()?, &name, &content)
+pub fn board_write(name: String, content: String, window: WebviewWindow) -> Result<(), String> {
+    write(&status_dir()?, &name, &content)?;
+    contar(&window, if name == "kanban.json" { "kanban" } else { "notas" });
+    Ok(())
 }
 
 /// Dias com anotação, do mais novo para o mais antigo.
@@ -165,8 +172,10 @@ pub fn daily_dates() -> Result<Vec<String>, String> {
 
 /// Apaga a daily de um dia.
 #[tauri::command]
-pub fn daily_delete(date: String) -> Result<(), String> {
-    fs::remove_file(board_file(&status_dir()?, &format!("daily/{date}.md"))?).map_err(|e| e.to_string())
+pub fn daily_delete(date: String, window: WebviewWindow) -> Result<(), String> {
+    fs::remove_file(board_file(&status_dir()?, &format!("daily/{date}.md"))?).map_err(|e| e.to_string())?;
+    contar(&window, "notas");
+    Ok(())
 }
 
 /// O que um projeto guardava dentro dele antes: nome do arquivo e conteúdo.
@@ -222,7 +231,7 @@ mod tests {
 
     #[test]
     fn anotacao_pessoal_salva_lista_e_apaga_quando_vazia() {
-        let dir = std::env::temp_dir().join(format!("icarus-notas-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ignis-notas-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         assert!(list_notes(&dir).is_empty());
         save_note(&dir, "a1", "Ideia: ação").unwrap();
@@ -243,7 +252,7 @@ mod tests {
 
     #[test]
     fn grava_substitui_le_e_lista() {
-        let dir = std::env::temp_dir().join(format!("icarus-board-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ignis-board-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         assert_eq!(read(&dir, "kanban.json").unwrap(), None);
@@ -258,7 +267,7 @@ mod tests {
 
     #[test]
     fn traz_o_conteudo_antigo_do_projeto_uma_vez() {
-        let dir = std::env::temp_dir().join(format!("icarus-antigo-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ignis-antigo-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let (project, base) = (dir.join("projeto"), dir.join("usuario"));
         fs::create_dir_all(&project).unwrap();

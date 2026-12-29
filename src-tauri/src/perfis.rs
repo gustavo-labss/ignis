@@ -1,6 +1,6 @@
 //! Perfis de projeto: como reconhecer cada tipo, o que ignorar, onde buscar nomes e que comandos oferecer.
-//! Os que vêm com o Icarus estão em `perfis.json`. Um arquivo com o mesmo formato em
-//! `~/.config/minicode/perfis.json` acrescenta perfis ou substitui os de mesmo `id`.
+//! Os que vêm com o IGNIS estão em `perfis.json`. Um arquivo com o mesmo formato em
+//! `~/.config/ignis/perfis.json` acrescenta perfis ou substitui os de mesmo `id`.
 
 use crate::{is_ignored, platform, root_of, status_dir, AppState};
 use serde::{Deserialize, Serialize};
@@ -89,7 +89,7 @@ fn builtin() -> Vec<Profile> {
     serde_json::from_str(include_str!("perfis.json")).expect("perfis.json válido")
 }
 
-/// Os do Icarus com os do usuário por cima.
+/// Os do IGNIS com os do usuário por cima.
 fn merge(mut base: Vec<Profile>, user: Vec<Profile>) -> Vec<Profile> {
     for p in user {
         match base.iter_mut().find(|b| b.id == p.id) {
@@ -116,7 +116,7 @@ fn with_cache<R>(f: impl FnOnce(&Arc<Vec<Profile>>, &mut Known) -> R) -> R {
     let cache = guard.get_or_insert_with(Cache::default);
     let profiles = cache.profiles.get_or_insert_with(|| {
         let user = status_dir().ok().and_then(|d| fs::read_to_string(d.join("perfis.json")).ok());
-        // Um arquivo com erro não impede o uso: ficam os perfis do Icarus.
+        // Um arquivo com erro não impede o uso: ficam os perfis do IGNIS.
         Arc::new(merge(builtin(), user.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()))
     });
     f(profiles, &mut cache.known)
@@ -216,7 +216,7 @@ pub fn project_tasks(state: State<AppState>) -> Result<Vec<Project>, String> {
 pub struct ProfileFiles {
     /// O arquivo do usuário, ou vazio se ainda não existe.
     usuario: String,
-    /// Os perfis que vêm com o Icarus, para consulta.
+    /// Os perfis que vêm com o IGNIS, para consulta.
     padrao: &'static str,
     caminho: String,
 }
@@ -278,7 +278,7 @@ mod tests {
 
     #[test]
     fn acha_projetos_dotnet_e_node_com_os_comandos() {
-        let dir = std::env::temp_dir().join(format!("icarus-perfis-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ignis-perfis-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         for p in ["src/api/obj", "web/node_modules/lib", "scripts/bin"] {
             fs::create_dir_all(dir.join(p)).unwrap();

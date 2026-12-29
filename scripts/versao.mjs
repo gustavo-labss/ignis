@@ -42,14 +42,14 @@ try {
   parar("Não compilou. Nada foi alterado nem enviado.");
 }
 
-// Cada arquivo e o trecho que vem logo antes do número da versão do Icarus.
+// Cada arquivo e o trecho que vem logo antes do número da versão do IGNIS.
 const ARQUIVOS = [
   ["package.json", /("version": ")[^"]+/],
   ["package-lock.json", /("version": ")[^"]+/],
   ["package-lock.json", /("packages": \{\s*"": \{\s*"name": "[^"]+",\s*"version": ")[^"]+/],
   ["src-tauri/tauri.conf.json", /("version": ")[^"]+/],
   ["src-tauri/Cargo.toml", /(^version = ")[^"]+/m],
-  ["src-tauri/Cargo.lock", /(name = "icarus"\r?\nversion = ")[^"]+/],
+  ["src-tauri/Cargo.lock", /(name = "ignis"\r?\nversion = ")[^"]+/],
 ];
 const textos = new Map();
 for (const [arquivo, onde] of ARQUIVOS) {
@@ -69,4 +69,4 @@ try {
 } catch {
   parar(`O commit e a tag ${tag} ficaram só nesta máquina. Quando a internet ou o acesso voltar, rode:\n  git push --atomic origin main ${tag}`);
 }
-console.log(`\n${tag} enviada. Acompanhe os instaladores em https://github.com/gustvex/icarus/actions`);
+console.log(`\n${tag} enviada. Acompanhe os instaladores em https://github.com/gustavo-labss/ignis/actions`);

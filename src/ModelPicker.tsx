@@ -1,17 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { DEFAULT_MODEL, EFFORTS, MODELS, effortName, modelName } from "./claudeOptions";
-import { Ico } from "./Icons";
-import type { IconName } from "./iconSet";
-import { Botao, Campo, Dica, ItemLista, Lista, MenuSegmentado, Popover, type ItemMenu } from "./ui";
+import { Botao, Campo, Dica, ItemLista, Lista, MenuSegmentado, Popover, type ItemMenu, Icone, type NomeDeIcone } from "./ui";
 
 /** Emblema do modelo (16 px). Terminal simples não tem emblema. */
-const modelIcon = (id: string): IconName | null =>
+const modelIcon = (id: string): NomeDeIcone | null =>
   id.includes("opus") ? "modelo-opus" : id.includes("sonnet") ? "modelo-sonnet" : id.includes("haiku") ? "modelo-haiku" : id.includes("fable") ? "modelo-fable" : null;
 
 /** Mostrador de esforço: 1 Mínimo, 2 Baixo, 3 Médio, 4 Alto, 5 Muito alto. "Máximo" usa o nível 5. */
 const EFFORT_LEVEL: Record<string, number> = { low: 2, medium: 3, high: 4, xhigh: 5, max: 5 };
-const effortIcon = (id: string): IconName | null => (EFFORT_LEVEL[id] ? (`esforco-${EFFORT_LEVEL[id]}` as IconName) : null);
+const effortIcon = (id: string): NomeDeIcone | null => (EFFORT_LEVEL[id] ? (`esforco-${EFFORT_LEVEL[id]}` as NomeDeIcone) : null);
 
 const NIVEIS: ItemMenu<string>[] = EFFORTS.map((e) => ({ id: e.id, rotulo: e.name }));
 
@@ -59,8 +57,8 @@ export function ModelPicker({ model, effort, onModel, onEffort }: Props) {
           aria-haspopup="dialog"
           aria-expanded={open}
         >
-          {emblema && <Ico name={emblema} size={16} className="model-emblem" />}
-          {nivel && <Ico name={nivel} size={16} className="model-emblem" />}
+          {emblema && <Icone nome={emblema} />}
+          {nivel && <Icone nome={nivel} />}
           <span className="ui-corte">{rotulo}</span>
           <span aria-hidden="true">⌃</span>
         </Botao>
@@ -76,7 +74,7 @@ export function ModelPicker({ model, effort, onModel, onEffort }: Props) {
         <div className="model-pop">
           <header>
             <h3 className="ui-titulo model-pop-titulo">
-              <Ico name="assistente" size={16} className="model-emblem" />
+              <Icone nome="assistente" />
               Claude
             </h3>
             <p className="ui-nota">{version}</p>
@@ -96,7 +94,7 @@ export function ModelPicker({ model, effort, onModel, onEffort }: Props) {
                 <ItemLista
                   key={m.id}
                   titulo={`Claude ${m.name}`}
-                  inicio={icone ? <Ico name={icone} size={16} className="model-emblem" /> : undefined}
+                  inicio={icone ? <Icone nome={icone} /> : undefined}
                   fim={m.id === DEFAULT_MODEL ? "predefinido" : undefined}
                   selecionado={m.id === model}
                   onClick={() => onModel(m.id)}

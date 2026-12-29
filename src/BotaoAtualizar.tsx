@@ -20,7 +20,7 @@ export function BotaoAtualizar({ antes, onStatus }: { antes: () => Promise<boole
   if (!nova) return null;
 
   const atualizar = async () => {
-    const sim = await ask("Atualizar o Icarus? Ele fecha para instalar, e os terminais abertos são encerrados.", { title: "Icarus", kind: "warning" });
+    const sim = await ask("Atualizar o IGNIS? Ele fecha para instalar, e os terminais abertos são encerrados.", { title: "IGNIS", kind: "warning" });
     if (!sim) return;
     setOcupado(true);
     try {

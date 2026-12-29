@@ -34,7 +34,14 @@
   --modal-line: var(--border);
   --warn-solid: var(--bg-2);
 
-  font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+  /* A letra do app vem de src/letra.css; a do sistema fica de reserva na lista. */
+  font-family: "IGNIS Algarismos", "IGNIS Texto", -apple-system, BlinkMacSystemFont, "Inter",
+    "Segoe UI", sans-serif;
+
+  /* O espaço entre palavras da GFS é largo: 0,398 do tamanho da letra, contra algo perto de
+     0,25 na letra do sistema. Este valor aperta o espaço de volta para perto disso, já
+     contando o aumento do size-adjust. Ele é aplicado adiante, por elemento, e não aqui. */
+  --espaco-palavra: -0.165em;
   font-size: var(--ui-texto);
   line-height: 1.45;
   color: var(--text);
@@ -44,6 +51,39 @@
 
 * {
   box-sizing: border-box;
+}
+
+/* O aperto do espaço vai em cada elemento, não na raiz. Na raiz o valor em em já vira pixel
+   ali (uns 13 px) e é herdado em pixel: num título de 20 px o mesmo pixel quase não aperta.
+   E botão, campo, área de texto e lista não herdam o espaço da página, voltam ao normal
+   pela regra do próprio navegador, que eram justamente os piores casos. Elemento por
+   elemento cada um aperta na medida da sua própria letra. */
+*,
+::placeholder,
+::before,
+::after {
+  word-spacing: var(--espaco-palavra);
+}
+
+/* Onde a letra é de largura fixa o espaço volta ao normal, senão ele fica mais estreito que
+   as letras e as colunas desalinham. O editor e o terminal montam o próprio conteúdo por
+   dentro, e um trecho de código vem partido em vários pedaços coloridos, então a regra tem
+   que valer também para tudo o que está dentro deles: senão dez espaços deixam de medir o
+   mesmo que dez letras. */
+.cm-editor,
+.cm-editor *,
+.xterm,
+.xterm *,
+code,
+code *,
+kbd,
+kbd *,
+.file-path,
+.file-path *,
+.file-status,
+.file-stat,
+.file-stat * {
+  word-spacing: normal;
 }
 
 html,
@@ -205,29 +245,31 @@ code {
   letter-spacing: 0.02em;
 }
 
-.icarus-mark {
-  display: block;
-  flex: none;
-}
-
 .workspace.hidden {
   display: none;
 }
 
 /* ----- Tela inicial (sem pasta aberta) ----- */
+/* A margem automática do conteúdo centraliza sem cortar: quando não cabe na janela, a rolagem
+   começa no topo, ao contrário do que acontece com justify-content: center. */
 .welcome {
   flex: 1;
   min-height: 0;
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 32px;
+  overflow: auto;
   text-align: center;
 }
 
-.welcome .icarus-mark {
+.welcome-conteudo {
+  margin: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 32px;
+}
+
+.welcome-planeta {
   margin-bottom: 10px;
   filter: drop-shadow(0 12px 32px rgba(0, 0, 0, 0.45));
 }
@@ -268,7 +310,32 @@ code {
   display: grid;
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
-  padding: 0 var(--neo-vao);
+  /* A onda do menu entra 14px na página: esta folga deixa o conteúdo longe dela, em cima e dos lados.
+     RECUO_PX no App.tsx repete o recuo dos lados (o vão mais a folga). */
+  --folga-do-menu: var(--esp-folga);
+  padding: var(--folga-do-menu) calc(var(--neo-vao) + var(--esp-blocos)) 0;
+}
+
+/* Com o menu principal na lateral não há onda em cima. */
+.menu-lado .workspace {
+  --folga-do-menu: 0px;
+}
+
+/* A coluna do meio começa no alto da página, com a folga por dentro: assim a linha que divide uma
+   tela em duas partes (.divide-tela) sobe até o topo, como a que separa as colunas. */
+.workspace > .editor-area {
+  margin-top: calc(-1 * var(--folga-do-menu));
+  padding-top: var(--folga-do-menu);
+}
+
+/* Linha entre a lista e o detalhe de uma tela em grade: fica na borda direita da primeira coluna. */
+.divide-tela::before {
+  content: "";
+  grid-area: 1 / 1;
+  justify-self: end;
+  width: 1px;
+  margin-top: calc(-1 * var(--folga-do-menu, 0px));
+  background: var(--linha);
 }
 
 /* Tela cheia do Grafo (botão no centro da aba): esconde arquivos, divisores e painel direito.
@@ -302,7 +369,7 @@ code {
 .col-split::before {
   content: "";
   position: absolute;
-  top: 0;
+  top: calc(-1 * var(--folga-do-menu));
   bottom: 0;
   left: 50%;
   width: 1px;
@@ -530,7 +597,6 @@ code {
 }
 
 .chev {
-  flex: none;
   color: var(--text-muted);
   transition: transform 120ms ease;
 }
@@ -539,10 +605,6 @@ code {
   transform: rotate(90deg);
 }
 
-.ico-folder,
-.ico-file {
-  flex: none;
-}
 
 kbd {
   flex: none;

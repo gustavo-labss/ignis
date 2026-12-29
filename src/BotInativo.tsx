@@ -5,7 +5,7 @@ import "./BotInativo.css";
 
 type Props = {
   bot: Bot;
-  /** Pasta aberta no Icarus. */
+  /** Pasta aberta no IGNIS. */
   root: string | null;
   onStatus: (msg: string) => void;
 };

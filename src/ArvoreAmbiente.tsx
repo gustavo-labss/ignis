@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
-import { Botao, BotaoIcone } from "./ui";
+import { Botao, BotaoIcone, Icone } from "./ui";
 
 export type Galho = { id: string; conteudo: ReactNode; apagado?: boolean };
 
@@ -198,11 +198,11 @@ export function ArvoreAmbiente({ tronco, galhos, continua, rodape }: Props) {
         </div>
       </div>
       <div className="aa-zoom" role="group" aria-label="Zoom">
-        <BotaoIcone rotulo="Diminuir" tamanho="p" icone={<span aria-hidden="true">−</span>} onClick={() => mudarZoom(zoom / 1.2)} />
+        <BotaoIcone rotulo="Diminuir" tamanho="p" icone={<Icone nome="menos" />} onClick={() => mudarZoom(zoom / 1.2)} />
         <Botao tamanho="p" dica="Ajustar à largura" onClick={() => setZoom(null)}>
           {Math.round(zoom * 100)}%
         </Botao>
-        <BotaoIcone rotulo="Aumentar" tamanho="p" icone={<span aria-hidden="true">+</span>} onClick={() => mudarZoom(zoom * 1.2)} />
+        <BotaoIcone rotulo="Aumentar" tamanho="p" icone={<Icone nome="mais" />} onClick={() => mudarZoom(zoom * 1.2)} />
       </div>
     </div>
   );

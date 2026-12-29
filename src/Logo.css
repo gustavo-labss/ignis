@@ -11,7 +11,7 @@
   display: grid;
   place-items: center;
   width: 36px;
-  height: 36px;
+  height: var(--ui-alt-p);
   padding: 0;
   border: 0;
   background: transparent;
@@ -56,8 +56,4 @@
   margin: 0;
   color: var(--neo-texto);
   overflow-wrap: anywhere;
-}
-
-.topo-cartao.ao-lado {
-  transform: none;
 }

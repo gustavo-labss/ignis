@@ -58,6 +58,13 @@
   box-shadow: var(--neo-elevado-pequeno);
 }
 
+/* Desmarcada, a caixa tem a cor do fundo e sumia. O contorno fino diz onde ela está.
+   Sombra interna, e não border, para não mudar medida nem posição. Substitui o
+   --neo-elevado-pequeno da regra acima, que é `none` e não entra em lista de sombras. */
+.claude-opcoes input:not(:checked) {
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
 .claude-opcoes input:checked {
   background: var(--accent);
 }

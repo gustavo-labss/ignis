@@ -30,6 +30,33 @@
   --esp-blocos: 16px; /* entre blocos */
   --esp-folga: 24px; /* telas vazias, modal e boas-vindas */
 
+  /* Lado de todo ícone do aplicativo. Para mudar o tamanho deles, é só aqui (ui/Icone.tsx). */
+  --icone: 15px;
+
+  /* Lado da miniatura de uma imagem anexada a uma mensagem. */
+  --anexo-miniatura: 64px;
+
+  /* Cores do lápis, das formas e das notas nos quadros. A primeira é a do texto, para valer em tema claro. */
+  --quadro-tinta: var(--text);
+  --quadro-laranja: #ff9a3d;
+  --quadro-amarelo: #f5d04c;
+  --quadro-vermelho: #ff5a5f;
+  --quadro-rosa: #e58ad6;
+  --quadro-azul: #6fb1ff;
+  --quadro-ciano: #5cc8d6;
+  --quadro-verde: #35cf86;
+
+  /* Quadros: largura de um bloco de automação (LARGURA_BLOCO em quadros/modelo.ts repete), de um texto e de
+     um aviso, e a bolinha por onde as linhas entram e saem. */
+  --quadro-bloco: 300px;
+  --quadro-texto: 400px;
+  --quadro-aviso: 340px;
+  --quadro-porta: 12px;
+
+  /* Barra de rolagem (rolagem.css): a área que se clica e o traço que se vê. */
+  --rolagem-area: 7px;
+  --rolagem-traco: 3px;
+
   /* Raios e alturas dos componentes. */
   --neo-r-pilula: 10px;
   --neo-h-pilula: 40px;

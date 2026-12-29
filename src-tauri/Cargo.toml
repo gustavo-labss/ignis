@@ -1,7 +1,7 @@
 [package]
-name = "icarus"
-version = "0.7.0"
-description = "Icarus, editor de código minimalista"
+name = "ignis"
+version = "0.8.0"
+description = "IGNIS, editor de código minimalista"
 authors = ["you"]
 edition = "2024"
 
@@ -11,7 +11,7 @@ edition = "2024"
 # The `_lib` suffix may seem redundant but it is necessary
 # to make the lib name unique and wouldn't conflict with the bin name.
 # This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
-name = "icarus_lib"
+name = "ignis_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
@@ -30,6 +30,7 @@ dunce = "1"
 encoding_rs = "0.8"
 tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
 diffy = "0.5"
+base64 = "0.23"
 
 # O token da conta fica no cofre do sistema: Credenciais do Windows ou Chaves do macOS.
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]

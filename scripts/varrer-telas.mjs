@@ -1,20 +1,36 @@
-// Abre cada tela do Icarus com backend simulado (dados de exemplo, bem longos), captura em 1440x900,
+// Abre cada tela do IGNIS com backend simulado (dados de exemplo, bem longos), captura em 1440x900,
 // 1100x700 e 900x560 e lista os elementos com scrollWidth > clientWidth ou scrollHeight > clientHeight,
 // o que sai da janela e as medidas de alinhamento (topo das colunas, "Abrir pasta", controles do Grafo).
 //
-// Uso:  npm run build && node scripts/varrer-telas.mjs [pasta-das-capturas]
-// Precisa do Google Chrome já instalado; não instala nada.
+// Uso:  npm run build && node scripts/varrer-telas.mjs [pasta-das-capturas] [parte-do-nome-da-tela]
+//       npm run telas            tira os prints em .provas/telas
+//       npm run telas -- bots    só as telas com "bots" no nome
+// Usa o Chrome ou o Edge já instalado (ou o de CHROME=/caminho); não instala nada.
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const RAIZ = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const SAIDA = resolve(process.argv[2] ?? join(tmpdir(), "icarus-capturas"));
-const PORTA_APP = 4178;
-const PORTA_CDP = 9333;
-const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const SAIDA = resolve(process.argv[2] ?? join(tmpdir(), "ignis-capturas"));
+const SO = process.argv[3] ?? "";
+const PORTA_APP = Number(process.env.PORTA ?? 4178);
+const PORTA_CDP = PORTA_APP + 5155;
+const PROGRAMAS = [process.env.PROGRAMFILES, process.env["PROGRAMFILES(X86)"], process.env.LOCALAPPDATA].filter(Boolean);
+const CHROME = [
+  process.env.CHROME,
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+  ...PROGRAMAS.map((p) => join(p, "Google", "Chrome", "Application", "chrome.exe")),
+  ...PROGRAMAS.map((p) => join(p, "Microsoft", "Edge", "Application", "msedge.exe")),
+  "/usr/bin/google-chrome",
+  "/usr/bin/chromium",
+].find((c) => c && existsSync(c));
+if (!CHROME) {
+  console.error("Não achei o Chrome nem o Edge. Diga onde está com CHROME=/caminho/do/chrome.");
+  process.exit(1);
+}
 const TAMANHOS = [
   [1440, 900],
   [1100, 700],
@@ -64,6 +80,8 @@ function instalarSimulacao() {
   const usoEm = (dias) => Math.floor(Date.now() / 1000) + dias * 86400;
   const respostas = {
     startup_folder: raiz,
+    current_workspace: raiz,
+    janela_recados: [],
     open_workspace: raiz,
     "plugin:dialog|open": raiz,
     git_graph: raw,
@@ -81,6 +99,52 @@ function instalarSimulacao() {
       { name: `origin/${longa}`, remote: true, current: false, tip: "b2c3d4e", ahead: 2, behind: 1 },
     ],
     git_branch_diffs: arquivos.map((path) => ({ branch: longa, path, added: 120, removed: 14 })),
+    git_repos: [{ path: raiz, name: "projeto-de-demonstracao", worktree: false }, { path: `${raiz}/front`, name: "front", worktree: false }],
+    git_envs: [{ id: "dev", label: "dev", name: "develop" }, { id: "main", label: "main", name: "main" }],
+    git_env_tree: { date: quando, author: "Pessoa de Exemplo", subject: "Merge pull request #12", total: 4, children: [
+      { name: longa, date: quando, author: "Pessoa de Exemplo com Sobrenome Comprido", subject: "Renova a sessão sozinha", ahead: 2, state: "aberta", local: true, remote: true, pr: 14 },
+      { name: "fix/porta-por-ambiente", date: quando, author: "Outra Pessoa", subject: "Lê a porta pela variável PORT", ahead: 1, state: "aberta", local: true, remote: true, pr: 13 },
+      { name: "feat/relatorios-exportaveis", date: quando, author: "Pessoa de Exemplo", subject: "Gera relatórios em CSV e PDF", ahead: 0, state: "juntada", local: false, remote: true, pr: 12 },
+      { name: "teste/rascunho", date: quando, author: "Outra Pessoa", subject: "Primeiro commit", ahead: 0, state: "igual", local: true, remote: false, pr: null },
+    ] },
+    git_worktree_details: [],
+    project_tasks: [],
+    pastas_existem: [true, true, true, true],
+    navegador_estado: "Chrome",
+    conta_estado: { computador: "PC-DE-EXEMPLO", conta: null, nuvem: true, email: "" },
+    skills_list: ["/Exemplo/skills", [{ nome: "revisar-mudancas", texto: "---\nname: revisar-mudancas\n---\n\nRevise o que mudou e aponte riscos." }]],
+    notes_list: ["Ideias para a próxima versão, com um título bem comprido", "Lista de pedidos da agência", "Assuntos da próxima reunião"].map((t, i) => ({
+      id: `n${i}`, text: `${t}\n\n- primeiro item\n- segundo item, que segue por mais de uma linha para mostrar a quebra`, archived: false, changed: usoEm(-i) * 1000,
+    })),
+    daily_dates: [0, 1, 2, 3, 4, 5].map((d) => new Date(Date.now() - d * 86400000).toLocaleDateString("sv")),
+    board_read: JSON.stringify({ version: 1, cards: ["Corrigir a agência que some ao salvar", "Gerar o relatório", "Página de login"].map((title, i) => ({
+      id: `c${i}`, title, description: "Descrição de exemplo", kind: ["bug", "feature", "task"][i], branch: "", project: "projeto-de-demonstracao", column: ["todo", "doing", "done"][i],
+    })) }),
+    bots_list: ["/Exemplo/bots", ["CTO", "Dev", "DBA", "QA"].map((n, i) => ({
+      id: `b${i}`, memoria: "Usa tabulação no código.\nOs testes rodam com npm test.",
+      bot: `---\nversao: 2\nnome: ${n} projeto-de-demonstracao\nacesso: tudo\npapel: ${["Orquestrador", "Desenvolvedor", "Banco de dados", "Revisor e auditor"][i]}\ngrupo: projeto-de-demonstracao\npasta: ${raiz}\norigem: projeto-de-demonstracao\n${i ? "" : "coordena: sim\n"}---\n\nConduz a equipe do projeto.\n`,
+      // A mais nova foi com imagens anexadas, no formato de src/anexos.ts.
+      historico: i ? "[]" : JSON.stringify([1, 2, 3].map((k) => ({ em: Date.now() - k * 3600000, pedido: "Corrija a agência que some ao salvar" + (k === 1 ? `\n\nImagens anexadas a esta mensagem (abra cada uma com a ferramenta Read):\n${raiz}/anexos/1767000000000-0-tela-de-cadastro-da-agencia-com-nome.png\n${raiz}/anexos/1767000000000-1-erro.png` : ""), texto: "Feito. Mudei `Agencia.java` e o teste passou.\n\n- validação no servidor\n- mensagem na tela", ok: true, ms: 184000, gatilho: "" }))),
+      estado: "{}",
+    }))],
+    quadros_list: [
+      { id: "q1", texto: JSON.stringify({ versao: 1, nome: "Pegar o próximo card", tipo: "automacao", ligada: true, computador: "PC-DE-EXEMPLO", em: 3, itens: [
+        { id: "g", tipo: "gatilho", x: 0, y: 0, quando: "dias-uteis", hora: "09:00", cada: 4 },
+        { id: "a", tipo: "agente", x: 410, y: 0, bot: "b0", pedido: "Se já houver um card em andamento, não comece outro. Se não houver, pegue o próximo da fila." },
+        { id: "c", tipo: "condicao", x: 820, y: 0, campo: "iniciou", operador: "igual", valor: "sim" },
+        { id: "s", tipo: "saida", x: 1230, y: -40, destino: "aviso", titulo: "Card {card}", texto: "O time começou o card {card}." },
+        { id: "n", tipo: "nota", x: 1230, y: 340, w: 200, h: 110, cor: "amarelo", texto: "Avisar também no grupo?" },
+      ], ligacoes: [{ id: "l1", de: "g", porta: "", para: "a" }, { id: "l2", de: "a", porta: "", para: "c" }, { id: "l3", de: "c", porta: "sim", para: "s" }] }) },
+      { id: "q2", texto: JSON.stringify({ versao: 1, nome: "Resumo do dia", tipo: "automacao", em: 2, itens: [
+        { id: "g", tipo: "gatilho", x: 0, y: 0, quando: "todo-dia", hora: "18:00" }, { id: "a", tipo: "agente", x: 410, y: 0, bot: "b3", pedido: "Resuma os commits de hoje." }, { id: "s", tipo: "saida", x: 820, y: 0, destino: "anotacao", texto: "{resultado}" },
+      ], ligacoes: [{ id: "l1", de: "g", para: "a" }, { id: "l2", de: "a", para: "s" }] }) },
+      { id: "q3", texto: JSON.stringify({ versao: 1, nome: "Rascunho da tela de login", tipo: "desenho", em: 1, itens: [
+        { id: "r", tipo: "retangulo", x: 0, y: 0, w: 300, h: 360, cor: "tinta", texto: "" }, { id: "r2", tipo: "retangulo", x: 40, y: 90, w: 220, h: 44, cor: "azul", texto: "Email" }, { id: "r3", tipo: "retangulo", x: 40, y: 150, w: 220, h: 44, cor: "azul", texto: "Senha" },
+        { id: "e", tipo: "elipse", x: 420, y: 60, w: 170, h: 90, cor: "verde", texto: "Entrou" }, { id: "d", tipo: "losango", x: 410, y: 230, w: 190, h: 120, cor: "laranja", texto: "Senha certa?" },
+        { id: "f", tipo: "seta", x: 310, y: 290, dx: 90, dy: 0, cor: "tinta" }, { id: "f2", tipo: "seta", x: 505, y: 222, dx: 0, dy: -62, cor: "verde" }, { id: "t", tipo: "texto", x: 40, y: 30, cor: "tinta", texto: "Entrar no sistema" },
+        { id: "p", tipo: "lapis", x: 60, y: 270, cor: "vermelho", pontos: [0, 0, 20, -14, 44, 8, 70, -12, 96, 10, 124, -8, 150, 6, 176, -4] }, { id: "m", tipo: "marca", x: 40, y: 42, cor: "amarelo", pontos: [0, 0, 130, 0] },
+      ], ligacoes: [] }) },
+    ].map((q) => q),
     claude_version: "2.1.0 (Claude Code)",
     claude_usage: JSON.stringify({ five_hour: { used_percentage: 38, resets_at: usoEm(0.1) }, seven_day: { used_percentage: 71, resets_at: usoEm(3) }, updated_at: usoEm(0) }),
     claude_usage_history: JSON.stringify([0, 1, 2, 3, 4, 5].map((i) => ({ at: usoEm(i - 6), five_hour: 10 + i * 9, seven_day: 20 + i * 8 }))),
@@ -94,17 +158,26 @@ function instalarSimulacao() {
     read_file: 'const http = require("http");\n\nconst porta = process.env.PORT || 3000;\nhttp.createServer((req, res) => res.end("ok")).listen(porta);\n',
   };
   localStorage.clear();
+  localStorage.setItem("ignis.semConta", "1");
+  localStorage.setItem("ignis.quadros.resultados", JSON.stringify({ q1: { g: { ok: true, texto: "", em: 1 }, a: { ok: true, texto: "Já existe um card em andamento, então não comecei outro.\n\niniciou: não\ncard: 14161 em andamento", em: 1 }, c: { ok: true, texto: "", porta: "nao", em: 1 } } }));
+  // Uma tela na janela dela: ?janela=tela-kanban.
+  const janela = new URLSearchParams(location.search).get("janela") ?? "main";
+  if (janela === "tela-editor") {
+    const arquivo = (name, extra = "") => ({ path: `${raiz}/${name}`, name, content: respostas.read_file + extra, saved: respostas.read_file, disco: respostas.read_file });
+    respostas.janela_recados = [{ tipo: "receber", ativo: `${raiz}/server.js`, arquivos: [arquivo("server.js", "\n// ainda não salvo\n"), arquivo("package.json")] }];
+  }
   // Cenários pela URL: ?cenario=sem-git (pasta sem repositório) e ?cenario=vazio (boas-vindas).
   const cenario = new URLSearchParams(location.search).get("cenario");
   if (cenario === "vazio") respostas.startup_folder = null;
-  const semGit = (cmd) => cenario === "sem-git" && /^(git_|github_)/.test(cmd);
+  const semGit = (cmd) => cenario === "sem-git" && /^git_/.test(cmd);
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
   window.__TAURI_INTERNALS__ = {
-    metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
+    metadata: { currentWindow: { label: janela }, currentWebview: { label: janela } },
     transformCallback: () => 1,
     unregisterCallback: () => {},
     invoke: async (cmd) => {
       if (semGit(cmd)) throw "fatal: not a git repository (or any of the parent directories): .git";
+      if (cmd === "janela_recados") return respostas.janela_recados.splice(0);
       return cmd in respostas ? respostas[cmd] : cmd.startsWith("plugin:event") ? 1 : null;
     },
   };
@@ -181,7 +254,7 @@ function varrer() {
     achados.push(`eixo  ${rotulo}  dif=${dif.toFixed(1)}  ${vistos.map(([n, y]) => `${n}=${y.toFixed(1)}`).join(" ")}`);
   };
   linhaDe("faixa", [
-    ["logo", ".topbar .icarus-mark"], ["Icarus", ".topbar .brand"], ["abrirPasta", ".topbar-inicio .ui-botao"],
+    ["logo", ".topbar .marca-planeta"], ["IGNIS", ".topbar .brand"], ["abrirPasta", ".topbar-inicio .ui-botao"],
     ["pasta", ".root-name"], ["branch", ".root-branch .ui-chip, .root-branch-icone"], ["menu", ".view-switch [role=tablist]"],
   ]);
   linhaDe("cabecalhos", [
@@ -190,7 +263,7 @@ function varrer() {
     ["grafo", ".view:not(.hidden) .graph-head [role=tablist]"],
     ["menuDireita", ".panel-top [role=tablist]"], ["recolherDir", ".panel-top button[aria-expanded]"],
   ]);
-  const naFaixa = [...document.querySelectorAll(".topbar .icarus-mark, .brand, .topbar-inicio .ui-botao, .root-name, .root-branch, .view-switch [role=tablist]")]
+  const naFaixa = [...document.querySelectorAll(".topbar .marca-planeta, .brand, .topbar-inicio .ui-botao, .root-name, .root-branch, .view-switch [role=tablist]")]
     .filter((e) => e.getClientRects().length && !e.matches(".brand"))
     .map((e) => e.getBoundingClientRect())
     .sort((a, b) => a.left - b.left);
@@ -241,9 +314,10 @@ function varrer() {
 }
 
 // ---------- roteiro ----------
-const preview = spawn("npx", ["vite", "preview", "--port", String(PORTA_APP), "--strictPort"], { cwd: RAIZ, stdio: "ignore" });
-const perfil = mkdtempSync(join(tmpdir(), "icarus-chrome-"));
-const chrome = spawn(CHROME, ["--headless=new", `--remote-debugging-port=${PORTA_CDP}`, `--user-data-dir=${perfil}`, "--hide-scrollbars", "about:blank"], { stdio: "ignore" });
+// O Vite direto, e não pelo npx: assim encerrar() fecha o servidor, e não só quem o chamou.
+const preview = spawn(process.execPath, [join(RAIZ, "node_modules", "vite", "bin", "vite.js"), "preview", "--port", String(PORTA_APP), "--strictPort", ...(process.env.DIST ? ["--outDir", process.env.DIST] : [])], { cwd: RAIZ, stdio: "ignore" });
+const perfil = mkdtempSync(join(tmpdir(), "ignis-chrome-"));
+const chrome = spawn(CHROME, ["--headless=new", `--remote-debugging-port=${PORTA_CDP}`, `--user-data-dir=${perfil}`, ...(process.getuid?.() === 0 ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore" });
 const encerrar = () => {
   preview.kill();
   chrome.kill();
@@ -321,75 +395,90 @@ try {
   };
   let janela = 0;
 
+  // Solta na conversa três imagens desenhadas na hora e um arquivo que não entra, para aparecer o aviso.
+  const anexarImagens = async () => {
+    await rodar(`(async () => {
+      const dados = new DataTransfer();
+      for (const [nome, cor] of [["tela.png", "teal"], ["erro.png", "firebrick"], ["esboco.png", "slateblue"]]) {
+        const tela = new OffscreenCanvas(320, 200);
+        const c = tela.getContext("2d");
+        c.fillStyle = cor;
+        c.fillRect(0, 0, 320, 200);
+        c.fillStyle = "white";
+        c.fillRect(40, 40, 240, 30);
+        dados.items.add(new File([await tela.convertToBlob({ type: "image/png" })], nome, { type: "image/png" }));
+      }
+      dados.items.add(new File(["x"], "relatorio-de-atendimentos.pdf", { type: "application/pdf" }));
+      document.querySelector(".conversa").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dados }));
+    })()`);
+    await sleep(450);
+  };
+
+  const ajustes = (secao) => async () => {
+    await clicar("button", "^Configurações$");
+    await clicar(".config-menu button", `^${secao}`);
+  };
+  // Na coluna estreita a lista de anotações fica atrás do botão de voltar.
+  const listaDeNotas = async () => {
+    await aba("^Anotações");
+    await rodar(`document.querySelector(".notas-voltar")?.click()`);
+    await sleep(200);
+  };
   const telas = [
     ["editor", async () => {
-      await aba("^Editor");
       for (const n of ["Formulario", "server", "README"]) await clicar(".tree-row", n);
     }],
     ["terminais", async () => aba("^Terminais")],
     ["grafo", async () => aba("^Grafo")],
-    ["grafo-detalhe-commit", async () => { await aba("^Grafo"); await clicar(".bg-row"); }],
-    ["grafo-detalhe-pr", async () => { await aba("^Grafo"); await clicar(".bg-pill", "#14"); }],
-    ["grafo-tela-cheia", async () => { await aba("^Grafo"); await clicar("button", "^Tela cheia$"); }],
-    ["worktrees", async () => { await aba("^Grafo"); await aba("^Worktrees"); }],
-    ["git-status", async () => { await aba("^Git$"); await aba("^Status"); }],
-    ["git-branches", async () => { await aba("^Git$"); await aba("^Branches"); }],
-    ["git-historico", async () => { await aba("^Git$"); await aba("^Hist"); }],
-    ["git-diff", async () => { await aba("^Git$"); await aba("^Diff"); }],
+    ["kanban", async () => aba("^Kanban")],
+    ["anotacoes", async () => { await listaDeNotas(); await clicar(".nota-item", "Ideias"); }],
+    ["daily", async () => { await listaDeNotas(); await clicar(".nota-item", "Daily"); }],
+    ["bots", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); }],
+    ["bots-com-anexo", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await anexarImagens(); }],
+    ["bots-configurar", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Configurar"); }],
+    ["bots-memoria", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Memória"); }],
+    ["quadros-todas", async () => aba("^Quadros")],
+    ["quadros-automacao", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^Pegar o próximo"); await clicar("button", "^Mostrar tudo"); }],
+    ["quadros-tela-cheia", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^Pegar o próximo"); await clicar("button", "^Tela cheia$"); await clicar("button", "^Mostrar tudo"); }],
+    ["quadros-desenho", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^Rascunho"); await clicar("button", "^Lápis"); }],
+    ["quadros-lista", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); }],
+    ["git-status", async () => aba("^Status")],
+    ["git-historico", async () => aba("^Hist")],
+    ["git-diff", async () => aba("^Diff")],
     ["claude", async () => aba("^Claude")],
-    ["ajustes", async () => clicar("button", "^Ajustes$")],
-    ["temas", async () => { await clicar("button", "^Ajustes$"); await clicar("button", "^Temas"); }],
-    ["temas-fim", async () => {
-      await clicar("button", "^Ajustes$");
-      await clicar("button", "^Temas");
-      await rodar(`document.querySelectorAll(".theme-list, .theme-detail").forEach((e) => (e.scrollTop = e.scrollHeight))`);
-      await sleep(350);
-    }],
-    ["comandos", async () => clicar("button", "^Lista de comandos$")],
-    ["comando-git-painel-recolhido", async () => {
-      await clicar("button", "^Minimizar (o )?painel");
-      await clicar("button", "^Lista de comandos$");
-      await clicar("[role=option], .ui-item", "^Abrir painel Git");
-    }],
+    ["conta", ajustes("Conta")],
+    ["temas", ajustes("Temas")],
+    ["layout", ajustes("Layout")],
+    ["skills", ajustes("Skills")],
+    ["exportar", ajustes("Exportar")],
+    ["atalhos", ajustes("Atalhos")],
     ["coluna-esquerda-maxima", async () => { await aba("^Grafo"); await arrastar(0, janela - 5); }],
     ["coluna-direita-maxima", async () => { await aba("^Grafo"); await arrastar(1, 5); }],
-    // Menu mais largo ("Terminais · 12"): doze terminais abertos, para medir o que sobra à esquerda.
-    ["doze-terminais", async () => {
-      await aba("^Terminais");
-      await rodar(`localStorage.setItem("minicode.termChoice", '{"model":"shell"}')`);
-      await clicar("button", "Terminal simples");
-      for (let i = 1; i < 12; i++) await clicar("button", "^Novo terminal$");
-      await rodar(`localStorage.removeItem("minicode.termChoice")`);
-    }],
     ["grafo-sem-git", async () => aba("^Grafo"), "sem-git"],
-    ["worktrees-sem-git", async () => { await aba("^Grafo"); await aba("^Worktrees"); }, "sem-git"],
     ["boas-vindas", async () => {}, "vazio"],
-    ["recolhidas-editor", async () => {
-      await aba("^Editor");
-      await clicar("button", "^Minimizar barra de arquivos$");
-      await clicar("button", "^Minimizar (o )?painel");
-    }],
-    ["recolhidas-terminais", async () => {
-      await aba("^Terminais");
-      await clicar("button", "Terminal simples");
-      await clicar("button", "^Minimizar barra de arquivos$");
-      await clicar("button", "^Minimizar (o )?painel");
+    ["janela-editor", async () => {}, "", "tela-editor"],
+    ["janela-grafo", async () => {}, "", "tela-graph"],
+    ["janela-kanban", async () => {}, "", "tela-kanban"],
+    ["janela-anotacoes", async () => {}, "", "tela-notas"],
+    ["janela-quadros", async () => { await sleep(1500); await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^Pegar o próximo"); await clicar("button", "^Mostrar tudo"); }, "", "tela-quadros"],
+    ["menu-do-item", async () => {
+      await rodar(`(() => { const e = document.querySelector('.menu-principal [aria-label="Kanban"]'); const r = e.getBoundingClientRect(); e.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.bottom })); })()`);
     }],
     ["barras-recolhidas", async () => {
-      await aba("^Grafo");
-      await clicar("button", "^Minimizar barra de arquivos$");
-      await clicar("button", "^Minimizar (o )?painel");
+      await aba("^Kanban");
+      await clicar("button", "^Minimizar barra da esquerda$");
+      await clicar("button", "^Minimizar barra da direita$");
     }],
-  ];
+  ].filter(([nome]) => nome.includes(SO));
 
   mkdirSync(SAIDA, { recursive: true });
   const relatorio = [];
   for (const [largura, altura] of TAMANHOS) {
     await enviar("Emulation.setDeviceMetricsOverride", { width: largura, height: altura, deviceScaleFactor: 1, mobile: false });
     janela = largura;
-    for (const [nome, abrir, cenario] of telas) {
+    for (const [nome, abrir, cenario, qual] of telas) {
       erros.length = 0;
-      await enviar("Page.navigate", { url: `http://localhost:${PORTA_APP}/${cenario ? `?cenario=${cenario}` : ""}` });
+      await enviar("Page.navigate", { url: `http://localhost:${PORTA_APP}/?${new URLSearchParams({ ...(cenario && { cenario }), ...(qual && { janela: qual }) })}` });
       await sleep(900);
       await abrir();
       await sleep(500);

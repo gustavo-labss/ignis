@@ -90,7 +90,7 @@ function ContaAberta({ email, computador, deNovo }: { email: string; computador:
           </div>
         )}
       </Cartao>
-      <p className="ui-nota">Sincroniza sozinho enquanto o Icarus está aberto e ao fechar. Este computador aparece como {computador}.</p>
+      <p className="ui-nota">Sincroniza sozinho enquanto o IGNIS está aberto e ao fechar. Este computador aparece como {computador}.</p>
       <OQueVai />
       <h3 className="section-title">Sair</h3>
       <p className="ui-nota">As coisas da conta saem da tela, ficam guardadas neste computador e voltam quando você entrar. Dá para continuar usando sem conta.</p>
@@ -149,7 +149,7 @@ function Excluir() {
   );
 }
 
-/** Só aparece quando o Icarus foi compilado sem uma nuvem dentro. */
+/** Só aparece quando o IGNIS foi compilado sem uma nuvem dentro. */
 function Nuvem({ pronta }: { pronta: boolean }) {
   const [texto, setTexto] = useState("");
   const [erro, setErro] = useState("");
@@ -172,7 +172,7 @@ function Nuvem({ pronta }: { pronta: boolean }) {
         </div>
       ) : (
         <>
-          <p className="ui-nota">Este Icarus ainda não tem uma nuvem. Cole aqui o trecho firebaseConfig do seu projeto no Firebase.</p>
+          <p className="ui-nota">Este IGNIS ainda não tem uma nuvem. Cole aqui o trecho firebaseConfig do seu projeto no Firebase.</p>
           <Campo multilinha rows={6} className="config-json" rotulo="Configuração do Firebase" rotuloOculto placeholder={'apiKey: "…",\nprojectId: "…"'} value={texto} erro={erro || undefined} onChange={(e) => setTexto(e.target.value)} />
           <div className="config-acoes">
             <Botao desativado={!texto.trim()} onClick={() => void guardar(texto)}>

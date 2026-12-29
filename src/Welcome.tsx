@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { FormularioConta } from "./FormularioConta";
 import { useSincronia } from "./sincronia";
-import { IcarusMark } from "./Brand";
+import { Planeta } from "./Marca";
 import { SHORTCUTS, rotuloAtalho } from "./commands";
 import { Botao } from "./ui";
 
@@ -10,7 +10,7 @@ type Props = {
   onOpenPalette: () => void;
 };
 
-const SEM_CONTA = "icarus.semConta";
+const SEM_CONTA = "ignis.semConta";
 const jaEscolheu = () => {
   try {
     return localStorage.getItem(SEM_CONTA) === "1";
@@ -55,22 +55,26 @@ function EscolhaDaConta() {
 /** Tela inicial, mostrada quando nenhuma pasta está aberta. */
 export function Welcome({ onOpenFolder, onOpenPalette }: Props) {
   return (
+    // O conteúdo vai num bloco só, centralizado pela margem automática: em janela baixa
+    // dá para rolar até o topo, em vez de o logo ficar cortado.
     <section className="welcome" aria-label="Início">
-      <IcarusMark size={160} />
-      <h1>Comece seu voo.</h1>
-      <p className="welcome-sub">Abra uma pasta e escreva o próximo projeto, sem distrações.</p>
-      <div className="welcome-actions">
-        <Botao variante="primario" tamanho="g" onClick={onOpenFolder}>
-          Abrir pasta
-        </Botao>
-        <Botao tamanho="g" desativado dica="Abra uma pasta primeiro: o terminal começa dentro dela">
-          Novo terminal
-        </Botao>
-        <Botao tamanho="g" onClick={onOpenPalette}>
-          Comandos <kbd>{rotuloAtalho(SHORTCUTS.palette)}</kbd>
-        </Botao>
+      <div className="welcome-conteudo">
+        <Planeta tamanho={160} className="welcome-planeta" />
+        <h1>Comece seu voo.</h1>
+        <p className="welcome-sub">Abra uma pasta e escreva o próximo projeto, sem distrações.</p>
+        <div className="welcome-actions">
+          <Botao variante="primario" tamanho="g" onClick={onOpenFolder}>
+            Abrir pasta
+          </Botao>
+          <Botao tamanho="g" desativado dica="Abra uma pasta primeiro: o terminal começa dentro dela">
+            Novo terminal
+          </Botao>
+          <Botao tamanho="g" onClick={onOpenPalette}>
+            Comandos <kbd>{rotuloAtalho(SHORTCUTS.palette)}</kbd>
+          </Botao>
+        </div>
+        <EscolhaDaConta />
       </div>
-      <EscolhaDaConta />
     </section>
   );
 }

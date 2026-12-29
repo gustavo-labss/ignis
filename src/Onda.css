@@ -29,9 +29,6 @@
 
 .onda-cheia {
   fill: var(--moldura);
-  /* Cobre a linha da página embaixo da onda. */
-  stroke: var(--moldura);
-  stroke-width: 3;
 }
 
 .onda-linha {
@@ -55,6 +52,4 @@
 .onda-disco svg {
   position: static;
   color: inherit;
-  width: 18px;
-  height: 18px;
 }

@@ -1,3 +1,5 @@
+/** Último pedaço de um caminho: o nome da pasta ou do arquivo. */
+export const ultimoNome = (caminho: string) => caminho.split("/").filter(Boolean).pop() ?? caminho;
 export const isMac = /Mac/i.test(navigator.userAgent);
 /** Tecla principal dos atalhos: Cmd no Mac, Ctrl no Windows e no Linux. */
 export const MOD = isMac ? "Cmd" : "Ctrl";

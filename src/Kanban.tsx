@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
-import { Icon } from "./Icons";
-import { Botao, Campo, ItemLista, Lista, MenuSegmentado, Modal } from "./ui";
+import { Botao, BotaoNovaJanela, Campo, ItemLista, Lista, MenuSegmentado, Modal, Icone } from "./ui";
 import { COLUMNS, KINDS, formatKanban, makeCard, moveCard, parseKanban, readBoard, writeBoard } from "./board";
 import type { Card, ColumnId, KindId, NewCard } from "./board";
 import { juntando, participar } from "./sincronia";
 
 const FILE = "kanban.json";
-const FILTRO_KEY = "icarus.kanbanDoProjeto";
+const FILTRO_KEY = "ignis.kanbanDoProjeto";
 
 /** Quadro único, igual em qualquer projeto. Tarefas novas levam o nome do projeto aberto. */
 export function useKanban(projeto: string, version: number, onStatus: (msg: string) => void) {
@@ -18,6 +17,7 @@ export function useKanban(projeto: string, version: number, onStatus: (msg: stri
   // Conta as mudanças locais, para ignorar uma leitura que começou antes delas.
   const edits = useRef(0);
 
+  const gravando = useRef<Promise<unknown>>(Promise.resolve());
   const ler = useCallback(async (vale: () => boolean) => {
     try {
       const lidos = parseKanban(await readBoard(FILE));
@@ -43,8 +43,13 @@ export function useKanban(projeto: string, version: number, onStatus: (msg: stri
   }, [version, ler]);
 
   // Nada muda aqui enquanto a sincronização grava: quem chega nessa hora espera em `update`.
-  useEffect(() => participar({ gravar: () => gravando.current, reler: () => ler(() => true) }), [ler]);
-  const gravando = useRef<Promise<unknown>>(Promise.resolve());
+  const reler = useCallback(async () => {
+    // O que foi mudado aqui vai para o disco antes, senão a leitura o apagaria da tela.
+    await gravando.current;
+    const seen = edits.current;
+    await ler(() => seen === edits.current);
+  }, [ler]);
+  useEffect(() => participar({ assunto: "kanban", gravar: () => gravando.current, reler }), [reler]);
 
   const update = (change: (cards: Card[]) => Card[]): boolean => {
     if (!ready) return false;
@@ -71,9 +76,10 @@ export function useKanban(projeto: string, version: number, onStatus: (msg: stri
 
 type Props = {
   board: ReturnType<typeof useKanban>;
+  onNovaJanela?: () => void;
 };
 
-export function Kanban({ board }: Props) {
+export function Kanban({ board, onNovaJanela }: Props) {
   const { cards: todos, error, ready, update, add, projeto } = board;
   const [soDeste, setSoDeste] = useState(() => localStorage.getItem(FILTRO_KEY) === "1");
   const cards = soDeste ? todos.filter((c) => c.project === projeto) : todos;
@@ -133,11 +139,14 @@ export function Kanban({ board }: Props) {
           }}
         />
       </div>
-      {archived.length > 0 && (
-        <Botao tamanho="p" icone={<Icon name="arquivar" size={14} />} onClick={() => setShowArchived(true)}>
-          Arquivadas · {archived.length}
-        </Botao>
-      )}
+      <div className="kanban-topo-fim">
+        {archived.length > 0 && (
+          <Botao tamanho="p" icone={<Icone nome="arquivar" />} onClick={() => setShowArchived(true)}>
+            Arquivadas · {archived.length}
+          </Botao>
+        )}
+        <BotaoNovaJanela onClick={onNovaJanela} />
+      </div>
     </div>
     <div className="kanban">
       {COLUMNS.map((col, colIndex) => {
@@ -207,7 +216,7 @@ export function Kanban({ board }: Props) {
                     </button>
                     <span className="espaco" />
                     <button onClick={() => archive(card, true)} aria-label={`Arquivar "${card.title}"`} title="Arquivar">
-                      <Icon name="arquivar" size={14} />
+                      <Icone nome="arquivar" />
                     </button>
                     <button
                       className="kb-excluir"
@@ -215,7 +224,7 @@ export function Kanban({ board }: Props) {
                       aria-label={`Excluir "${card.title}"`}
                       title="Excluir"
                     >
-                      <Icon name="excluir" size={14} />
+                      <Icone nome="excluir" />
                     </button>
                   </div>
                 </article>

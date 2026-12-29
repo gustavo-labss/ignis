@@ -1,0 +1,17 @@
+import {spawn,execSync} from 'node:child_process'; import {pathToFileURL} from 'node:url'; import path from 'node:path'; import fs from 'node:fs';
+setTimeout(()=>{console.log('TEMPO ESGOTADO');process.exit(1)},45000);
+export function servidor(nome,root,bin,args,init,extra={}){ const p=spawn(bin,args,{cwd:root}); let buf=Buffer.alloc(0),id=0; const esp=new Map(); const o={nome,p,diags:new Map(),notif:{}};
+ p.stderr.on('data',d=>{if(process.env.DBG)console.error(nome,String(d).slice(0,400))}); p.on('exit',c=>{if(!o.fim)console.log(nome,'SAIU',c)});
+ const envia=m=>{const s=JSON.stringify({jsonrpc:'2.0',...m});p.stdin.write(`Content-Length: ${Buffer.byteLength(s)}\r\n\r\n${s}`)};
+ o.avisa=(method,params)=>envia({method,params}); o.pede=(method,params)=>new Promise(r=>{const i=++id;esp.set(i,r);envia({id:i,method,params})});
+ p.stdout.on('data',d=>{buf=Buffer.concat([buf,d]);for(;;){const i=buf.indexOf('\r\n\r\n');if(i<0)return;const n=+/Content-Length: (\d+)/i.exec(buf.slice(0,i))[1];if(buf.length<i+4+n)return;const m=JSON.parse(buf.slice(i+4,i+4+n));buf=buf.slice(i+4+n);
+  if(m.method&&m.id!==undefined)envia({id:m.id,result:m.method==='workspace/configuration'?m.params.items.map(i=>{(o.secoes??=new Set()).add(i.section);return o.config?.(i.section)??null}):null});
+  else if(m.method==='textDocument/publishDiagnostics')o.diags.set(m.params.uri,m.params.diagnostics);
+  else if(m.method)o.notif[m.method]?.(m.params); else if(esp.has(m.id)){esp.get(m.id)(m.error?{erro:m.error.message}:m.result);esp.delete(m.id)}}});
+ const ruri=pathToFileURL(root).href; o.pronto=(async()=>{const r=await o.pede('initialize',{processId:process.pid,rootUri:ruri,rootPath:root,workspaceFolders:[{uri:ruri,name:'p'}],initializationOptions:init,capabilities:{workspace:{configuration:true,workspaceFolders:true},textDocument:{completion:{completionItem:{resolveSupport:{properties:['detail','documentation']}}},hover:{contentFormat:['markdown']},publishDiagnostics:{},...extra}}});o.cap=r.capabilities;o.avisa('initialized',{});return o})(); return o}
+export const mem=p=>Math.round(+execSync(`ps -A -o pid=,ppid=,rss=`).toString().trim().split('\n').map(l=>l.trim().split(/ +/).map(Number)).reduce((a,[pid,pp,r],_,all)=>{let q=pid,k=0;const m=new Map(all);while(q&&q!==p&&k++<20){q=(all.find(x=>x[0]===q)||[])[1]}return q===p?a+r:a},0)/1024);
+export async function ponto(s,uri,texto,marca,rot){ const i=texto.indexOf(marca)+marca.length; const pre=texto.slice(0,i).split('\n'); const position={line:pre.length-1,character:pre.at(-1).length}; let it,ms;
+ for(let k=0;k<8;k++){const t=performance.now();const r=await s.pede('textDocument/completion',{textDocument:{uri},position,context:{triggerKind:2,triggerCharacter:'.'}});ms=Math.round(performance.now()-t);it=r?.items??r??[];if(r?.erro)console.log('erro',r.erro);if(it.length)break;await new Promise(r=>setTimeout(r,700))}
+ it=it.length?it:[];let d=it[0];if(d&&s.cap.completionProvider?.resolveProvider)d=await s.pede('completionItem/resolve',d);console.log(`[${s.nome}] ${rot}: ${it.length} itens ${ms}ms:`,it.slice(0,6).map(x=>x.label).join(', '),'| detalhe:',(d?.detail??'').slice(0,90))}
+export const abre=(s,root,f,lang,texto)=>{const uri=pathToFileURL(path.join(root,f)).href;s.avisa('textDocument/didOpen',{textDocument:{uri,languageId:lang,version:1,text:texto}});return uri};
+export const encerra=(...ss)=>{for(const s of ss){s.fim=1;s.p.kill()}setTimeout(()=>process.exit(0),300)};

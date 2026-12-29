@@ -6,6 +6,9 @@
 
 mod cofre;
 mod dados;
+/// Ida e volta com a versão 0.7.0, que ainda se chama Icarus.
+#[cfg(test)]
+mod entre_versoes;
 mod juntar;
 mod nuvem;
 
@@ -69,7 +72,7 @@ fn token(conta: &str) -> Result<String, String> {
 
 #[derive(Serialize)]
 pub struct Estado {
-    /// Há uma nuvem configurada neste Icarus, e se ela veio com ele.
+    /// Há uma nuvem configurada neste IGNIS, e se ela veio com ele.
     nuvem: bool,
     embutida: bool,
     conta: Option<Conta>,
@@ -258,7 +261,7 @@ pub fn sync_buscar() -> Result<(), String> {
     let t = token(&c.id)?;
     let raiz = nuvem::raiz(&c.id, &t)?;
     let comum = comum(&base, &c.id);
-    // O que uma versão futura do Icarus guardar fica no índice, sem ser mexido.
+    // O que uma versão futura do IGNIS guardar fica no índice, sem ser mexido.
     let nomes: Vec<&String> = raiz.indice.keys().filter(|n| dados::conhecido(n)).collect();
     let igual = |n: &&&String| comum.get(**n).is_some_and(|t| Some(&nuvem::marca(t)) == raiz.indice.get(**n));
     let faltam: Vec<&String> = nomes.iter().filter(|n| !igual(n)).copied().collect();
@@ -334,7 +337,7 @@ pub fn sync_enviar() -> Result<(), String> {
 /// Uma categoria inteira sumiu daqui (pasta apagada, disco com problema): em vez de apagar na nuvem, ela volta de lá.
 fn proteger(comum: &mut Arquivos, daqui: &Arquivos) {
     comum.retain(|k, _| !k.starts_with("preferencias/") || daqui.contains_key(k));
-    for tipo in ["daily/", "notas/", "skills/", "bots/", "kanban.json"] {
+    for tipo in ["daily/", "notas/", "skills/", "quadros/", "bots/", "kanban.json"] {
         let tinha = comum.keys().filter(|k| k.starts_with(tipo)).count();
         if (tinha >= 3 || (tipo == "kanban.json" && tinha > 0)) && !daqui.keys().any(|k| k.starts_with(tipo)) {
             comum.retain(|k, _| !k.starts_with(tipo));

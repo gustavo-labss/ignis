@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { ask } from "@tauri-apps/plugin-dialog";
 import {
@@ -12,16 +12,17 @@ import {
   shiftDate,
   writeBoard,
 } from "./board";
+import { ListaDeDias } from "./daily-dias";
 import { participar } from "./sincronia";
 import { Botao } from "./ui";
 import type { DailyDoc, SectionId } from "./board";
 
-type Props = { version: number; onStatus: (msg: string) => void };
+type Props = { version: number; onStatus: (msg: string) => void; /** Botão que volta para a lista de anotações. */ voltar: ReactNode };
 
 const fileOf = (date: string) => `daily/${date}.md`;
 
 /** Quadro da daily: um arquivo por dia, salvo sozinho enquanto você digita. */
-export function Daily({ version, onStatus }: Props) {
+export function Daily({ version, onStatus, voltar }: Props) {
   const [date, setDate] = useState(() => isoDate(new Date()));
   const [doc, setDoc] = useState<DailyDoc>(emptyDaily);
   const [loaded, setLoaded] = useState<string | null>(null);
@@ -31,25 +32,36 @@ export function Daily({ version, onStatus }: Props) {
   const edits = useRef(0);
   const gravando = useRef<Promise<unknown>>(Promise.resolve());
   const [relidas, setRelidas] = useState(0);
+  // A lista de dias anotados. Sabe o que esta janela excluiu enquanto a leitura do disco que
+  // estava a caminho ainda pode trazer o dia de volta.
+  const lista = useRef(new ListaDeDias());
 
   const flush = useCallback(() => {
     window.clearTimeout(timer.current);
     const work = pending.current;
     if (!work) return gravando.current;
     pending.current = null;
-    gravando.current = writeBoard(fileOf(work.date), formatDaily(work.date, work.doc)).catch((e) => {
-      pending.current ??= work;
-      onStatus(`Não consegui salvar a daily: ${e}`);
-    });
+    gravando.current = writeBoard(fileOf(work.date), formatDaily(work.date, work.doc))
+      .then(() => {
+        // Gravou: o dia existe a partir de agora. Entra na lista aqui mesmo, senão "Excluir" e
+        // "Dias anotados" só apareceriam na próxima troca de dia. O texto da tela não é tocado.
+        setDays(lista.current.gravou(work.date));
+      })
+      .catch((e) => {
+        pending.current ??= work;
+        onStatus(`Não consegui salvar a daily: ${e}`);
+      });
     return gravando.current;
   }, [onStatus]);
-  useEffect(() => participar({ gravar: flush, reler: () => setRelidas((n) => n + 1) }), [flush]);
+  useEffect(() => participar({ assunto: "notas", gravar: flush, reler: () => setRelidas((n) => n + 1) }), [flush]);
 
   useEffect(() => {
     let stale = false;
     const seen = edits.current;
+    // A leitura sai agora: o que foi excluído até aqui já saiu do disco e não precisa de filtro.
+    lista.current.pedindoDoDisco();
     invoke<string[]>("daily_dates")
-      .then((list) => !stale && setDays(list))
+      .then((list) => !stale && setDays(lista.current.doDisco(list)))
       .catch(() => {});
     readBoard(fileOf(date))
       .then((raw) => {
@@ -110,11 +122,13 @@ export function Daily({ version, onStatus }: Props) {
     if (!(await ask(`Excluir a daily de ${longDate(date)}? Não dá para desfazer.`, { title: "Daily", kind: "warning" }))) return;
     window.clearTimeout(timer.current);
     pending.current = null;
+    // Uma gravação ainda a caminho recriaria o arquivo logo depois de ele ser apagado.
+    await gravando.current;
     try {
       await invoke("daily_delete", { date });
       edits.current += 1;
       setDoc(emptyDaily());
-      setDays((prev) => prev.filter((d) => d !== date));
+      setDays(lista.current.excluiu(date));
       onStatus("Daily excluída.");
     } catch (e) {
       onStatus(`Não consegui excluir a daily: ${e}`);
@@ -134,27 +148,31 @@ export function Daily({ version, onStatus }: Props) {
   return (
     <div className="daily">
       <header className="daily-head">
-        <Botao tamanho="p" onClick={() => go(shiftDate(date, -1))} aria-label="Dia anterior">
-          ←
-        </Botao>
-        <input type="date" className="seletor" value={date} onChange={(e) => e.target.value && go(e.target.value)} aria-label="Data" />
-        <Botao tamanho="p" onClick={() => go(shiftDate(date, 1))} aria-label="Próximo dia">
-          →
-        </Botao>
-        {date !== today && <Botao tamanho="p" onClick={() => go(today)}>Hoje</Botao>}
-        <strong className="daily-date">{longDate(date)}</strong>
-        <span className="espaco" />
-        <Botao tamanho="p" onClick={bringPrevious} desativado={!ready || !previous} title='Copia o "Hoje" da última daily para "Ontem"'>
-          Trazer da última daily
-        </Botao>
-        <Botao tamanho="p" onClick={copy} desativado={!ready}>
-          Copiar
-        </Botao>
-        {days.includes(date) && (
-          <Botao tamanho="p" variante="perigo" onClick={removeDay} desativado={!ready}>
-            Excluir
+        {voltar}
+        <span className="daily-dia">
+          <Botao tamanho="p" onClick={() => go(shiftDate(date, -1))} aria-label="Dia anterior">
+            ←
           </Botao>
-        )}
+          <input type="date" className="seletor" value={date} onChange={(e) => e.target.value && go(e.target.value)} aria-label="Data" />
+          <Botao tamanho="p" onClick={() => go(shiftDate(date, 1))} aria-label="Próximo dia">
+            →
+          </Botao>
+          {date !== today && <Botao tamanho="p" onClick={() => go(today)}>Hoje</Botao>}
+        </span>
+        <strong className="daily-date">{longDate(date)}</strong>
+        <span className="daily-acoes">
+          <Botao tamanho="p" onClick={bringPrevious} desativado={!ready || !previous} title='Copia o "Hoje" da última daily para "Ontem"'>
+            Trazer da última daily
+          </Botao>
+          <Botao tamanho="p" onClick={copy} desativado={!ready}>
+            Copiar
+          </Botao>
+          {days.includes(date) && (
+            <Botao tamanho="p" variante="perigo" onClick={removeDay} desativado={!ready}>
+              Excluir
+            </Botao>
+          )}
+        </span>
       </header>
       <div className="daily-board">
         {SECTIONS.map((s) => (

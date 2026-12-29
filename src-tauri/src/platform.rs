@@ -2,7 +2,9 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::sync::OnceLock;
+use std::time::Duration;
 
 pub fn home_dir() -> Option<PathBuf> {
     let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
@@ -21,6 +23,11 @@ pub fn shown(p: &Path) -> String {
     if cfg!(windows) { text.replace('\\', "/") } else { text }
 }
 
+/// Variável de ambiente que vale alguma coisa.
+fn env_dir(nome: &str) -> Option<PathBuf> {
+    std::env::var_os(nome).filter(|v| !v.is_empty()).map(PathBuf::from)
+}
+
 /// Pastas onde git, gh e claude costumam estar. Apps abertos pelo Finder têm um PATH curto.
 fn extra_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
@@ -28,8 +35,8 @@ fn extra_dirs() -> Vec<PathBuf> {
         dirs.push(home.join(".local").join("bin"));
     }
     if cfg!(windows) {
-        if let Some(appdata) = std::env::var_os("APPDATA") {
-            dirs.push(PathBuf::from(appdata).join("npm"));
+        if let Some(appdata) = env_dir("APPDATA") {
+            dirs.push(appdata.join("npm"));
         }
     } else {
         dirs.push("/opt/homebrew/bin".into());
@@ -38,11 +45,33 @@ fn extra_dirs() -> Vec<PathBuf> {
     dirs
 }
 
-/// PATH com as pastas extras na frente, usando o separador certo de cada sistema.
-pub fn search_path() -> OsString {
+/// Junta pastas num PATH, sem repetir e sem caminho relativo, que dependeria da pasta atual.
+fn join(dirs: impl IntoIterator<Item = PathBuf>) -> OsString {
+    let mut out: Vec<PathBuf> = Vec::new();
+    for dir in dirs {
+        if dir.is_absolute() && !out.contains(&dir) {
+            out.push(dir);
+        }
+    }
+    std::env::join_paths(&out).unwrap_or_else(|_| std::env::var_os("PATH").unwrap_or_default())
+}
+
+/// PATH do app, mais as pastas extras e o que o shell do usuário já tenha contado.
+/// Não pergunta nada a ninguém: pode ser chamado a qualquer hora.
+fn basic_path() -> OsString {
     let current = std::env::var_os("PATH").unwrap_or_default();
-    let dirs = extra_dirs().into_iter().chain(std::env::split_paths(&current));
-    std::env::join_paths(dirs).unwrap_or(current)
+    let do_shell = SHELL_PATH.get().cloned().flatten().unwrap_or_default();
+    join(extra_dirs().into_iter().chain(std::env::split_paths(&current)).chain(std::env::split_paths(&do_shell)))
+}
+
+/// PATH para passar aos programas que o IGNIS abre: inclui o Node dos gerenciadores de versão.
+pub fn search_path() -> OsString {
+    join(std::env::split_paths(&basic_path()).chain(node_dirs().iter().cloned()))
+}
+
+/// PATH de quem roda dentro de um projeto: a versão do `.nvmrc` na frente, quando instalada.
+pub fn project_path(projeto: &Path) -> OsString {
+    join(nvmrc_dir(projeto).into_iter().chain(std::env::split_paths(&search_path())))
 }
 
 /// Nome deste computador, para a pessoa saber de onde veio uma versão.
@@ -56,19 +85,28 @@ pub fn computador() -> String {
     } else if cfg!(target_os = "macos") {
         saida("scutil", &["--get", "ComputerName"])
     } else {
-        std::env::var("ICARUS_COMPUTADOR").ok().or_else(|| saida("hostname", &[]))
+        std::env::var("IGNIS_COMPUTADOR").ok().or_else(|| saida("hostname", &[]))
     };
     // Vai em nome de arquivo e no cabeçalho dos bots.
     let limpo: String = nome.unwrap_or_default().chars().filter(|c| c.is_alphanumeric() || " -_".contains(*c)).take(40).collect();
     if limpo.trim().is_empty() { "este computador".into() } else { limpo.trim().to_string() }
 }
 
-/// Procura um programa no PATH.
+/// Procura um programa, na ordem: PATH do app, PATH do shell do usuário (uma única vez)
+/// e, por fim, as pastas conhecidas de nvm, fnm e Volta.
 pub fn find(name: &str) -> Option<PathBuf> {
-    std::env::split_paths(&search_path()).map(|dir| dir.join(name)).find(|p| p.is_file())
+    let achar = |path: &OsString| std::env::split_paths(path).map(|dir| dir.join(name)).find(|p| p.is_file());
+    if let Some(found) = achar(&basic_path()) {
+        return Some(found);
+    }
+    if let Some(found) = shell_path().and_then(|p| achar(p)) {
+        return Some(found);
+    }
+    node_dirs().iter().map(|dir| dir.join(name)).find(|p| p.is_file())
 }
 
-/// Comando em segundo plano. No Windows, evita que uma janela preta pisque a cada chamada.
+/// Comando em segundo plano. Fica num grupo de processos só dele, para `kill_tree` encerrar
+/// junto tudo o que ele abrir. No Windows, evita que uma janela preta pisque a cada chamada.
 pub fn background(program: impl AsRef<std::ffi::OsStr>) -> Command {
     let mut cmd = Command::new(program);
     cmd.env("PATH", search_path());
@@ -80,18 +118,20 @@ pub fn background(program: impl AsRef<std::ffi::OsStr>) -> Command {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
     cmd
 }
 
 /// Programa e primeiros argumentos para abrir o Claude Code.
 pub fn claude_command() -> Vec<OsString> {
     let names: &[&str] = if cfg!(windows) { &["claude.exe", "claude.cmd"] } else { &["claude"] };
-    for dir in std::env::split_paths(&search_path()) {
-        for name in names {
-            let candidate = dir.join(name);
-            if candidate.is_file() {
-                return launch_line(&candidate);
-            }
+    for name in names {
+        if let Some(found) = find(name) {
+            return launch_line(&found);
         }
     }
     vec!["claude".into()]
@@ -111,14 +151,501 @@ fn launch_line(program: &Path) -> Vec<OsString> {
     }
 }
 
-/// Encerra um processo e, no Windows, também os filhos dele.
-pub fn kill_tree(pid: u32) {
-    let pid = pid.to_string();
-    let _ = if cfg!(windows) {
-        background("taskkill").args(["/PID", &pid, "/T", "/F"]).output()
+// ---------- Node (nvm, fnm e Volta) ----------
+
+/// Uma versão do Node instalada por um gerenciador, e a pasta com o executável.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct NodeVersion {
+    versao: String,
+    bin: PathBuf,
+}
+
+/// "v20.11.0" vira (20, 11, 0). Texto como "lts/iron" não é versão.
+fn numero(texto: &str) -> Option<(u32, u32, u32)> {
+    let limpo = texto.trim().trim_start_matches(['v', 'V']);
+    if limpo.is_empty() || limpo.len() > 20 {
+        return None;
+    }
+    let mut partes = limpo.split('.');
+    let mut numeros = [0u32; 3];
+    for lugar in numeros.iter_mut() {
+        match partes.next() {
+            Some(p) => *lugar = p.parse::<u32>().ok()?,
+            None => break,
+        }
+    }
+    if partes.next().is_some() { None } else { Some((numeros[0], numeros[1], numeros[2])) }
+}
+
+/// Versões dentro de uma raiz no formato `<raiz>/<versão>/<dentro>`.
+fn versoes_em(raiz: &Path, dentro: &[&str]) -> Vec<NodeVersion> {
+    let Ok(itens) = std::fs::read_dir(raiz) else { return Vec::new() };
+    itens
+        .flatten()
+        .filter_map(|item| {
+            let nome = item.file_name().to_string_lossy().trim_start_matches(['v', 'V']).to_string();
+            numero(&nome)?;
+            let bin = dentro.iter().fold(item.path(), |p, parte| p.join(parte));
+            bin.is_dir().then_some(NodeVersion { versao: nome, bin })
+        })
+        .collect()
+}
+
+/// Onde cada gerenciador guarda as versões. Só leitura: o IGNIS não baixa nem instala nada.
+fn raizes() -> Vec<(PathBuf, &'static [&'static str])> {
+    let home = home_dir().unwrap_or_default();
+    let mut raizes: Vec<(PathBuf, &'static [&'static str])> = Vec::new();
+    if cfg!(windows) {
+        // nvm-windows guarda `v20.11.0/node.exe` direto na pasta dele.
+        let nvm = env_dir("NVM_HOME").or_else(|| env_dir("APPDATA").map(|a| a.join("nvm")));
+        raizes.extend(nvm.map(|p| (p, &[] as &[&str])));
+        for base in ["APPDATA", "LOCALAPPDATA"].iter().filter_map(|v| env_dir(v)) {
+            raizes.push((base.join("fnm").join("node-versions"), &["installation"]));
+        }
+        let volta = env_dir("VOLTA_HOME").or_else(|| env_dir("LOCALAPPDATA").map(|a| a.join("Volta")));
+        raizes.extend(volta.map(|p| (p.join("tools").join("image").join("node"), &[] as &[&str])));
     } else {
-        background("kill").arg(&pid).output()
+        let nvm = env_dir("NVM_DIR").unwrap_or_else(|| home.join(".nvm"));
+        raizes.push((nvm.join("versions").join("node"), &["bin"]));
+        let fnm = env_dir("FNM_DIR").into_iter().chain([
+            home.join(".local").join("share").join("fnm"),
+            home.join("Library").join("Application Support").join("fnm"),
+            home.join(".fnm"),
+        ]);
+        raizes.extend(fnm.map(|p| (p.join("node-versions"), &["installation", "bin"] as &[&str])));
+        let volta = env_dir("VOLTA_HOME").unwrap_or_else(|| home.join(".volta"));
+        raizes.push((volta.join("tools").join("image").join("node"), &["bin"]));
+    }
+    raizes
+}
+
+/// Pastas que já apontam para um Node pronto, sem passar pela lista de versões.
+fn diretas() -> Vec<PathBuf> {
+    let home = home_dir().unwrap_or_default();
+    if cfg!(windows) {
+        let volta = env_dir("VOLTA_HOME").or_else(|| env_dir("LOCALAPPDATA").map(|a| a.join("Volta")));
+        // NVM_SYMLINK é a versão que o nvm-windows deixou em uso.
+        env_dir("NVM_SYMLINK").into_iter().chain(volta.map(|p| p.join("bin"))).collect()
+    } else {
+        let volta = env_dir("VOLTA_HOME").unwrap_or_else(|| home.join(".volta"));
+        let fnm = env_dir("FNM_DIR").unwrap_or_else(|| home.join(".local").join("share").join("fnm"));
+        vec![volta.join("bin"), fnm.join("aliases").join("default").join("bin")]
+    }
+}
+
+/// Versões instaladas, da mais nova para a mais velha. Olha o disco uma vez só.
+fn node_versions() -> &'static [NodeVersion] {
+    static CACHE: OnceLock<Vec<NodeVersion>> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        let mut todas: Vec<NodeVersion> = raizes().iter().flat_map(|(raiz, dentro)| versoes_em(raiz, dentro)).collect();
+        todas.sort_by_key(|v| std::cmp::Reverse(numero(&v.versao).unwrap_or_default()));
+        todas.dedup_by(|a, b| a.bin == b.bin);
+        todas
+    })
+}
+
+/// Todas as pastas de Node conhecidas, na ordem de preferência.
+fn node_dirs() -> &'static [PathBuf] {
+    static CACHE: OnceLock<Vec<PathBuf>> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        let mut dirs: Vec<PathBuf> = diretas().into_iter().filter(|d| d.is_dir()).collect();
+        dirs.extend(node_versions().iter().map(|v| v.bin.clone()));
+        dirs
+    })
+}
+
+/// Versão pedida no `.nvmrc`. Apelidos como `lts/iron` não são versão e ficam de fora.
+fn pedido_do_nvmrc(texto: &str) -> Option<String> {
+    let linha = texto.lines().find(|l| !l.trim().is_empty())?.trim().trim_start_matches(['v', 'V']);
+    numero(linha).map(|_| linha.to_string())
+}
+
+/// A versão instalada mais nova que começa pela pedida: "20" aceita "20.11.0".
+fn combinar(pedido: &str, instaladas: &[NodeVersion]) -> Option<PathBuf> {
+    let alvo = numero(pedido)?;
+    let partes = pedido.trim().trim_start_matches(['v', 'V']).split('.').count();
+    instaladas
+        .iter()
+        .filter(|v| {
+            let Some(tem) = numero(&v.versao) else { return false };
+            tem.0 == alvo.0 && (partes < 2 || tem.1 == alvo.1) && (partes < 3 || tem.2 == alvo.2)
+        })
+        .max_by_key(|v| numero(&v.versao).unwrap_or_default())
+        .map(|v| v.bin.clone())
+}
+
+/// Pasta do Node que o projeto pede no `.nvmrc`, quando essa versão está instalada aqui.
+pub fn nvmrc_dir(projeto: &Path) -> Option<PathBuf> {
+    let texto = std::fs::read_to_string(projeto.join(".nvmrc")).ok()?;
+    combinar(&pedido_do_nvmrc(&texto)?, node_versions())
+}
+
+/// Caminho de `node`, `npm` ou `npx`, respeitando o `.nvmrc` do projeto.
+/// Nunca devolve um executável de dentro da pasta do projeto.
+pub fn node_tool(name: &str, projeto: Option<&Path>) -> Result<PathBuf, String> {
+    let nomes: Vec<String> = if cfg!(windows) {
+        [".exe", ".cmd"].iter().map(|ext| format!("{name}{ext}")).collect()
+    } else {
+        vec![name.to_string()]
     };
+    let de_fora = |p: &PathBuf| projeto.is_none_or(|dir| !p.starts_with(dir));
+    let do_nvmrc = projeto.and_then(nvmrc_dir);
+    for nome in &nomes {
+        if let Some(bin) = &do_nvmrc {
+            let caminho = bin.join(nome);
+            if caminho.is_file() {
+                return Ok(caminho);
+            }
+        }
+        if let Some(caminho) = find(nome).filter(de_fora) {
+            return Ok(caminho);
+        }
+    }
+    Err(format!(
+        "Não encontrei o {name} neste computador. Instale o Node.js 20 ou mais novo (nodejs.org, nvm, fnm ou Volta) e abra o IGNIS de novo."
+    ))
+}
+
+// ---------- PATH do shell do usuário ----------
+
+/// Separa o PATH do que o shell imprime ao abrir (avisos, boas-vindas, prompt).
+const MARCA: &str = "IGNIS-PATH:";
+/// Perguntar ao shell não pode segurar a tela: passou disso, o IGNIS segue sem ele.
+const ESPERA: Duration = Duration::from_secs(4);
+
+static SHELL_PATH: OnceLock<Option<OsString>> = OnceLock::new();
+
+/// PATH do shell de login do usuário, perguntado uma única vez e só quando faltou alguma coisa.
+/// No Windows ninguém abre shell: lá as pastas conhecidas bastam.
+fn shell_path() -> Option<&'static OsString> {
+    SHELL_PATH
+        .get_or_init(|| {
+            if cfg!(windows) {
+                return None;
+            }
+            let shell = std::env::var_os("SHELL").map(PathBuf::from).filter(|s| s.is_absolute() && s.is_file())?;
+            let fish = shell.file_name().is_some_and(|n| n == "fish");
+            // O fish guarda o PATH como lista; os outros, separado por ':'.
+            let script = if fish {
+                format!("printf '%s%s\\n' '{MARCA}' (string join : $PATH)")
+            } else {
+                format!("printf '%s%s\\n' '{MARCA}' \"$PATH\"")
+            };
+            // -l e -i: é no arquivo do shell interativo que nvm, fnm e Volta costumam entrar.
+            perguntar_ao_shell(&shell, &["-l", "-i", "-c", &script], ESPERA)
+        })
+        .as_ref()
+}
+
+/// Abre o shell na pasta pessoal (nunca na do projeto) e lê o PATH que ele imprimir.
+fn perguntar_ao_shell(shell: &Path, args: &[&str], espera: Duration) -> Option<OsString> {
+    let mut cmd = background(shell);
+    cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    if let Some(home) = home_dir() {
+        cmd.current_dir(home);
+    }
+    let filho = cmd.spawn().ok()?;
+    let pid = filho.id();
+    let (manda, recebe) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = manda.send(filho.wait_with_output().ok().map(|o| o.stdout));
+    });
+    let saida = match recebe.recv_timeout(espera) {
+        Ok(Some(saida)) => saida,
+        // Demorou ou falhou: o IGNIS segue com o que já sabe.
+        Ok(None) => return None,
+        Err(_) => {
+            kill_tree(pid);
+            return None;
+        }
+    };
+    caminhos_do_shell(&String::from_utf8_lossy(&saida))
+}
+
+/// Pega o PATH depois da marca e joga fora caminho relativo, que poderia vir da pasta do projeto.
+fn caminhos_do_shell(saida: &str) -> Option<OsString> {
+    let linha = saida.lines().filter_map(|l| l.split_once(MARCA)).map(|(_, path)| path.trim()).next_back()?;
+    let dirs: Vec<PathBuf> = std::env::split_paths(linha).filter(|p| p.is_absolute()).collect();
+    if dirs.is_empty() { None } else { std::env::join_paths(&dirs).ok() }
+}
+
+// ---------- Encerrar um processo e os filhos dele ----------
+
+/// Tempo que um processo educado tem para fechar o que abriu antes de ser forçado.
+pub const ESPERA_PARA_SAIR: Duration = Duration::from_millis(800);
+
+/// Encerra um processo e os filhos dele: pede para sair, espera pouco e força quem ficar.
+pub fn kill_tree(pid: u32) {
+    pedir_saida(&[pid], false).forcar_em_ate(ESPERA_PARA_SAIR);
+}
+
+/// Pede a saída de vários processos de uma vez e devolve o que ainda é preciso forçar.
+/// Separado em dois passos de propósito: ao fechar o app, dez terminais pedem juntos e
+/// esperam uma vez só, em vez de virar dez esperas em fila.
+///
+/// `terminal` manda também o SIGHUP, que é o que um terminal fechado manda: o shell
+/// interativo ignora o SIGTERM, mas sai na hora com o SIGHUP e ainda repassa o aviso
+/// aos comandos dele.
+#[cfg(unix)]
+pub fn pedir_saida(pids: &[u32], terminal: bool) -> Encerramento {
+    Encerramento { alvos: pids.iter().flat_map(|p| unix::pedir_saida(*p, terminal)).collect() }
+}
+
+/// O que foi pedido para sair e ainda pode precisar de força.
+#[cfg(unix)]
+pub struct Encerramento {
+    alvos: Vec<unix::Processo>,
+}
+
+#[cfg(unix)]
+impl Encerramento {
+    /// Espera até o limite e força quem sobrar. O limite vale para o conjunto todo.
+    pub fn forcar_em_ate(self, limite: Duration) {
+        unix::forcar_em_ate(&self.alvos, limite);
+    }
+}
+
+/// No Windows o `taskkill /T /F` desce a árvore inteira de uma vez.
+#[cfg(windows)]
+pub fn pedir_saida(pids: &[u32], _terminal: bool) -> Encerramento {
+    // Quem o taskkill não conseguiu encerrar fica guardado para a segunda tentativa.
+    Encerramento { sobraram: pids.iter().copied().filter(|pid| !taskkill(*pid)).collect() }
+}
+
+#[cfg(windows)]
+fn taskkill(pid: u32) -> bool {
+    background("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).output().is_ok_and(|o| o.status.success())
+}
+
+/// No Windows o pedido já encerrou tudo. Só sobra o que o `taskkill` não conseguiu.
+#[cfg(windows)]
+pub struct Encerramento {
+    sobraram: Vec<u32>,
+}
+
+#[cfg(windows)]
+impl Encerramento {
+    /// Rede de segurança: o `taskkill` pode ter falhado porque um filho estava saindo bem na hora.
+    /// Tenta de novo depois da espera, e só nos que continuam no sistema.
+    pub fn forcar_em_ate(self, limite: Duration) {
+        if self.sobraram.is_empty() {
+            return;
+        }
+        std::thread::sleep(limite.min(ESPERA_PARA_SAIR));
+        for pid in self.sobraram.iter().copied().filter(|pid| processo_existe(*pid)) {
+            taskkill(pid);
+        }
+    }
+}
+
+/// Esse número de processo ainda tem dono? Serve para saber se uma sobra em disco é de uma
+/// abertura que ainda está rodando ou de uma que morreu no meio. Na dúvida responde que sim:
+/// é melhor deixar uma sobra para trás do que mexer no que ainda está em uso.
+#[cfg(unix)]
+pub fn processo_existe(pid: u32) -> bool {
+    i32::try_from(pid).is_ok_and(unix::tem_dono)
+}
+
+/// No Windows, o `tasklist` filtrado pelo número.
+#[cfg(windows)]
+pub fn processo_existe(pid: u32) -> bool {
+    let filtro = format!("PID eq {pid}");
+    match background("tasklist").args(["/FI", &filtro, "/NH", "/FO", "CSV"]).output() {
+        Ok(saida) => achou_na_lista(saida.status.success(), &String::from_utf8_lossy(&saida.stdout), pid),
+        // Nem chegou a rodar: a resposta é "existe".
+        Err(_) => true,
+    }
+}
+
+/// Lê a resposta do `tasklist`. Só uma resposta que veio inteira (`deu_certo`) pode dizer que o
+/// processo não existe: o comando também termina com saída vazia quando o acesso é negado ou o
+/// serviço está parado, e aí "não existe" apagaria a pasta de uma cópia em andamento.
+/// Fica fora da chamada ao sistema para o teste conferir os três casos em qualquer sistema.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn achou_na_lista(deu_certo: bool, saida: &str, pid: u32) -> bool {
+    !deu_certo || saida.contains(&format!("\"{pid}\""))
+}
+
+#[cfg(unix)]
+mod unix {
+    use std::time::{Duration, Instant};
+
+    unsafe extern "C" {
+        fn kill(pid: i32, sig: i32) -> i32;
+        fn getpgid(pid: i32) -> i32;
+        fn getpgrp() -> i32;
+        fn getsid(pid: i32) -> i32;
+    }
+
+    const SIGHUP: i32 = 1;
+    const SIGKILL: i32 = 9;
+    const SIGTERM: i32 = 15;
+
+    /// Um processo e a hora em que ele começou. O número sozinho não identifica ninguém:
+    /// o sistema reaproveita números, e um SIGKILL atrasado não pode cair sobre o processo
+    /// de outra pessoa que tenha herdado o número.
+    ///
+    /// `inicio` vazio é o alvo da rede de segurança, montado sem o `ps`: a hora de início não dá
+    /// para saber, e aí o número (ou o grupo) é tudo o que há.
+    #[derive(Clone, PartialEq, Debug)]
+    pub struct Processo {
+        pub pid: i32,
+        inicio: String,
+    }
+
+    /// Todos os processos do computador: número, pai, grupo e hora de início.
+    fn todos() -> Vec<(i32, i32, i32, String)> {
+        let Ok(saida) = super::background("ps").args(["-axo", "pid=,ppid=,pgid=,lstart="]).output() else { return Vec::new() };
+        String::from_utf8_lossy(&saida.stdout)
+            .lines()
+            .filter_map(|linha| {
+                let mut campos = linha.split_whitespace();
+                let pid = campos.next()?.parse().ok()?;
+                let pai = campos.next()?.parse().ok()?;
+                let grupo = campos.next()?.parse().ok()?;
+                Some((pid, pai, grupo, campos.collect::<Vec<_>>().join(" ")))
+            })
+            .collect()
+    }
+
+    /// Mexer neste processo seria perigoso: o 0 é "o meu próprio grupo", o 1 segura o sistema,
+    /// e o grupo do próprio IGNIS não pode levar sinal nenhum.
+    fn perigoso(pid: i32) -> bool {
+        pid <= 1 || pid == std::process::id() as i32 || unsafe { getpgid(pid) } == unsafe { getpgrp() }
+    }
+
+    /// Tudo o que pertence a este processo, montado ANTES de encerrar qualquer coisa: depois
+    /// os filhos trocam de pai e o caminho até eles some.
+    ///
+    /// Entra quem está no grupo dele, quem desce dele de pai em pai e, quando ele é líder de uma
+    /// sessão (o shell de um terminal é), todo mundo da mesma sessão, mesmo em outro grupo: o
+    /// shell interativo põe cada comando num grupo próprio, então só o grupo deixaria vivo
+    /// justamente o que ficou em segundo plano (`npm run dev &`).
+    ///
+    /// Fica de fora só quem se desligou por completo do terminal, abrindo uma sessão própria com
+    /// `setsid` (é o que um serviço faz, como o do tmux ou o do Docker): esse continua rodando
+    /// depois que o terminal fecha, como num terminal de verdade. `nohup ... &` não faz isso:
+    /// o comando continua na sessão do shell e é encerrado junto, como todos os outros.
+    fn familia(pid: i32) -> Vec<Processo> {
+        let todos = todos();
+        let sessao: Vec<i32> = todos.iter().map(|(p, ..)| unsafe { getsid(*p) }).collect();
+        let mut dentro: Vec<i32> = vec![pid];
+        // Repete enquanto alguém novo entrar: assim netos e bisnetos também entram.
+        loop {
+            let antes = dentro.len();
+            for (i, (p, pai, grupo, _)) in todos.iter().enumerate() {
+                if !dentro.contains(p) && (dentro.contains(pai) || *grupo == pid || sessao[i] == pid) {
+                    dentro.push(*p);
+                }
+            }
+            if dentro.len() == antes {
+                break;
+            }
+        }
+        todos.into_iter().filter(|(p, ..)| dentro.contains(p) && !perigoso(*p)).map(|(pid, _, _, inicio)| Processo { pid, inicio }).collect()
+    }
+
+    fn sinal(pid: i32, sig: i32) -> bool {
+        unsafe { kill(pid, sig) == 0 }
+    }
+
+    /// Sinal 0 não mexe em ninguém: só diz se o número ainda tem dono.
+    fn existe(pid: i32) -> bool {
+        sinal(pid, 0)
+    }
+
+    /// Como `existe`, mas também conta o processo de outro usuário: aí o sinal 0 falha por falta
+    /// de permissão (EPERM), e falta de permissão quer dizer que o número tem dono.
+    pub fn tem_dono(pid: i32) -> bool {
+        const EPERM: i32 = 1;
+        existe(pid) || std::io::Error::last_os_error().raw_os_error() == Some(EPERM)
+    }
+
+    /// Rede de segurança para quando o `ps` não responde: sem ele a família sai vazia e ninguém
+    /// seria encerrado. Então vale o que o IGNIS fazia antes: o grupo do processo, que ele mesmo
+    /// criou em `background()`, e o próprio processo. Não alcança quem trocou de grupo, mas é
+    /// melhor do que deixar tudo rodando.
+    fn sem_o_ps(pid: i32) -> Vec<Processo> {
+        let grupo = unsafe { getpgid(pid) };
+        let mut alvos = vec![Processo { pid, inicio: String::new() }];
+        // Número negativo quer dizer "o grupo inteiro" para o `kill`.
+        if grupo > 1 && grupo != unsafe { getpgrp() } {
+            alvos.push(Processo { pid: -grupo, inicio: String::new() });
+        }
+        alvos
+    }
+
+    pub fn pedir_saida(pid: u32, terminal: bool) -> Vec<Processo> {
+        let Ok(pid) = i32::try_from(pid) else { return Vec::new() };
+        if perigoso(pid) {
+            return Vec::new();
+        }
+        pedir(pid, terminal, familia(pid))
+    }
+
+    /// Manda o pedido de saída. Família vazia com o processo de pé quer dizer que o `ps` não
+    /// respondeu: aí entra a rede de segurança, para o principal não ficar sem sinal nenhum.
+    fn pedir(pid: i32, terminal: bool, alvos: Vec<Processo>) -> Vec<Processo> {
+        let alvos = if alvos.is_empty() && existe(pid) { sem_o_ps(pid) } else { alvos };
+        for p in &alvos {
+            if terminal {
+                sinal(p.pid, SIGHUP);
+            }
+            sinal(p.pid, SIGTERM);
+        }
+        alvos
+    }
+
+    /// O mesmo pedido, como se o `ps` tivesse falhado. Usado pelo teste da rede de segurança.
+    #[cfg(test)]
+    pub fn pedir_saida_sem_o_ps(pid: u32) -> Vec<Processo> {
+        match i32::try_from(pid) {
+            Ok(pid) if !perigoso(pid) => pedir(pid, true, Vec::new()),
+            _ => Vec::new(),
+        }
+    }
+
+    pub fn forcar_em_ate(alvos: &[Processo], limite: Duration) {
+        let fim = Instant::now() + limite;
+        while Instant::now() < fim {
+            if !alvos.iter().any(|p| existe(p.pid)) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // Quem sobrou leva SIGKILL, mas só depois de provar que o número ainda é dele:
+        // entre o pedido e agora ele pode ter saído e o sistema ter dado o número a outro.
+        // Alvo da rede de segurança (sem hora de início) não tem como ser conferido: aí o SIGKILL
+        // vai assim mesmo, porque a alternativa é um processo do IGNIS ficar rodando para sempre.
+        let agora = todos();
+        for p in alvos.iter().filter(|p| existe(p.pid)) {
+            let mesmo = agora.iter().any(|(pid, _, _, inicio)| *pid == p.pid && *inicio == p.inicio);
+            if mesmo || p.inicio.is_empty() {
+                sinal(p.pid, SIGKILL);
+            }
+        }
+    }
+
+    /// Esse processo ainda existe? Usado pelos testes.
+    #[cfg(test)]
+    pub fn vivo(pid: u32) -> bool {
+        i32::try_from(pid).is_ok_and(existe)
+    }
+
+    /// Só o pedido educado de sair, para os testes compararem com o que o encerramento faz.
+    #[cfg(test)]
+    pub fn pedir_para_sair(pid: u32) {
+        sinal(pid as i32, SIGTERM);
+    }
+
+    /// O que seria encerrado se o pedido fosse agora. Usado pelos testes das proteções.
+    #[cfg(test)]
+    pub fn alvos_de(pid: u32) -> Vec<i32> {
+        match i32::try_from(pid) {
+            Ok(pid) if !perigoso(pid) => familia(pid).iter().map(|p| p.pid).collect(),
+            _ => Vec::new(),
+        }
+    }
 }
 
 /// PowerShell do Windows: o 7 se estiver instalado, senão o que vem no sistema.
@@ -132,6 +659,25 @@ pub fn windows_shell() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use portable_pty::MasterPty;
+    use std::time::Instant;
+
+    /// Pasta temporária com nome só deste teste.
+    fn scratch(nome: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("ignis-{nome}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Finge um gerenciador com as versões pedidas e devolve as pastas `bin`.
+    fn instalar(raiz: &Path, versoes: &[&str]) -> Vec<NodeVersion> {
+        for v in versoes {
+            std::fs::create_dir_all(raiz.join(v).join("bin")).unwrap();
+        }
+        versoes_em(raiz, &["bin"])
+    }
 
     #[test]
     fn caminho_simples_nao_tem_prefixo_verbatim() {
@@ -146,5 +692,362 @@ mod tests {
         assert_eq!(line[0], "cmd.exe");
         assert_eq!(line.last().unwrap(), "claude.cmd");
         assert_eq!(launch_line(Path::new("claude.exe")).len(), 1);
+    }
+
+    #[test]
+    fn path_nao_repete_pasta_nem_aceita_caminho_relativo() {
+        let dir = scratch("path");
+        let relativo = PathBuf::from("node_modules/.bin");
+        let juntos = join([dir.clone(), relativo, dir.clone()]);
+        let lista: Vec<PathBuf> = std::env::split_paths(&juntos).collect();
+        assert_eq!(lista, vec![dir.clone()]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn versao_entende_numero_e_recusa_apelido() {
+        assert_eq!(numero("v20.11.0"), Some((20, 11, 0)));
+        assert_eq!(numero("22"), Some((22, 0, 0)));
+        assert_eq!(numero("lts/iron"), None);
+        assert_eq!(numero(""), None);
+        assert_eq!(numero("20.11.0.1"), None);
+    }
+
+    #[test]
+    fn nvmrc_com_versao_instalada_escolhe_a_pasta_dela() {
+        let dir = scratch("nvmrc-instalada");
+        let instaladas = instalar(&dir.join("versions"), &["v20.11.0", "v20.19.4", "v22.1.0"]);
+        assert_eq!(pedido_do_nvmrc("20\n").as_deref(), Some("20"));
+        // "20" aceita a 20 mais nova; "20.11" fica presa na 20.11.
+        let bin = |v: &str| dir.join("versions").join(v).join("bin");
+        assert_eq!(combinar("20", &instaladas), Some(bin("v20.19.4")));
+        assert_eq!(combinar("20.11.0", &instaladas), Some(bin("v20.11.0")));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn nvmrc_com_versao_que_falta_ou_texto_invalido_nao_escolhe_nada() {
+        let dir = scratch("nvmrc-sem");
+        let instaladas = instalar(&dir.join("versions"), &["v20.11.0"]);
+        // Versão não instalada: segue a busca normal, sem erro.
+        assert_eq!(combinar("18", &instaladas), None);
+        assert_eq!(combinar("20.12", &instaladas), None);
+        // Texto que não é versão: o arquivo é ignorado.
+        assert_eq!(pedido_do_nvmrc("lts/iron\n"), None);
+        assert_eq!(pedido_do_nvmrc("  \n"), None);
+        assert_eq!(pedido_do_nvmrc("node"), None);
+
+        // E pelo arquivo mesmo, numa pasta de projeto de mentira.
+        let projeto = dir.join("projeto");
+        std::fs::create_dir_all(&projeto).unwrap();
+        std::fs::write(projeto.join(".nvmrc"), "lts/iron\n").unwrap();
+        assert_eq!(nvmrc_dir(&projeto), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn versoes_so_contam_pastas_que_existem() {
+        let dir = scratch("versoes");
+        std::fs::create_dir_all(dir.join("v18.0.0")).unwrap(); // sem bin: não vale
+        std::fs::create_dir_all(dir.join("lixo").join("bin")).unwrap(); // não é versão
+        let achadas = instalar(&dir, &["v20.1.0"]);
+        assert_eq!(achadas.len(), 1);
+        assert_eq!(achadas[0].versao, "20.1.0");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Prova com o PATH curto que o Finder dá a um app. Depende do Node deste computador,
+    /// por isso só roda quando pedido. Veja `docs/CONTINUAR.md` para o comando.
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "depende do Node instalado neste computador"]
+    fn acha_o_node_com_o_path_curto_do_finder() {
+        let node = node_tool("node", None).expect("o Node tem de aparecer mesmo com o PATH do Finder");
+        println!("PATH recebido: {:?}", std::env::var_os("PATH"));
+        println!("node encontrado em: {}", node.display());
+        assert!(node.is_file());
+
+        // E o `.nvmrc` com a versão que está instalada aqui manda na escolha.
+        let versao = node_versions().first().expect("alguma versão instalada").versao.clone();
+        let projeto = scratch("finder-nvmrc");
+        std::fs::write(projeto.join(".nvmrc"), format!("{versao}\n")).unwrap();
+        let escolhido = node_tool("node", Some(&projeto)).unwrap();
+        println!(".nvmrc {versao} -> {}", escolhido.display());
+        assert!(escolhido.display().to_string().contains(&versao));
+        let _ = std::fs::remove_dir_all(&projeto);
+    }
+
+    #[test]
+    fn node_que_nao_existe_devolve_erro_em_portugues() {
+        let erro = node_tool("node-que-nao-existe", None).unwrap_err();
+        assert!(erro.contains("Não encontrei") && erro.contains("Node.js"));
+    }
+
+    // ---------- Shell do usuário ----------
+
+    /// Só onde há shell de login: no Windows ninguém pergunta, e `/opt/um` nem é caminho absoluto.
+    #[cfg(unix)]
+    #[test]
+    fn path_do_shell_vem_depois_da_marca() {
+        let saida = format!("Bem-vindo!\nwarning: algo\n{MARCA}/opt/um:/opt/dois\n");
+        let path = caminhos_do_shell(&saida).unwrap();
+        let dirs: Vec<PathBuf> = std::env::split_paths(&path).collect();
+        assert_eq!(dirs, vec![PathBuf::from("/opt/um"), PathBuf::from("/opt/dois")]);
+        // Caminho relativo não entra.
+        assert_eq!(caminhos_do_shell(&format!("{MARCA}node_modules/.bin\n")), None);
+        // Sem a marca, não há PATH nenhum.
+        assert_eq!(caminhos_do_shell("só lixo\n"), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn shell_lento_que_falha_ou_so_imprime_lixo_nao_atrapalha() {
+        let sh = Path::new("/bin/sh");
+        let marca = MARCA;
+        // Lixo antes do PATH: ainda assim dá certo.
+        let bom = format!("echo 'oi, tudo bem?'; printf '%s%s\\n' '{marca}' '/opt/um:/opt/dois'");
+        let path = perguntar_ao_shell(sh, &["-c", &bom], Duration::from_secs(10)).unwrap();
+        assert_eq!(std::env::split_paths(&path).count(), 2);
+
+        // Demora demais: devolve nada, dentro do tempo combinado.
+        let inicio = std::time::Instant::now();
+        assert_eq!(perguntar_ao_shell(sh, &["-c", "sleep 30"], Duration::from_millis(300)), None);
+        assert!(inicio.elapsed() < Duration::from_secs(5));
+
+        // Falhou: também devolve nada.
+        assert_eq!(perguntar_ao_shell(sh, &["-c", "echo erro >&2; exit 1"], Duration::from_secs(10)), None);
+        // Só lixo, sem a marca.
+        assert_eq!(perguntar_ao_shell(sh, &["-c", "echo lixo"], Duration::from_secs(10)), None);
+        // Shell que nem existe.
+        assert_eq!(perguntar_ao_shell(Path::new("/bin/nao-existe-mesmo"), &["-c", "echo"], Duration::from_secs(1)), None);
+    }
+
+    #[test]
+    fn resposta_do_tasklist_so_diz_que_nao_existe_quando_veio_inteira() {
+        let linha = "\"ignis.exe\",\"4321\",\"Console\",\"1\",\"80.000 K\"\n";
+        assert!(achou_na_lista(true, linha, 4321), "o processo está na lista");
+        assert!(!achou_na_lista(true, linha, 999), "esse não está na lista");
+        assert!(!achou_na_lista(true, "INFO: No tasks are running which match the specified criteria.\n", 999));
+        // Falhou (acesso negado, serviço parado): saída vazia não pode virar "não existe".
+        assert!(achou_na_lista(false, "", 999), "comando que falhou tem de responder que existe");
+        assert!(achou_na_lista(false, "ERRO: acesso negado\n", 4321));
+    }
+
+    // ---------- Encerrar processo e filhos ----------
+
+    #[cfg(unix)]
+    fn esperar_morrer(pids: &[u32]) -> bool {
+        let fim = std::time::Instant::now() + Duration::from_secs(5);
+        while std::time::Instant::now() < fim {
+            if pids.iter().all(|p| !unix::vivo(*p)) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        false
+    }
+
+    /// Abre `sh` com um filho e um neto; devolve o processo e os pids que ele anotou.
+    #[cfg(unix)]
+    fn arvore(nome: &str, trap: &str) -> (std::process::Child, PathBuf, PathBuf) {
+        let dir = scratch(nome);
+        let (filho, neto) = (dir.join("filho.pid"), dir.join("neto.pid"));
+        let script = format!(
+            "sh -c '{trap} while :; do sleep 0.2; done & echo $! > {neto}; echo $$ > {filho}; wait' & \
+             while :; do sleep 0.2; done",
+            neto = neto.display(),
+            filho = filho.display()
+        );
+        let pai = background("/bin/sh").arg("-c").arg(script).spawn().unwrap();
+        let fim = std::time::Instant::now() + Duration::from_secs(5);
+        while std::time::Instant::now() < fim && (!filho.is_file() || !neto.is_file()) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        (pai, filho, neto)
+    }
+
+    #[cfg(unix)]
+    fn ler_pid(arquivo: &Path) -> u32 {
+        std::fs::read_to_string(arquivo).unwrap().trim().parse().unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn encerrar_leva_filho_e_neto_junto() {
+        let (mut pai, filho, neto) = arvore("arvore", "");
+        let (pid_pai, pid_filho, pid_neto) = (pai.id(), ler_pid(&filho), ler_pid(&neto));
+        assert!(unix::vivo(pid_neto), "o neto tem de estar vivo antes");
+
+        kill_tree(pid_pai);
+        let _ = pai.wait();
+        assert!(esperar_morrer(&[pid_pai, pid_filho, pid_neto]), "ninguém pode sobrar");
+        let _ = std::fs::remove_dir_all(filho.parent().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn filho_que_ignora_o_pedido_de_sair_e_forcado() {
+        // O neto fica surdo ao SIGTERM: só o SIGKILL resolve.
+        let (mut pai, filho, neto) = arvore("teimoso", r#"trap "" TERM;"#);
+        let (pid_pai, pid_filho, pid_neto) = (pai.id(), ler_pid(&filho), ler_pid(&neto));
+
+        // Só pedir não resolve com ele: é isso que o SIGKILL do fim tem de cobrir.
+        unix::pedir_para_sair(pid_neto);
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(unix::vivo(pid_neto), "este teste precisa de um filho que ignore o pedido de sair");
+
+        kill_tree(pid_pai);
+        let _ = pai.wait();
+        assert!(esperar_morrer(&[pid_pai, pid_filho, pid_neto]), "o teimoso tem de ser forçado");
+        let _ = std::fs::remove_dir_all(filho.parent().unwrap());
+    }
+
+    /// `ps` fora do ar: a família sai vazia e, sem rede de segurança, ninguém receberia sinal.
+    /// O processo principal e o grupo dele têm de morrer mesmo assim.
+    #[cfg(unix)]
+    #[test]
+    fn mesmo_sem_o_ps_o_processo_principal_e_encerrado() {
+        let (mut pai, filho, neto) = arvore("sem-ps", "");
+        let (pid_pai, pid_filho, pid_neto) = (pai.id(), ler_pid(&filho), ler_pid(&neto));
+        assert!(unix::vivo(pid_pai) && unix::vivo(pid_neto), "a árvore tem de estar de pé antes");
+
+        let alvos = unix::pedir_saida_sem_o_ps(pid_pai);
+        assert!(!alvos.is_empty(), "sem o ps ainda tem de sobrar o principal e o grupo dele");
+        unix::forcar_em_ate(&alvos, ESPERA_PARA_SAIR);
+        let _ = pai.wait();
+        assert!(esperar_morrer(&[pid_pai, pid_filho, pid_neto]), "o processo principal ficou de pé sem o ps");
+        let _ = std::fs::remove_dir_all(filho.parent().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn nunca_encerra_o_proprio_ignis_nem_pid_0_ou_1() {
+        assert!(unix::alvos_de(0).is_empty());
+        assert!(unix::alvos_de(1).is_empty());
+        assert!(unix::alvos_de(std::process::id()).is_empty(), "o grupo do próprio IGNIS fica de fora");
+        // Processo que já terminou: sem alvo, não acerta quem herdou o número.
+        let mut morto = background("/bin/sh").arg("-c").arg("exit 0").spawn().unwrap();
+        let pid = morto.id();
+        let _ = morto.wait();
+        assert!(unix::alvos_de(pid).is_empty());
+    }
+
+    // ---------- Terminal de verdade, com shell interativo ----------
+
+    /// Um terminal aberto como no app, com um comando em segundo plano e outro na frente.
+    #[cfg(unix)]
+    struct Aberto {
+        shell: Box<dyn portable_pty::Child + Send + Sync>,
+        /// Enquanto este terminal existir, o lado do app continua aberto.
+        _master: Box<dyn MasterPty + Send>,
+        pasta: PathBuf,
+        /// `sleep &`: o shell interativo põe este num grupo só dele, fora do grupo do shell.
+        fundo: u32,
+        /// O comando da frente, que morre junto com o terminal mesmo sem ninguém mandar.
+        frente: u32,
+    }
+
+    /// Shells interativos que existem neste computador. O caso difícil é justamente o
+    /// interativo: ele dá um grupo próprio a cada comando.
+    #[cfg(unix)]
+    fn shells_daqui() -> Vec<PathBuf> {
+        ["/bin/zsh", "/bin/bash"].iter().map(PathBuf::from).filter(|p| p.is_file()).collect()
+    }
+
+    /// Abre um shell interativo num pty de verdade e digita dois comandos nele.
+    #[cfg(unix)]
+    fn abrir_terminal(nome: &str, shell: &Path) -> Aberto {
+        use portable_pty::{native_pty_system, CommandBuilder, PtySize};
+        use std::io::{Read, Write};
+
+        let pasta = scratch(nome);
+        let pair = native_pty_system().openpty(PtySize { rows: 24, cols: 80, pixel_width: 0, pixel_height: 0 }).unwrap();
+        let mut cmd = CommandBuilder::new(shell);
+        // Sem arquivos de configuração do usuário, para o teste não depender da máquina.
+        let zsh = shell.file_name().is_some_and(|n| n == "zsh");
+        cmd.args(if zsh { ["-f", "-i"] } else { ["--norc", "-i"] });
+        cmd.cwd(&pasta);
+        cmd.env("HOME", &pasta);
+        cmd.env("TERM", "xterm-256color");
+        let shell_proc = pair.slave.spawn_command(cmd).unwrap();
+        drop(pair.slave);
+
+        // Alguém tem de ler a saída, senão o shell trava quando o terminal enche.
+        let mut leitor = pair.master.try_clone_reader().unwrap();
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 4096];
+            while leitor.read(&mut buf).is_ok_and(|n| n > 0) {}
+        });
+        let mut escritor = pair.master.take_writer().unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+
+        let (fundo, frente) = (pasta.join("fundo.pid"), pasta.join("frente.pid"));
+        // `\r` é o que a tecla Enter manda.
+        let _ = escritor.write_all(format!("sleep 97 & echo $! > {}\r", fundo.display()).as_bytes());
+        let _ = escritor.flush();
+        std::thread::sleep(Duration::from_millis(400));
+        let _ = escritor.write_all(format!("sh -c 'echo $$ > {}; exec sleep 98'\r", frente.display()).as_bytes());
+        let _ = escritor.flush();
+
+        let fim = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < fim && (!fundo.is_file() || !frente.is_file()) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(fundo.is_file() && frente.is_file(), "o shell {} não chegou a rodar os comandos", shell.display());
+        Aberto { shell: shell_proc, _master: pair.master, fundo: ler_pid(&fundo), frente: ler_pid(&frente), pasta }
+    }
+
+    /// Fecha os terminais como o app faz: pede a saída de todos juntos, recolhe os shells
+    /// numa thread à parte e força quem sobrar. Devolve quanto tempo levou.
+    #[cfg(unix)]
+    fn fechar(terminais: Vec<Aberto>, limite: Duration) -> (Duration, Vec<u32>) {
+        let pids: Vec<u32> = terminais.iter().filter_map(|t| t.shell.process_id()).collect();
+        let mut todos: Vec<u32> = pids.clone();
+        todos.extend(terminais.iter().flat_map(|t| [t.fundo, t.frente]));
+        let pastas: Vec<PathBuf> = terminais.iter().map(|t| t.pasta.clone()).collect();
+
+        let inicio = Instant::now();
+        let pedido = pedir_saida(&pids, true);
+        for mut t in terminais {
+            std::thread::spawn(move || {
+                let _ = t.shell.wait();
+            });
+        }
+        pedido.forcar_em_ate(limite);
+        let levou = inicio.elapsed();
+        for pasta in pastas {
+            let _ = std::fs::remove_dir_all(pasta);
+        }
+        (levou, todos)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn fechar_o_terminal_leva_o_comando_do_fundo_e_o_da_frente() {
+        for shell in shells_daqui() {
+            let nome = shell.file_name().unwrap().to_string_lossy().to_string();
+            let aberto = abrir_terminal(&format!("terminal-{nome}"), &shell);
+            let (fundo, frente) = (aberto.fundo, aberto.frente);
+            assert!(unix::vivo(fundo), "o comando do fundo tem de estar vivo antes");
+            assert!(unix::vivo(frente), "o comando da frente tem de estar vivo antes");
+
+            let (levou, pids) = fechar(vec![aberto], ESPERA_PARA_SAIR);
+            println!("{nome}: um terminal fechado em {levou:?}");
+            assert!(esperar_morrer(&pids), "no {nome}, alguém continuou vivo depois de fechar o terminal");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn fechar_cinco_terminais_de_uma_vez_cabe_no_limite() {
+        let Some(shell) = shells_daqui().into_iter().next() else { return };
+        let limite = Duration::from_secs(1);
+        let terminais: Vec<Aberto> = (0..5).map(|i| abrir_terminal(&format!("cinco-{i}"), &shell)).collect();
+
+        let (levou, pids) = fechar(terminais, limite);
+        println!("cinco terminais fechados em {levou:?}");
+        // Em fila, cada um esperaria o seu limite; juntos, o limite é um só.
+        assert!(levou < limite + Duration::from_millis(300), "fechar cinco terminais levou {levou:?}");
+        assert!(esperar_morrer(&pids), "alguém continuou vivo depois de fechar os cinco");
     }
 }

@@ -34,6 +34,12 @@ export type CommandId =
   | "save"
   | "newTerminal"
   | "newTerminalWindow"
+  | "newEditorWindow"
+  | "newGraphWindow"
+  | "newKanbanWindow"
+  | "newNotasWindow"
+  | "newBotsWindow"
+  | "newQuadrosWindow"
   | "viewTerminals"
   | "panelGit"
   | "focusPrs"
@@ -42,6 +48,7 @@ export type CommandId =
   | "viewKanban"
   | "viewNotas"
   | "viewBots"
+  | "viewQuadros"
   | "panelClaude"
   | "settings"
   | "themes"
@@ -59,7 +66,6 @@ export const COMMAND_GROUPS: CommandGroup[] = [
       { id: "openFolder", label: "Abrir pasta" },
       { id: "save", label: "Salvar arquivo aberto", shortcut: SHORTCUTS.save },
       { id: "newTerminal", label: "Novo terminal", shortcut: SHORTCUTS.newTerminal },
-      { id: "newTerminalWindow", label: "Terminais em outra janela" },
     ],
   },
   {
@@ -79,10 +85,23 @@ export const COMMAND_GROUPS: CommandGroup[] = [
       { id: "viewKanban", label: "Mostrar kanban" },
       { id: "viewNotas", label: "Mostrar anotações" },
       { id: "viewBots", label: "Mostrar bots" },
+      { id: "viewQuadros", label: "Mostrar quadros" },
       { id: "panelClaude", label: "Abrir painel Claude" },
       { id: "themes", label: "Temas" },
       { id: "skills", label: "Skills" },
       { id: "settings", label: "Configurações" },
+    ],
+  },
+  {
+    group: "Outra janela",
+    items: [
+      { id: "newEditorWindow", label: "Editor em outra janela" },
+      { id: "newTerminalWindow", label: "Terminais em outra janela" },
+      { id: "newGraphWindow", label: "Grafo em outra janela" },
+      { id: "newKanbanWindow", label: "Kanban em outra janela" },
+      { id: "newNotasWindow", label: "Anotações em outra janela" },
+      { id: "newBotsWindow", label: "Bots em outra janela" },
+      { id: "newQuadrosWindow", label: "Quadros em outra janela" },
     ],
   },
 ];
