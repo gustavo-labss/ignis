@@ -109,7 +109,7 @@ Kanban, daily e anotações são os mesmos em qualquer projeto aberto. Cada tare
 - Cada bot tem um Chrome só dele (precisa do Chrome e do Node.js), com clique, teclado e mouse. O botão **Navegador** mostra ao lado da conversa o que ele está vendo; **Abrir** traz a janela. **Entrar nos sites** abre esse Chrome para você fazer login uma vez.
 - A aba **Conversa** é um chat: cada mensagem continua a anterior, até você clicar em **Nova conversa**.
 - O que ele aprende fica na memória, que você lê e edita. Dá para continuar a conversa num terminal, com confirmação a cada ação.
-- Um bot marcado como coordenador passa tarefas para os outros do mesmo projeto, recebe os resultados e continua até concluir. Também pode criar bots, com as permissões dele, e excluir; a exclusão pode ser desfeita na conversa. Há limites de idas e voltas, de tarefas e de bots criados por execução.
+- Um bot marcado como coordenador passa tarefas para os outros do mesmo projeto, recebe os resultados e continua até concluir. Também pode criar bots, com as permissões dele, e excluir; a exclusão pode ser desfeita na conversa. Há limites de idas e voltas, de tarefas e de bots criados por execução. Parar um bot para só ele: quem ele chamou continua até terminar.
 - "Criar equipe" monta um CTO que coordena, um Dev, um DBA e um QA para o projeto aberto.
 - Cada bot é uma pasta em `~/.config/ignis/bots`, com memória só dele. Dá para exportar um bot, só a memória dele ou todos (uma pasta por projeto), em `.md`, e importar de volta.
 

@@ -474,11 +474,11 @@ export const equipeDe = (bot: Bot): Bot[] =>
 
 const naEquipe = (chefe: Bot, nome: string) => equipeDe(chefe).find((b) => b.config.nome.toLowerCase() === nome.trim().toLowerCase());
 
-/** Para o bot e, se ele coordena, quem ele chamou. */
+/** Para só este bot. Quem ele chamou é independente: continua até terminar e guarda o resultado na própria conversa. */
 export const pararBot = naPrincipal("pararBot", async function(id: string) {
   parados.add(id);
-  const chamados = [...chamadosPor].filter(([, pai]) => pai === id).map(([filho]) => filho);
-  await Promise.all([invoke("bot_stop", { id }), ...chamados.map(pararBot)]);
+  soltar.get(id)?.();
+  await invoke("bot_stop", { id });
 });
 
 // ---------- Execução ----------
@@ -492,7 +492,10 @@ const MAX_CRIADOS = 5;
 const MAX_NIVEIS = 3;
 
 const parados = new Set<string>();
+/** Quem cada bot chamou e ainda não respondeu: o chamado aponta para quem chamou. */
 const chamadosPor = new Map<string, string>();
+/** Tira da espera o coordenador que foi parado enquanto a equipe trabalhava. */
+const soltar = new Map<string, () => void>();
 
 /** De onde veio a execução: a fila de quem chamou quem e o que já foi gasto nela. */
 type Origem = { caminho: string[]; gasto: { chamadas: number; criados: number } };
@@ -555,7 +558,9 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
       }
       const nomes = pedidos.map((p) => p.nome).join(", ");
       mudar({ rodando: { ...loja.rodando, [id]: { ...andando, esperando: nomes } } });
-      const feitos = await atender(bot, pedidos, daqui);
+      if (parados.has(id)) throw PARADO;
+      const parada = new Promise<never>((_, falhar) => soltar.set(id, () => falhar(PARADO)));
+      const feitos = await Promise.race([atender(bot, pedidos, daqui), parada]);
       if (parados.has(id)) throw PARADO;
       mudar({ rodando: { ...loja.rodando, [id]: andando } });
       passos.push(...feitos.map(({ volta: _, ...p }) => p));
@@ -565,8 +570,11 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
     exec = { em, ms: Date.now() - em, gatilho, ok: true, texto: lerPedidos(resposta).texto || "Terminou sem nada a dizer." };
     await gravarEstado(id, { sessao: conversa.sessao ?? undefined, pastaDaSessao: c.pasta });
   } catch (e) {
-    exec = { em, ms: Date.now() - em, gatilho, ok: false, texto: String(e) };
+    const seguem = [...chamadosPor].filter(([filho, pai]) => pai === id && loja.rodando[filho]).map(([filho]) => achar(filho)?.config.nome);
+    const aviso = e === PARADO && seguem.length ? `. Continuam trabalhando: ${seguem.join(", ")}. O resultado fica na conversa de cada um.` : "";
+    exec = { em, ms: Date.now() - em, gatilho, ok: false, texto: `${e}${aviso}` };
   }
+  soltar.delete(id);
   if (texto0 && manual) exec.pedido = texto0;
   if (nova) exec.nova = true;
   if (passos.length) exec.passos = passos;
