@@ -12,7 +12,7 @@ Editor de código minimalista, para macOS e Windows, para quem trabalha com Git 
 | --- | --- |
 | Esquerda | Arquivos da pasta aberta |
 | Topo e laterais | Três barras de ícones: o menu principal (em cima ou na lateral, em Configurações > Layout), a da esquerda e a da direita. O que está no menu principal abre no meio; o das laterais abre na coluna daquele lado. Botão direito numa barra adiciona, remove ou manda um item para outra |
-| Meio | Editor, Terminais, Grafo, Kanban, Anotações ou Bots |
+| Meio | Editor, Terminais, Grafo, Kanban, Anotações, Bots ou Quadros |
 | Direita | Git ou Claude |
 
 ## O que já funciona
@@ -108,6 +108,17 @@ Kanban, daily e anotações são os mesmos em qualquer projeto aberto. Cada tare
 - A página dos bots pode ir para uma janela só dela; eles continuam rodando na principal.
 - Cada bot é uma pasta em `~/.config/ignis/bots`, com memória só dele. Dá para exportar um bot, só a memória dele ou todos (uma pasta por projeto), em `.md`, e importar de volta.
 
+### Quadros
+
+Uma tela infinita, com dois tipos de quadro:
+
+- **Desenho:** lápis, marca-texto, borracha, notas, formas, setas e texto, em oito cores. Duplo clique escreve; `Ctrl+Z` desfaz; a roda anda e `Ctrl` com a roda aproxima.
+- **Automação:** blocos ligados por linhas. O **gatilho** diz quando roda (manual, todo dia, dias úteis, a cada algumas horas ou a cada commit), o **bot** faz o trabalho, a **condição** escolhe o caminho e a **saída** vira um aviso na tela, uma anotação ou uma tarefa no Kanban. Roda inteira ou uma etapa por vez, e cada bloco mostra o que devolveu.
+- Um bot passa dados para as etapas seguintes em linhas `nome: valor` no fim da resposta (o IGNIS pede isso a ele sozinho). A condição lê um campo desses, e os textos usam `{nome}` e `{resultado}`.
+- **Todas as automações** mostra cada uma numa linha, mais os bots que têm horário próprio.
+- Com horário ou commit, a automação só dispara com "Rodar sozinha" ligado, no computador em que foi ligada e com o IGNIS aberto.
+- Cada quadro é um arquivo em `~/.config/ignis/quadros`, e vai junto com a conta. Excluir guarda o arquivo em `quadros-excluidos`.
+
 ### Skills, exportar e importar
 
 - Em Configurações, Skills: um arquivo `.md` por skill, em `~/.config/ignis/skills`, no formato do Claude Code.
@@ -119,7 +130,7 @@ Kanban, daily e anotações são os mesmos em qualquer projeto aberto. Cada tare
 
 ### Temas
 
-- Seis temas prontos: VS Code (padrão, cinza e azul), Dracula Dark (fundo negro), Oceano, IGNIS Grafite, Dracula e Nord. O Oceano tem fundo negro com tons de verde-água. Um tema novo pode ser feito de seis cores (`temaDaPaleta`, em `src/themes.ts`).
+- Sete temas prontos: IGNIS (padrão), VS Code (cinza e azul), Dracula Dark (fundo negro), Oceano, IGNIS Grafite, Dracula e Nord. O Oceano tem fundo negro com tons de verde-água. Um tema novo pode ser feito de seis cores (`temaDaPaleta`, em `src/themes.ts`).
 - Dá para duplicar, editar as cores, importar e exportar em JSON.
 
 ![Tela de temas](docs/fotos/temas.png)
@@ -151,7 +162,7 @@ No Windows, use `Ctrl` no lugar de `Cmd`.
 
 ## Requisitos
 
-- Node.js 20+ e npm
+- Node.js 22.18 ou mais novo, e npm
 - Rust (via [rustup](https://rustup.rs))
 - No macOS: Xcode Command Line Tools (`xcode-select --install`)
 - No Windows: [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) e [Git](https://git-scm.com)
@@ -162,13 +173,15 @@ No Windows, use `Ctrl` no lugar de `Cmd`.
 
 ```bash
 npm install
-npm run tauri dev
+npm run provar      # com dados de teste, em .provas/dados: pode ficar aberto junto com o IGNIS instalado
+npm run tauri dev   # com os seus dados de verdade
 ```
 
 Os testes:
 
 ```bash
-npm test                     # interface, com o `node --test` do próprio Node (24 ou mais novo)
+npm test                     # regras da interface
+npm run telas                # fotografa todas as telas em .provas/telas (precisa do Chrome ou do Edge)
 cd src-tauri && cargo test    # o resto
 ```
 
