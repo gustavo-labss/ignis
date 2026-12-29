@@ -1,5 +1,9 @@
 /* Página de configurações: seções à esquerda, conteúdo à direita. */
 
+.view:has(> .config) {
+  container-type: inline-size;
+}
+
 .config {
   display: flex;
   flex: 1;
@@ -174,5 +178,26 @@
 
   .skills {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Coluna do meio apertada: as seções vão para cima e a página rola inteira. */
+@container (max-width: 30rem) {
+  .config {
+    flex-direction: column;
+    overflow-y: auto;
+  }
+
+  .config-menu {
+    flex-flow: row wrap;
+    width: auto;
+    overflow: visible;
+    border-right: 0;
+    border-bottom: 1px solid var(--linha);
+  }
+
+  .config-corpo {
+    flex: none;
+    overflow: visible;
   }
 }

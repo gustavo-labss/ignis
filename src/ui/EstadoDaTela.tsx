@@ -36,7 +36,7 @@ export function EstadoDaTela({ variante = "vazio", titulo, texto, icone, acoes, 
       ) : (
         icone && (
           <span className="ig-estado-icone">
-            <Icone nome={icone} tamanho={28} />
+            <Icone nome={icone} />
           </span>
         )
       )}

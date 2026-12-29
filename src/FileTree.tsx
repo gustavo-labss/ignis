@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
+import { IconeDeArquivo, IconeDePasta } from "./IconesDeArquivo";
 import { invoke } from "@tauri-apps/api/core";
-import { Chevron, FileIcon, FolderIcon } from "./Icons";
-import { Botao, Dica } from "./ui";
+import { Botao, Dica, Icone } from "./ui";
 
 export type Entry = { name: string; path: string; is_dir: boolean };
 
@@ -132,7 +132,7 @@ function DirList({ dirPath, depth, version, activePath, onOpenFile, states }: Di
               onClick={() => onOpenFile(entry.path)}
             >
               <Guides depth={depth} />
-              <FileIcon name={entry.name} />
+              <IconeDeArquivo nome={entry.name} />
               <span className="tree-name ui-corte">{entry.name}</span>
               {states(entry.path) === "mod" && <span className="tree-marca">M</span>}
             </Botao>
@@ -171,8 +171,8 @@ function FolderRow({
           aria-expanded={expanded}
         >
           <Guides depth={depth} />
-          <Chevron open={expanded} />
-          <FolderIcon open={expanded} />
+          <Icone nome="seta-direita" className={`chev${expanded ? " open" : ""}`} />
+          <IconeDePasta aberta={expanded} />
           <span className="tree-name ui-corte">{entry.name}</span>
         </Botao>
       </Dica>

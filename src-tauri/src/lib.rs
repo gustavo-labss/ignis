@@ -1336,7 +1336,13 @@ pub fn comando_term(args: &[String]) -> i32 {
 pub fn run() {
     // Antes de qualquer coisa que grave: os dados saem de ~/.config/minicode e vão para
     // ~/.config/ignis. Roda antes do amostrador de uso, dos agentes e das janelas.
-    if let Some(home) = platform::home_dir() {
+    // Quem está construindo o IGNIS testa numa pasta à parte, sem tocar nos dados de verdade nem
+    // disputar os bots com o IGNIS instalado (ver scripts/provar.mjs). Só existe no build de desenvolvimento.
+    #[cfg(debug_assertions)]
+    if let Some(pasta) = std::env::var_os("IGNIS_DADOS").filter(|v| !v.is_empty()) {
+        let _ = PASTA_DADOS.set(pasta.into());
+    }
+    if let (None, Some(home)) = (PASTA_DADOS.get(), platform::home_dir()) {
         let escolha = migracao::escolher_pasta(&home);
         let _ = PASTA_DADOS.set(escolha.pasta);
         let _ = AVISO_DA_PASTA.set(escolha.aviso);

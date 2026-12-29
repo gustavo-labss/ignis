@@ -12,8 +12,7 @@ import { anotarTeclas } from "./contexto";
 import { useContextos, type Contexto } from "./useContextos";
 import { ouvirPreferencias, preferencias } from "./preferencias";
 import { ModelPicker } from "./ModelPicker";
-import { DesignIcon } from "./DesignIcon";
-import { Botao, BotaoIcone, Dica } from "./ui";
+import { Botao, BotaoIcone, Dica, Icone } from "./ui";
 import { Mascote, type Estado, type Forma } from "./Mascote";
 import "./Terminais.css";
 
@@ -283,7 +282,7 @@ function TerminalVazio({ onNovo, onSimples, onNovaJanela }: { onNovo: () => void
           Terminal simples
         </Botao>
         {onNovaJanela && (
-          <Botao tamanho="g" icone={<DesignIcon name="abrir-externo" size={16} />} onClick={onNovaJanela}>
+          <Botao tamanho="g" icone={<Icone nome="abrir-externo" />} onClick={onNovaJanela}>
             Abrir em outra janela
           </Botao>
         )}
@@ -332,7 +331,7 @@ function CabecalhoPainel({
       <BotaoIcone
         tamanho="p"
         rotulo={`Fechar ${name}`}
-        icone={<DesignIcon name="fechar" size={14} />}
+        icone={<Icone nome="fechar" />}
         onClick={(e) => {
           e.stopPropagation();
           onClose(s.id);
@@ -438,7 +437,7 @@ function AbasTerminais({
                 </Dica>
                 {!soIcone && (
                   <button type="button" className="term-aba-fechar" aria-label={`Fechar ${name}`} onClick={() => onClose(s.id)}>
-                    <DesignIcon name="fechar" size={12} />
+                    <Icone nome="fechar" />
                   </button>
                 )}
               </span>
@@ -481,9 +480,9 @@ export function TerminalSurface({
           onEscolher={onSelect}
           onClose={onClose}
         />
-        <BotaoIcone rotulo="Novo terminal" icone={<span className="term-mais">+</span>} onClick={onAdd} />
+        <BotaoIcone rotulo="Novo terminal" icone={<Icone nome="mais" />} onClick={onAdd} />
         {onNovaJanela && (
-          <BotaoIcone rotulo="Levar para outra janela" icone={<DesignIcon name="abrir-externo" size={16} />} onClick={onNovaJanela} />
+          <BotaoIcone rotulo="Levar para outra janela" icone={<Icone nome="abrir-externo" />} onClick={onNovaJanela} />
         )}
       </div>
       <div className="term-body">

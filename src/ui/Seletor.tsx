@@ -45,7 +45,7 @@ export function Seletor({ rotulo, rotuloOculto, opcoes, ajuda, erro, aoLadoDoRot
           ))}
         </select>
         <span className="ig-seletor-seta">
-          <Icone nome="seta-baixo-simples" tamanho={14} />
+          <Icone nome="seta-baixo-simples" />
         </span>
       </span>
       {nota && (

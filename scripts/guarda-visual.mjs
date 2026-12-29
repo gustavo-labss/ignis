@@ -2,10 +2,11 @@
 /**
  * Guarda visual do IGNIS. Sem dependência: só Node.
  *
- * Reclama de três coisas em src/:
+ * Reclama de quatro coisas em src/:
  *   1. <button>, <input>, <select> crus fora de src/ui — controle é componente, não marcação solta.
  *   2. cor escrita na mão (#rrggbb, rgb(), hsl()) em vez de variável de tema.
  *   3. medida em px fora da escala do aplicativo: src/ui/escala.css e src/neo.css.
+ *   4. <svg> solto: ícone é <Icone nome="..." />, que garante o mesmo tamanho e o mesmo traço.
  *
  * O que já existia está em scripts/guarda-visual.excecoes.json, como contagem por arquivo e
  * regra. A contagem só pode cair: se um arquivo passar do que está anotado, a guarda falha.
@@ -65,7 +66,27 @@ function semRuido(texto) {
     .replace(/(^|[^:])\/\/[^\n]*/g, "$1 ");
 }
 
+/** Quem desenha com SVG algo que não é ícone: gráfico, grafo, onda do menu, logo e rostos. */
+const DESENHOS = [
+  "src/ArvoreAmbiente.tsx",
+  "src/ArvoreGit.tsx",
+  "src/BotAvatar.tsx",
+  "src/Marca.tsx",
+  "src/Mascote.tsx",
+  "src/Onda.tsx",
+  "src/UsagePanel.tsx",
+  "src/ui/CaixaDeMarcar.tsx",
+  "src/ui/Icone.tsx",
+];
+
 const REGRAS = [
+  {
+    id: "icone-solto",
+    conta(texto, rel) {
+      return DESENHOS.includes(rel) ? [] : [...texto.matchAll(/<svg\b/g)].map((a) => a[0]);
+    },
+    recado: "svg solto; ícone é <Icone nome=\"...\" />, de src/ui",
+  },
   {
     id: "controle-cru",
     conta(texto, rel) {

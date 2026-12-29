@@ -34,8 +34,7 @@ import { FORMAS } from "./Mascote";
 import { EQUIPE } from "./equipe";
 import { EFFORTS, MODELS } from "./claudeOptions";
 import { COLECOES, listarSkills, nomeLivre, nomeSeguro, type ArquivoMd } from "./colecoes";
-import { DesignIcon } from "./DesignIcon";
-import { Botao, BotaoIcone, Campo, MenuSegmentado } from "./ui";
+import { Botao, BotaoIcone, Campo, MenuSegmentado, Icone } from "./ui";
 import { useTroca } from "./useTroca";
 import "./Bots.css";
 
@@ -142,7 +141,7 @@ export function Bots({ root, onTerminal, onNovaJanela, onStatus }: Props) {
             </Botao>
           )}
           {onNovaJanela && (
-            <BotaoIcone rotulo="Abrir os bots em outra janela" tamanho="p" icone={<DesignIcon name="abrir-externo" size={14} />} onClick={onNovaJanela} />
+            <BotaoIcone rotulo="Abrir os bots em outra janela" tamanho="p" icone={<Icone nome="abrir-externo" />} onClick={onNovaJanela} />
           )}
         </div>
         {fixados.length > 0 && (
@@ -306,7 +305,7 @@ function Detalhe({ bot, aba, onAba, rodando, root, onTerminal, onStatus, onExpor
           </Botao>
         )}
         {aba === "conversa" && comNavegador && (
-          <BotaoIcone rotulo="Navegador" tamanho="p" ativo={navegador} icone={<DesignIcon name="navegador" size={14} />} onClick={() => mostrarNavegador(!navegador)} />
+          <BotaoIcone rotulo="Navegador" tamanho="p" ativo={navegador} icone={<Icone nome="navegador" />} onClick={() => mostrarNavegador(!navegador)} />
         )}
       </header>
       <div className="bots-abas">

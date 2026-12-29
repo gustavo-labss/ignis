@@ -50,6 +50,6 @@ test("src/main.tsx carrega a regra da barra para as três janelas", () => {
 test("a regra vale para tudo e pinta a barra com a cor de destaque do tema", () => {
   const css = readFileSync(join(SRC, "rolagem.css"), "utf8");
   assert.match(css, /\*::-webkit-scrollbar\s*\{/, "a largura tem que valer para qualquer área que rola");
-  assert.match(css, /background-color:\s*var\(--accent\)/, "a cor é a do tema, não uma escrita na mão");
+  assert.match(css, /--cor-da-rolagem:[^;]*var\(--accent\)/, "a cor é a do tema, não uma escrita na mão");
   assert.match(css, /background-clip:\s*padding-box/, "é o que transforma a barra larga num traço fino");
 });

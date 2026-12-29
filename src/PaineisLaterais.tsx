@@ -36,25 +36,6 @@ export function PainelClaudeVista(props: { root: string; activeFile: ActiveFile 
   );
 }
 
-/** Marca do Claude nas barras: estrela de quatro pontas no traço do conjunto. */
-export function ClaudeIcon({ size }: { size: number }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.8}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M12 3c.6 4.6 2.4 6.4 9 9-6.6 2.6-8.4 4.4-9 9-.6-4.6-2.4-6.4-9-9 6.6-2.6 8.4-4.4 9-9z" />
-    </svg>
-  );
-}
-
 const CLAUDE_HINT =
   "Sem API: o texto é copiado e você cola no terminal do Claude Code, que usa o seu plano.";
 

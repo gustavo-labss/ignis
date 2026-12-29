@@ -43,6 +43,25 @@ fn trava_do_chrome(nome: &str, pasta: &Path) -> bool {
     nome.starts_with("Singleton") || (nome == "lockfile" && perfil_de_bot(pasta))
 }
 
+/// O que o Chrome de um bot guarda só para andar mais rápido e refaz sozinho. Podem ser centenas de
+/// megabytes, e a cópia roda antes de a janela aparecer.
+fn cache_do_chrome(nome: &str, pasta: &Path) -> bool {
+    let mut partes = pasta.components().map(|c| c.as_os_str().to_string_lossy().into_owned());
+    let bots = partes.next().is_some_and(|p| p == "bots" || p == "bots-excluidos");
+    let navegador = partes.nth(1).is_some_and(|p| p == "navegador");
+    bots && navegador
+        && matches!(
+            nome,
+            "Cache" | "Code Cache" | "GPUCache" | "GrShaderCache" | "ShaderCache" | "GraphiteDawnCache" | "DawnGraphiteCache" | "DawnWebGPUCache"
+                | "component_crx_cache" | "extensions_crx_cache" | "Crashpad"
+        )
+}
+
+/// O que não vai na cópia, nem conta na conferência.
+fn de_fora(nome: &str, pasta: &Path) -> bool {
+    trava_do_chrome(nome, pasta) || cache_do_chrome(nome, pasta) || (pasta.as_os_str().is_empty() && refeito(nome))
+}
+
 /// `bots/<id>/navegador`, a pasta de dados do Chrome de um bot (ver `navegador::profile`).
 /// `pasta` é o caminho desde o alto da pasta de dados.
 fn perfil_de_bot(pasta: &Path) -> bool {
@@ -187,7 +206,7 @@ fn confere(reserva: &Path, nova: &Path, pasta: &Path) -> bool {
         let Ok(item) = item else { return false };
         let nome = item.file_name();
         let texto = nome.to_string_lossy();
-        if trava_do_chrome(&texto, pasta) || (pasta.as_os_str().is_empty() && refeito(&texto)) {
+        if de_fora(&texto, pasta) {
             continue;
         }
         let (de, para) = (item.path(), nova.join(&nome));
@@ -222,7 +241,7 @@ fn copiar(de: &Path, para: &Path, pasta: &Path, limites: &[PathBuf]) -> Result<(
         let item = item.map_err(|e| erro(de, &e))?;
         let nome = item.file_name();
         let texto = nome.to_string_lossy();
-        if trava_do_chrome(&texto, pasta) || (pasta.as_os_str().is_empty() && refeito(&texto)) {
+        if de_fora(&texto, pasta) {
             continue;
         }
         let origem = item.path();
@@ -727,12 +746,34 @@ mod tests {
         // Um arquivo que não dá para ler é, para a cópia, o mesmo que um arquivo aberto no Windows.
         let travado = antiga.join("conta.json");
         fs::set_permissions(&travado, fs::Permissions::from_mode(0o000)).unwrap();
+        // O administrador (root) lê tudo: ali não há como simular um arquivo preso.
+        if fs::read(&travado).is_ok() {
+            return;
+        }
 
         let escolha = escolher_pasta(&home);
         let aviso = escolha.aviso.clone().unwrap_or_default();
         fs::set_permissions(&travado, fs::Permissions::from_mode(0o644)).unwrap();
         assert_eq!(escolha.pasta, antiga);
         assert!(aviso.contains(ARQUIVO_ABERTO), "o aviso não diz o que fazer: {aviso}");
+    }
+
+    #[test]
+    fn cache_do_navegador_do_bot_fica_e_o_login_vai() {
+        let home = casa("cache");
+        let antiga = pasta_cheia(&home);
+        escrever(&antiga, "bots/b1/navegador/Default/Cache/Cache_Data/data_0", "pesado");
+        escrever(&antiga, "bots/b1/navegador/ShaderCache/index", "pesado");
+        escrever(&antiga, "bots/b1/navegador/Default/Network/Cookies", "o login");
+        escrever(&antiga, "bots/b1/navegador/Local State", "a chave do login");
+        // Fora do navegador de um bot, uma pasta com esse nome é da pessoa.
+        escrever(&antiga, "notas/Cache/x.md", "anotação");
+        let escolha = escolher_pasta(&home);
+        assert_eq!(escolha.aviso, None);
+        let bot = home.join(NOVA).join("bots/b1/navegador");
+        assert!(!bot.join("Default/Cache").exists() && !bot.join("ShaderCache").exists());
+        assert!(bot.join("Default/Network/Cookies").is_file() && bot.join("Local State").is_file());
+        assert!(home.join(NOVA).join("notas/Cache/x.md").is_file());
     }
 
     /// Um atalho de pasta é comum em quem deixa as anotações no Dropbox ou num disco externo.
@@ -789,6 +830,9 @@ mod tests {
         // Um arquivo da pasta antiga que não dá para ler derruba a cópia no meio.
         let travado = antiga.join("skills/revisar.md");
         fs::set_permissions(&travado, fs::Permissions::from_mode(0o000)).unwrap();
+        if fs::read(&travado).is_ok() {
+            return;
+        }
 
         let escolha = escolher_pasta(&home);
         assert_eq!(escolha.pasta, antiga, "devia seguir na pasta antiga");

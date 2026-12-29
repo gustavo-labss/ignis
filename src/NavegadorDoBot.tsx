@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { abrirNavegador, equipeDe, useBots, verNavegador, type Bot, type Tela } from "./robos";
-import { DesignIcon } from "./DesignIcon";
-import { Botao, BotaoIcone } from "./ui";
+import { Botao, BotaoIcone, Icone } from "./ui";
 import "./NavegadorDoBot.css";
 
 const INTERVALO = 1500;
@@ -42,17 +41,17 @@ export function NavegadorDoBot({ bot, onFechar, onStatus }: Props) {
   return (
     <aside className="navegador" aria-label="Navegador">
       <header>
-        <DesignIcon name="navegador" size={14} />
+        <Icone nome="navegador" />
         <b>Navegador</b>
         <span className="espaco" />
-        <BotaoIcone rotulo="Fechar o painel" tamanho="p" icone={<DesignIcon name="fechar" size={14} />} onClick={onFechar} />
+        <BotaoIcone rotulo="Fechar o painel" tamanho="p" icone={<Icone nome="fechar" />} onClick={onFechar} />
       </header>
       {vistas.map((v) => (
         <button key={v.id} type="button" className="navegador-tela" aria-label={`Abrir o navegador de ${v.nome}`} onClick={() => void abrir(v.id)}>
           <span className="navegador-imagem">
             <img src={`data:image/jpeg;base64,${v.imagem}`} alt="" />
             <span className="navegador-abrir">
-              <DesignIcon name="abrir-externo" size={14} /> Abrir
+              <Icone nome="abrir-externo" /> Abrir
             </span>
           </span>
           <span className="ui-corte">{v.titulo || v.url}</span>

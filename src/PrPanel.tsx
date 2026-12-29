@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { DesignIcon } from "./DesignIcon";
-import { Botao, Chip, Dica, ItemLista, Lista, TextoCortavel, useMais } from "./ui";
+import { Botao, Chip, Dica, ItemLista, Lista, TextoCortavel, useMais, Icone } from "./ui";
 import { useLeitura } from "./useLeitura";
 import type { Ambiente } from "./Ambientes";
 import "./PrPanel.css";
@@ -84,7 +83,7 @@ export function PrsView({ root, ativo, recarga, ambiente }: { root: string; ativ
               key={p.number}
               titulo={`#${p.number} ${p.title}`}
               sub={[p.headRefName, p.baseRefName && `para ${p.baseRefName}`, p.author?.login].filter(Boolean).join(" · ")}
-              inicio={<DesignIcon name={PR_ESTADO[prEstado(p)].icone} size={16} className={`pr-state ${prEstado(p)}`} />}
+              inicio={<Icone nome={PR_ESTADO[prEstado(p)].icone} className={`pr-state ${prEstado(p)}`} />}
               fim={PR_ESTADO[prEstado(p)].texto}
               selecionado={p.number === escolhido}
               onClick={() => setEscolhido((atual) => (atual === p.number ? null : p.number))}
@@ -156,11 +155,11 @@ function PrDetails({ pr }: { pr: Pr }) {
           <Chip
             texto={PR_ESTADO[estado].texto}
             tom={estado === "open" ? "sucesso" : estado === "merged" ? "destaque" : "neutro"}
-            icone={<DesignIcon name={PR_ESTADO[estado].icone} size={14} />}
+            icone={<Icone nome={PR_ESTADO[estado].icone} />}
           />
         </dd>
       </dl>
-      <Botao bloco icone={<DesignIcon name="abrir-externo" size={14} />} onClick={() => openUrl(pr.url)}>
+      <Botao bloco icone={<Icone nome="abrir-externo" />} onClick={() => openUrl(pr.url)}>
         Abrir no navegador
       </Botao>
 

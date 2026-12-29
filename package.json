@@ -6,8 +6,10 @@
   "scripts": {
     "dev": "vite",
     "build": "node scripts/guarda-visual.mjs && tsc && vite build",
-    "test": "node --test testes/",
+    "test": "node --test \"testes/*.test.*\"",
     "preview": "vite preview",
+    "telas": "node scripts/telas.mjs",
+    "provar": "node scripts/provar.mjs",
     "tauri": "tauri",
     "versao": "node scripts/versao.mjs"
   },

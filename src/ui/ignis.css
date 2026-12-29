@@ -31,13 +31,6 @@
   outline-offset: var(--ig-esp-1);
 }
 
-/* ----- Ícone ----- */
-.ig-icone {
-  display: inline-flex;
-  flex: 0 0 auto;
-  color: inherit;
-}
-
 /* ----- Faixa de título ----- */
 .ig-faixa {
   display: flex;

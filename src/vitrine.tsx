@@ -47,9 +47,9 @@ function variaveis(tema: Theme): Record<string, string> {
 }
 
 const ARQUIVOS = [
-  { id: "a", titulo: "App.tsx", sub: "modificado", inicio: <Icone nome="arquivo" tamanho={14} /> },
-  { id: "b", titulo: "temaIgnis.ts", sub: "novo", inicio: <Icone nome="arquivo" tamanho={14} /> },
-  { id: "c", titulo: "ui/Icone.tsx", sub: "novo", inicio: <Icone nome="arquivo" tamanho={14} /> },
+  { id: "a", titulo: "App.tsx", sub: "modificado", inicio: <Icone nome="arquivo" /> },
+  { id: "b", titulo: "temaIgnis.ts", sub: "novo", inicio: <Icone nome="arquivo" /> },
+  { id: "c", titulo: "ui/Icone.tsx", sub: "novo", inicio: <Icone nome="arquivo" /> },
 ];
 
 function Painel({ tema, claro, modal }: { tema: Theme; claro: boolean; modal?: boolean }) {
@@ -136,9 +136,9 @@ function Painel({ tema, claro, modal }: { tema: Theme; claro: boolean; modal?: b
 
         <TituloDeSecao titulo="Ícones" miuda>
           <div className="linha icones">
-            {(["pasta", "arquivo", "git-branches", "buscar", "ajustes", "painel", "certo", "seta-direita"] as const).map(
+            {(["pasta", "arquivo", "git-branches", "buscar", "ajustes", "painel", "aplicar", "seta-direita"] as const).map(
               (n) => (
-                <Icone key={n} nome={n} tamanho={16} rotulo={n} />
+                <Icone key={n} nome={n} rotulo={n} />
               ),
             )}
           </div>

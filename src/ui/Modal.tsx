@@ -1,6 +1,7 @@
 import { useId, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { BotaoIcone } from "./BotaoIcone";
+import { Icone } from "./Icone";
 import { useCamada } from "./useCamada";
 import "./ui.css";
 
@@ -46,11 +47,7 @@ export function Modal({ aberto, titulo, onFechar, children, rodape, largura = "m
             rotulo="Fechar"
             tamanho="p"
             onClick={onFechar}
-            icone={
-              <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round">
-                <path d="M6 6l12 12M18 6L6 18" />
-              </svg>
-            }
+            icone={<Icone nome="fechar" />}
           />
         </header>
         <div className="ui-modal-corpo">{children}</div>

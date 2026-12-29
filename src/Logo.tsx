@@ -2,8 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getVersion } from "@tauri-apps/api/app";
 import { Planeta } from "./Marca";
-import { DesignIcon } from "./DesignIcon";
-import { Botao } from "./ui";
+import { Botao, Icone } from "./ui";
 import "./Logo.css";
 
 export type InfoDoProjeto = {
@@ -101,7 +100,7 @@ export function Logo({ projeto, recarregando, onRecarregar, noDisco, aoLado }: I
             </dl>
           )}
           {projeto && (
-            <Botao bloco icone={<DesignIcon name="atualizar" size={14} />} desativado={recarregando} onClick={onRecarregar}>
+            <Botao bloco icone={<Icone nome="atualizar" />} desativado={recarregando} onClick={onRecarregar}>
               {recarregando ? "Recarregando…" : "Recarregar nesta pasta"}
             </Botao>
           )}

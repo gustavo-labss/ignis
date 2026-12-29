@@ -122,11 +122,6 @@ button.term-aba-fechar:hover {
   outline-offset: -2px; /* por dentro: a pílula rola e cortaria um contorno externo */
 }
 
-.term-mais {
-  font-size: var(--ui-texto-titulo);
-  line-height: 1;
-}
-
 /* ----- Painel de cada terminal ----- */
 
 /* Os terminais ficam montados; só o visível aparece. */
@@ -249,11 +244,6 @@ button.term-aba-fechar:hover {
   display: flex;
   align-items: center;
   gap: 6px;
-}
-
-.model-emblem {
-  flex: none;
-  color: currentColor;
 }
 
 .model-list {

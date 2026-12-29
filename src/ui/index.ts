@@ -14,7 +14,7 @@ export { useMais } from "./Paginas";
 
 /* Componentes novos do IGNIS (etapa 2). */
 export { Icone } from "./Icone";
-export type { NomeDeIcone, NomeAvulso } from "./Icone";
+export type { NomeDeIcone } from "./Icone";
 export { FaixaDeTitulo } from "./FaixaDeTitulo";
 export { TituloDeSecao } from "./TituloDeSecao";
 export { ListaDetalhe } from "./ListaDetalhe";

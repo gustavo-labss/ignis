@@ -8,8 +8,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Ico } from "./Icons";
-import { BotaoIcone, Cartao, Dica, MenuSegmentado, Popover, type ItemMenu } from "./ui";
+import { BotaoIcone, Cartao, Dica, MenuSegmentado, Popover, type ItemMenu, Icone } from "./ui";
 import "./UsagePanel.css";
 
 type RateWindow = { used_percentage?: number; resets_at?: number | string };
@@ -154,9 +153,9 @@ function ClaudeRays() {
   );
 }
 
-export function ClaudeMark({ size = 16, color = "var(--accent)" }: { size?: number; color?: string }) {
+export function ClaudeMark() {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" style={{ color, flexShrink: 0 }}>
+    <svg className="claude-marca" viewBox="0 0 24 24" aria-hidden="true">
       <ClaudeRays />
     </svg>
   );
@@ -479,21 +478,21 @@ function UsageView({
     <div className="usage">
       <div className="usage-head">
         <span className="usage-title">
-          <ClaudeMark size={18} />
+          <ClaudeMark />
           <h3 className="ui-titulo">Claude</h3>
         </span>
         <span className="usage-actions">
           <BotaoIcone
             tamanho="p"
             rotulo="Atualizar uso"
-            icone={<Ico name="atualizar" size={16} />}
+            icone={<Icone nome="atualizar" />}
             onClick={onRefresh}
             desativado={loading}
           />
           <BotaoIcone
             tamanho="p"
             rotulo="Mostrar histórico"
-            icone={<Ico name="grafico" size={16} />}
+            icone={<Icone nome="grafico" />}
             ativo={chart}
             onClick={() => setChart((c) => !c)}
           />
@@ -565,7 +564,7 @@ export function UsageRing() {
           aria-expanded={open}
           onClick={() => setOpen((o) => !o)}
         >
-          <svg width={18} height={18} viewBox="0 0 18 18" aria-hidden="true">
+          <svg viewBox="0 0 18 18" aria-hidden="true">
             <circle className="usage-ring-track" cx={9} cy={9} r={R} fill="none" strokeWidth={2.2} />
             {left !== null && left > 0 && (
               <circle

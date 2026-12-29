@@ -2,10 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ACESSOS, inativo, pararBot, restaurarBot, salvarConfig, sessaoDe, useBots, type Acesso, type Bot, type Execucao } from "./robos";
 import { BotAvatar } from "./BotAvatar";
 import { BotInativo } from "./BotInativo";
-import { DesignIcon } from "./DesignIcon";
 import { Marcado } from "./Marcado";
 import { tempoRelativo } from "./gitGrafo";
-import { Botao, BotaoIcone } from "./ui";
+import { Botao, BotaoIcone, Icone } from "./ui";
 import "./ConversaBot.css";
 
 export type Rodando = ReturnType<typeof useBots>["rodando"][string] | undefined;
@@ -156,7 +155,7 @@ function Troca({ bot, e, separar, onTentar, onLiberar, onStatus }: TrocaProps) {
           <span>
             {tempoRelativo(new Date(e.em).toISOString())} · {duracao(e.ms)}
           </span>
-          {e.ok && <BotaoIcone rotulo="Copiar resposta" tamanho="p" icone={<DesignIcon name="duplicar" size={14} />} onClick={copiar} />}
+          {e.ok && <BotaoIcone rotulo="Copiar resposta" tamanho="p" icone={<Icone nome="duplicar" />} onClick={copiar} />}
           {e.negados && onLiberar && (
             <Botao tamanho="p" onClick={onLiberar}>
               Liberar tudo e tentar de novo
@@ -238,9 +237,9 @@ function Compositor({ bot, rodando, onEnviar, onStatus }: Omit<Props, "rodando" 
         </select>
         <span className="espaco" />
         {rodando ? (
-          <BotaoIcone className="compositor-enviar" rotulo="Parar" icone={<i className="compositor-parar" />} onClick={() => void pararBot(bot.id)} />
+          <BotaoIcone className="compositor-enviar" rotulo="Parar" icone={<Icone nome="parar" className="compositor-parar" />} onClick={() => void pararBot(bot.id)} />
         ) : (
-          <BotaoIcone className="compositor-enviar" rotulo="Enviar" desativado={!podeEnviar} icone={<DesignIcon name="enviar" size={16} />} onClick={enviar} />
+          <BotaoIcone className="compositor-enviar" rotulo="Enviar" desativado={!podeEnviar} icone={<Icone nome="enviar" />} onClick={enviar} />
         )}
       </div>
     </div>

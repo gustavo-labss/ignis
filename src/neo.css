@@ -30,6 +30,13 @@
   --esp-blocos: 16px; /* entre blocos */
   --esp-folga: 24px; /* telas vazias, modal e boas-vindas */
 
+  /* Lado de todo ícone do aplicativo. Para mudar o tamanho deles, é só aqui (ui/Icone.tsx). */
+  --icone: 15px;
+
+  /* Barra de rolagem (rolagem.css): a área que se clica e o traço que se vê. */
+  --rolagem-area: 7px;
+  --rolagem-traco: 3px;
+
   /* Raios e alturas dos componentes. */
   --neo-r-pilula: 10px;
   --neo-h-pilula: 40px;

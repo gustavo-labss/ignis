@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
-import { Icon } from "./Icons";
-import { Botao, Campo, ItemLista, Lista, MenuSegmentado, Modal } from "./ui";
+import { Botao, Campo, ItemLista, Lista, MenuSegmentado, Modal, Icone } from "./ui";
 import { COLUMNS, KINDS, formatKanban, makeCard, moveCard, parseKanban, readBoard, writeBoard } from "./board";
 import type { Card, ColumnId, KindId, NewCard } from "./board";
 import { juntando, participar } from "./sincronia";
@@ -134,7 +133,7 @@ export function Kanban({ board }: Props) {
         />
       </div>
       {archived.length > 0 && (
-        <Botao tamanho="p" icone={<Icon name="arquivar" size={14} />} onClick={() => setShowArchived(true)}>
+        <Botao tamanho="p" icone={<Icone nome="arquivar" />} onClick={() => setShowArchived(true)}>
           Arquivadas · {archived.length}
         </Botao>
       )}
@@ -207,7 +206,7 @@ export function Kanban({ board }: Props) {
                     </button>
                     <span className="espaco" />
                     <button onClick={() => archive(card, true)} aria-label={`Arquivar "${card.title}"`} title="Arquivar">
-                      <Icon name="arquivar" size={14} />
+                      <Icone nome="arquivar" />
                     </button>
                     <button
                       className="kb-excluir"
@@ -215,7 +214,7 @@ export function Kanban({ board }: Props) {
                       aria-label={`Excluir "${card.title}"`}
                       title="Excluir"
                     >
-                      <Icon name="excluir" size={14} />
+                      <Icone nome="excluir" />
                     </button>
                   </div>
                 </article>

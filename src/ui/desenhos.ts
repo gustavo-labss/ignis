@@ -1,25 +1,13 @@
-// Gerado de design-v1/icones/*.svg (Lucide, licença ISC) e, para modelo, assistente e esforço, de design-v2/icones/*-16.svg (traço próprio).
-// Cada ícone é uma lista de elementos [tag, atributos]; o traço vem do componente Ico (ver Icons.tsx).
+// Os desenhos dos ícones, um por nome. Base Lucide (licença ISC), mais alguns no mesmo traço.
+// Cada um é uma lista de elementos [tag, atributos] na grade de 24. Só o componente Icone (./Icone.tsx) lê daqui:
+// tamanho, traço e cor são dele. Para um ícone novo, acrescente o desenho e use <Icone nome="..." />.
 
-export type IconNode = [tag: string, props: Record<string, string>];
+type Desenho = [tag: string, atributos: Record<string, string>][];
 
-export const ICON_NODES = {
-  "aba-kanban": [
-    ["path", {"d":"M5 3v14"}],
-    ["path", {"d":"M12 3v8"}],
-    ["path", {"d":"M19 3v18"}],
-  ],
+export const DESENHOS = {
   "aba-bots": [
     ["rect", {"x":"4","y":"8","width":"16","height":"12","rx":"3"}],
     ["path", {"d":"M12 8V4M9 4h6M9 13v2M15 13v2M1 13v3M23 13v3"}],
-  ],
-  "aba-notas": [
-    ["path", {"d":"M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8z"}],
-    ["path", {"d":"M15 3v6h6M7 13h8M7 17h5"}],
-  ],
-  "arquivar": [
-    ["rect", {"x":"2","y":"3","width":"20","height":"5","rx":"1"}],
-    ["path", {"d":"M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"}],
   ],
   "aba-editor": [
     ["path", {"d":"m16 18 6-6-6-6"}],
@@ -33,6 +21,15 @@ export const ICON_NODES = {
     ["circle", {"cx":"19","cy":"6","r":"3"}],
     ["path", {"d":"M16 15.7A9 9 0 0 0 19 9"}],
   ],
+  "aba-kanban": [
+    ["path", {"d":"M5 3v14"}],
+    ["path", {"d":"M12 3v8"}],
+    ["path", {"d":"M19 3v18"}],
+  ],
+  "aba-notas": [
+    ["path", {"d":"M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8z"}],
+    ["path", {"d":"M15 3v6h6M7 13h8M7 17h5"}],
+  ],
   "aba-terminais": [
     ["path", {"d":"M12 19h8"}],
     ["path", {"d":"m4 17 6-6-6-6"}],
@@ -42,12 +39,20 @@ export const ICON_NODES = {
     ["path", {"d":"M10 14 21 3"}],
     ["path", {"d":"M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"}],
   ],
-  "ajustes": [
+  ajustes: [
     ["path", {"d":"M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"}],
     ["circle", {"cx":"12","cy":"12","r":"3"}],
   ],
-  "aplicar": [
+  aplicar: [
     ["path", {"d":"M20 6 9 17l-5-5"}],
+  ],
+  arquivar: [
+    ["rect", {"x":"2","y":"3","width":"20","height":"5","rx":"1"}],
+    ["path", {"d":"M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"}],
+  ],
+  arquivo: [
+    ["path", {"d":"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"}],
+    ["path", {"d":"M14 2v5a1 1 0 0 0 1 1h5"}],
   ],
   "arquivo-codigo": [
     ["path", {"d":"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"}],
@@ -68,59 +73,83 @@ export const ICON_NODES = {
     ["path", {"d":"M16 13H8"}],
     ["path", {"d":"M16 17H8"}],
   ],
-  "arquivo": [
-    ["path", {"d":"M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"}],
-    ["path", {"d":"M14 2v5a1 1 0 0 0 1 1h5"}],
+  assistente: [
+    ["path", {"d":"M12 5 V2.6"}],
+    ["rect", {"x":"3.2","y":"5","width":"17.6","height":"14","rx":"5"}],
+    ["path", {"d":"M8.5 11 V12 M15.5 11 V12"}],
   ],
-  "atualizar": [
+  atualizar: [
     ["path", {"d":"M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"}],
     ["path", {"d":"M21 3v5h-5"}],
     ["path", {"d":"M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"}],
     ["path", {"d":"M8 16H3v5"}],
   ],
-  "aviso": [
+  aviso: [
     ["path", {"d":"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"}],
     ["path", {"d":"M12 9v4"}],
     ["path", {"d":"M12 17h.01"}],
   ],
-  "buscar": [
+  buscar: [
     ["path", {"d":"m21 21-4.34-4.34"}],
     ["circle", {"cx":"11","cy":"11","r":"8"}],
   ],
-  "comandos": [
+  claude: [
+    ["path", {"d":"M12 3c.6 4.6 2.4 6.4 9 9-6.6 2.6-8.4 4.4-9 9-.6-4.6-2.4-6.4-9-9 6.6-2.6 8.4-4.4 9-9z"}],
+  ],
+  comandos: [
     ["path", {"d":"M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"}],
   ],
-  "commit": [
+  commit: [
     ["circle", {"cx":"12","cy":"12","r":"3"}],
     ["line", {"x1":"3","x2":"9","y1":"12","y2":"12"}],
     ["line", {"x1":"15","x2":"21","y1":"12","y2":"12"}],
   ],
-  "duplicar": [
-    ["rect", {"width":"14","height":"14","x":"8","y":"8","rx":"2","ry":"2"}],
+  duplicar: [
+    ["path", {"d":"M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2z"}],
     ["path", {"d":"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"}],
   ],
-  "enviar": [
+  enviar: [
     ["path", {"d":"m5 12 7-7 7 7"}],
     ["path", {"d":"M12 19V5"}],
   ],
-  "erro": [
+  erro: [
     ["circle", {"cx":"12","cy":"12","r":"10"}],
     ["line", {"x1":"12","x2":"12","y1":"8","y2":"12"}],
     ["line", {"x1":"12","x2":"12.01","y1":"16","y2":"16"}],
   ],
-  "excluir": [
+  "esforco-1": [
+    ["path", {"d":"M4.90 16.10 A8.2 8.2 0 1 1 19.10 16.10"}],
+    ["line", {"x1":"12","y1":"12","x2":"6.63","y2":"15.10"}],
+  ],
+  "esforco-2": [
+    ["path", {"d":"M4.90 16.10 A8.2 8.2 0 1 1 19.10 16.10"}],
+    ["line", {"x1":"12","y1":"12","x2":"6.63","y2":"8.90"}],
+  ],
+  "esforco-3": [
+    ["path", {"d":"M4.90 16.10 A8.2 8.2 0 1 1 19.10 16.10"}],
+    ["line", {"x1":"12","y1":"12","x2":"12.00","y2":"5.80"}],
+  ],
+  "esforco-4": [
+    ["path", {"d":"M4.90 16.10 A8.2 8.2 0 1 1 19.10 16.10"}],
+    ["line", {"x1":"12","y1":"12","x2":"17.37","y2":"8.90"}],
+  ],
+  "esforco-5": [
+    ["path", {"d":"M4.90 16.10 A8.2 8.2 0 1 1 19.10 16.10"}],
+    ["line", {"x1":"12","y1":"12","x2":"17.37","y2":"15.10"}],
+  ],
+  excluir: [
     ["path", {"d":"M10 11v6"}],
     ["path", {"d":"M14 11v6"}],
     ["path", {"d":"M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"}],
     ["path", {"d":"M3 6h18"}],
     ["path", {"d":"M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"}],
   ],
-  "exportar": [
+  exportar: [
     ["path", {"d":"M12 3v12"}],
     ["path", {"d":"m17 8-5-5-5 5"}],
     ["path", {"d":"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"}],
   ],
-  "fechar": [
+  fechar: [
     ["path", {"d":"M18 6 6 18"}],
     ["path", {"d":"m6 6 12 12"}],
   ],
@@ -163,35 +192,76 @@ export const ICON_NODES = {
     ["path", {"d":"m3 17 2 2 4-4"}],
     ["path", {"d":"m3 7 2 2 4-4"}],
   ],
-  "grafico": [
+  grafico: [
     ["path", {"d":"M3 3v16a2 2 0 0 0 2 2h16"}],
     ["path", {"d":"M18 17V9"}],
     ["path", {"d":"M13 17V5"}],
     ["path", {"d":"M8 17v-3"}],
   ],
-  "importar": [
+  importar: [
     ["path", {"d":"M12 15V3"}],
     ["path", {"d":"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"}],
     ["path", {"d":"m7 10 5 5 5-5"}],
   ],
-  "info": [
+  info: [
     ["circle", {"cx":"12","cy":"12","r":"10"}],
     ["path", {"d":"M12 16v-4"}],
     ["path", {"d":"M12 8h.01"}],
+  ],
+  mais: [
+    ["path", {"d":"M12 5v14M5 12h14"}],
+  ],
+  menos: [
+    ["path", {"d":"M5 12h14"}],
+  ],
+  "modelo-fable": [
+    ["path", {"d":"M4.5 19.5 C7 11 13 6 20.5 4.5 C17 9 14.5 13.5 13.5 19 Z"}],
+  ],
+  "modelo-haiku": [
+    ["polygon", {"points":"5.50,18.50 13.70,14.85 19.50,8.00 12.02,12.61"}],
+  ],
+  "modelo-opus": [
+    ["polygon", {"points":"4.50,19.50 13.59,13.17 20.50,4.50 12.06,11.53"}],
+    ["polygon", {"points":"4.50,19.50 13.16,15.87 20.50,10.00 12.23,14.30"}],
+    ["polygon", {"points":"4.50,19.50 12.08,18.30 19.00,15.00 11.62,16.83"}],
+  ],
+  "modelo-sonnet": [
+    ["polygon", {"points":"5.00,19.50 13.87,14.03 20.50,6.00 12.30,12.24"}],
+    ["polygon", {"points":"5.00,19.50 12.31,17.42 18.50,13.00 11.52,15.78"}],
+  ],
+  navegador: [
+    ["path", {"d":"M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"}],
+    ["path", {"d":"M8 21h8"}],
+    ["path", {"d":"M12 17v4"}],
   ],
   "novo-terminal": [
     ["path", {"d":"M5 12h14"}],
     ["path", {"d":"M12 5v14"}],
   ],
-  "ok": [
+  nuvem: [
+    ["path", {"d":"M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"}],
+  ],
+  "nuvem-fora": [
+    ["path", {"d":"m2 2 20 20"}],
+    ["path", {"d":"M5.782 5.782A7 7 0 0 0 9 19h8.5a4.5 4.5 0 0 0 1.307-.193"}],
+    ["path", {"d":"M21.532 16.5A4.5 4.5 0 0 0 17.5 10h-1.79A7.008 7.008 0 0 0 10 5.07"}],
+  ],
+  ok: [
     ["circle", {"cx":"12","cy":"12","r":"10"}],
     ["path", {"d":"m16 9-5.5 5.5L8 12"}],
   ],
+  painel: [
+    ["rect", {"x":"3","y":"4","width":"18","height":"16","rx":"3"}],
+    ["path", {"d":"M9 4v16"}],
+  ],
+  parar: [
+    ["rect", {"x":"6","y":"6","width":"12","height":"12","rx":"2"}],
+  ],
+  pasta: [
+    ["path", {"d":"M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"}],
+  ],
   "pasta-aberta": [
     ["path", {"d":"m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"}],
-  ],
-  "pasta": [
-    ["path", {"d":"M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"}],
   ],
   "pr-aberto": [
     ["circle", {"cx":"18","cy":"18","r":"3"}],
@@ -211,53 +281,22 @@ export const ICON_NODES = {
     ["path", {"d":"M18 11v-1"}],
     ["line", {"x1":"6","x2":"6","y1":"9","y2":"21"}],
   ],
-  "renomear": [
+  renomear: [
     ["path", {"d":"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"}],
     ["path", {"d":"m15 5 4 4"}],
   ],
   "seta-baixo": [
     ["path", {"d":"m6 9 6 6 6-6"}],
   ],
-  "modelo-opus": [
-    ["polygon", {"points":"4.50,19.50 13.59,13.17 20.50,4.50 12.06,11.53"}],
-    ["polygon", {"points":"4.50,19.50 13.16,15.87 20.50,10.00 12.23,14.30"}],
-    ["polygon", {"points":"4.50,19.50 12.08,18.30 19.00,15.00 11.62,16.83"}],
+  "seta-baixo-simples": [
+    ["path", {"d":"M5 9l7 7 7-7"}],
   ],
-  "modelo-sonnet": [
-    ["polygon", {"points":"5.00,19.50 13.87,14.03 20.50,6.00 12.30,12.24"}],
-    ["polygon", {"points":"5.00,19.50 12.31,17.42 18.50,13.00 11.52,15.78"}],
+  "seta-direita": [
+    ["path", {"d":"M9 5l7 7-7 7"}],
   ],
-  "modelo-haiku": [
-    ["polygon", {"points":"5.50,18.50 13.70,14.85 19.50,8.00 12.02,12.61"}],
+  "tela-cheia": [
+    ["path", {"d":"M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"}],
   ],
-  "modelo-fable": [
-    ["path", {"d":"M4.5 19.5 C7 11 13 6 20.5 4.5 C17 9 14.5 13.5 13.5 19 Z"}],
-  ],
-  "assistente": [
-    ["path", {"d":"M12 5 V2.6"}],
-    ["rect", {"x":"3.2","y":"5","width":"17.6","height":"14","rx":"5"}],
-    ["path", {"d":"M8.5 11 V12 M15.5 11 V12"}],
-  ],
-  "esforco-1": [
-    ["path", {"d":"M4.90 16.10 A8.2 8.2 0 1 1 19.10 16.10"}],
-    ["line", {"x1":"12","y1":"12","x2":"6.63","y2":"15.10"}],
-  ],
-  "esforco-2": [
-    ["path", {"d":"M4.90 16.10 A8.2 8.2 0 1 1 19.10 16.10"}],
-    ["line", {"x1":"12","y1":"12","x2":"6.63","y2":"8.90"}],
-  ],
-  "esforco-3": [
-    ["path", {"d":"M4.90 16.10 A8.2 8.2 0 1 1 19.10 16.10"}],
-    ["line", {"x1":"12","y1":"12","x2":"12.00","y2":"5.80"}],
-  ],
-  "esforco-4": [
-    ["path", {"d":"M4.90 16.10 A8.2 8.2 0 1 1 19.10 16.10"}],
-    ["line", {"x1":"12","y1":"12","x2":"17.37","y2":"8.90"}],
-  ],
-  "esforco-5": [
-    ["path", {"d":"M4.90 16.10 A8.2 8.2 0 1 1 19.10 16.10"}],
-    ["line", {"x1":"12","y1":"12","x2":"17.37","y2":"15.10"}],
-  ],
-} satisfies Record<string, IconNode[]>;
+} satisfies Record<string, Desenho>;
 
-export type IconName = keyof typeof ICON_NODES;
+export type NomeDeIcone = keyof typeof DESENHOS;

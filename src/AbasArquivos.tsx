@@ -1,6 +1,5 @@
 import { useEffect, useRef } from "react";
-import { DesignIcon } from "./DesignIcon";
-import { Botao, BotaoIcone } from "./ui";
+import { Botao, BotaoIcone, Icone } from "./ui";
 
 type Aba = { path: string; name: string; content: string; saved: string };
 
@@ -46,7 +45,7 @@ export function AbasArquivos({ abas, ativa, onAtivar, onFechar }: Props) {
                 rotulo={`Fechar ${f.name}`}
                 tamanho="p"
                 className="aba-fechar"
-                icone={<DesignIcon name="fechar" size={14} />}
+                icone={<Icone nome="fechar" />}
                 onClick={() => onFechar(f.path)}
               />
             </div>

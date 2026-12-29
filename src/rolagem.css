@@ -5,9 +5,10 @@
  * rolar, em vez da barra do macOS que só aparece quando a mão mexe. É exceção combinada à
  * regra de manter a tela igual à da 0.7.0.
  *
- * Como funciona: a barra tem 8px, que é o que se pode clicar e arrastar; o traço de 4px sai
- * da borda transparente do punho com `background-clip: padding-box`. São 8px e não mais porque
+ * Como funciona: a barra tem 7px, que é o que se pode clicar e arrastar; o traço de 3px sai
+ * da borda transparente do punho com `background-clip: padding-box`. São 7px e não mais porque
  * barra desenhada ocupa espaço de verdade: cada coluna estreita perde essa largura de texto.
+ * Parado, o traço é discreto; acende na cor cheia com o mouse em cima dele ou ao arrastar.
  * O trilho e as setas ficam de fora. Valem as duas direções e todo lugar que rola: páginas, listas, colunas, janelas de
  * diálogo, campos de texto, editor e as janelas separadas de Terminais e de Bots, que usam
  * este mesmo pacote.
@@ -16,9 +17,13 @@
  * elemento eles desligam tudo o que está escrito aqui.
  */
 
+:root {
+  --cor-da-rolagem: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
 *::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: var(--rolagem-area);
+  height: var(--rolagem-area);
   background: transparent;
 }
 
@@ -41,13 +46,18 @@
   min-height: 24px;
   border: 2px solid transparent;
   border-radius: 10px;
-  background-color: var(--accent);
+  background-color: var(--cor-da-rolagem);
   background-clip: padding-box;
+}
+
+*::-webkit-scrollbar-thumb:hover,
+*::-webkit-scrollbar-thumb:active {
+  background-color: var(--accent);
 }
 
 /*
  * Faixas de abas e seletor seguem sem barra, como na 0.7.0: têm 40px de altura com abas de
- * 32px dentro, e os 8px da barra comeriam a altura das abas. Aqui fica escondida pelo
+ * 32px dentro, e os 7px da barra comeriam a altura das abas. Aqui fica escondida pelo
  * ::-webkit-scrollbar, não por `scrollbar-width`, que apagaria a regra acima.
  */
 .abas-trilho::-webkit-scrollbar,
@@ -63,14 +73,14 @@
  * da área de clique, que continua sendo a largura toda do xterm.
  */
 .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider {
-  width: 4px !important;
-  margin-left: 8px;
+  width: var(--rolagem-traco) !important;
+  margin-left: calc(var(--rolagem-area) + 2px);
   border-radius: 10px;
 }
 
 .xterm .xterm-scrollable-element > .scrollbar.horizontal > .slider {
-  height: 4px !important;
-  margin-top: 4px;
+  height: var(--rolagem-traco) !important;
+  margin-top: calc(var(--rolagem-area) - 2px);
   border-radius: 10px;
 }
 

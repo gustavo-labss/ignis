@@ -11,8 +11,7 @@ import { TelaConta } from "./TelaConta";
 import { TelaSkills } from "./TelaSkills";
 import { TelaTroca } from "./TelaTroca";
 import { Temas } from "./ThemesScreen";
-import { Botao, BotaoIcone, Campo, Cartao, ItemLista, Lista } from "./ui";
-import { DesignIcon } from "./DesignIcon";
+import { Botao, BotaoIcone, Campo, Cartao, ItemLista, Lista, Icone } from "./ui";
 import "./Configuracoes.css";
 
 export type Secao = "conta" | "temas" | "layout" | "editor" | "terminal" | "skills" | "troca" | "projetos" | "atalhos" | "sobre";
@@ -205,7 +204,7 @@ function TelaTerminal() {
                     <BotaoIcone
                       tamanho="p"
                       rotulo={`Remover ${descrever(r)}`}
-                      icone={<DesignIcon name="fechar" size={14} />}
+                      icone={<Icone nome="fechar" />}
                       onClick={() => {
                         esquecerRecente(r);
                         reler();

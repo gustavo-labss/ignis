@@ -2,9 +2,8 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { abrirPrDaBranch, descricaoDoAmbiente, type Ambiente } from "./Ambientes";
 import { ArvoreAmbiente } from "./ArvoreAmbiente";
-import { DesignIcon } from "./DesignIcon";
 import { semGit } from "./semGit";
-import { Botao, Campo } from "./ui";
+import { Botao, Campo, Icone } from "./ui";
 import { useLeitura } from "./useLeitura";
 
 /** Uma worktree como o backend (`git_worktrees`) devolve. */
@@ -70,7 +69,7 @@ function Cartao({ w, d, onAbrir, abrindo }: { w: WorktreeStatus; d?: Detalhe; ab
           <Botao
             tamanho="p"
             variante="fantasma"
-            icone={<DesignIcon name="abrir-externo" size={14} />}
+            icone={<Icone nome="abrir-externo" />}
             desativado={abrindo}
             onClick={() => onAbrir(w)}
             aria-label={`Abrir o PR de ${w.name}`}

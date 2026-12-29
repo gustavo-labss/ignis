@@ -4,11 +4,26 @@
 /* ----- Utilidades ----- */
 .ui-corte {
   display: block;
+  /* A letra desce abaixo da linha no "g" e no "ç": a folga entra na área que não é cortada
+     e sai de volta pela margem, então nada muda de lugar. */
+  padding-block: 0.15em;
+  margin-block: -0.15em;
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.icone {
+  display: block;
+  flex: none;
+  width: var(--icone);
+  height: var(--icone);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 .ui-so-leitor {
   position: absolute;

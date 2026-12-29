@@ -1,8 +1,7 @@
 import { useEffect } from "react";
-import { DesignIcon } from "./DesignIcon";
 import { useSincronia } from "./sincronia";
 import { tempoRelativo } from "./gitGrafo";
-import { BotaoIcone } from "./ui";
+import { BotaoIcone, Icone } from "./ui";
 import "./Conta.css";
 
 /** Nuvem na barra de baixo: mostra se está tudo guardado e abre a conta. */
@@ -28,7 +27,7 @@ export function Nuvem({ onAbrir, onStatus }: { onAbrir: () => void; onStatus: (m
       rotulo="Conta e sincronização"
       dica={dica}
       tamanho="p"
-      icone={<DesignIcon name={info.conta && fase !== "erro" ? "nuvem" : "nuvem-fora"} size={14} />}
+      icone={<Icone nome={info.conta && fase !== "erro" ? "nuvem" : "nuvem-fora"} />}
       onClick={onAbrir}
     />
   );

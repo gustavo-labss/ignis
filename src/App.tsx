@@ -5,8 +5,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import CodeMirror, { EditorView } from "@uiw/react-codemirror";
 import { FileTree } from "./FileTree";
-import { ClaudeIcon, PainelClaudeVista, PainelGitVista } from "./PaineisLaterais";
-import { PainelIcon } from "./PainelIcone";
+import { PainelClaudeVista, PainelGitVista } from "./PaineisLaterais";
 import { semGit } from "./semGit";
 import { UsageRing } from "./UsagePanel";
 import { GrafoView } from "./GrafoView";
@@ -22,18 +21,16 @@ import { preferencias, usePreferencias } from "./preferencias";
 import { useThemeState } from "./themes";
 import { Barra, type ItemDaBarra } from "./Barra";
 import { BARRAS, ITENS, abrirNoLado, barraDe, ehVisao, porNaBarra, restaurarBarras, useBarras, type BarraId, type ItemId, type LadoId, type VisaoId } from "./barras";
-import { DesignIcon } from "./DesignIcon";
 import { Logo } from "./Logo";
 import { Nuvem } from "./Nuvem";
 import { participar, sincronizarAoFechar, sincronizarSozinho } from "./sincronia";
 import { Vista } from "./Vista";
 import { esquecerLeituras } from "./useLeitura";
 import { Welcome } from "./Welcome";
-import { Ico, Icon } from "./Icons";
 import { isShortcut, type CommandId } from "./commands";
 import { CommandPalette } from "./CommandPalette";
 import { AbasArquivos } from "./AbasArquivos";
-import { Botao, BotaoIcone, Dica, MenuDeContexto, Modal, TextoCortavel, type OpcaoDoMenu } from "./ui";
+import { Botao, BotaoIcone, Dica, MenuDeContexto, Modal, TextoCortavel, type OpcaoDoMenu, Icone } from "./ui";
 import { gravarArquivo, naoSalvos } from "./arquivosAbertos";
 import { Kanban, useKanban } from "./Kanban";
 import { trazerConteudoAntigo } from "./board";
@@ -57,12 +54,16 @@ type View = VisaoId | "config" | "vazio";
 // Colunas laterais: larguras em pixels, guardadas entre aberturas do app.
 const COL_LEFT_KEY = "ignis.colLeft";
 const COL_RIGHT_KEY = "ignis.colRight";
-const COL_LEFT_MIN = 200;
-const COL_RIGHT_MIN = 260;
+const COL_LEFT_MIN = 180;
+const COL_RIGHT_MIN = 240;
 /** O centro nunca fica menor que isto: as barras encolhem (até os mínimos) para dar espaço. */
 const CENTER_MIN = 400;
+/** Na menor janela, com as duas colunas já no mínimo, o centro ainda cede até aqui. */
+const CENTER_MIN_APERTADO = 300;
 /** Vão entre as colunas e até a borda da janela (o mesmo de --neo-vao); o vão do meio é a divisória. */
 const DIVIDER_PX = 10;
+/** Do canto da página até a primeira coluna (o recuo de .workspace no App.css). */
+const RECUO_PX = 26;
 
 
 const readWidth = (key: string, fallback: number, min: number): number => {
@@ -489,12 +490,12 @@ export default function App() {
     if (!ws) return;
     const other = side === "left" ? rightPx : leftPx;
     const min = side === "left" ? COL_LEFT_MIN : COL_RIGHT_MIN;
-    const maxWidth = ws.width - other - CENTER_MIN - DIVIDER_PX * 4;
+    const maxWidth = ws.width - other - CENTER_MIN - (DIVIDER_PX + RECUO_PX) * 2;
     let width = side === "left" ? leftPx : rightPx;
     setArrastada(side);
     const move = (ev: PointerEvent) => {
       // O ponteiro fica no meio da divisória: desconta a margem da janela e meio vão.
-      const raw = (side === "left" ? ev.clientX - ws.left : ws.right - ev.clientX) - DIVIDER_PX * 1.5;
+      const raw = (side === "left" ? ev.clientX - ws.left : ws.right - ev.clientX) - RECUO_PX - DIVIDER_PX / 2;
       width = Math.round(Math.min(Math.max(raw, min), Math.max(maxWidth, min)));
       if (side === "left") setColLeft(width);
       else setColRight(width);
@@ -639,16 +640,16 @@ export default function App() {
 
   // O que cada item é. Terminais e Bots somem das barras enquanto estão na janela deles.
   const DADOS: Record<ItemId, Omit<ItemDaBarra, "id">> = {
-    editor: { rotulo: "Editor", icone: <Icon name="editor" /> },
-    terminals: { rotulo: terms.length > 0 ? `Terminais · ${terms.length}` : "Terminais", icone: <Icon name="terminal" /> },
-    graph: { rotulo: "Grafo", icone: <Icon name="graph" /> },
-    kanban: { rotulo: "Kanban", icone: <Icon name="kanban" /> },
-    notas: { rotulo: "Anotações", icone: <Icon name="notas" /> },
-    bots: { rotulo: "Bots", icone: <Icon name="bots" /> },
-    arquivos: { rotulo: "Arquivos", icone: <Ico name="pasta" size={18} /> },
-    pasta: { rotulo: "Abrir pasta", icone: <Ico name="pasta-aberta" size={18} /> },
-    git: { rotulo: "Git", icone: <DesignIcon name="git-branches" size={18} /> },
-    claude: { rotulo: "Claude", icone: <ClaudeIcon size={18} /> },
+    editor: { rotulo: "Editor", icone: <Icone nome="aba-editor" /> },
+    terminals: { rotulo: terms.length > 0 ? `Terminais · ${terms.length}` : "Terminais", icone: <Icone nome="aba-terminais" /> },
+    graph: { rotulo: "Grafo", icone: <Icone nome="aba-grafo" /> },
+    kanban: { rotulo: "Kanban", icone: <Icone nome="aba-kanban" /> },
+    notas: { rotulo: "Anotações", icone: <Icone nome="aba-notas" /> },
+    bots: { rotulo: "Bots", icone: <Icone nome="aba-bots" /> },
+    arquivos: { rotulo: "Arquivos", icone: <Icone nome="pasta" /> },
+    pasta: { rotulo: "Abrir pasta", icone: <Icone nome="pasta-aberta" /> },
+    git: { rotulo: "Git", icone: <Icone nome="git-branches" /> },
+    claude: { rotulo: "Claude", icone: <Icone nome="claude" /> },
   };
   const foraDaqui = (id: ItemId) => (id === "terminals" && emOutraJanela) || (id === "bots" && botsForaDaqui);
   const itensDe = (b: BarraId): ItemDaBarra[] => (root ? barras.itens[b].filter((id) => !foraDaqui(id)).map((id) => ({ id, ...DADOS[id] })) : []);
@@ -708,7 +709,7 @@ export default function App() {
 
   // Largura das colunas: 0 recolhida (sem divisória arrastável), senão a escolhida, encolhida se preciso.
   const [leftPx, rightPx] = encolherColunas(
-    largura - DIVIDER_PX * 2,
+    largura - RECUO_PX * 2,
     aberta.esquerda ? colLeft : 0,
     aberta.direita ? colRight : 0,
     aberta.esquerda ? colLeft - COL_LEFT_MIN : 0,
@@ -763,7 +764,7 @@ export default function App() {
         <span data-dicas={lado} className={`faixa-recolher${lado === "direita" ? " espelhado" : ""}`}>
           <BotaoIcone
             rotulo={`${aberta[lado] ? "Minimizar" : "Abrir"} barra da ${lado}`}
-            icone={<PainelIcon />}
+            icone={<Icone nome="painel" />}
             aria-expanded={!!aberta[lado]}
             desativado={!aberta[lado] && !itensDe(lado).some((i) => ehVisao(i.id))}
             onClick={() => recolherOuAbrir(lado)}
@@ -809,7 +810,7 @@ export default function App() {
           className={`${root ? "workspace" : "workspace hidden"}${fullGraph ? " workspace-full" : ""}`}
           ref={workspaceRef}
           style={{
-            gridTemplateColumns: fullGraph ? "minmax(0, 1fr)" : `${leftPx}px ${DIVIDER_PX}px minmax(${CENTER_MIN}px, 1fr) ${DIVIDER_PX}px ${rightPx}px`,
+            gridTemplateColumns: fullGraph ? "minmax(0, 1fr)" : `${leftPx}px ${DIVIDER_PX}px minmax(${CENTER_MIN_APERTADO}px, 1fr) ${DIVIDER_PX}px ${rightPx}px`,
           }}
         >
           <aside className="sidebar" ref={setEsquerda} aria-label="Coluna da esquerda" />
@@ -950,7 +951,7 @@ export default function App() {
           className="statusbar-config"
           rotulo="Configurações"
           tamanho="p"
-          icone={<Icon name="gear" size={14} />}
+          icone={<Icone nome="ajustes" />}
           ativo={view === "config"}
           onClick={() => (view === "config" ? fecharConfig() : abrirConfig())}
         />

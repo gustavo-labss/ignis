@@ -2,19 +2,35 @@
 // 1100x700 e 900x560 e lista os elementos com scrollWidth > clientWidth ou scrollHeight > clientHeight,
 // o que sai da janela e as medidas de alinhamento (topo das colunas, "Abrir pasta", controles do Grafo).
 //
-// Uso:  npm run build && node scripts/varrer-telas.mjs [pasta-das-capturas]
-// Precisa do Google Chrome já instalado; não instala nada.
+// Uso:  npm run build && node scripts/varrer-telas.mjs [pasta-das-capturas] [parte-do-nome-da-tela]
+//       npm run telas            tira os prints em .provas/telas
+//       npm run telas -- bots    só as telas com "bots" no nome
+// Usa o Chrome ou o Edge já instalado (ou o de CHROME=/caminho); não instala nada.
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const RAIZ = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SAIDA = resolve(process.argv[2] ?? join(tmpdir(), "ignis-capturas"));
+const SO = process.argv[3] ?? "";
 const PORTA_APP = 4178;
 const PORTA_CDP = 9333;
-const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const PROGRAMAS = [process.env.PROGRAMFILES, process.env["PROGRAMFILES(X86)"], process.env.LOCALAPPDATA].filter(Boolean);
+const CHROME = [
+  process.env.CHROME,
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+  ...PROGRAMAS.map((p) => join(p, "Google", "Chrome", "Application", "chrome.exe")),
+  ...PROGRAMAS.map((p) => join(p, "Microsoft", "Edge", "Application", "msedge.exe")),
+  "/usr/bin/google-chrome",
+  "/usr/bin/chromium",
+].find((c) => c && existsSync(c));
+if (!CHROME) {
+  console.error("Não achei o Chrome nem o Edge. Diga onde está com CHROME=/caminho/do/chrome.");
+  process.exit(1);
+}
 const TAMANHOS = [
   [1440, 900],
   [1100, 700],
@@ -81,6 +97,27 @@ function instalarSimulacao() {
       { name: `origin/${longa}`, remote: true, current: false, tip: "b2c3d4e", ahead: 2, behind: 1 },
     ],
     git_branch_diffs: arquivos.map((path) => ({ branch: longa, path, added: 120, removed: 14 })),
+    git_repos: [{ path: raiz, name: "projeto-de-demonstracao", worktree: false }, { path: `${raiz}/front`, name: "front", worktree: false }],
+    git_envs: [{ id: "dev", label: "dev", name: "develop" }, { id: "main", label: "main", name: "main" }],
+    git_worktree_details: [],
+    project_tasks: [],
+    pastas_existem: [true, true, true, true],
+    navegador_estado: "Chrome",
+    conta_estado: { computador: "PC-DE-EXEMPLO", conta: null, nuvem: true, email: "" },
+    skills_list: ["/Exemplo/skills", [{ nome: "revisar-mudancas", texto: "---\nname: revisar-mudancas\n---\n\nRevise o que mudou e aponte riscos." }]],
+    notes_list: ["Ideias para a próxima versão, com um título bem comprido", "Lista de pedidos da agência", "Assuntos da próxima reunião"].map((t, i) => ({
+      id: `n${i}`, text: `${t}\n\n- primeiro item\n- segundo item, que segue por mais de uma linha para mostrar a quebra`, archived: false, updated: usoEm(-i) * 1000,
+    })),
+    daily_dates: [0, 1, 2, 3, 4, 5].map((d) => new Date(Date.now() - d * 86400000).toLocaleDateString("sv")),
+    board_read: JSON.stringify({ version: 1, cards: ["Corrigir a agência que some ao salvar", "Gerar o relatório", "Página de login"].map((title, i) => ({
+      id: `c${i}`, title, description: "Descrição de exemplo", kind: ["bug", "feature", "task"][i], branch: "", project: "projeto-de-demonstracao", column: ["todo", "doing", "done"][i],
+    })) }),
+    bots_list: ["/Exemplo/bots", ["CTO", "Dev", "DBA", "QA"].map((n, i) => ({
+      id: `b${i}`, memoria: "Usa tabulação no código.\nOs testes rodam com npm test.",
+      bot: `---\nversao: 2\nnome: ${n} projeto-de-demonstracao\nacesso: tudo\npapel: ${["Orquestrador", "Desenvolvedor", "Banco de dados", "Revisor e auditor"][i]}\ngrupo: projeto-de-demonstracao\npasta: ${raiz}\norigem: projeto-de-demonstracao\n${i ? "" : "coordena: sim\n"}---\n\nConduz a equipe do projeto.\n`,
+      historico: i ? "[]" : JSON.stringify([1, 2, 3].map((k) => ({ em: Date.now() - k * 3600000, pedido: "Corrija a agência que some ao salvar", texto: "Feito. Mudei `Agencia.java` e o teste passou.\n\n- validação no servidor\n- mensagem na tela", ok: true, ms: 184000, gatilho: "" }))),
+      estado: "{}",
+    }))],
     claude_version: "2.1.0 (Claude Code)",
     claude_usage: JSON.stringify({ five_hour: { used_percentage: 38, resets_at: usoEm(0.1) }, seven_day: { used_percentage: 71, resets_at: usoEm(3) }, updated_at: usoEm(0) }),
     claude_usage_history: JSON.stringify([0, 1, 2, 3, 4, 5].map((i) => ({ at: usoEm(i - 6), five_hour: 10 + i * 9, seven_day: 20 + i * 8 }))),
@@ -94,10 +131,11 @@ function instalarSimulacao() {
     read_file: 'const http = require("http");\n\nconst porta = process.env.PORT || 3000;\nhttp.createServer((req, res) => res.end("ok")).listen(porta);\n',
   };
   localStorage.clear();
+  localStorage.setItem("ignis.semConta", "1");
   // Cenários pela URL: ?cenario=sem-git (pasta sem repositório) e ?cenario=vazio (boas-vindas).
   const cenario = new URLSearchParams(location.search).get("cenario");
   if (cenario === "vazio") respostas.startup_folder = null;
-  const semGit = (cmd) => cenario === "sem-git" && /^(git_|github_)/.test(cmd);
+  const semGit = (cmd) => cenario === "sem-git" && /^git_/.test(cmd);
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
   window.__TAURI_INTERNALS__ = {
     metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
@@ -243,7 +281,7 @@ function varrer() {
 // ---------- roteiro ----------
 const preview = spawn("npx", ["vite", "preview", "--port", String(PORTA_APP), "--strictPort"], { cwd: RAIZ, stdio: "ignore" });
 const perfil = mkdtempSync(join(tmpdir(), "ignis-chrome-"));
-const chrome = spawn(CHROME, ["--headless=new", `--remote-debugging-port=${PORTA_CDP}`, `--user-data-dir=${perfil}`, "--hide-scrollbars", "about:blank"], { stdio: "ignore" });
+const chrome = spawn(CHROME, ["--headless=new", `--remote-debugging-port=${PORTA_CDP}`, `--user-data-dir=${perfil}`, ...(process.getuid?.() === 0 ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore" });
 const encerrar = () => {
   preview.kill();
   chrome.kill();
@@ -321,66 +359,42 @@ try {
   };
   let janela = 0;
 
+  const ajustes = (secao) => async () => {
+    await clicar("button", "^Configurações$");
+    await clicar(".config-menu button", `^${secao}`);
+  };
   const telas = [
     ["editor", async () => {
-      await aba("^Editor");
       for (const n of ["Formulario", "server", "README"]) await clicar(".tree-row", n);
     }],
     ["terminais", async () => aba("^Terminais")],
     ["grafo", async () => aba("^Grafo")],
-    ["grafo-detalhe-commit", async () => { await aba("^Grafo"); await clicar(".bg-row"); }],
-    ["grafo-detalhe-pr", async () => { await aba("^Grafo"); await clicar(".bg-pill", "#14"); }],
-    ["grafo-tela-cheia", async () => { await aba("^Grafo"); await clicar("button", "^Tela cheia$"); }],
-    ["worktrees", async () => { await aba("^Grafo"); await aba("^Worktrees"); }],
-    ["git-status", async () => { await aba("^Git$"); await aba("^Status"); }],
-    ["git-branches", async () => { await aba("^Git$"); await aba("^Branches"); }],
-    ["git-historico", async () => { await aba("^Git$"); await aba("^Hist"); }],
-    ["git-diff", async () => { await aba("^Git$"); await aba("^Diff"); }],
+    ["kanban", async () => aba("^Kanban")],
+    ["anotacoes", async () => { await aba("^Anotações"); await clicar(".nota-item", "Ideias"); }],
+    ["daily", async () => { await aba("^Anotações"); await clicar(".nota-item", "Daily"); }],
+    ["bots", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); }],
+    ["bots-configurar", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Configurar"); }],
+    ["bots-memoria", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Memória"); }],
+    ["git-status", async () => aba("^Status")],
+    ["git-historico", async () => aba("^Hist")],
+    ["git-diff", async () => aba("^Diff")],
     ["claude", async () => aba("^Claude")],
-    ["ajustes", async () => clicar("button", "^Ajustes$")],
-    ["temas", async () => { await clicar("button", "^Ajustes$"); await clicar("button", "^Temas"); }],
-    ["temas-fim", async () => {
-      await clicar("button", "^Ajustes$");
-      await clicar("button", "^Temas");
-      await rodar(`document.querySelectorAll(".theme-list, .theme-detail").forEach((e) => (e.scrollTop = e.scrollHeight))`);
-      await sleep(350);
-    }],
-    ["comandos", async () => clicar("button", "^Lista de comandos$")],
-    ["comando-git-painel-recolhido", async () => {
-      await clicar("button", "^Minimizar (o )?painel");
-      await clicar("button", "^Lista de comandos$");
-      await clicar("[role=option], .ui-item", "^Abrir painel Git");
-    }],
+    ["conta", ajustes("Conta")],
+    ["temas", ajustes("Temas")],
+    ["layout", ajustes("Layout")],
+    ["skills", ajustes("Skills")],
+    ["exportar", ajustes("Exportar")],
+    ["atalhos", ajustes("Atalhos")],
     ["coluna-esquerda-maxima", async () => { await aba("^Grafo"); await arrastar(0, janela - 5); }],
     ["coluna-direita-maxima", async () => { await aba("^Grafo"); await arrastar(1, 5); }],
-    // Menu mais largo ("Terminais · 12"): doze terminais abertos, para medir o que sobra à esquerda.
-    ["doze-terminais", async () => {
-      await aba("^Terminais");
-      await rodar(`localStorage.setItem("ignis.termChoice", '{"model":"shell"}')`);
-      await clicar("button", "Terminal simples");
-      for (let i = 1; i < 12; i++) await clicar("button", "^Novo terminal$");
-      await rodar(`localStorage.removeItem("ignis.termChoice")`);
-    }],
     ["grafo-sem-git", async () => aba("^Grafo"), "sem-git"],
-    ["worktrees-sem-git", async () => { await aba("^Grafo"); await aba("^Worktrees"); }, "sem-git"],
     ["boas-vindas", async () => {}, "vazio"],
-    ["recolhidas-editor", async () => {
-      await aba("^Editor");
-      await clicar("button", "^Minimizar barra de arquivos$");
-      await clicar("button", "^Minimizar (o )?painel");
-    }],
-    ["recolhidas-terminais", async () => {
-      await aba("^Terminais");
-      await clicar("button", "Terminal simples");
-      await clicar("button", "^Minimizar barra de arquivos$");
-      await clicar("button", "^Minimizar (o )?painel");
-    }],
     ["barras-recolhidas", async () => {
-      await aba("^Grafo");
-      await clicar("button", "^Minimizar barra de arquivos$");
-      await clicar("button", "^Minimizar (o )?painel");
+      await aba("^Kanban");
+      await clicar("button", "^Minimizar barra da esquerda$");
+      await clicar("button", "^Minimizar barra da direita$");
     }],
-  ];
+  ].filter(([nome]) => nome.includes(SO));
 
   mkdirSync(SAIDA, { recursive: true });
   const relatorio = [];

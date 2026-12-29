@@ -310,7 +310,15 @@ code {
   display: grid;
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
-  padding: 0 var(--neo-vao);
+  /* A onda do menu entra 14px na página: esta folga deixa o conteúdo longe dela, em cima e dos lados.
+     RECUO_PX no App.tsx repete o recuo dos lados (o vão mais a folga). */
+  --folga-do-menu: var(--esp-folga);
+  padding: var(--folga-do-menu) calc(var(--neo-vao) + var(--esp-blocos)) 0;
+}
+
+/* Com o menu principal na lateral não há onda em cima. */
+.menu-lado .workspace {
+  --folga-do-menu: 0px;
 }
 
 /* Tela cheia do Grafo (botão no centro da aba): esconde arquivos, divisores e painel direito.
@@ -344,7 +352,7 @@ code {
 .col-split::before {
   content: "";
   position: absolute;
-  top: 0;
+  top: calc(-1 * var(--folga-do-menu));
   bottom: 0;
   left: 50%;
   width: 1px;
@@ -572,7 +580,6 @@ code {
 }
 
 .chev {
-  flex: none;
   color: var(--text-muted);
   transition: transform 120ms ease;
 }
@@ -581,10 +588,6 @@ code {
   transform: rotate(90deg);
 }
 
-.ico-folder,
-.ico-file {
-  flex: none;
-}
 
 kbd {
   flex: none;

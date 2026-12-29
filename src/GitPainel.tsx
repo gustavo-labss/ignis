@@ -5,8 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { buildLayout, parseGraph } from "./gitGrafo";
 import { ArvoreGit } from "./ArvoreGit";
-import { DesignIcon } from "./DesignIcon";
-import { Botao, Campo, Cartao, Dica, ItemLista, Lista, MenuSegmentado, TextoCortavel, type ItemMenu, useMais } from "./ui";
+import { Botao, Campo, Cartao, Dica, ItemLista, Lista, MenuSegmentado, TextoCortavel, type ItemMenu, useMais, Icone } from "./ui";
 import "./GitPainel.css";
 
 /** Painel Git da coluna direita: Status, Histórico e Diff. Dados reais; nenhum texto cru na tela. */
@@ -14,9 +13,9 @@ import "./GitPainel.css";
 type GitTab = "status" | "log" | "diff";
 
 const GIT_TABS: ItemMenu<GitTab>[] = [
-  { id: "status", rotulo: "Status", icone: <DesignIcon name="ok" size={14} /> },
-  { id: "log", rotulo: "Histórico", icone: <DesignIcon name="commit" size={14} /> },
-  { id: "diff", rotulo: "Diff", icone: <DesignIcon name="git-modificado" size={14} /> },
+  { id: "status", rotulo: "Status", icone: <Icone nome="ok" /> },
+  { id: "log", rotulo: "Histórico", icone: <Icone nome="commit" /> },
+  { id: "diff", rotulo: "Diff", icone: <Icone nome="git-modificado" /> },
 ];
 
 /** Linhas de um arquivo numa branch, contra a main (git_branch_diffs). */
