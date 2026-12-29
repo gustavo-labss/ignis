@@ -120,6 +120,8 @@ Todos foram achados lendo o código; nenhum foi visto acontecendo num Windows.
    Um comando aberto só com `nohup ... &` também é encerrado.
 3. Tela de Git nova, igual ao [protótipo](prototipos/git/LEIA-ME.md): primeiro só leitura; depois commit,
    push, pull, branches e stash; por fim PRs, worktrees, cherry-pick, revert e IA.
+   Desenho aprovado em 29/12: a lista de branches fica no centro, ao lado do grafo; em 1280 px de largura ela
+   abre por cima do grafo; em 900x560 a coluna da direita fica como na 0.7.0.
 4. Autocompletar que entende o código: React, Node e Nest; depois Vue; depois Angular. Se houver gente
    livre, anda junto com o item 3.
 5. Depurar passo a passo: Node e Nest; depois o navegador.
