@@ -314,6 +314,7 @@
 
 /* ----- Campo ----- */
 .ui-campo-caixa {
+  position: relative; /* segura o rótulo só de leitor de tela dentro da área que rola */
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -333,6 +334,7 @@
   box-shadow: var(--neo-afundado);
   color: var(--neo-texto);
   font-size: var(--ui-texto);
+  text-overflow: ellipsis;
 }
 .ui-campo-caixa .ui-campo-area {
   height: auto;

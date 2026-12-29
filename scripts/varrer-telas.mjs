@@ -106,7 +106,7 @@ function instalarSimulacao() {
     conta_estado: { computador: "PC-DE-EXEMPLO", conta: null, nuvem: true, email: "" },
     skills_list: ["/Exemplo/skills", [{ nome: "revisar-mudancas", texto: "---\nname: revisar-mudancas\n---\n\nRevise o que mudou e aponte riscos." }]],
     notes_list: ["Ideias para a próxima versão, com um título bem comprido", "Lista de pedidos da agência", "Assuntos da próxima reunião"].map((t, i) => ({
-      id: `n${i}`, text: `${t}\n\n- primeiro item\n- segundo item, que segue por mais de uma linha para mostrar a quebra`, archived: false, updated: usoEm(-i) * 1000,
+      id: `n${i}`, text: `${t}\n\n- primeiro item\n- segundo item, que segue por mais de uma linha para mostrar a quebra`, archived: false, changed: usoEm(-i) * 1000,
     })),
     daily_dates: [0, 1, 2, 3, 4, 5].map((d) => new Date(Date.now() - d * 86400000).toLocaleDateString("sv")),
     board_read: JSON.stringify({ version: 1, cards: ["Corrigir a agência que some ao salvar", "Gerar o relatório", "Página de login"].map((title, i) => ({
@@ -363,6 +363,12 @@ try {
     await clicar("button", "^Configurações$");
     await clicar(".config-menu button", `^${secao}`);
   };
+  // Na coluna estreita a lista de anotações fica atrás do botão de voltar.
+  const listaDeNotas = async () => {
+    await aba("^Anotações");
+    await rodar(`document.querySelector(".notas-voltar")?.click()`);
+    await sleep(200);
+  };
   const telas = [
     ["editor", async () => {
       for (const n of ["Formulario", "server", "README"]) await clicar(".tree-row", n);
@@ -370,8 +376,8 @@ try {
     ["terminais", async () => aba("^Terminais")],
     ["grafo", async () => aba("^Grafo")],
     ["kanban", async () => aba("^Kanban")],
-    ["anotacoes", async () => { await aba("^Anotações"); await clicar(".nota-item", "Ideias"); }],
-    ["daily", async () => { await aba("^Anotações"); await clicar(".nota-item", "Daily"); }],
+    ["anotacoes", async () => { await listaDeNotas(); await clicar(".nota-item", "Ideias"); }],
+    ["daily", async () => { await listaDeNotas(); await clicar(".nota-item", "Daily"); }],
     ["bots", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); }],
     ["bots-configurar", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Configurar"); }],
     ["bots-memoria", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Memória"); }],

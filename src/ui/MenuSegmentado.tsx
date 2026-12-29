@@ -76,7 +76,7 @@ export function MenuSegmentado<T extends string>({ itens, valor, onMudar, rotulo
           {i.icone}
         </span>
       )}
-      {d !== "icones" && <span>{i.rotulo}</span>}
+      {d !== "icones" && <span className="ui-corte">{i.rotulo}</span>}
     </>
   );
 
@@ -106,7 +106,7 @@ export function MenuSegmentado<T extends string>({ itens, valor, onMudar, rotulo
         {itens.map((i) => {
           const ativo = i.id === valor;
           return (
-            <Dica key={i.id} texto={densidade === "icones" ? i.rotulo : ""} className="ui-seg-vaga">
+            <Dica key={i.id} texto={i.rotulo} soCortado={densidade !== "icones"} className="ui-seg-vaga">
               <button
                 type="button"
                 role="tab"

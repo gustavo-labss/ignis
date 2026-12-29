@@ -58,7 +58,7 @@ export function Configuracoes({ secao, onSecao, onFechar, root, version, onPerfi
     sobre: () => <TelaSobre root={root} />,
   };
   return (
-    <section className="config" aria-label="Configurações">
+    <section className="config divide-tela" aria-label="Configurações">
       <nav className="config-menu" aria-label="Seções das configurações">
         <h2 className="ui-titulo">Configurações</h2>
         <Lista>
@@ -66,7 +66,7 @@ export function Configuracoes({ secao, onSecao, onFechar, root, version, onPerfi
             <ItemLista key={s.id} titulo={s.nome} selecionado={s.id === secao} onClick={() => onSecao(s.id)} />
           ))}
         </Lista>
-        <Botao bloco onClick={onFechar}>
+        <Botao bloco className="config-voltar" onClick={onFechar}>
           Voltar
         </Botao>
       </nav>

@@ -5,18 +5,24 @@
   display: grid;
   flex: 1;
   grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   min-height: 0;
+}
+
+.bots-detalhe,
+.bots-vazio {
+  grid-area: 1 / 2;
 }
 
 .bots-lista {
   display: flex;
+  grid-area: 1 / 1;
   flex-direction: column;
   gap: var(--esp-itens);
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
   padding: var(--esp-cartao) var(--esp-itens);
-  border-right: 1px solid var(--linha);
 }
 
 .bots-novos {
@@ -62,6 +68,7 @@
 
 .bots-fixado {
   flex-direction: column;
+  width: 100%;
   gap: 3px;
   padding: var(--esp-itens) var(--esp-dentro);
   font-size: var(--ui-texto-p);
@@ -128,9 +135,11 @@
   font-weight: 600;
 }
 
+/* A etiqueta tem a altura da linha: a folga do .ui-corte para o "g" e o "ç" fica por dentro dela. */
 .bots-papel {
   flex: 0 1 auto;
   max-width: 100%;
+  margin: 0;
   padding: 0 6px;
   border-radius: var(--neo-r-chip-letra);
   background: var(--bg-2);
@@ -138,10 +147,6 @@
   font-size: 11px;
   font-weight: 400;
   line-height: 17px;
-}
-
-.bots-item-topo .bots-papel {
-  flex-shrink: 3;
 }
 
 .bots-hora {
@@ -186,9 +191,12 @@
 
 /* Sem largura para os dois, mostra a lista ou o bot aberto. */
 @container bots (max-width: 560px) {
+  .bots::before {
+    display: none;
+  }
+
   .bots-lista {
     grid-column: 1 / -1;
-    border-right: 0;
   }
 
   .bots:not(.com-aberto) .bots-vazio,
@@ -272,6 +280,14 @@
 
 .bots-vazio .config-acoes {
   justify-content: center;
+  max-width: 100%;
+}
+
+/* Projeto de nome longo: o botão para na largura da coluna e a dica mostra o nome todo. */
+.bots-criar-equipe.ui-botao {
+  flex: 0 1 auto;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .bots-detalhe {
@@ -285,9 +301,15 @@
 .bots-topo {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--esp-itens);
   padding: var(--esp-cartao) var(--esp-blocos) var(--esp-itens);
+}
+
+/* O nome usa o que sobra na linha; sem lugar nem para o começo dele, os botões vão para baixo. */
+.bots-topo .ui-titulo {
+  flex: 1 1 8rem;
 }
 
 .bots-abas {
@@ -310,29 +332,11 @@
   padding: var(--esp-cartao) var(--esp-blocos) var(--esp-folga);
 }
 
-/* Com pouca largura, cada controle vai para baixo do nome dele. */
+/* Com pouca largura, os controles que descem para baixo do nome começam na esquerda. */
 @container (max-width: 420px) {
-  .bots-corpo .config-linha {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: var(--esp-itens);
-  }
-
   .bots-controles,
   .bots-skills {
     justify-content: flex-start;
-  }
-
-  .bots-topo {
-    flex-wrap: wrap;
-  }
-
-  .bots-topo .ui-titulo {
-    width: 100%;
-  }
-
-  .bots-topo .espaco {
-    display: none;
   }
 }
 
@@ -354,6 +358,7 @@
 .bots-controles {
   display: flex;
   flex: none;
+  max-width: 100%;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--esp-itens);
