@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { guardado, limpar } from "./ambiente.ts";
 import { escolherTemaPadrao, MARCA_PADRAO_IGNIS, BUILTIN_THEMES, makeCustom, exportThemeJson, parseThemeJson } from "../src/themes.ts";
 import { IGNIS_ID } from "../src/temaIgnis.ts";
+import { aplicarPrefs } from "../src/prefsDaConta.ts";
 
 const CHAVE = "ignis.temas.v1";
 const PADRAO = 4;
@@ -32,18 +33,37 @@ test("tema próprio fica", () => {
   assert.equal(escolherTemaPadrao("custom-abc", false), "custom-abc");
 });
 
-test("com o marcador no lugar, nada mais é trocado", () => {
+test("com o marcador no lugar, o tema gravado fica como está", () => {
   assert.equal(escolherTemaPadrao("vscode", true), "vscode");
-  assert.equal(escolherTemaPadrao(null, true), "vscode");
   assert.equal(escolherTemaPadrao("nord", true), "nord");
+});
+
+test("sem nada gravado, o IGNIS vale mesmo com o marcador já no lugar", () => {
+  // Acontece de verdade: entrar ou sair da conta apaga o tema guardado quando o outro
+  // lado não tem preferências. O VS Code só volta quando está gravado como escolha.
+  assert.equal(escolherTemaPadrao(null, true), IGNIS_ID);
 });
 
 // ---------- A regra ligada no armazenamento ----------
 
+type Temas = {
+  getActiveId(): string;
+  findTheme(id: string): { id: string };
+  saveCustom(t: ReturnType<typeof makeCustom>): void;
+  setActive(id: string): void;
+  deleteCustom(id: string): void;
+};
+
 /** Abre o aplicativo "do zero": o módulo de temas é lido de novo, como numa abertura nova. */
-async function abrir(): Promise<{ ativo: string; guardadoCru: string | null }> {
-  const mod = await import(`../src/themes.ts?abertura=${Math.random()}`);
-  return { ativo: (mod as { getActiveId(): string }).getActiveId(), guardadoCru: guardado.getItem(CHAVE) };
+async function abrir(): Promise<{ ativo: string; guardadoCru: string | null; temas: Temas }> {
+  const temas = (await import(`../src/themes.ts?abertura=${Math.random()}`)) as Temas;
+  return { ativo: temas.getActiveId(), guardadoCru: guardado.getItem(CHAVE), temas };
+}
+
+/** Marcador no lugar, como em qualquer computador que já abriu o IGNIS uma vez. */
+function jaAbriuAntes() {
+  limpar();
+  guardado.setItem(MARCA_PADRAO_IGNIS, "1");
 }
 
 test("primeira abertura sem nada guardado: entra no IGNIS e deixa o marcador", async () => {
@@ -89,6 +109,54 @@ test("o marcador não entra no JSON do tema, que é o que sobe para a conta", as
   await abrir();
   assert.equal(Object.keys(JSON.parse(guardado.getItem(CHAVE)!)).includes("temaPadrao"), false);
   assert.match(guardado.getItem(CHAVE)!, /^\{(?!.*temaPadrao).*\}$/s);
+});
+
+// ---------- Nada gravado depois do marcador: continua valendo o IGNIS ----------
+
+test("entrar numa conta sem preferências guardadas não leva de volta para o vscode", async () => {
+  jaAbriuAntes();
+  guardado.setItem(CHAVE, JSON.stringify({ active: IGNIS_ID, custom: [], padrao: PADRAO }));
+  const { temas } = await abrir();
+  // É o que a conta faz quando o outro lado não tem nada: apaga as chaves e avisa as telas.
+  aplicarPrefs({}, true);
+  assert.equal(temas.getActiveId(), IGNIS_ID);
+});
+
+test("JSON do tema ilegível cai no IGNIS", async () => {
+  jaAbriuAntes();
+  guardado.setItem(CHAVE, "{isto não é json");
+  const { ativo } = await abrir();
+  assert.equal(ativo, IGNIS_ID);
+});
+
+test("id de tema desconhecido cai no IGNIS", async () => {
+  jaAbriuAntes();
+  const { temas } = await abrir();
+  assert.equal(temas.findTheme("tema-que-nao-existe").id, IGNIS_ID);
+});
+
+test("apagar o tema próprio em uso volta para o IGNIS", async () => {
+  jaAbriuAntes();
+  const { temas } = await abrir();
+  const meu = makeCustom("Meu tema", BUILTIN_THEMES.find((t) => t.id === "nord")!.colors, "meu");
+  temas.saveCustom(meu);
+  temas.setActive(meu.id);
+  temas.deleteCustom(meu.id);
+  assert.equal(temas.getActiveId(), IGNIS_ID);
+});
+
+test("padrão antigo (padrao < 4) chegando depois do marcador entra no IGNIS", async () => {
+  jaAbriuAntes();
+  guardado.setItem(CHAVE, JSON.stringify({ active: "grafite", custom: [], padrao: 3 }));
+  const { ativo } = await abrir();
+  assert.equal(ativo, IGNIS_ID);
+});
+
+test("quem gravou o vscode com padrao 4 continua nele", async () => {
+  jaAbriuAntes();
+  guardado.setItem(CHAVE, JSON.stringify({ active: "vscode", custom: [], padrao: PADRAO }));
+  const { ativo } = await abrir();
+  assert.equal(ativo, "vscode");
 });
 
 // ---------- Ida e volta pela 0.7.0 ----------

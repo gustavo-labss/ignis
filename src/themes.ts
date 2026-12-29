@@ -68,7 +68,10 @@ const ANSI_NAMES = [
 ] as const;
 
 export const GRAFITE_ID = "grafite";
-export const DEFAULT_ID = "vscode";
+/** O tema do VS Code, que era o padrão da 0.7.0. Só vale quando está gravado como escolha. */
+export const VSCODE_ID = "vscode";
+/** Tema de quem não tem escolha gravada: o IGNIS. */
+export const DEFAULT_ID = IGNIS_ID;
 
 // Grafite: a paleta aprovada do logo (ignis-design/paleta.md).
 const GRAFITE: Theme = {
@@ -266,7 +269,7 @@ const DRACULA_DARK = sobreNegro("dracula-dark", "Dracula Dark", DRACULA.colors, 
 
 // VS Code: os cinzas e o azul do tema escuro padrão dele. O azul do texto é mais claro que o dos botões, para dar leitura.
 const VSCODE: Theme = {
-  id: DEFAULT_ID,
+  id: VSCODE_ID,
   name: "VS Code",
   builtin: true,
   colors: {
@@ -344,7 +347,7 @@ const STORAGE_KEY = "ignis.temas.v1";
 
 /** Aumenta quando o tema padrão muda. Quem estava num padrão antigo passa para o novo uma vez; depois, a escolha vale. */
 const PADRAO = 4;
-const PADROES_ANTIGOS = [GRAFITE_ID, "dracula", "oceano", "dracula-dark"];
+const PADROES_ANTIGOS = [GRAFITE_ID, "dracula", "oceano", "dracula-dark", VSCODE_ID];
 type Stored = { active: string; custom: Theme[]; padrao: number };
 
 function isTheme(v: unknown): v is Theme {
@@ -360,18 +363,21 @@ function isTheme(v: unknown): v is Theme {
 export const MARCA_PADRAO_IGNIS = "ignis.temaPadrao";
 
 /**
- * Regra da passagem para o tema IGNIS, uma vez por computador.
+ * Qual tema vale na abertura.
  *
- * `ativo` é o tema guardado depois da migração de `padrao` (null quando não há nada guardado).
- * Vai para `ignis` quem não tem tema salvo e quem está no `vscode`, que é o padrão da 0.7.0 e
- * também o destino de quem vinha de um `padrao` menor que 4. Qualquer outro tema fica como está,
- * inclusive tema próprio. Quem tinha escolhido `vscode` à mão volta nele em um clique.
+ * `ativo` é o tema guardado depois da migração de `padrao`, e é `null` quando não há nada
+ * guardado. Sem nada guardado vale o IGNIS, sempre: a conta apaga as chaves ao entrar ou sair
+ * quando o outro lado não tem preferências, e isso não pode virar uma volta para o VS Code.
+ * Na primeira passagem (`jaPassou` falso), quem estava no `vscode`, que era o padrão da 0.7.0,
+ * também vem para o IGNIS, uma vez só. Depois do marcador, o tema gravado manda: quem escolheu
+ * `vscode` à mão fica nele. Qualquer outro tema fica como está, inclusive tema próprio.
  *
  * Função pura: o teste confere cada caso sem depender do armazenamento.
  */
 export function escolherTemaPadrao(ativo: string | null, jaPassou: boolean): string {
-  if (jaPassou) return ativo ?? DEFAULT_ID;
-  return ativo === null || ativo === DEFAULT_ID ? IGNIS_ID : ativo;
+  if (ativo === null) return DEFAULT_ID;
+  if (jaPassou) return ativo;
+  return ativo === VSCODE_ID ? DEFAULT_ID : ativo;
 }
 
 /** O marcador já existe? Sem armazenamento, finge que sim: nada é trocado às escondidas. */
@@ -399,13 +405,14 @@ function readStored(): Stored {
       const active = escolherTemaPadrao(null, jaPassou);
       if (!jaPassou) {
         marcarPassagem();
-        if (active !== DEFAULT_ID) writeStored({ active, custom: [], padrao: PADRAO });
+        writeStored({ active, custom: [], padrao: PADRAO });
       }
       return { active, custom: [], padrao: PADRAO };
     }
     const parsed = JSON.parse(raw) as Partial<Stored>;
     let active = typeof parsed.active === "string" ? parsed.active : DEFAULT_ID;
     const padraoAntigo = (parsed.padrao ?? 0) < PADRAO;
+    // Padrão velho: o tema vinha do app, não da pessoa, então vale o padrão de agora.
     if (padraoAntigo && PADROES_ANTIGOS.includes(active)) active = DEFAULT_ID;
     const escolhido = escolherTemaPadrao(active, jaPassou);
     if (!jaPassou) marcarPassagem();
@@ -423,6 +430,7 @@ function readStored(): Stored {
       padrao: PADRAO,
     };
   } catch {
+    // JSON ilegível: nada gravado que dê para ler, então vale o padrão de agora.
     return { active: DEFAULT_ID, custom: [], padrao: PADRAO };
   }
 }
@@ -451,7 +459,7 @@ export function listThemes(): Theme[] {
 }
 
 export function findTheme(id: string): Theme {
-  return listThemes().find((t) => t.id === id) ?? VSCODE;
+  return listThemes().find((t) => t.id === id) ?? IGNIS;
 }
 
 /** Tema em uso agora: o de pré-visualização (ao passar o mouse) ou o ativo. */
