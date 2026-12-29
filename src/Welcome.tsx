@@ -55,7 +55,7 @@ function EscolhaDaConta() {
 /** Tela inicial, mostrada quando nenhuma pasta está aberta. */
 export function Welcome({ onOpenFolder, onOpenPalette }: Props) {
   return (
-    <section className="welcome" aria-label="Início">
+    <section className="welcome ig-horizonte" aria-label="Início">
       <IgnisMark size={160} />
       <h1>Comece seu voo.</h1>
       <p className="welcome-sub">Abra uma pasta e escreva o próximo projeto, sem distrações.</p>

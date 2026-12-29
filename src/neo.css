@@ -35,11 +35,12 @@
   --neo-h-pilula: 40px;
   --neo-r-quadrado: 8px;
   --neo-tam-quadrado: 40px;
-  --neo-r-campo: 8px;
+  /* Raio 6 no botão e no campo, e etiqueta em pílula: medidas do desenho IGNIS (etapa 2 fase B). */
+  --neo-r-campo: 6px;
   --neo-h-campo: 36px;
-  --neo-r-busca: 8px;
+  --neo-r-busca: 6px;
   --neo-h-busca: 36px;
-  --neo-r-chip: 8px;
+  --neo-r-chip: 999px;
   --neo-h-chip: 28px;
   --neo-r-chip-letra: 6px;
   --neo-r-aba: 10px;

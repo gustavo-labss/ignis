@@ -1,8 +1,10 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
-import { Onda, type Borda } from "./Onda";
+import { useRef, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { ehVisao, type BarraId, type ItemId } from "./barras";
 import { Dica } from "./ui";
 import "./Barra.css";
+
+/** De que borda da janela a barra é: o traço do item aberto fica do lado da página. */
+export type Borda = "cima" | "esquerda" | "direita";
 
 export type ItemDaBarra = { id: ItemId; rotulo: string; icone: ReactNode };
 
@@ -20,35 +22,11 @@ type Props = {
   logo?: ReactNode;
 };
 
-/** Uma barra de ícones na borda da janela, com a onda no item aberto. */
+/** Uma barra de ícones na borda da janela, com o item aberto marcado como no desenho. */
 export function Barra({ id, nome, borda, itens, valor, onAbrir, onMenu, logo }: Props) {
   const caixa = useRef<HTMLDivElement>(null);
-  const [medida, setMedida] = useState<{ comprimento: number; antes: number; alvo: number | null }>({ comprimento: 0, antes: 0, alvo: null });
   const deitada = borda === "cima";
   const aberto = itens.find((i) => i.id === valor);
-  const chave = itens.map((i) => i.id).join("|");
-
-  useLayoutEffect(() => {
-    const el = caixa.current!;
-    const medir = () => {
-      const r = el.getBoundingClientRect();
-      const a = el.querySelector(".barra-item.ativo")?.getBoundingClientRect();
-      const nova = {
-        comprimento: deitada ? r.width : r.height,
-        antes: deitada ? r.left : el.offsetTop,
-        alvo: a ? (deitada ? (a.left + a.right) / 2 - r.left : (a.top + a.bottom) / 2 - r.top) : null,
-      };
-      setMedida((m) => (m.comprimento === nova.comprimento && m.antes === nova.antes && m.alvo === nova.alvo ? m : nova));
-    };
-    medir();
-    const o = new ResizeObserver(medir);
-    o.observe(el);
-    return () => o.disconnect();
-  }, [chave, valor, deitada]);
-
-  // O ícone continua no disco enquanto a onda se desfaz.
-  const ultimo = useRef<ReactNode>(null);
-  if (aberto) ultimo.current = aberto.icone;
 
   const telas = itens.filter((i) => ehVisao(i.id));
   const focavel = aberto?.id ?? telas[0]?.id;
@@ -95,9 +73,6 @@ export function Barra({ id, nome, borda, itens, valor, onAbrir, onMenu, logo }: 
       onKeyDown={teclas}
       onContextMenu={(e) => !e.defaultPrevented && onMenu(e, id, null)}
     >
-      <Onda borda={borda} comprimento={medida.comprimento} antes={medida.antes} alvo={medida.alvo}>
-        {ultimo.current}
-      </Onda>
       {deitada && logo ? (
         <>
           {grupo(itens.slice(0, metade), nome)}

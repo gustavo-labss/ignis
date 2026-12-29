@@ -68,8 +68,10 @@
   border-radius: var(--neo-r-pilula);
 }
 
+/* Aba escolhida: traço de 2 px em cima, como no desenho. */
 .aba-ativa {
   background: var(--neo-fundo-ativo);
+  box-shadow: inset 0 var(--ig-linha-aba) 0 var(--accent);
 }
 
 .aba > .ui-dica-ancora {
@@ -98,7 +100,7 @@
 }
 
 .aba-ativa .ui-botao.aba-nome {
-  color: var(--accent);
+  color: var(--text-strong);
 }
 
 .aba .ui-botao:focus-visible {
