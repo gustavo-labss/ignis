@@ -1,23 +1,12 @@
-/* Escala do aplicativo. Na etapa 2 fase B ela passou a ser a escala do desenho IGNIS:
-   os nomes antigos --ui-* continuam, mas apontam para os valores de escala-ignis.css,
-   para que as telas existentes mudem juntas sem reescrever cada arquivo.
-   Os espaços (--esp-*), raios e cores continuam vindo de neo.css e do tema. */
-@import "./escala-ignis.css";
-
+/* Escala única do IGNIS: tamanhos de texto e alturas. Os espaços (--esp-*), raios e cores vêm dos tokens de neo.css. */
 :root {
-  --ui-texto-p: var(--ig-texto-p); /* secundário e mínimo */
-  --ui-texto: var(--ig-texto); /* padrão */
-  --ui-texto-titulo: var(--ig-texto-titulo); /* títulos */
+  --ui-texto-p: 12px; /* secundário e mínimo */
+  --ui-texto: 13px; /* padrão */
+  --ui-texto-titulo: 15px; /* títulos */
   --ui-numero: 22px; /* só número grande */
   --ui-boas-vindas: 30px; /* só boas-vindas */
 
   --ui-alt-p: 28px;
   --ui-alt-m: 36px;
   --ui-alt-g: 40px;
-
-  /* Marca na tela inicial. Em janela baixa ela encolhe sozinha, pela altura da janela,
-     para o logo não ficar cortado em cima. */
-  --ui-marca-inicio: min(160px, 20vh);
-  --ui-nome-inicio: min(30px, 4vh);
-  --ui-larg-inicio: 420px; /* largura confortável do bloco de boas-vindas */
 }

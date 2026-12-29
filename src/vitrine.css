@@ -48,5 +48,5 @@ body {
   border-top: var(--ig-borda) solid var(--border);
 }
 .vitrine .ig-lista-detalhe {
-  height: 180px;
+  height: calc(var(--ig-alt-item) * 6);
 }

@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { ask } from "@tauri-apps/plugin-dialog";
 import { newId, tituloDaNota } from "./board";
 import { Daily } from "./Daily";
 import { participar } from "./sincronia";
 import { Botao } from "./ui";
-import { useConfirmacao } from "./ui/useConfirmacao";
 
 type Nota = { id: string; text: string; changed: number; archived: boolean };
 type Props = { version: number; /** Muda a cada importação. */ importadas: number; onStatus: (msg: string) => void };
@@ -14,7 +14,6 @@ const quando = (ms: number) =>
 
 /** Daily e anotações livres: as mesmas em qualquer projeto. */
 export function Anotacoes({ version, importadas, onStatus }: Props) {
-  const { confirmar, dialogo } = useConfirmacao();
   const [notas, setNotas] = useState<Nota[] | null>(null);
   // null = a daily está aberta.
   const [aberta, setAberta] = useState<string | null>(null);
@@ -104,13 +103,7 @@ export function Anotacoes({ version, importadas, onStatus }: Props) {
 
   const excluir = async (nota: Nota) => {
     if (nota.text.trim()) {
-      const sim = await confirmar({
-        titulo: "Excluir esta anotação?",
-        texto: "A anotação sai desta lista. Se você usa conta, sai também dos seus outros computadores. Não dá para desfazer.",
-        detalhes: [tituloDaNota(nota.text)],
-        rotuloConfirmar: "Excluir",
-        perigo: true,
-      });
+      const sim = await ask(`Excluir "${tituloDaNota(nota.text)}"? Não dá para desfazer.`, { title: "Anotações", kind: "warning" });
       if (!sim) return;
     }
     pendente.current = { ...nota, text: "" };
@@ -136,7 +129,6 @@ export function Anotacoes({ version, importadas, onStatus }: Props) {
 
   return (
     <div className="notas">
-      {dialogo}
       <nav className="notas-lista" aria-label="Anotações">
         <Botao tamanho="p" bloco onClick={nova} desativado={!notas}>
           Nova anotação

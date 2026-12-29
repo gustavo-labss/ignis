@@ -9,12 +9,16 @@
 // O recorte deixa o disco com a mesma fração da caixa nos dois desenhos (89,3 %), para que
 // `<Planeta tamanho={22} />` dê o mesmo tamanho ótico no fundo escuro e no claro.
 //
+// O brilho em volta do planeta chegava com cor até a beirada do recorte e aparecia como um
+// quadrado no fundo escuro. Por isso o alfa some num anel entre a beirada do disco e a da caixa:
+// o desenho é o mesmo, só a borda do brilho esmaece.
+//
 // Precisa do cwebp (brew install webp). Uso: node scripts/gerar-marca.mjs
 
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { gravarWebp, lerImagem, recortar, redimensionar } from "./lib/imagem.mjs";
+import { esmaecerBorda, gravarWebp, lerImagem, recortar, redimensionar } from "./lib/imagem.mjs";
 
 const RAIZ = dirname(dirname(fileURLToPath(import.meta.url)));
 const MARCA = join(RAIZ, "..", "ignis-design", "marca");
@@ -22,6 +26,9 @@ const DESTINO = join(RAIZ, "src", "assets", "marca");
 
 export const TAMANHOS = [32, 64, 128, 256];
 const FRACAO_DISCO = 0.893; // disco dentro da caixa recortada
+// Onde o brilho acaba, em fração do lado da caixa. Um pouco antes da beirada: no recorte de
+// 32 px, o último ponto já cobre dali até a borda, e assim ele sai transparente de verdade.
+const FIM_DO_BRILHO = 0.485;
 
 // Disco de cada desenho, medido nos arquivos originais.
 const DESENHOS = [
@@ -34,7 +41,11 @@ function gerarImagens() {
   for (const d of DESENHOS) {
     const img = lerImagem(join(MARCA, d.arquivo));
     const caixa = Math.round(d.disco / FRACAO_DISCO);
-    const corte = recortar(img, Math.round(d.centro - caixa / 2), Math.round(d.centro - caixa / 2), caixa, caixa);
+    const corte = esmaecerBorda(
+      recortar(img, Math.round(d.centro - caixa / 2), Math.round(d.centro - caixa / 2), caixa, caixa),
+      FRACAO_DISCO / 2,
+      FIM_DO_BRILHO,
+    );
     for (const n of TAMANHOS) {
       const saida = join(DESTINO, `${d.nome}-${n}.webp`);
       if (!gravarWebp(saida, redimensionar(corte, n), n <= 64 ? 92 : 86)) {
