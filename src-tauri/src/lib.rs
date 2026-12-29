@@ -18,6 +18,7 @@ mod arquivos_md;
 mod board;
 mod bot;
 mod chrome;
+mod janelas;
 mod migracao;
 mod navegador;
 mod perfis;
@@ -1374,6 +1375,8 @@ pub fn run() {
                 let _ = window.app_handle().emit("term-window", false);
             } else if window.label() == BOTS_WINDOW {
                 let _ = window.app_handle().emit("bots-window", false);
+            } else {
+                janelas::fechou(window.app_handle(), window.label());
             }
         })
         .invoke_handler(tauri::generate_handler![
@@ -1407,6 +1410,9 @@ pub fn run() {
             atualizar::atualizacao_instalar,
             term_window_open,
             bots_window_open,
+            janelas::janela_abrir,
+            janelas::janela_recados,
+            janelas::janela_mostrar,
             term_window_take,
             term_open,
             term_history,

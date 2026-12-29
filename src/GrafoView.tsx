@@ -4,7 +4,7 @@ import { MenuAmbientes, type Ambiente } from "./Ambientes";
 import { BranchesTree } from "./BranchesTree";
 import { PrsView } from "./PrPanel";
 import { semGit } from "./semGit";
-import { BotaoIcone, MenuSegmentado, Icone } from "./ui";
+import { BotaoIcone, BotaoNovaJanela, MenuSegmentado, Icone } from "./ui";
 import { useLeitura } from "./useLeitura";
 import { WorktreesView } from "./WorktreesView";
 import "./Grafo.css";
@@ -20,14 +20,16 @@ type Props = {
   onStatus: (msg: string) => void;
   version: number;
   /** Tela cheia: a aba esconde as duas barras (controlado pelo App). */
-  full: boolean;
-  onToggleFull: () => void;
+  full?: boolean;
+  /** Ausente na janela só dela, que não tem barras para esconder. */
+  onToggleFull?: () => void;
+  onNovaJanela?: () => void;
 };
 
 const AMBIENTE_KEY = "ignis.ambiente";
 
 /** Aba Grafo: branches de um ambiente, PRs e worktrees. */
-export function GrafoView({ root, seletor, ativo, onStatus, version, full, onToggleFull }: Props) {
+export function GrafoView({ root, seletor, ativo, onStatus, version, full = false, onToggleFull, onNovaJanela }: Props) {
   const [aba, setAba] = useState<Aba>("branches");
   const [escolhido, setEscolhido] = useState(() => localStorage.getItem(AMBIENTE_KEY) ?? "main");
   // PRs e worktrees começam com todos os ambientes; a escolha delas não muda a das branches.
@@ -111,17 +113,20 @@ export function GrafoView({ root, seletor, ativo, onStatus, version, full, onTog
         <div className="graph-head-lado fim">
           <BotaoIcone
             rotulo="Atualizar"
-            tamanho="g"
+            tamanho="m"
             onClick={() => setRecarga((n) => n + 1)}
             icone={<Icone nome="atualizar" />}
           />
-          <BotaoIcone
-            rotulo="Tela cheia"
-            tamanho="g"
-            ativo={full}
-            onClick={onToggleFull}
-            icone={<Icone nome="tela-cheia" />}
-          />
+          <BotaoNovaJanela tamanho="m" onClick={onNovaJanela} />
+          {onToggleFull && (
+            <BotaoIcone
+              rotulo="Tela cheia"
+              tamanho="m"
+              ativo={full}
+              onClick={onToggleFull}
+              icone={<Icone nome="tela-cheia" />}
+            />
+          )}
         </div>
       </div>
       {aba === "prs" && menu}

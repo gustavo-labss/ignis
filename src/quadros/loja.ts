@@ -1,8 +1,11 @@
 // Os quadros em uso: lê, grava, desfaz e roda as automações. As telas só mostram e pedem.
+// Cada janela mexe e grava; quem roda, e guarda o que rodou, é sempre a principal.
 import { useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { esteComputador } from "../computador";
 import { botOcupado, botsAgora, inativo, pararBot, rodarBot, vencido, type Config } from "../robos";
+import { naJanelaPrincipal } from "../janelas";
+import { canal, naPrincipal } from "../ponte";
 import { juntando, participar } from "../sincronia";
 import { primeiroBot, rodarFluxo, type Maos, type Resultado, type Resultados } from "./fluxo";
 import { alcance, ehBloco, formatarQuadro, lerQuadro, novoQuadro, type Gatilho, type Quadro, type Saida } from "./modelo";
@@ -44,7 +47,14 @@ const ouvintes = new Set<() => void>();
 const mudar = (parte: Partial<Loja>) => {
   loja = { ...loja, ...parte };
   ouvintes.forEach((f) => f());
+  if (parte.rodando || parte.resultados || parte.avisos) espalhar(andamento());
 };
+type Andamento = Pick<Loja, "rodando" | "resultados" | "avisos">;
+const andamento = (): Andamento => ({ rodando: loja.rodando, resultados: loja.resultados, avisos: loja.avisos });
+const espalhar = canal<Andamento>("quadros", (a) => mudar(a));
+/** Uma janela que acabou de abrir pergunta como as coisas estão. */
+const perguntarAndamento = naPrincipal("andamentoDosQuadros", async () => andamento());
+if (!naJanelaPrincipal) void perguntarAndamento().then(mudar).catch(() => {});
 export const useQuadros = () =>
   useSyncExternalStore(
     (f) => {
@@ -65,7 +75,11 @@ export type Vizinhos = {
 };
 let vizinhos: Vizinhos | null = null;
 export const ligarVizinhos = (v: Vizinhos) => void (vizinhos = v);
-const dizer = (msg: string) => vizinhos?.onStatus(msg);
+const falar = canal<string>("quadros-fala", (msg) => vizinhos?.onStatus(msg));
+const dizer = (msg: string) => {
+  vizinhos?.onStatus(msg);
+  falar(msg);
+};
 
 // ---------- Disco ----------
 
@@ -154,7 +168,7 @@ export async function carregarQuadros() {
   mudar({ quebrados, quadros: quadros.sort((a, b) => b.em - a.em) });
 }
 
-participar({ gravar: gravarQuadros, reler: () => carregarQuadros() });
+participar({ assunto: "quadros", gravar: gravarQuadros, reler: () => carregarQuadros() });
 
 // ---------- Mudar, desfazer ----------
 
@@ -221,13 +235,19 @@ export async function criarQuadro(tipo: Quadro["tipo"]): Promise<string> {
   return q.id;
 }
 
-export async function excluirQuadro(id: string) {
+const semO = (id: string) => ({ quadros: loja.quadros?.filter((q) => q.id !== id) ?? null });
+const tirar = naPrincipal("excluirQuadro", async (id: string) => {
   await gravarQuadros();
   pararFluxo(id);
   await invoke("quadro_trash", { id });
   const { [id]: _, ...resultados } = loja.resultados;
   gravarLocal(RESULTADOS, resultados);
-  mudar({ resultados, quadros: loja.quadros?.filter((q) => q.id !== id) ?? null });
+  mudar({ resultados, ...semO(id) });
+});
+export async function excluirQuadro(id: string) {
+  await gravarQuadros();
+  await tirar(id);
+  mudar(semO(id));
 }
 export async function restaurarQuadro(id: string) {
   await invoke("quadro_restore", { id });
@@ -242,7 +262,7 @@ const usando = new Map<string, string[]>();
 const pausa = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
 const PARADA = "Parada por você";
 let proximoAviso = 1;
-export const fecharAviso = (id: number) => mudar({ avisos: loja.avisos.filter((a) => a.id !== id) });
+export const fecharAviso = naPrincipal("fecharAviso", async (id: number) => mudar({ avisos: loja.avisos.filter((a) => a.id !== id) }));
 
 async function entregar(q: Quadro, s: Saida, titulo: string, texto: string) {
   if (s.destino === "aviso") {
@@ -295,7 +315,7 @@ const porResultado = (id: string, resultados: Resultados) => {
 /** O que rodar: o caminho destes gatilhos ou só uma etapa. Sem nada, todos os gatilhos. */
 export type Parte = { de?: string[]; so?: string };
 
-export async function executarFluxo(id: string, { de, so }: Parte = {}): Promise<void> {
+async function executarAqui(id: string, { de, so }: Parte = {}): Promise<void> {
   const q = achar(id);
   if (!q || loja.rodando[id]) return;
   parados.delete(id);
@@ -320,11 +340,22 @@ export async function executarFluxo(id: string, { de, so }: Parte = {}): Promise
   }
 }
 
-export function pararFluxo(id: string) {
+const executarNaPrincipal = naPrincipal("executarFluxo", async (id: string, parte?: Parte) => {
+  // Quem pediu acabou de gravar: a principal lê antes, para rodar o quadro como ele está agora.
+  await carregarQuadros();
+  await executarAqui(id, parte);
+});
+export async function executarFluxo(id: string, parte?: Parte): Promise<void> {
+  if (naJanelaPrincipal) return executarAqui(id, parte);
+  await gravarQuadros();
+  return executarNaPrincipal(id, parte);
+}
+
+export const pararFluxo = naPrincipal("pararFluxo", async (id: string) => {
   if (!loja.rodando[id]) return;
   parados.add(id);
   new Set(usando.get(id)).forEach((b) => void pararBot(b));
-}
+});
 
 // ---------- Disparar sozinha ----------
 

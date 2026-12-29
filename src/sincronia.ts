@@ -2,6 +2,7 @@
 // em `participar`, para gravar o que falta antes e reler depois. O trabalho em si é de src-tauri/src/sincronia.
 import { useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { contarAsJanelas, liberarJanelas, ouvirDadosDeFora, type Assunto } from "./entreJanelas";
 import { aplicarPrefs, prefsDaqui, type Prefs } from "./prefsDaConta";
 
 export type Conta = { id: string; email: string };
@@ -39,6 +40,8 @@ export async function lerConta() {
 // ---------- Quem guarda dados ----------
 
 type Participante = {
+  /** O que ele guarda: relê também quando outra janela muda isto. */
+  assunto?: Assunto;
   /** Grava já o que está esperando para ser salvo. */
   gravar?: () => unknown;
   /** Lê de novo do disco. Recebe os arquivos que mudaram; numa troca de conta, tudo mudou. */
@@ -54,18 +57,61 @@ let trava: Promise<void> | null = null;
 /** Enquanto o que veio da nuvem está sendo gravado aqui, quem for escrever espera (são milissegundos). */
 export const juntando = () => trava;
 
-async function comTrava<T>(tarefa: () => Promise<T>): Promise<T> {
+function travar(): () => void {
   let soltar = () => {};
   trava = new Promise((r) => (soltar = r));
-  try {
-    await Promise.all([...participantes].map((p) => p.gravar?.()));
-    return await tarefa();
-  } finally {
+  return () => {
     trava = null;
     soltar();
+  };
+}
+/** Grava já o que ainda esperava, sem mandar para a conta. */
+export const gravarPendencias = () => Promise.all([...participantes].map((p) => p.gravar?.()));
+let releu = false;
+const reler = (arquivos: string[] | "tudo") => {
+  releu = true;
+  return Promise.allSettled([...participantes].map((p) => p.reler?.(arquivos)));
+};
+
+async function comTrava<T>(tarefa: () => Promise<T>): Promise<T> {
+  const soltar = travar();
+  releu = false;
+  try {
+    // As outras janelas também gravam o que falta e esperam.
+    await Promise.all([gravarPendencias(), liberarJanelas("esperar")]);
+    return await tarefa();
+  } finally {
+    soltar();
+    contarAsJanelas(releu ? "tudo" : "nada");
   }
 }
-const reler = (arquivos: string[] | "tudo") => Promise.allSettled([...participantes].map((p) => p.reler?.(arquivos)));
+
+// ---------- Do lado das janelas separadas ----------
+
+/** A principal sumiu no meio (fechou, travou): a janela não fica presa. */
+const DESISTIR = 15_000;
+let destravar: (() => void) | null = null;
+/** A principal vai gravar o que veio da nuvem: esta janela grava o que falta e só volta a escrever quando ela terminar. */
+export async function esperarPrincipal() {
+  destravar?.();
+  const soltar = travar();
+  const limite = window.setTimeout(() => destravar?.(), DESISTIR);
+  destravar = () => {
+    window.clearTimeout(limite);
+    destravar = null;
+    soltar();
+  };
+  await gravarPendencias();
+}
+/** Relê o que outra janela mudou. Vale para todas, inclusive a principal. */
+export function acompanharJanelas(): () => void {
+  const parar = ouvirDadosDeFora(async (assunto) => {
+    if (assunto === "tudo") await reler("tudo");
+    if (assunto === "tudo" || assunto === "nada") return destravar?.();
+    for (const p of participantes) if (p.assunto === assunto) void p.reler?.("tudo");
+  });
+  return () => void parar.then((f) => f());
+}
 
 // ---------- Sincronizar ----------
 
@@ -165,7 +211,7 @@ const AO_FECHAR = 10_000;
 /** Antes de fechar o app, para o outro computador já encontrar tudo. Desiste se a internet demorar. */
 export async function sincronizarAoFechar(avisar: () => void) {
   // Com ou sem conta: o que ainda esperava para ser gravado no disco vai agora.
-  await Promise.all([...participantes].map((p) => p.gravar?.()));
+  await gravarPendencias();
   if (!estado.info?.conta || estado.entrar) return;
   if (!emCurso && !(await pendente())) return;
   avisar();

@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { getCurrentWindow, UserAttentionType } from "@tauri-apps/api/window";
+import { naJanelaPrincipal, noTauri } from "../janelas";
 import { BotaoIcone, Icone } from "../ui";
 import { fecharAviso, useQuadros } from "./loja";
 import "./quadros.css";
@@ -10,7 +11,7 @@ export function AvisosDasAutomacoes() {
   const ultimo = avisos[avisos.length - 1]?.id;
   useEffect(() => {
     // Com o IGNIS atrás de outra janela, o ícone dele pisca na barra do sistema.
-    if (ultimo && !document.hasFocus() && "__TAURI_INTERNALS__" in window) getCurrentWindow().requestUserAttention(UserAttentionType.Informational).catch(() => {});
+    if (ultimo && !document.hasFocus() && naJanelaPrincipal && noTauri) getCurrentWindow().requestUserAttention(UserAttentionType.Informational).catch(() => {});
   }, [ultimo]);
   if (!avisos.length) return null;
   return (
@@ -22,7 +23,7 @@ export function AvisosDasAutomacoes() {
             <strong>{a.titulo}</strong>
             <p data-rola>{a.texto}</p>
           </div>
-          <BotaoIcone tamanho="p" rotulo="Fechar" icone={<Icone nome="fechar" />} onClick={() => fecharAviso(a.id)} />
+          <BotaoIcone tamanho="p" rotulo="Fechar" icone={<Icone nome="fechar" />} onClick={() => void fecharAviso(a.id)} />
         </section>
       ))}
     </div>

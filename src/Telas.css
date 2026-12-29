@@ -57,6 +57,8 @@
   display: flex;
   flex: none;
   align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   min-width: 0;
   height: var(--alt-cabecalho);
   padding: 0 10px;
@@ -66,7 +68,7 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  max-width: 100%;
+  min-width: 0;
   height: var(--ui-alt-g);
   padding: 0 6px;
   border-radius: var(--neo-r-pilula);

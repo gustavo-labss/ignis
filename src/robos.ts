@@ -5,8 +5,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { isoDate, newId } from "./board";
 import { DEFAULT_EFFORT, DEFAULT_MODEL, EFFORTS, MODELS } from "./claudeOptions";
 import { esteComputador } from "./computador";
-import { espalhar, ligarPonte, naPrincipal } from "./ponteDeBots";
-import { janelaAtual } from "./janelas";
+import { canal, naPrincipal } from "./ponte";
+import { naJanelaPrincipal } from "./janelas";
 import { FORMAS } from "./Mascote";
 import { participar } from "./sincronia";
 import { listarSkills, nomeLivre } from "./colecoes";
@@ -343,10 +343,10 @@ const mudar = (parte: Partial<Loja>) => {
   ouvintes.forEach((f) => f());
   espalhar(loja);
 };
-ligarPonte((l) => mudar(l));
+const espalhar = canal<Loja>("bots", (l) => mudar(l));
 
-// Só a principal lê e grava bots; a janela separada recebe dela.
-if (janelaAtual() === "main") participar({ reler: () => carregarBots() });
+// Só a principal lê e grava bots; as outras janelas recebem dela.
+if (naJanelaPrincipal) participar({ reler: () => carregarBots() });
 const assinar = (f: () => void) => {
   ouvintes.add(f);
   return () => ouvintes.delete(f);

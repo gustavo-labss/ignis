@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Botao, BotaoIcone, Campo, EstadoDaTela, Icone, MenuDeContexto } from "../ui";
+import { Botao, BotaoIcone, BotaoNovaJanela, Campo, EstadoDaTela, Icone, MenuDeContexto } from "../ui";
 import { BlocoNaTela, BlocoResumido, NOMES, type AcoesDoBloco } from "./Blocos";
 import { Ferramentas } from "./Ferramentas";
 import { ListaDeQuadros } from "./Lista";
@@ -22,11 +22,12 @@ type Props = {
   telaCheia: boolean;
   /** Esconde as colunas dos lados. Ausente quando o quadro está numa delas. */
   onTelaCheia?: () => void;
+  onNovaJanela?: () => void;
 };
 type Menu = { x: number; y: number; onde: { x: number; y: number }; de?: string; porta?: Porta };
 
 /** Quadros: desenhos livres e automações na mesma tela infinita, e a visão de todas as automações. */
-export function Quadros({ onStatus, onAbrirBot, telaCheia, onTelaCheia }: Props) {
+export function Quadros({ onStatus, onAbrirBot, telaCheia, onTelaCheia, onNovaJanela }: Props) {
   const { quadros, quebrados, rodando, resultados } = useQuadros();
   const { bots } = useBots();
   const [aberto, setAberto] = useState<string | null>(() => localStorage.getItem(ABERTO));
@@ -68,7 +69,7 @@ export function Quadros({ onStatus, onAbrirBot, telaCheia, onTelaCheia }: Props)
         alterar(id, (q) => ({ ...q, itens: q.itens.map((i) => (i.id === b.id ? b : i)) }), passo);
       },
       executar: (parte) => void executarFluxo(id, parte),
-      parar: () => pararFluxo(id),
+      parar: () => void pararFluxo(id),
       ligar: (sim) => void ligarAutomacao(id, sim).catch((e) => onStatus(String(e))),
     }),
     [id, onStatus],
@@ -188,6 +189,7 @@ export function Quadros({ onStatus, onAbrirBot, telaCheia, onTelaCheia }: Props)
               <BotaoIcone tamanho="p" rotulo="Refazer (Ctrl+Shift+Z)" icone={<Icone nome="refazer" />} onClick={() => refazer(id)} />
             </>
           )}
+          <BotaoNovaJanela onClick={onNovaJanela} />
           {onTelaCheia && <BotaoIcone tamanho="p" rotulo={telaCheia ? "Voltar as colunas" : "Tela cheia"} icone={<Icone nome="tela-cheia" />} ativo={telaCheia} onClick={onTelaCheia} />}
         </div>
       </div>

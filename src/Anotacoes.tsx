@@ -3,20 +3,29 @@ import { invoke } from "@tauri-apps/api/core";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { newId, tituloDaNota } from "./board";
 import { Daily } from "./Daily";
+import { telaDaqui } from "./janelas";
 import { participar } from "./sincronia";
-import { Botao, Dica } from "./ui";
+import { Botao, BotaoNovaJanela, Dica } from "./ui";
+
+const ABERTA = "ignis.notas.aberta";
+/** Ao ir para a janela dela, ou voltar, a tela continua na mesma anotação. Abrir o IGNIS começa pela daily. */
+let continuar = !!telaDaqui();
 
 type Nota = { id: string; text: string; changed: number; archived: boolean };
-type Props = { version: number; /** Muda a cada importação. */ importadas: number; onStatus: (msg: string) => void };
+type Props = { version: number; /** Muda a cada importação. */ importadas: number; onStatus: (msg: string) => void; onNovaJanela?: () => void };
 
 const quando = (ms: number) =>
   new Date(ms).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 /** Daily e anotações livres: as mesmas em qualquer projeto. */
-export function Anotacoes({ version, importadas, onStatus }: Props) {
+export function Anotacoes({ version, importadas, onStatus, onNovaJanela }: Props) {
   const [notas, setNotas] = useState<Nota[] | null>(null);
   // null = a daily está aberta.
-  const [aberta, setAberta] = useState<string | null>(null);
+  const [aberta, setAberta] = useState<string | null>(() => (continuar && localStorage.getItem(ABERTA)) || null);
+  useEffect(() => {
+    continuar = true;
+    localStorage.setItem(ABERTA, aberta ?? "");
+  }, [aberta]);
   // Só faz diferença sem largura para as duas partes: aí aparece a lista ou o que está aberto.
   const [naLista, setNaLista] = useState(false);
   const pendente = useRef<Nota | null>(null);
@@ -41,7 +50,9 @@ export function Anotacoes({ version, importadas, onStatus }: Props) {
       const lidas = await invoke<Nota[]>("notes_list");
       // O que está sendo escrito agora vale mais que o disco.
       const p = pendente.current;
-      setNotas(p ? [p, ...lidas.filter((n) => n.id !== p.id)] : lidas);
+      const outras = p ? [p, ...lidas.filter((n) => n.id !== p.id)] : lidas;
+      // Uma recém-criada, ainda em branco, não está no disco.
+      setNotas((prev) => [...(prev ?? []).filter((n) => !n.text.trim() && !outras.some((o) => o.id === n.id)), ...outras]);
     } catch (e) {
       onStatus(`Não consegui ler as anotações: ${e}`);
     }
@@ -52,7 +63,7 @@ export function Anotacoes({ version, importadas, onStatus }: Props) {
     void gravar();
     void ler();
   }, [gravar, ler, importadas]);
-  useEffect(() => participar({ gravar, reler: ler }), [gravar, ler]);
+  useEffect(() => participar({ assunto: "notas", gravar, reler: ler }), [gravar, ler]);
 
   // Salva o que falta ao trocar de projeto ou sair da janela.
   useEffect(() => {
@@ -135,9 +146,12 @@ export function Anotacoes({ version, importadas, onStatus }: Props) {
   return (
     <div className={`notas divide-tela${naLista ? " na-lista" : ""}`}>
       <nav className="notas-lista" aria-label="Anotações">
-        <Botao tamanho="p" bloco onClick={nova} desativado={!notas}>
-          Nova anotação
-        </Botao>
+        <div className="notas-novas">
+          <Botao tamanho="p" bloco onClick={nova} desativado={!notas}>
+            Nova anotação
+          </Botao>
+          <BotaoNovaJanela onClick={onNovaJanela} />
+        </div>
         <button className={`nota-item${atual ? "" : " ativa"}`} aria-current={!atual} onClick={() => abrir(null)}>
           <span>Daily</span>
         </button>

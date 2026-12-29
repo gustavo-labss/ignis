@@ -53,7 +53,7 @@ export function Daily({ version, onStatus, voltar }: Props) {
       });
     return gravando.current;
   }, [onStatus]);
-  useEffect(() => participar({ gravar: flush, reler: () => setRelidas((n) => n + 1) }), [flush]);
+  useEffect(() => participar({ assunto: "notas", gravar: flush, reler: () => setRelidas((n) => n + 1) }), [flush]);
 
   useEffect(() => {
     let stale = false;

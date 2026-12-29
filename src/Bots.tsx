@@ -34,7 +34,7 @@ import { FORMAS } from "./Mascote";
 import { EQUIPE } from "./equipe";
 import { EFFORTS, MODELS } from "./claudeOptions";
 import { COLECOES, listarSkills, nomeLivre, nomeSeguro, type ArquivoMd } from "./colecoes";
-import { Botao, BotaoIcone, Campo, Dica, MenuSegmentado, Icone, TextoCortavel } from "./ui";
+import { Botao, BotaoIcone, BotaoNovaJanela, Campo, Dica, MenuSegmentado, Icone, TextoCortavel } from "./ui";
 import { useTroca } from "./useTroca";
 import "./Bots.css";
 
@@ -145,9 +145,7 @@ export function Bots({ root, onTerminal, onNovaJanela, onStatus, pedido }: Props
               {nomeDaEquipe}
             </Botao>
           )}
-          {onNovaJanela && (
-            <BotaoIcone rotulo="Abrir os bots em outra janela" tamanho="p" icone={<Icone nome="abrir-externo" />} onClick={onNovaJanela} />
-          )}
+          <BotaoNovaJanela rotulo="Abrir os bots em outra janela" onClick={onNovaJanela} />
         </div>
         {fixados.length > 0 && (
           <div className="bots-fixados">

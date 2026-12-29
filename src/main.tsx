@@ -5,14 +5,15 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import { JanelaBots } from "./JanelaBots";
+import { JanelaDeTela } from "./JanelaDeTela";
 import { JanelaTerminais } from "./JanelaTerminais";
-import { janelaAtual, type NomeDaJanela } from "./janelas";
+import { janelaAtual, telaDaqui } from "./janelas";
 import "./neo.css";
 import "./Telas.css";
 import "./rolagem.css";
 
-const JANELAS: Record<NomeDaJanela, () => React.JSX.Element> = { main: App, terminais: JanelaTerminais, bots: JanelaBots };
-const Janela = JANELAS[janelaAtual()] ?? App;
+const JANELAS: Partial<Record<string, () => React.JSX.Element>> = { main: App, terminais: JanelaTerminais, bots: JanelaBots };
+const Janela = telaDaqui() ? JanelaDeTela : (JANELAS[janelaAtual()] ?? App);
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>

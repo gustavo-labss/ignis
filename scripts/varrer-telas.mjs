@@ -80,6 +80,8 @@ function instalarSimulacao() {
   const usoEm = (dias) => Math.floor(Date.now() / 1000) + dias * 86400;
   const respostas = {
     startup_folder: raiz,
+    current_workspace: raiz,
+    janela_recados: [],
     open_workspace: raiz,
     "plugin:dialog|open": raiz,
     git_graph: raw,
@@ -157,17 +159,24 @@ function instalarSimulacao() {
   localStorage.clear();
   localStorage.setItem("ignis.semConta", "1");
   localStorage.setItem("ignis.quadros.resultados", JSON.stringify({ q1: { g: { ok: true, texto: "", em: 1 }, a: { ok: true, texto: "Já existe um card em andamento, então não comecei outro.\n\niniciou: não\ncard: 14161 em andamento", em: 1 }, c: { ok: true, texto: "", porta: "nao", em: 1 } } }));
+  // Uma tela na janela dela: ?janela=tela-kanban.
+  const janela = new URLSearchParams(location.search).get("janela") ?? "main";
+  if (janela === "tela-editor") {
+    const arquivo = (name, extra = "") => ({ path: `${raiz}/${name}`, name, content: respostas.read_file + extra, saved: respostas.read_file, disco: respostas.read_file });
+    respostas.janela_recados = [{ tipo: "receber", ativo: `${raiz}/server.js`, arquivos: [arquivo("server.js", "\n// ainda não salvo\n"), arquivo("package.json")] }];
+  }
   // Cenários pela URL: ?cenario=sem-git (pasta sem repositório) e ?cenario=vazio (boas-vindas).
   const cenario = new URLSearchParams(location.search).get("cenario");
   if (cenario === "vazio") respostas.startup_folder = null;
   const semGit = (cmd) => cenario === "sem-git" && /^git_/.test(cmd);
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
   window.__TAURI_INTERNALS__ = {
-    metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
+    metadata: { currentWindow: { label: janela }, currentWebview: { label: janela } },
     transformCallback: () => 1,
     unregisterCallback: () => {},
     invoke: async (cmd) => {
       if (semGit(cmd)) throw "fatal: not a git repository (or any of the parent directories): .git";
+      if (cmd === "janela_recados") return respostas.janela_recados.splice(0);
       return cmd in respostas ? respostas[cmd] : cmd.startsWith("plugin:event") ? 1 : null;
     },
   };
@@ -426,6 +435,14 @@ try {
     ["coluna-direita-maxima", async () => { await aba("^Grafo"); await arrastar(1, 5); }],
     ["grafo-sem-git", async () => aba("^Grafo"), "sem-git"],
     ["boas-vindas", async () => {}, "vazio"],
+    ["janela-editor", async () => {}, "", "tela-editor"],
+    ["janela-grafo", async () => {}, "", "tela-graph"],
+    ["janela-kanban", async () => {}, "", "tela-kanban"],
+    ["janela-anotacoes", async () => {}, "", "tela-notas"],
+    ["janela-quadros", async () => { await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^SISCAD"); await clicar("button", "^Mostrar tudo"); }, "", "tela-quadros"],
+    ["menu-do-item", async () => {
+      await rodar(`(() => { const e = document.querySelector('.menu-principal [aria-label="Kanban"]'); const r = e.getBoundingClientRect(); e.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.bottom })); })()`);
+    }],
     ["barras-recolhidas", async () => {
       await aba("^Kanban");
       await clicar("button", "^Minimizar barra da esquerda$");
@@ -438,9 +455,9 @@ try {
   for (const [largura, altura] of TAMANHOS) {
     await enviar("Emulation.setDeviceMetricsOverride", { width: largura, height: altura, deviceScaleFactor: 1, mobile: false });
     janela = largura;
-    for (const [nome, abrir, cenario] of telas) {
+    for (const [nome, abrir, cenario, qual] of telas) {
       erros.length = 0;
-      await enviar("Page.navigate", { url: `http://localhost:${PORTA_APP}/${cenario ? `?cenario=${cenario}` : ""}` });
+      await enviar("Page.navigate", { url: `http://localhost:${PORTA_APP}/?${new URLSearchParams({ ...(cenario && { cenario }), ...(qual && { janela: qual }) })}` });
       await sleep(900);
       await abrir();
       await sleep(500);

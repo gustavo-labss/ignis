@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
-import { isMac } from "./platform";
+import { isMac, ultimoNome } from "./platform";
 import { invoke } from "@tauri-apps/api/core";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
@@ -12,7 +12,7 @@ import { anotarTeclas } from "./contexto";
 import { useContextos, type Contexto } from "./useContextos";
 import { ouvirPreferencias, preferencias } from "./preferencias";
 import { ModelPicker } from "./ModelPicker";
-import { Botao, BotaoIcone, Dica, Icone } from "./ui";
+import { Botao, BotaoIcone, BotaoNovaJanela, Dica, Icone } from "./ui";
 import { Mascote, type Estado, type Forma } from "./Mascote";
 import "./Terminais.css";
 
@@ -41,7 +41,7 @@ export type TermInfo = {
 export function nomeDo(s: TermInfo, pastaAtual: string | null): string {
   if (s.bot) return s.bot.nome;
   const nome = s.nome ?? s.comando ?? sessionName(s.model);
-  return s.pasta === pastaAtual ? nome : `${nome} · ${nomePasta(s.pasta)}`;
+  return s.pasta === pastaAtual ? nome : `${nome} · ${ultimoNome(s.pasta)}`;
 }
 
 /** O processo roda fora da pasta aberta (ela foi trocada depois)? */
@@ -235,7 +235,6 @@ function useEstados(sessions: TermInfo[]): Record<string, Estado> {
   return estados;
 }
 
-const nomePasta = (caminho: string) => caminho.split("/").filter(Boolean).pop() ?? caminho;
 
 /** Faixa sob o cabeçalho: terminal rodando em outra pasta (M8) e sessão encerrada, com reabrir (B5). */
 function AvisoPainel({ s, pastaAtual, onReopen }: { s: TermInfo; pastaAtual: string | null; onReopen: (id: string) => void }) {
@@ -243,7 +242,7 @@ function AvisoPainel({ s, pastaAtual, onReopen }: { s: TermInfo; pastaAtual: str
   if (!outra && !s.ended) return null;
   const texto = !outra
     ? "Sessão encerrada."
-    : `${s.ended ? "Encerrado. Rodava" : "Rodando"} em outra pasta: ${nomePasta(s.pasta)}`;
+    : `${s.ended ? "Encerrado. Rodava" : "Rodando"} em outra pasta: ${ultimoNome(s.pasta)}`;
   return (
     <div className="term-aviso">
       {s.erro ? (
@@ -481,9 +480,7 @@ export function TerminalSurface({
           onClose={onClose}
         />
         <BotaoIcone rotulo="Novo terminal" icone={<Icone nome="mais" />} onClick={onAdd} />
-        {onNovaJanela && (
-          <BotaoIcone rotulo="Levar para outra janela" icone={<Icone nome="abrir-externo" />} onClick={onNovaJanela} />
-        )}
+        <BotaoNovaJanela rotulo="Levar para outra janela" tamanho="m" onClick={onNovaJanela} />
       </div>
       <div className="term-body">
         {sessions.length === 0 && <TerminalVazio onNovo={onAdd} onSimples={onOpenSimples} onNovaJanela={onNovaJanela} />}

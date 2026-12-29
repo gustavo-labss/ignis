@@ -1,10 +1,11 @@
 //! Quadros: desenhos e automações, um arquivo `quadros/<id>.json` por quadro na pasta do usuário.
 //! O que há dentro e como uma automação roda ficam em src/quadros; aqui é só o disco.
 
-use crate::{safe_token, status_dir};
+use crate::{janelas::contar, safe_token, status_dir};
 use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
+use tauri::WebviewWindow;
 
 const PASTA: &str = "quadros";
 const EXCLUIDOS: &str = "quadros-excluidos";
@@ -56,19 +57,25 @@ pub fn quadros_list() -> Result<Vec<Quadro>, String> {
 }
 
 #[tauri::command]
-pub fn quadro_save(id: String, text: String) -> Result<(), String> {
-    salvar(&status_dir()?, &id, &text)
+pub fn quadro_save(id: String, text: String, window: WebviewWindow) -> Result<(), String> {
+    salvar(&status_dir()?, &id, &text)?;
+    contar(&window, "quadros");
+    Ok(())
 }
 
 /// Sai da lista, mas o arquivo fica guardado: dá para desfazer.
 #[tauri::command]
-pub fn quadro_trash(id: String) -> Result<(), String> {
-    mover(&status_dir()?, &id, PASTA, EXCLUIDOS)
+pub fn quadro_trash(id: String, window: WebviewWindow) -> Result<(), String> {
+    mover(&status_dir()?, &id, PASTA, EXCLUIDOS)?;
+    contar(&window, "quadros");
+    Ok(())
 }
 
 #[tauri::command]
-pub fn quadro_restore(id: String) -> Result<(), String> {
-    mover(&status_dir()?, &id, EXCLUIDOS, PASTA)
+pub fn quadro_restore(id: String, window: WebviewWindow) -> Result<(), String> {
+    mover(&status_dir()?, &id, EXCLUIDOS, PASTA)?;
+    contar(&window, "quadros");
+    Ok(())
 }
 
 #[cfg(test)]
