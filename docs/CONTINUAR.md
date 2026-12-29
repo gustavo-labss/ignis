@@ -44,8 +44,12 @@ Os testes da interface pedem Node 24 ou mais novo (`node --version`).
 
 **Regra do visual:** a 0.7.0 é a referência. Só mudam nome, logo e cores. Desde 29/12, menus,
 botões, abas, tela inicial e confirmações estão de volta como eram. Única diferença de arrumação: em janela
-baixa, a tela inicial rola até o topo em vez de cortar o logo. Falta, num commit separado, a letra nova da
-interface (GFS Neohellenic). Detalhes em [PLANO.md](PLANO.md).
+baixa, a tela inicial rola até o topo em vez de cortar o logo. Detalhes em [PLANO.md](PLANO.md).
+
+**Exceções pedidas pelo Gustavo, já nesta branch mas ainda em andamento (29/12):** a letra nova da interface
+(GFS Neohellenic, em `src/letra.css`) e a barra de rolagem fina, na cor de destaque e sempre à vista
+(`src/rolagem.css`). O código compila e os testes automáticos passam, mas o QA ainda não conferiu as duas na
+tela. Falta o espaço maior entre os menus e as páginas.
 
 ## Quem está com o quê
 
@@ -54,7 +58,7 @@ Para ninguém fazer o mesmo trabalho em dobro. Atualizado em 29/12/2026.
 | Em andamento com a equipe | Onde mexe |
 |---|---|
 | Teste das etapas 1 e 2 no Mac (ainda sem relatório final) | só testa |
-| Letra nova da interface e o que o teste achar no visual | `Barra`, `Onda`, `neo.css`, `src/ui/`, `Telas.css`, `Terminais.css`, `Welcome.tsx`, `App.css`, `Conta.css`, `src/assets/marca/`, confirmações de excluir, `scripts/guarda-visual.mjs` |
+| Letra nova, barra de rolagem, espaço entre menus e páginas, e o que o teste achar no visual | `Barra`, `Onda`, `neo.css`, `src/ui/`, `Telas.css`, `Terminais.css`, `Welcome.tsx`, `App.css`, `Conta.css`, `src/assets/marca/`, confirmações de excluir, `scripts/guarda-visual.mjs` |
 | Tela de Git nova, pelo [protótipo](prototipos/git/LEIA-ME.md). Reservada: começa depois do teste das etapas 1 e 2 | `GitPainel`, `GrafoView`, `Grafo.css`, `gitGrafo.ts`, `ArvoreGit`, `BranchesTree`, `WorktreesView`, `PrPanel`, `Ambientes`, `ArvoreAmbiente`, `Repos`, a ligação deles em `App.tsx` e `PaineisLaterais.tsx`, a parte de Git de `lib.rs`, `pr.rs`, `ambientes.rs` |
 
 **Livre para o Gustavo, no Windows:**
