@@ -36,6 +36,55 @@ Faixa de título, Lista + detalhe, Estado da tela, Confirmação, Seletor, Caixa
 ## Etapa 4. Pastas e arquivos grandes
 Pastas por área e arquivos de até 300 linhas. Só começa depois de o Gustavo confirmar que enviou o que está no computador do trabalho.
 
+## Tela de Git
+
+Pedido do Gustavo em 29/12: as telas de Git seguem o protótipo dele, com o mesmo grafo, as mesmas funções e as mesmas medidas. O Git continua na coluna da direita e no centro. Protótipo: [prototipos/git](prototipos/git/LEIA-ME.md). Branch `ignis/git`.
+
+### Onde cada parte fica
+- **Direita, aba Git:** o painel Detalhe. Troca Status, Histórico e Diff. Conforme a escolha, mostra Alterações, Commit, Branch, PR, Worktree ou Stash. Abre em Alterações, também com código no centro.
+- **Centro, aba do grafo:** barra (branch atual, Atualizar, Pull, Push com contador, Branch, Stash, busca) e o grafo, no lugar da árvore de hoje. O diff de um arquivo abre no centro, com "Grafo" para voltar e "Próximo".
+- **Lista** (Alterações, Branches, Pull requests, Worktrees, Stash, Tags): dentro do centro, ao lado do grafo, recolhível. A coluna da esquerda continua com os Arquivos. Este lugar é leitura da equipe; o Gustavo ainda pode corrigir.
+- **Visual:** colunas Branch/tag, Grafo, Commit, Autor, Data e SHA; etiquetas, trilhas, faixa colorida, zoom, barras de + e -, gráfico "Commits por dia" e as medidas da tabela do protótipo. Fundo, linhas e texto vêm do tema, não dos cinzas do protótipo. As 8 cores das trilhas viram variáveis derivadas em CSS, sem chave nova em `TOKENS` (`themes.ts`), para não estragar a sincronização com a 0.7.0. A bolinha azul com onda dos menus não entra.
+
+### O que existe e o que falta
+- **Já existe no Rust:** status, commit, push, listar branches, log, diff de arquivo local, listar e criar worktree, listar e detalhar PR, link do PR.
+- **Falta (conferido nos comandos registrados):** fetch, pull, trocar de branch, abrir um commit, criar e apagar branch, limpar as já juntadas, cherry-pick, revert, stash (guardar, aplicar, descartar), tags, remover worktree, abrir branch existente em worktree, criar e juntar PR, arquivos e diff de commit, PR, stash e branch, sugestão de mensagem por IA.
+- **Não pode sumir:** vários repositórios numa pasta, PRs do Azure, ambientes dev, stage, release e main (como filtro do grafo), tela cheia, abrir o PR no navegador, limites para repositório grande.
+
+### Entregas, cada uma com QA e fotos lado a lado com o protótipo
+1. Só leitura: grafo, lista, detalhe e diff.
+2. Commit, push, fetch, pull, branches, tags e stash.
+3. PRs, worktrees, cherry-pick, revert e sugestão por IA.
+
+### Segurança
+- Confirmar antes de: push, pull, juntar ou criar PR, apagar branch, limpar já juntadas, descartar stash, remover worktree, cherry-pick, revert e abrir um commit (explicar que ele sai da branch).
+- Nunca forçar: sem `push --force`, sem `branch -D`, sem remover worktree com mudanças.
+- Pull só com `--ff-only`. Se os dois lados andaram, explicar e não juntar sozinho.
+- Trocar de branch com arquivos alterados: mostrar o que o Git recusou e não perder nada.
+- Conflito em stash, cherry-pick ou revert: mostrar e oferecer desistir.
+- "Apagar" só mexe na cópia local. "Já está na main" não basta para apagar no servidor.
+- Nome de branch e caminho passam pela validação que já existe. Argumentos em lista, nunca por linha de comando montada. Mac e Windows.
+- A IA só roda por clique, pelo Claude Code instalado, com aviso de que o diff é enviado a ele.
+- Teste de escrita só em repositório descartável.
+
+### O que muda do protótipo para repositório de verdade
+- **Limite:** o protótipo carrega o histórico inteiro. No app, carregar por partes.
+- **Contas no Rust:** o contador do Push e o "já está na main" do protótipo contam só os commits carregados. Com o histórico cortado, o número sairia errado. Perguntar ao Git.
+- **Servidores:** o protótipo tira o nome do servidor, e `origin/x` e `upstream/x` viram uma só. Manter a referência completa.
+- **Branch principal:** descobrir qual é; nem sempre se chama `main`.
+- **Nomes com acento:** `valid_branch()` recusa. Ele continua valendo para nome novo; branch que já existe é conferida na lista do próprio Git.
+- **Stash:** incluir arquivos novos e identificar pelo código do commit, porque a posição muda.
+- **Rede:** fetch, pull e push com limite de tempo e sem esperar senha escondida.
+- **Largura:** as quebras seguem a largura do centro, não a da janela.
+- **Etiquetas em "+1":** precisam abrir por clique e por teclado, não só ao passar o mouse.
+- **Cores fixas** do desenho (`#fff`, `#08111f`) viram variáveis, por causa dos temas claros.
+- **Azure:** criar e juntar PR abre a página no navegador; o app só lê o histórico de lá.
+
+### Código
+- Comandos novos em arquivos próprios em `src-tauri/src/git/`; em `lib.rs` entra só o registro.
+- O grafo do protótipo não tem dependência: dá para aproveitar como componente, com tipos e testes.
+- As telas antigas saem na entrega que as substitui, depois da aprovação do QA.
+
 ## Recursos novos pedidos pelo Gustavo (29/12)
 
 Escopo nas palavras dele: "vamos focar no javascrit por enquanto ok". Primeira versão: JavaScript e TypeScript com React, Node, NestJS, Vue e Angular. C# com .NET 10, Python, Rust e Java ficam para a fase seguinte.
@@ -43,14 +92,15 @@ Escopo nas palavras dele: "vamos focar no javascrit por enquanto ok". Primeira v
 ### Ordem
 1. Etapas 1 e 2: aprovação do QA e junção em `ignis/base`.
 2. **Correções de base**, branch `ignis/processos`, pequena: achar o Node e encerrar os filhos do processo no Mac. Vue, Angular e a depuração dependem disso.
-3. **Autocompletar**, branch `ignis/autocompletar`, uma entrega por vez, cada uma com QA:
+3. **Tela de Git**, branch `ignis/git`: ver a seção "Tela de Git". Vem antes do autocompletar se faltar gente; com Dev livre, os dois andam juntos.
+4. **Autocompletar**, branch `ignis/autocompletar`, uma entrega por vez, cada uma com QA:
    a. TypeScript/JavaScript, com React, Node e Nest;
    b. Vue, inclusive dentro do template;
    c. Angular, inclusive dentro do template.
-4. **Depuração**, branch `ignis/depurar`, depois do autocompletar e da etapa 3:
+5. **Depuração**, branch `ignis/depurar`, depois do autocompletar e da etapa 3:
    a. Node e Nest (e o lado servidor do Next);
    b. navegador: React, Vue e Angular, em perfil separado.
-5. Fase seguinte: C#, Python, Rust e Java (o que já foi apurado está no fim desta seção).
+6. Fase seguinte: C#, Python, Rust e Java (o que já foi apurado está no fim desta seção).
 
 Etapa 3 em paralelo ao autocompletar, em branch própria. O ponto de encontro é `App.tsx`: o autocompletar só acrescenta ali a ligação do editor, e a etapa 3 deixa para o fim a parte do editor em `App.tsx`, `autocompletar.ts` e `problemas.tsx`. A tela de depuração já nasce com os componentes da etapa 3; o desenho pode começar antes. A etapa 4 continua dependendo do Gustavo. Um cargo por vez.
 

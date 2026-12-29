@@ -50,7 +50,9 @@ Para ninguém fazer o mesmo trabalho em dobro. Atualizado em 29/12/2026.
 |---|---|
 | Teste das etapas 1 e 2 no Mac (ainda sem relatório final) | só testa |
 | Achar o Node de nvm, fnm e Volta; encerrar os filhos de um processo | `platform.rs`, `verificar.rs`, `usage.rs`, `navegador.rs`, início e fim de processo em `bot.rs` e `lib.rs` |
-| Bugs 1 e 2 da lista abaixo | `bot.rs` (função `folder`), `migracao.rs` |
+| Bugs 1 e 2 da lista abaixo | `bot.rs` (função `folder`), `migracao.rs`, aviso da cópia em `App.tsx` |
+| Bugs 5 e 6 da lista abaixo | `src/PainelDireito.css`, tela do Claude, `Welcome.tsx`, `App.css`, `src/assets/marca/` |
+| Tela de Git nova, pelo [protótipo](prototipos/git/LEIA-ME.md). Reservada: começa depois do teste das etapas 1 e 2 | `GitPainel`, `GrafoView`, `Grafo.css`, `gitGrafo.ts`, `ArvoreGit`, `BranchesTree`, `WorktreesView`, `PrPanel`, `Ambientes`, `ArvoreAmbiente`, `Repos`, a ligação deles em `App.tsx` e `PaineisLaterais.tsx`, a parte de Git de `lib.rs`, `pr.rs`, `ambientes.rs` |
 
 **Livre para o Gustavo, no Windows:**
 
@@ -62,7 +64,8 @@ Se um bug cair num arquivo da tabela, anote os passos aqui e envie: a equipe cor
 
 ## Bugs abertos
 
-Achados lendo o código. Nenhum foi visto acontecendo num Windows.
+Os de 1 a 4 foram achados lendo o código; nenhum foi visto acontecendo num Windows. O 5 e o 6 aparecem nas
+fotos do teste no Mac.
 
 1. **Terminal de bot com pasta própria pode abrir na pasta errada ou nem abrir (Windows).**
    O caminho vai no formato `\\?\C:\...`, que o `cmd` não aceita. Fica em `folder()`, em `src-tauri/src/bot.rs`.
@@ -79,6 +82,10 @@ Achados lendo o código. Nenhum foi visto acontecendo num Windows.
 4. **O botão Atualizar não tem o que baixar.** O repositório novo ainda não tem nenhuma versão publicada.
    As compilações do GitHub voltaram a funcionar em `gustavo-labss`: em 29/12 saíram os instaladores de
    Windows e Mac de uma branch antiga, ainda Icarus. O IGNIS ainda não foi compilado lá.
+5. **Caixas de marcar somem no painel do Claude.** "Incluir arquivo aberto" e "Incluir diff do Git" aparecem
+   só como texto quando desmarcadas: falta a borda no tema IGNIS. Fica em `.claude-opcoes input`, em
+   `src/PainelDireito.css`. Clicar no texto continua marcando.
+6. **O brilho do planeta aparece cortado em quadrado na tela inicial.** Só visual.
 
 ## O que conferir no Windows
 
@@ -99,11 +106,14 @@ Achados lendo o código. Nenhum foi visto acontecendo num Windows.
 1. Corrigir os bugs que aparecerem e fechar nome e marca.
 2. Achar o Node instalado por nvm, fnm ou Volta (`search_path`, em `src-tauri/src/platform.rs`) e, no
    Mac, encerrar também os filhos de um processo (`kill_tree`).
-3. Autocompletar que entende o código: React, Node e Nest; depois Vue; depois Angular.
-4. Depurar passo a passo: Node e Nest; depois o navegador.
+3. Tela de Git nova, igual ao [protótipo](prototipos/git/LEIA-ME.md): primeiro só leitura; depois commit,
+   push, pull, branches e stash; por fim PRs, worktrees, cherry-pick, revert e IA.
+4. Autocompletar que entende o código: React, Node e Nest; depois Vue; depois Angular. Se houver gente
+   livre, anda junto com o item 3.
+5. Depurar passo a passo: Node e Nest; depois o navegador.
 
 Ferramentas, versões, licenças e cuidados de cada item estão em [PLANO.md](PLANO.md). A construção dos
-itens 3 e 4 ainda não começou; o item 2 está com a equipe.
+itens 3, 4 e 5 ainda não começou; o item 2 está com a equipe.
 
 ## Testes
 
