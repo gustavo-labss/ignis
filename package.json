@@ -1,11 +1,12 @@
 {
-  "name": "icarus",
+  "name": "ignis",
   "private": true,
   "version": "0.7.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "test": "node --test testes/",
     "preview": "vite preview",
     "tauri": "tauri",
     "versao": "node scripts/versao.mjs"

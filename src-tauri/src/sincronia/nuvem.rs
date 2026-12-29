@@ -55,10 +55,10 @@ pub fn ler_projeto(texto: &str) -> Option<Projeto> {
     Some(Projeto { api_key: campo("apiKey")?, project_id: campo("projectId")? }).filter(Projeto::valido)
 }
 
-/// Endereço de cada serviço. No desenvolvimento, `ICARUS_NUVEM` aponta para os simuladores.
+/// Endereço de cada serviço. No desenvolvimento, `IGNIS_NUVEM` aponta para os simuladores.
 fn endereco(servico: &str) -> String {
     #[cfg(debug_assertions)]
-    if let Some((contas, dados)) = std::env::var("ICARUS_NUVEM").ok().as_deref().and_then(|v| v.split_once(',')) {
+    if let Some((contas, dados)) = std::env::var("IGNIS_NUVEM").ok().as_deref().and_then(|v| v.split_once(',')) {
         let base = if servico.starts_with("firestore") { dados } else { contas };
         return format!("{base}/{servico}");
     }
@@ -164,7 +164,7 @@ fn em_palavras(codigo: &str) -> String {
         "WEAK_PASSWORD" | "PASSWORD_DOES_NOT_MEET_REQUIREMENTS" => "Senha fraca. Use pelo menos 8 caracteres, com letras e números.",
         "USER_DISABLED" => "Essa conta foi desativada.",
         "TOO_MANY_ATTEMPTS_TRY_LATER" => "Muitas tentativas seguidas. Espere alguns minutos e tente de novo.",
-        "OPERATION_NOT_ALLOWED" | "CONFIGURATION_NOT_FOUND" | "ADMIN_ONLY_OPERATION" => "O login por email e senha não está ligado no Firebase deste Icarus.",
+        "OPERATION_NOT_ALLOWED" | "CONFIGURATION_NOT_FOUND" | "ADMIN_ONLY_OPERATION" => "O login por email e senha não está ligado no Firebase deste IGNIS.",
         "API" | "API_KEY_INVALID" => "A configuração da nuvem não é válida.",
         _ => return format!("O servidor recusou: {codigo}"),
     }
@@ -172,7 +172,7 @@ fn em_palavras(codigo: &str) -> String {
 }
 
 fn contas(acao: &str, corpo: Value) -> Result<Value, String> {
-    let p = projeto().ok_or("Este Icarus ainda não tem a nuvem configurada.")?;
+    let p = projeto().ok_or("Este IGNIS ainda não tem a nuvem configurada.")?;
     let (codigo, r) = pedir(&format!("{}/v1/accounts:{acao}?key={}", endereco("identitytoolkit.googleapis.com"), p.api_key), None, Some(&corpo))?;
     if codigo == 200 { Ok(r) } else { Err(em_palavras(erro(&r).1)) }
 }
@@ -252,7 +252,7 @@ struct Banco {
 
 impl Banco {
     fn novo(conta: &str, token: &str) -> Result<Self, String> {
-        let p = projeto().ok_or("Este Icarus ainda não tem a nuvem configurada.")?;
+        let p = projeto().ok_or("Este IGNIS ainda não tem a nuvem configurada.")?;
         let banco = format!("projects/{}/databases/(default)/documents", p.project_id);
         Ok(Banco { url: format!("{}/v1/{banco}", endereco("firestore.googleapis.com")), raiz: format!("{banco}/contas/{conta}"), token: token.into() })
     }
@@ -290,7 +290,7 @@ pub fn raiz(conta: &str, token: &str) -> Result<Raiz, String> {
     let campos = &r["fields"];
     let formato: i64 = campos["formato"]["integerValue"].as_str().and_then(|s| s.parse().ok()).unwrap_or(FORMATO);
     if formato > FORMATO {
-        return Err("Sua conta foi usada numa versão mais nova do Icarus. Atualize este para sincronizar.".into());
+        return Err("Sua conta foi usada numa versão mais nova do IGNIS. Atualize este para sincronizar.".into());
     }
     let indice = campos["indice"]["stringValue"].as_str().and_then(|s| serde_json::from_str(s).ok()).ok_or("O índice da sua conta está quebrado na nuvem.")?;
     Ok(Raiz { indice, versao: r["updateTime"].as_str().map(String::from) })
@@ -375,9 +375,9 @@ mod tests {
 
     #[test]
     fn le_a_configuracao_colada_do_firebase() {
-        let js = "const firebaseConfig = {\n  apiKey: \"AIzaSy_a-1\",\n  authDomain: \"x.firebaseapp.com\",\n  projectId: \"icarus-1\",\n};";
+        let js = "const firebaseConfig = {\n  apiKey: \"AIzaSy_a-1\",\n  authDomain: \"x.firebaseapp.com\",\n  projectId: \"ignis-1\",\n};";
         let p = ler_projeto(js).unwrap();
-        assert_eq!((p.api_key.as_str(), p.project_id.as_str()), ("AIzaSy_a-1", "icarus-1"));
+        assert_eq!((p.api_key.as_str(), p.project_id.as_str()), ("AIzaSy_a-1", "ignis-1"));
         assert_eq!(ler_projeto(r#"{"apiKey":"k","projectId":"p"}"#).unwrap().project_id, "p");
         for ruim in ["", "apiKey: \"\", projectId: \"p\"", "apiKey: \"k\""] {
             assert!(ler_projeto(ruim).is_none(), "{ruim}");

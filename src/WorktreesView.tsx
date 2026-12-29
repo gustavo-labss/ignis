@@ -61,7 +61,7 @@ function Cartao({ w, d, onAbrir, abrindo }: { w: WorktreeStatus; d?: Detalhe; ab
       <span className="aa-assunto">{w.branch ?? `sem branch (em ${w.head})`}</span>
       <span className="aa-linha">
         <span className={`aa-situacao ${estado.tone === "ok" ? "juntada" : estado.tone === "warn" ? "atencao" : ""}`}>{estado.label}</span>
-        {w.is_current && <span className="aa-dado">em uso no Icarus</span>}
+        {w.is_current && <span className="aa-dado">em uso no IGNIS</span>}
         {terminais > 0 && <span className="aa-dado">{terminais === 1 ? "1 terminal" : `${terminais} terminais`}</span>}
       </span>
       <span className="aa-dado">{d ? `${changesText(d)} · ${aheadText(d)}` : w.prunable ? "a pasta não existe mais" : "Lendo…"}</span>

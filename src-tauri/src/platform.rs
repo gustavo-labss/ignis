@@ -56,7 +56,7 @@ pub fn computador() -> String {
     } else if cfg!(target_os = "macos") {
         saida("scutil", &["--get", "ComputerName"])
     } else {
-        std::env::var("ICARUS_COMPUTADOR").ok().or_else(|| saida("hostname", &[]))
+        std::env::var("IGNIS_COMPUTADOR").ok().or_else(|| saida("hostname", &[]))
     };
     // Vai em nome de arquivo e no cabeçalho dos bots.
     let limpo: String = nome.unwrap_or_default().chars().filter(|c| c.is_alphanumeric() || " -_".contains(*c)).take(40).collect();

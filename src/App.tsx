@@ -55,8 +55,8 @@ type OpenFile = { path: string; name: string; content: string; saved: string; di
 type View = VisaoId | "config" | "vazio";
 
 // Colunas laterais: larguras em pixels, guardadas entre aberturas do app.
-const COL_LEFT_KEY = "minicode.colLeft";
-const COL_RIGHT_KEY = "minicode.colRight";
+const COL_LEFT_KEY = "ignis.colLeft";
+const COL_RIGHT_KEY = "ignis.colRight";
 const COL_LEFT_MIN = 200;
 const COL_RIGHT_MIN = 260;
 /** O centro nunca fica menor que isto: as barras encolhem (até os mínimos) para dar espaço. */
@@ -206,6 +206,14 @@ export default function App() {
   useProblemas(editorRef, active?.path ?? null);
   useEffect(() => setContagem({ erros: 0, avisos: 0 }), [active?.path]);
   const rootName = root ? folderNameOf(root) : null;
+
+  // A mudança de nome move os dados de pasta (ver src-tauri/src/migracao.rs). Quando não dá certo,
+  // o app segue na pasta antiga e diz isso aqui: ele nunca abre vazio em silêncio.
+  useEffect(() => {
+    invoke<string | null>("migracao_aviso")
+      .then((aviso) => aviso && setStatus(aviso))
+      .catch(() => {});
+  }, []);
 
   // Nome da branch atual, mostrado no topo. Atualiza ao trocar de pasta e quando arquivos mudam.
   const [branch, setBranch] = useState<string | null>(null);
@@ -457,7 +465,7 @@ export default function App() {
   recarregarRef.current = recarregar;
   useEffect(() => participar({ reler: (arquivos) => (arquivos === "tudo" || arquivos.includes("perfis.json")) && void recarregarRef.current() }), []);
 
-  // Relógio dos bots: roda com o Icarus aberto, em qualquer tela.
+  // Relógio dos bots: roda com o IGNIS aberto, em qualquer tela.
   const rootRef = useRef(root);
   rootRef.current = root;
   useEffect(() => {

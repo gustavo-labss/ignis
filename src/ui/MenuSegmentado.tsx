@@ -22,7 +22,7 @@ type Props<T extends string> = {
 };
 
 /**
- * Menu principal do Icarus: pílula de 40 px (altura única) com o item ativo afundado. Os rótulos nunca cortam nem quebram:
+ * Menu principal do IGNIS: pílula de 40 px (altura única) com o item ativo afundado. Os rótulos nunca cortam nem quebram:
  * sem espaço (o do próprio menu, não o da janela) ele aperta o espaçamento, depois tira os ícones para
  * manter os nomes legíveis e, só então, mostra apenas ícones com o nome na Dica.
  */

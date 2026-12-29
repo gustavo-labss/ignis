@@ -101,7 +101,7 @@ fn plans(root: &Path, file: &Path) -> Vec<Plan> {
 /// continua vivo depois do comando e seguraria o canal aberto.
 fn run(plan: &Plan) -> Result<String, String> {
     static NEXT: AtomicU32 = AtomicU32::new(0);
-    let out = std::env::temp_dir().join(format!("icarus-verificar-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+    let out = std::env::temp_dir().join(format!("ignis-verificar-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
     let result = (|| {
         let file = fs::File::create(&out).map_err(|e| e.to_string())?;
         let mut child = platform::background(&plan.args[0])
@@ -280,7 +280,7 @@ mod tests {
 
     #[test]
     fn escolhe_a_ferramenta_que_o_projeto_tem() {
-        let dir = std::env::temp_dir().join(format!("icarus-verificar-teste-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ignis-verificar-teste-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         for d in ["api/Dominio", "web/src", "web/node_modules/eslint/bin", "puro"] {
             fs::create_dir_all(dir.join(d)).unwrap();

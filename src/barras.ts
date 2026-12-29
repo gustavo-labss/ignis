@@ -27,7 +27,7 @@ type Estado = {
   aberta: Record<LadoId, VisaoId | null>;
 };
 
-const KEY = "icarus.barras";
+const KEY = "ignis.barras";
 const novo = (): Estado => ({
   itens: { principal: [...PADRAO.principal], esquerda: [...PADRAO.esquerda], direita: [...PADRAO.direita] },
   aberta: { esquerda: "arquivos", direita: "git" },

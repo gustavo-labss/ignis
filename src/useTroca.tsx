@@ -50,7 +50,7 @@ export function useTroca(colecao: Colecao, onMudou: () => void) {
       if (typeof folder !== "string") return null;
       const agora = new Date();
       const hora = agora.toTimeString().slice(0, 5).replace(":", "h");
-      const pasta = await invoke<string>("md_export_all", { folder, name: `Icarus ${colecao.nome} ${isoDate(agora)} ${hora}`, files });
+      const pasta = await invoke<string>("md_export_all", { folder, name: `IGNIS ${colecao.nome} ${isoDate(agora)} ${hora}`, files });
       return `${contar(files.length, "arquivo exportado", "arquivos exportados")} para ${pasta}`;
     });
 

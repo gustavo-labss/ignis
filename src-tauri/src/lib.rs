@@ -7,7 +7,7 @@ use std::fs;
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use tauri::{AppHandle, Emitter, Manager, State};
 #[cfg(target_os = "macos")]
 use tauri::menu::{Menu, MenuEvent, MenuItem, MenuItemKind};
@@ -18,6 +18,7 @@ mod arquivos_md;
 mod board;
 mod bot;
 mod chrome;
+mod migracao;
 mod navegador;
 mod perfis;
 mod platform;
@@ -237,7 +238,7 @@ fn current_workspace(state: State<AppState>) -> Option<String> {
     root_of(&state).ok().map(|r| platform::shown(&r))
 }
 
-/// Primeira pasta passada na linha de comando (ex.: `open -a Icarus --args <pasta>`).
+/// Primeira pasta passada na linha de comando (ex.: `open -a IGNIS --args <pasta>`).
 #[tauri::command]
 fn startup_folder() -> Option<String> {
     std::env::args().skip(1).find(|a| Path::new(a).is_dir())
@@ -897,11 +898,25 @@ fn id_taken<V>(terms: &HashMap<String, V>, id: &str) -> bool {
     terms.contains_key(id)
 }
 
-const STATUS_DIR: &str = ".config/minicode";
+/// Pasta de dados desta sessão, decidida uma vez na abertura (ver migracao.rs). Fica aqui, e não
+/// num cálculo a cada chamada, porque a mudança de `~/.config/minicode` para `~/.config/ignis`
+/// pode falhar: nesse caso o app passa a sessão inteira na pasta antiga, sem trocar no meio.
+static PASTA_DADOS: OnceLock<PathBuf> = OnceLock::new();
+/// Recado para a tela quando a mudança de pasta não deu certo.
+static AVISO_DA_PASTA: OnceLock<Option<String>> = OnceLock::new();
 
 fn status_dir() -> Result<PathBuf, String> {
+    if let Some(pasta) = PASTA_DADOS.get() {
+        return Ok(pasta.clone());
+    }
     let home = platform::home_dir().ok_or("Pasta pessoal não encontrada")?;
-    Ok(home.join(STATUS_DIR))
+    Ok(home.join(migracao::NOVA))
+}
+
+/// Aviso a mostrar na barra de estado quando os dados não puderam mudar de pasta.
+#[tauri::command]
+fn migracao_aviso() -> Option<String> {
+    AVISO_DA_PASTA.get().cloned().flatten()
 }
 
 /// Cria um script que salva o JSON de status do Claude Code (inclui o uso do plano).
@@ -1049,7 +1064,7 @@ fn abrir_terminal(app: &AppHandle, state: &AppState, abertura: Abertura) -> Resu
         let linha = platform::claude_command();
         // Passando pelo cmd.exe (instalação por npm), um texto livre poderia virar comando.
         if linha.len() > 1 && prompt.is_some() {
-            return Err("Com o Claude Code instalado por npm, abra sem --prompt e mande a tarefa com icarus term send".into());
+            return Err("Com o Claude Code instalado por npm, abra sem --prompt e mande a tarefa com ignis term send".into());
         }
         let mut c = CommandBuilder::from_argv(linha);
         c.args(["--model", model.as_str(), "--effort", effort.as_str()]);
@@ -1204,7 +1219,7 @@ async fn term_window_open(message: serde_json::Value, app: AppHandle) -> Result<
         return app.emit("term-pending", ()).map_err(|e| e.to_string());
     }
     tauri::WebviewWindowBuilder::new(&app, TERM_WINDOW, tauri::WebviewUrl::App("index.html".into()))
-        .title("Icarus - Terminais")
+        .title("IGNIS - Terminais")
         .inner_size(960.0, 640.0)
         .min_inner_size(480.0, 320.0)
         .disable_drag_drop_handler()
@@ -1223,7 +1238,7 @@ async fn bots_window_open(app: AppHandle) -> Result<(), String> {
         return window.set_focus().map_err(|e| e.to_string());
     }
     tauri::WebviewWindowBuilder::new(&app, BOTS_WINDOW, tauri::WebviewUrl::App("index.html".into()))
-        .title("Icarus - Bots")
+        .title("IGNIS - Bots")
         .inner_size(960.0, 680.0)
         .min_inner_size(420.0, 360.0)
         .disable_drag_drop_handler()
@@ -1268,13 +1283,20 @@ fn ao_escolher_menu(app: &AppHandle, event: MenuEvent) {
     }
 }
 
-/// `icarus term ...`, rodado de dentro de um terminal do app (ver agentes.rs).
+/// `ignis term ...`, rodado de dentro de um terminal do app (ver agentes.rs).
 pub fn comando_term(args: &[String]) -> i32 {
     agentes::comando(args)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // Antes de qualquer coisa que grave: os dados saem de ~/.config/minicode e vão para
+    // ~/.config/ignis. Roda antes do amostrador de uso, dos agentes e das janelas.
+    if let Some(home) = platform::home_dir() {
+        let escolha = migracao::escolher_pasta(&home);
+        let _ = PASTA_DADOS.set(escolha.pasta);
+        let _ = AVISO_DA_PASTA.set(escolha.aviso);
+    }
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]
     let builder = builder.menu(menu_do_app).on_menu_event(ao_escolher_menu);
@@ -1303,6 +1325,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            migracao_aviso,
             open_workspace,
             startup_folder,
             list_dir,
@@ -1420,7 +1443,7 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let base = std::env::temp_dir().join(format!("minicode-test-{name}-{}-{nanos}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("ignis-test-{name}-{}-{nanos}", std::process::id()));
         fs::create_dir_all(base.join("workspace/src")).unwrap();
         fs::write(base.join("workspace/src/main.rs"), "fn main() {}").unwrap();
         fs::write(base.join("secret.txt"), "fora").unwrap();
@@ -1824,7 +1847,7 @@ mod git_painel_tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let dir = std::env::temp_dir().join(format!("minicode-git-{name}-{}-{nanos}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ignis-git-{name}-{}-{nanos}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let dir = platform::plain(&dir.canonicalize().unwrap());
         git_ok(&dir, &["init", "-q", "-b", "main"]);

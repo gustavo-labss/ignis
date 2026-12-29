@@ -18,7 +18,7 @@ const rascunhos = new Map<string, string>();
 
 type Props = {
   bot: Bot;
-  /** Pasta aberta no Icarus. */
+  /** Pasta aberta no IGNIS. */
   root: string | null;
   rodando: Rodando;
   /** Manda a mensagem; vazia faz a função dele. */

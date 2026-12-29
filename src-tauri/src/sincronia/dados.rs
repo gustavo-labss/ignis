@@ -1,4 +1,4 @@
-//! O que é do usuário na pasta do Icarus, no formato em que vai para a nuvem, e a volta.
+//! O que é do usuário na pasta do IGNIS, no formato em que vai para a nuvem, e a volta.
 //! Também guarda separado o que é de cada conta usada neste computador.
 
 use super::juntar::{montar_bot, partes_do_bot, Arquivos, ARQUIVADAS};
@@ -23,7 +23,7 @@ pub struct Retrato {
     pub de_fora: BTreeSet<String>,
 }
 
-/// É um dado que esta versão do Icarus sabe juntar?
+/// É um dado que esta versão do IGNIS sabe juntar?
 pub fn conhecido(nome: &str) -> bool {
     let md = |n: &str| n.strip_suffix(".md").map(str::to_string);
     if ["kanban.json", "perfis.json", ARQUIVADAS].contains(&nome) {
@@ -256,7 +256,7 @@ mod tests {
     use super::*;
 
     fn pasta(nome: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("icarus-dados-{nome}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("ignis-dados-{nome}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d

@@ -1,4 +1,4 @@
-// Modelos e níveis de esforço do Claude Code oferecidos pelo Icarus.
+// Modelos e níveis de esforço do Claude Code oferecidos pelo IGNIS.
 // Os IDs de modelo vão direto para `claude --model <id>`; os níveis de esforço
 // vão para `claude --effort <nível>` (confirmados na versão 2.1.346 do CLI).
 

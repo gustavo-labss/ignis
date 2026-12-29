@@ -22,7 +22,7 @@ type Range = "dia" | "semana";
 type DayBar = { t: number; label: string; remaining: number | null; isToday: boolean };
 type Band = "ok" | "warn" | "low" | "none";
 
-const NO_DATA = "Envie uma mensagem num terminal do Claude aberto pelo Icarus para ver o uso.";
+const NO_DATA = "Envie uma mensagem num terminal do Claude aberto pelo IGNIS para ver o uso.";
 const POLL_MS = 30000;
 /** Acima desse intervalo sem amostras a linha é interrompida (o Claude não estava em uso). */
 const GAP_SECS = 2 * 3600;

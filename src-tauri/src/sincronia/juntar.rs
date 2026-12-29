@@ -6,7 +6,7 @@ use diffy::{ConflictStyle, MergeOptions};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Nome do arquivo na nuvem (o caminho dele na pasta do Icarus) e o conteúdo.
+/// Nome do arquivo na nuvem (o caminho dele na pasta do IGNIS) e o conteúdo.
 pub type Arquivos = BTreeMap<String, String>;
 
 /// Ids das anotações arquivadas, um por linha.

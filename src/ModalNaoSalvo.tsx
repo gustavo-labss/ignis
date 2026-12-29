@@ -12,7 +12,7 @@ type Pergunta = { id: number } & (
 
 const TITULOS: Record<Motivo, string> = {
   trocar: "Salvar antes de trocar de pasta?",
-  janela: "Salvar antes de fechar o Icarus?",
+  janela: "Salvar antes de fechar o IGNIS?",
   aba: "Salvar antes de fechar a aba?",
 };
 

@@ -68,7 +68,7 @@ pub fn context_from(json: &str) -> Option<Context> {
 }
 
 #[cfg(windows)]
-const STATUSLINE_PS1: &str = r#"# Icarus: grava o uso do plano so quando o Claude Code envia rate_limits.
+const STATUSLINE_PS1: &str = r#"# IGNIS: grava o uso do plano so quando o Claude Code envia rate_limits.
 $entrada = New-Object IO.MemoryStream
 [Console]::OpenStandardInput().CopyTo($entrada)
 $bytes = $entrada.ToArray()
@@ -77,10 +77,10 @@ if ([Text.Encoding]::UTF8.GetString($bytes) -match '"rate_limits"\s*:\s*\{') {
   [IO.File]::WriteAllBytes("$destino.tmp", $bytes)
   Move-Item -LiteralPath "$destino.tmp" -Destination $destino -Force
 }
-if ($env:ICARUS_TERM_ID -match '^[A-Za-z0-9]+$') {
+if ($env:IGNIS_TERM_ID -match '^[A-Za-z0-9]+$') {
   $pasta = Join-Path $PSScriptRoot '__CONTEXT__'
   [void][IO.Directory]::CreateDirectory($pasta)
-  $destino = Join-Path $pasta "$env:ICARUS_TERM_ID.json"
+  $destino = Join-Path $pasta "$env:IGNIS_TERM_ID.json"
   [IO.File]::WriteAllBytes("$destino.tmp", $bytes)
   Move-Item -LiteralPath "$destino.tmp" -Destination $destino -Force
 }
@@ -91,16 +91,16 @@ if ($env:ICARUS_TERM_ID -match '^[A-Za-z0-9]+$') {
 fn statusline_script(usage: &Path) -> String {
     let path = usage.display().to_string();
     r#"#!/bin/sh
-# Icarus: grava o uso do plano só quando o Claude Code envia rate_limits.
+# IGNIS: grava o uso do plano só quando o Claude Code envia rate_limits.
 input=$(cat)
 if printf '%s' "$input" | grep -Eq '"rate_limits"[[:space:]]*:[[:space:]]*\{'; then
   printf '%s' "$input" > '__USAGE__.tmp' && mv '__USAGE__.tmp' '__USAGE__'
 fi
-case "$ICARUS_TERM_ID" in
+case "$IGNIS_TERM_ID" in
   '' | *[!A-Za-z0-9]*) ;;
   *)
     mkdir -p '__CONTEXT__'
-    f='__CONTEXT__'/"$ICARUS_TERM_ID.json"
+    f='__CONTEXT__'/"$IGNIS_TERM_ID.json"
     printf '%s' "$input" > "$f.tmp" && mv "$f.tmp" "$f"
     ;;
 esac
@@ -163,7 +163,7 @@ mod tests {
 
     /// Pasta temporária única para cada teste.
     fn scratch(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("icarus-usage-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ignis-usage-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir

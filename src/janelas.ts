@@ -1,4 +1,4 @@
-// As janelas do Icarus carregam a mesma página; o nome da janela diz o que ela mostra.
+// As janelas do IGNIS carregam a mesma página; o nome da janela diz o que ela mostra.
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";

@@ -1,4 +1,4 @@
-// O que o Icarus guarda em arquivos .md e sabe exportar e importar.
+// O que o IGNIS guarda em arquivos .md e sabe exportar e importar.
 // Cada coleção diz como listar o que tem e como receber um arquivo; a tela e os botões são os mesmos
 // para todas (useTroca.tsx). Uma coleção nova é um item a mais em COLECOES.
 import { invoke } from "@tauri-apps/api/core";

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { FormularioConta } from "./FormularioConta";
 import { useSincronia } from "./sincronia";
-import { IcarusMark } from "./Brand";
+import { IgnisMark } from "./Brand";
 import { SHORTCUTS, rotuloAtalho } from "./commands";
 import { Botao } from "./ui";
 
@@ -10,7 +10,7 @@ type Props = {
   onOpenPalette: () => void;
 };
 
-const SEM_CONTA = "icarus.semConta";
+const SEM_CONTA = "ignis.semConta";
 const jaEscolheu = () => {
   try {
     return localStorage.getItem(SEM_CONTA) === "1";
@@ -56,7 +56,7 @@ function EscolhaDaConta() {
 export function Welcome({ onOpenFolder, onOpenPalette }: Props) {
   return (
     <section className="welcome" aria-label="Início">
-      <IcarusMark size={160} />
+      <IgnisMark size={160} />
       <h1>Comece seu voo.</h1>
       <p className="welcome-sub">Abra uma pasta e escreva o próximo projeto, sem distrações.</p>
       <div className="welcome-actions">

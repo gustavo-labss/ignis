@@ -1526,7 +1526,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "icarus"
+name = "ignis"
 version = "0.7.0"
 dependencies = [
  "diffy",

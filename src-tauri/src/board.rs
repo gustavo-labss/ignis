@@ -9,6 +9,7 @@ use std::time::UNIX_EPOCH;
 use tauri::State;
 
 /// Pasta usada até a versão 0.1, dentro de cada projeto. Hoje só é lida, para trazer o que havia nela.
+/// O nome continua `.icarus` de propósito: ela está nos projetos das pessoas e só o nome antigo a encontra.
 const OLD_DIR: &str = ".icarus";
 /// Projetos cujo conteúdo antigo já foi trazido, um caminho por linha.
 const IMPORTED: &str = "importados.txt";
@@ -222,7 +223,7 @@ mod tests {
 
     #[test]
     fn anotacao_pessoal_salva_lista_e_apaga_quando_vazia() {
-        let dir = std::env::temp_dir().join(format!("icarus-notas-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ignis-notas-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         assert!(list_notes(&dir).is_empty());
         save_note(&dir, "a1", "Ideia: ação").unwrap();
@@ -243,7 +244,7 @@ mod tests {
 
     #[test]
     fn grava_substitui_le_e_lista() {
-        let dir = std::env::temp_dir().join(format!("icarus-board-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ignis-board-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         assert_eq!(read(&dir, "kanban.json").unwrap(), None);
@@ -258,7 +259,7 @@ mod tests {
 
     #[test]
     fn traz_o_conteudo_antigo_do_projeto_uma_vez() {
-        let dir = std::env::temp_dir().join(format!("icarus-antigo-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ignis-antigo-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let (project, base) = (dir.join("projeto"), dir.join("usuario"));
         fs::create_dir_all(&project).unwrap();

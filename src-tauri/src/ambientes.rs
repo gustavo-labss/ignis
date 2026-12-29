@@ -333,7 +333,7 @@ mod tests {
 
     #[test]
     fn filhas_de_cada_ambiente_com_a_main_do_servidor() {
-        let dir = std::env::temp_dir().join(format!("icarus-amb-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("ignis-amb-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let g = |args: &[&str]| {

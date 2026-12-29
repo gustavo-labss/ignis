@@ -1,3 +1,5 @@
+// Primeiro de todos: copia as chaves `icarus.*` e `minicode.*` antes que os módulos abaixo leiam.
+import "./migracao";
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
