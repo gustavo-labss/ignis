@@ -1,0 +1,149 @@
+//! Mesma conta, dois computadores: um ainda na 0.7.0 (Icarus) e outro já no IGNIS.
+//!
+//! A 0.7.0 aqui é SIMULADA. Não há binário da 0.7.0 rodando nem Firestore: o que ela teria
+//! enviado está escrito à mão, no formato dela, e o que ela receberia é conferido por igualdade.
+//! Isso basta porque o contrato da nuvem não mudou na troca de nome: `FORMATO` continua 1, os
+//! nomes dos arquivos continuam sendo o caminho dentro da pasta de dados (`notas/<id>.md`,
+//! `kanban.json`, `bots/<id>/bot.md`, `preferencias/<nome>.json`) e o conteúdo é o mesmo texto.
+//! O que mudou foi só onde essa pasta fica no disco (`~/.config/minicode` → `~/.config/ignis`),
+//! e disso cuida `crate::migracao`.
+//!
+//! O que NÃO está provado aqui: que a 0.7.0 de verdade, instalada, lê o que o IGNIS enviou.
+//! Isso só uma instalação lado a lado prova.
+
+use super::dados::{aplicar, retrato};
+use super::juntar::{juntar, Arquivos, ARQUIVADAS};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+fn pasta(nome: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("ignis-versoes-{nome}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&d);
+    fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn poe(base: &Path, nome: &str, texto: &str) {
+    let arquivo = base.join(nome);
+    fs::create_dir_all(arquivo.parent().unwrap()).unwrap();
+    fs::write(arquivo, texto).unwrap();
+}
+
+/// O que o computador na 0.7.0 subiu, exatamente como ela monta cada arquivo.
+fn da_070() -> Arquivos {
+    let mut a = Arquivos::new();
+    a.insert("kanban.json".into(), r#"{"colunas":[{"id":"fazer","titulo":"A fazer","cartoes":[{"id":"c1","texto":"Trocar o nome","projeto":"/Users/g/projetos/app"}]}]}"#.into());
+    a.insert("notas/2026-11-03-reuniao.md".into(), "# Reunião\n\n- combinamos o nome\n".into());
+    a.insert("notas/antiga.md".into(), "já arquivada\n".into());
+    a.insert(ARQUIVADAS.into(), "antiga\n".into());
+    a.insert("daily/2026-12-20.md".into(), "fiz a migração\n".into());
+    a.insert("skills/revisar PR.md".into(), "olhe o diff inteiro\n".into());
+    // Na 0.7.0 o campo `pasta` já sai vazio e o projeto vai em `origem`.
+    a.insert("bots/b1/bot.md".into(), "---\nnome: Revisor\npasta:\norigem: app\n---\n\nrevisa PR\n".into());
+    a.insert("bots/b1/memoria.md".into(), "gosta de commits pequenos\n".into());
+    a.insert("preferencias/preferencias.json".into(), r#"{"menu":"lado","editorFonte":16}"#.into());
+    a.insert("preferencias/tema.json".into(), r#"{"active":"dracula","custom":[],"padrao":4}"#.into());
+    a
+}
+
+#[test]
+fn o_que_a_070_enviou_chega_inteiro_no_ignis() {
+    let d = pasta("vinda");
+    let la = da_070();
+
+    // Computador novo no IGNIS: nada aqui ainda.
+    let aqui = retrato(&d).unwrap().arquivos;
+    let junto = juntar(&Arquivos::new(), &aqui, &la, "IGNIS");
+    aplicar(&d, &aqui, &junto.arquivos).unwrap();
+
+    assert_eq!(fs::read_to_string(d.join("notas/2026-11-03-reuniao.md")).unwrap(), "# Reunião\n\n- combinamos o nome\n");
+    assert!(d.join("notas/arquivadas/antiga.md").is_file(), "a arquivada entra arquivada");
+    assert_eq!(fs::read_to_string(d.join("daily/2026-12-20.md")).unwrap(), "fiz a migração\n");
+    assert_eq!(fs::read_to_string(d.join("skills/revisar PR.md")).unwrap(), "olhe o diff inteiro\n");
+    assert!(fs::read_to_string(d.join("kanban.json")).unwrap().contains("Trocar o nome"));
+    assert!(fs::read_to_string(d.join("bots/b1/bot.md")).unwrap().contains("nome: Revisor"));
+
+    // E o retrato daqui volta a ser o mesmo que a 0.7.0 tem: nada a reenviar à toa.
+    // As preferências não são arquivo da pasta; elas ficam no navegador do app.
+    let mut volta = retrato(&d).unwrap().arquivos;
+    volta.extend(la.iter().filter(|(k, _)| k.starts_with("preferencias/")).map(|(k, v)| (k.clone(), v.clone())));
+    assert_eq!(volta, la);
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn o_que_o_ignis_mudou_chega_inteiro_na_070() {
+    let d = pasta("ida");
+    let base = da_070();
+
+    // O computador do IGNIS já estava em dia com a 0.7.0.
+    let aqui_antes = {
+        for (nome, texto) in &base {
+            if nome == ARQUIVADAS || nome.starts_with("preferencias/") {
+                continue;
+            }
+            let caminho = if nome == "notas/antiga.md" { "notas/arquivadas/antiga.md" } else { nome };
+            poe(&d, caminho, texto);
+        }
+        retrato(&d).unwrap().arquivos
+    };
+    assert_eq!(aqui_antes.get("notas/antiga.md"), base.get("notas/antiga.md"));
+
+    // Agora o usuário mexe no IGNIS.
+    poe(&d, "notas/2026-11-03-reuniao.md", "# Reunião\n\n- combinamos o nome\n- IGNIS\n");
+    poe(&d, "kanban.json", r#"{"colunas":[{"id":"fazer","titulo":"A fazer","cartoes":[{"id":"c1","texto":"Trocar o nome","projeto":"/Users/g/projetos/app"},{"id":"c2","texto":"Avisar o time","projeto":"/Users/g/projetos/app"}]}]}"#);
+    poe(&d, "bots/b1/bot.md", "---\nnome: Revisor\npasta: /Users/g/projetos/app\norigem: app\n---\n\nrevisa PR com calma\n");
+    poe(&d, "daily/2026-12-28.md", "terminei a etapa 1\n");
+
+    let aqui = retrato(&d).unwrap().arquivos;
+    let mut prefs_daqui = Arquivos::new();
+    prefs_daqui.insert("preferencias/preferencias.json".into(), r#"{"menu":"cima","editorFonte":16}"#.into());
+    prefs_daqui.insert("preferencias/tema.json".into(), base["preferencias/tema.json"].clone());
+
+    // O que sobe para a nuvem, do jeito que a 0.7.0 vai ler.
+    let mut sobe = aqui.clone();
+    sobe.extend(prefs_daqui);
+
+    assert_eq!(sobe["notas/2026-11-03-reuniao.md"], "# Reunião\n\n- combinamos o nome\n- IGNIS\n");
+    assert!(sobe["kanban.json"].contains("Avisar o time"));
+    assert_eq!(sobe["daily/2026-12-28.md"], "terminei a etapa 1\n");
+    assert_eq!(sobe[ARQUIVADAS], "antiga\n", "a lista de arquivadas continua com o mesmo nome e formato");
+    // A pasta deste computador não vai junto: a 0.7.0 do outro Mac tem a dela.
+    assert_eq!(sobe["bots/b1/bot.md"], "---\nnome: Revisor\npasta:\norigem: app\n---\n\nrevisa PR com calma\n");
+    assert_eq!(sobe["preferencias/tema.json"], base["preferencias/tema.json"], "o `padrao` do tema não muda");
+
+    // Nenhum nome novo e nenhum nome perdido: a 0.7.0 reconhece tudo o que chegou.
+    let novos: Vec<&String> = sobe.keys().filter(|k| !base.contains_key(*k)).collect();
+    assert_eq!(novos, ["daily/2026-12-28.md"]);
+    assert!(base.keys().all(|k| sobe.contains_key(k)));
+    let _ = fs::remove_dir_all(&d);
+}
+
+#[test]
+fn os_dois_mexeram_na_mesma_coisa_e_nada_se_perde() {
+    let d = pasta("conflito");
+    let base = da_070();
+    for (nome, texto) in &base {
+        if nome == ARQUIVADAS || nome.starts_with("preferencias/") {
+            continue;
+        }
+        let caminho = if nome == "notas/antiga.md" { "notas/arquivadas/antiga.md" } else { nome };
+        poe(&d, caminho, texto);
+    }
+
+    // Aqui, no IGNIS.
+    poe(&d, "notas/2026-11-03-reuniao.md", "# Reunião\n\n- combinamos o nome\n- no IGNIS\n");
+    let aqui = retrato(&d).unwrap().arquivos;
+
+    // Lá, na 0.7.0.
+    let mut la = base.clone();
+    la.insert("notas/2026-11-03-reuniao.md".into(), "# Reunião\n\n- combinamos o nome\n- no Icarus\n".into());
+
+    let junto = juntar(&base, &aqui, &la, "Mac do Gustavo");
+    // A anotação mudou na mesma linha dos dois lados: fica a que veio, e a daqui vira outra anotação.
+    assert_eq!(junto.arquivos["notas/2026-11-03-reuniao.md"], la["notas/2026-11-03-reuniao.md"]);
+    let copia = junto.arquivos.iter().find(|(k, _)| k.starts_with("notas/2026-11-03-reuniao-")).expect("cópia da versão daqui");
+    assert!(copia.1.contains("no IGNIS") && copia.1.contains("(versão de Mac do Gustavo)"), "{}", copia.1);
+    assert!(junto.avisos.iter().any(|a| a.contains("Ficaram as duas versões")), "{:?}", junto.avisos);
+    let _ = fs::remove_dir_all(&d);
+}

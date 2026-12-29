@@ -6,6 +6,9 @@
 
 mod cofre;
 mod dados;
+/// Ida e volta com a versão 0.7.0, que ainda se chama Icarus.
+#[cfg(test)]
+mod entre_versoes;
 mod juntar;
 mod nuvem;
 
