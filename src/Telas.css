@@ -401,6 +401,7 @@
 
 .graph-head-lado.fim {
   justify-content: flex-end;
+  gap: 4px;
 }
 
 .graph-head-centro {
