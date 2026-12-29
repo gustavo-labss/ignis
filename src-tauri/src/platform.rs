@@ -408,19 +408,34 @@ impl Encerramento {
 /// No Windows o `taskkill /T /F` desce a árvore inteira de uma vez.
 #[cfg(windows)]
 pub fn pedir_saida(pids: &[u32], _terminal: bool) -> Encerramento {
-    for pid in pids {
-        let _ = background("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).output();
-    }
-    Encerramento
+    // Quem o taskkill não conseguiu encerrar fica guardado para a segunda tentativa.
+    Encerramento { sobraram: pids.iter().copied().filter(|pid| !taskkill(*pid)).collect() }
 }
 
-/// No Windows o pedido já encerrou tudo: não sobra nada para forçar depois.
 #[cfg(windows)]
-pub struct Encerramento;
+fn taskkill(pid: u32) -> bool {
+    background("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).output().is_ok_and(|o| o.status.success())
+}
+
+/// No Windows o pedido já encerrou tudo. Só sobra o que o `taskkill` não conseguiu.
+#[cfg(windows)]
+pub struct Encerramento {
+    sobraram: Vec<u32>,
+}
 
 #[cfg(windows)]
 impl Encerramento {
-    pub fn forcar_em_ate(self, _limite: Duration) {}
+    /// Rede de segurança: o `taskkill` pode ter falhado porque um filho estava saindo bem na hora.
+    /// Tenta de novo depois da espera, e só nos que continuam no sistema.
+    pub fn forcar_em_ate(self, limite: Duration) {
+        if self.sobraram.is_empty() {
+            return;
+        }
+        std::thread::sleep(limite.min(ESPERA_PARA_SAIR));
+        for pid in self.sobraram.iter().copied().filter(|pid| processo_existe(*pid)) {
+            taskkill(pid);
+        }
+    }
 }
 
 /// Esse número de processo ainda tem dono? Serve para saber se uma sobra em disco é de uma
@@ -469,6 +484,9 @@ mod unix {
     /// Um processo e a hora em que ele começou. O número sozinho não identifica ninguém:
     /// o sistema reaproveita números, e um SIGKILL atrasado não pode cair sobre o processo
     /// de outra pessoa que tenha herdado o número.
+    ///
+    /// `inicio` vazio é o alvo da rede de segurança, montado sem o `ps`: a hora de início não dá
+    /// para saber, e aí o número (ou o grupo) é tudo o que há.
     #[derive(Clone, PartialEq, Debug)]
     pub struct Processo {
         pub pid: i32,
@@ -504,8 +522,10 @@ mod unix {
     /// shell interativo põe cada comando num grupo próprio, então só o grupo deixaria vivo
     /// justamente o que ficou em segundo plano (`npm run dev &`).
     ///
-    /// Fica de fora quem saiu da sessão de propósito (`setsid`, um daemon aberto com `nohup`):
-    /// esse continua rodando depois que o terminal fecha, como num terminal de verdade.
+    /// Fica de fora só quem se desligou por completo do terminal, abrindo uma sessão própria com
+    /// `setsid` (é o que um serviço faz, como o do tmux ou o do Docker): esse continua rodando
+    /// depois que o terminal fecha, como num terminal de verdade. `nohup ... &` não faz isso:
+    /// o comando continua na sessão do shell e é encerrado junto, como todos os outros.
     fn familia(pid: i32) -> Vec<Processo> {
         let todos = todos();
         let sessao: Vec<i32> = todos.iter().map(|(p, ..)| unsafe { getsid(*p) }).collect();
@@ -541,12 +561,29 @@ mod unix {
         existe(pid) || std::io::Error::last_os_error().raw_os_error() == Some(EPERM)
     }
 
+    /// Rede de segurança para quando o `ps` não responde: sem ele a família sai vazia e ninguém
+    /// seria encerrado. Então vale o que o IGNIS fazia antes: o grupo do processo, que ele mesmo
+    /// criou em `background()`, e o próprio processo. Não alcança quem trocou de grupo, mas é
+    /// melhor do que deixar tudo rodando.
+    fn sem_o_ps(pid: i32) -> Vec<Processo> {
+        let grupo = unsafe { getpgid(pid) };
+        let mut alvos = vec![Processo { pid, inicio: String::new() }];
+        // Número negativo quer dizer "o grupo inteiro" para o `kill`.
+        if grupo > 1 && grupo != unsafe { getpgrp() } {
+            alvos.push(Processo { pid: -grupo, inicio: String::new() });
+        }
+        alvos
+    }
+
     pub fn pedir_saida(pid: u32, terminal: bool) -> Vec<Processo> {
         let Ok(pid) = i32::try_from(pid) else { return Vec::new() };
         if perigoso(pid) {
             return Vec::new();
         }
-        let alvos = familia(pid);
+        let mut alvos = familia(pid);
+        if alvos.is_empty() && existe(pid) {
+            alvos = sem_o_ps(pid);
+        }
         for p in &alvos {
             if terminal {
                 sinal(p.pid, SIGHUP);
@@ -566,9 +603,12 @@ mod unix {
         }
         // Quem sobrou leva SIGKILL, mas só depois de provar que o número ainda é dele:
         // entre o pedido e agora ele pode ter saído e o sistema ter dado o número a outro.
+        // Alvo da rede de segurança (sem hora de início) não tem como ser conferido: aí o SIGKILL
+        // vai assim mesmo, porque a alternativa é um processo do IGNIS ficar rodando para sempre.
         let agora = todos();
         for p in alvos.iter().filter(|p| existe(p.pid)) {
-            if agora.iter().any(|(pid, _, _, inicio)| *pid == p.pid && *inicio == p.inicio) {
+            let mesmo = agora.iter().any(|(pid, _, _, inicio)| *pid == p.pid && *inicio == p.inicio);
+            if mesmo || p.inicio.is_empty() {
                 sinal(p.pid, SIGKILL);
             }
         }
