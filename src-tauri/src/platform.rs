@@ -580,10 +580,13 @@ mod unix {
         if perigoso(pid) {
             return Vec::new();
         }
-        let mut alvos = familia(pid);
-        if alvos.is_empty() && existe(pid) {
-            alvos = sem_o_ps(pid);
-        }
+        pedir(pid, terminal, familia(pid))
+    }
+
+    /// Manda o pedido de saída. Família vazia com o processo de pé quer dizer que o `ps` não
+    /// respondeu: aí entra a rede de segurança, para o principal não ficar sem sinal nenhum.
+    fn pedir(pid: i32, terminal: bool, alvos: Vec<Processo>) -> Vec<Processo> {
+        let alvos = if alvos.is_empty() && existe(pid) { sem_o_ps(pid) } else { alvos };
         for p in &alvos {
             if terminal {
                 sinal(p.pid, SIGHUP);
@@ -591,6 +594,15 @@ mod unix {
             sinal(p.pid, SIGTERM);
         }
         alvos
+    }
+
+    /// O mesmo pedido, como se o `ps` tivesse falhado. Usado pelo teste da rede de segurança.
+    #[cfg(test)]
+    pub fn pedir_saida_sem_o_ps(pid: u32) -> Vec<Processo> {
+        match i32::try_from(pid) {
+            Ok(pid) if !perigoso(pid) => pedir(pid, true, Vec::new()),
+            _ => Vec::new(),
+        }
     }
 
     pub fn forcar_em_ate(alvos: &[Processo], limite: Duration) {
@@ -885,6 +897,23 @@ mod tests {
         kill_tree(pid_pai);
         let _ = pai.wait();
         assert!(esperar_morrer(&[pid_pai, pid_filho, pid_neto]), "o teimoso tem de ser forçado");
+        let _ = std::fs::remove_dir_all(filho.parent().unwrap());
+    }
+
+    /// `ps` fora do ar: a família sai vazia e, sem rede de segurança, ninguém receberia sinal.
+    /// O processo principal e o grupo dele têm de morrer mesmo assim.
+    #[cfg(unix)]
+    #[test]
+    fn mesmo_sem_o_ps_o_processo_principal_e_encerrado() {
+        let (mut pai, filho, neto) = arvore("sem-ps", "");
+        let (pid_pai, pid_filho, pid_neto) = (pai.id(), ler_pid(&filho), ler_pid(&neto));
+        assert!(unix::vivo(pid_pai) && unix::vivo(pid_neto), "a árvore tem de estar de pé antes");
+
+        let alvos = unix::pedir_saida_sem_o_ps(pid_pai);
+        assert!(!alvos.is_empty(), "sem o ps ainda tem de sobrar o principal e o grupo dele");
+        unix::forcar_em_ate(&alvos, ESPERA_PARA_SAIR);
+        let _ = pai.wait();
+        assert!(esperar_morrer(&[pid_pai, pid_filho, pid_neto]), "o processo principal ficou de pé sem o ps");
         let _ = std::fs::remove_dir_all(filho.parent().unwrap());
     }
 

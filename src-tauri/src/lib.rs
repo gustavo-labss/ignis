@@ -1217,6 +1217,20 @@ fn encerrar(sessions: Vec<TermSession>, limite: std::time::Duration) {
         // na lista do sistema e pareceria vivo, segurando a espera até o fim do limite.
         // Ela termina sozinha quando o processo sai, e fecha o terminal ao sair daqui.
         std::thread::spawn(move || {
+            let fim = std::time::Instant::now() + limite;
+            loop {
+                match session.child.try_wait() {
+                    // Saiu, ou nem dá para saber: não há mais o que fazer aqui.
+                    Ok(Some(_)) | Err(_) => return,
+                    Ok(None) if std::time::Instant::now() >= fim => break,
+                    Ok(None) => std::thread::sleep(std::time::Duration::from_millis(10)),
+                }
+            }
+            // Rede de segurança: passou do limite e o shell continua de pé, então o pedido não
+            // chegou nele (o `ps` ou o `taskkill` podem ter falhado). Encerrar pelo próprio filho
+            // é o que resta; sem isso esta espera não acabaria nunca e a aba ficaria aberta.
+            // Como ninguém o recolheu ainda, o número continua sendo dele: não acerta outro.
+            let _ = session.child.kill();
             let _ = session.child.wait();
         });
     }
