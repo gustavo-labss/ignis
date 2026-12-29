@@ -113,7 +113,8 @@ fotos do teste no Mac.
 2. ~~Achar o Node instalado por nvm, fnm ou Volta e encerrar também os filhos de um processo.~~ **Feito em
    29/12**, em `src-tauri/src/platform.rs`: o `.nvmrc` do projeto manda na versão do Node, e fechar um
    terminal leva junto o shell, o Claude Code e os comandos dele, inclusive os que ficaram em segundo plano.
-   Quem sai da sessão de propósito (`setsid`, daemon com `nohup`) continua rodando, como num terminal normal.
+   Só continua rodando o serviço que se desligou por completo do terminal (como o do `tmux` ou do Docker).
+   Um comando aberto só com `nohup ... &` também é encerrado.
 3. Tela de Git nova, igual ao [protótipo](prototipos/git/LEIA-ME.md): primeiro só leitura; depois commit,
    push, pull, branches e stash; por fim PRs, worktrees, cherry-pick, revert e IA.
 4. Autocompletar que entende o código: React, Node e Nest; depois Vue; depois Angular. Se houver gente
