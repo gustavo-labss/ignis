@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ask, open } from "@tauri-apps/plugin-dialog";
+import { open } from "@tauri-apps/plugin-dialog";
+import { useConfirmacao } from "./ui/useConfirmacao";
 import {
   ACESSOS,
   GATILHOS,
@@ -445,6 +446,7 @@ type ConfigurarProps = {
 };
 
 function Configurar({ bot, onStatus, onFazer, onTerminal, onExportar, onExcluido }: ConfigurarProps) {
+  const { confirmar, dialogo } = useConfirmacao();
   const [c, setC] = useRascunho(
     bot.config,
     (v) => salvarConfig(bot.id, { ...v, nome: v.nome.trim() || "Bot" }),
@@ -483,7 +485,13 @@ function Configurar({ bot, onStatus, onFazer, onTerminal, onExportar, onExcluido
     if (typeof p === "string") mudar({ pasta: p.replace(/\\/g, "/"), origem: "" });
   };
   const excluir = async () => {
-    const sim = await ask(`Excluir "${c.nome}", com a memória e o histórico dele? Não dá para desfazer.`, { title: "Bots", kind: "warning" });
+    const sim = await confirmar({
+      titulo: "Excluir este bot?",
+      texto: "O bot sai da lista com a memória e o histórico dele. Não dá para desfazer.",
+      detalhes: [c.nome],
+      rotuloConfirmar: "Excluir",
+      perigo: true,
+    });
     if (!sim) return;
     try {
       onExcluido();
@@ -495,6 +503,7 @@ function Configurar({ bot, onStatus, onFazer, onTerminal, onExportar, onExcluido
 
   return (
     <>
+      {dialogo}
       <div className="bots-campos">
         <Campo rotulo="Nome" value={c.nome} maxLength={60} onChange={(e) => mudar({ nome: e.target.value })} />
         <Campo rotulo="Papel" value={c.papel} maxLength={60} placeholder="ex.: Desenvolvedor" onChange={(e) => mudar({ papel: e.target.value })} />

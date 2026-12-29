@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ask } from "@tauri-apps/plugin-dialog";
 import { Icon } from "./Icons";
 import { Botao, Campo, ItemLista, Lista, MenuSegmentado, Modal } from "./ui";
 import { COLUMNS, KINDS, formatKanban, makeCard, moveCard, parseKanban, readBoard, writeBoard } from "./board";
 import type { Card, ColumnId, KindId, NewCard } from "./board";
 import { juntando, participar } from "./sincronia";
+import { useConfirmacao } from "./ui/useConfirmacao";
 
 const FILE = "kanban.json";
 const FILTRO_KEY = "ignis.kanbanDoProjeto";
@@ -75,6 +75,7 @@ type Props = {
 
 export function Kanban({ board }: Props) {
   const { cards: todos, error, ready, update, add, projeto } = board;
+  const { confirmar, dialogo } = useConfirmacao();
   const [soDeste, setSoDeste] = useState(() => localStorage.getItem(FILTRO_KEY) === "1");
   const cards = soDeste ? todos.filter((c) => c.project === projeto) : todos;
   const [dragging, setDragging] = useState<string | null>(null);
@@ -109,7 +110,14 @@ export function Kanban({ board }: Props) {
     update((prev) => prev.map((c) => (c.id === card.id ? { ...c, archived } : c)));
 
   const remove = async (card: Card) => {
-    if (!(await ask(`Excluir "${card.title}"? Não dá para desfazer.`, { title: "Kanban", kind: "warning" }))) return false;
+    const sim = await confirmar({
+      titulo: "Excluir esta tarefa?",
+      texto: "A tarefa sai do quadro para sempre. Para só tirar da frente, use arquivar.",
+      detalhes: [card.title],
+      rotuloConfirmar: "Excluir",
+      perigo: true,
+    });
+    if (!sim) return false;
     update((prev) => prev.filter((c) => c.id !== card.id));
     return true;
   };
@@ -118,6 +126,7 @@ export function Kanban({ board }: Props) {
 
   return (
     <div className="kanban-tela">
+    {dialogo}
     <div className="kanban-topo">
       <div className="kanban-filtro">
         <MenuSegmentado

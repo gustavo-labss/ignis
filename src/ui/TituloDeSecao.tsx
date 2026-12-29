@@ -35,7 +35,7 @@ export function TituloDeSecao({ titulo, descricao, acao, nivel = 3, miuda, child
   return (
     <section className={className} aria-labelledby={id}>
       {cabecalho}
-      {children}
+      <div className="ig-secao-conteudo">{children}</div>
     </section>
   );
 }

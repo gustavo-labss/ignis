@@ -115,6 +115,17 @@
   line-height: var(--ig-entrelinha);
   color: var(--text-muted);
 }
+/* Dentro de uma seção, cada bloco fica separado do seguinte. Linhas de ajuste são exceção:
+   elas são uma lista, ficam coladas e quem separa é o fio de baixo de cada linha. */
+.ig-secao-conteudo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ig-esp-5);
+  min-width: 0;
+}
+.ig-secao-conteudo > .ig-ajuste + .ig-ajuste {
+  margin-top: calc(-1 * var(--ig-esp-5));
+}
 .ig-secao-acao {
   display: inline-flex;
   flex: 0 0 auto;

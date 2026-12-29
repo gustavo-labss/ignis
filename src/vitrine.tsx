@@ -3,7 +3,10 @@
 // sai toda do tema. Não entra no aplicativo (tem página própria, vitrine.html).
 import { StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { applyTheme, BUILTIN_THEMES, onAccent, type Theme } from "./themes";
+import { applyTheme, BUILTIN_THEMES, makeCustom, onAccent, parseThemeJson, type Theme } from "./themes";
+// Tema claro de teste, no mesmo formato do botão "importar tema" do aplicativo: nenhum tema
+// pronto tem fundo claro, e é só com fundo claro que aparece a gravura da marca.
+import temaClaroJson from "../vitrine/tema-claro.json?raw";
 import { IGNIS } from "./temaIgnis";
 import { Marca, NomeIgnis, Planeta } from "./Marca";
 import { CaixaDeMarcar, Liga } from "./ui/CaixaDeMarcar";
@@ -173,6 +176,10 @@ function Painel({ tema, claro, modal }: { tema: Theme; claro: boolean; modal?: b
 
 const OUTRO = BUILTIN_THEMES.find((t) => t.id === "oceano") ?? BUILTIN_THEMES[0];
 
+const lido = parseThemeJson(temaClaroJson);
+if (!lido.ok) throw new Error(`Tema claro de teste: ${lido.error}`);
+const CLARO = makeCustom(lido.name, lido.colors, "claro-de-teste");
+
 applyTheme(IGNIS);
 
 createRoot(document.getElementById("raiz")!).render(
@@ -180,6 +187,7 @@ createRoot(document.getElementById("raiz")!).render(
     <div className="vitrine">
       <Painel tema={IGNIS} claro={false} modal />
       <Painel tema={OUTRO} claro={false} />
+      <Painel tema={CLARO} claro />
     </div>
   </StrictMode>,
 );
