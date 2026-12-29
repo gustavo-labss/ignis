@@ -1,0 +1,5 @@
+/* Letra da interface: GFS Neohellenic com os algarismos da Commissioner, calibrada contra a letra do sistema em 13 px.
+   O tamanho da fonte e as medidas não mudam; só o size-adjust. Código e SHA ficam em Menlo. */
+@font-face{font-family:"IGNIS Texto";src:url(../../../fontes/gfsneohellenic/GFSNeohellenic.ttf);unicode-range:U+0-2F,U+3A-10FFFF;size-adjust:106%}
+@font-face{font-family:"IGNIS Texto";font-weight:700;src:url(../../../fontes/gfsneohellenic/GFSNeohellenicBold.ttf);unicode-range:U+0-2F,U+3A-10FFFF;size-adjust:106%}
+@font-face{font-family:"IGNIS Texto";font-weight:100 900;src:url(../../../fontes/commissioner/Commissioner-VF.ttf);unicode-range:U+30-39;size-adjust:89%}

@@ -1,0 +1,21 @@
+import {spawn,execSync} from 'node:child_process'; import {pathToFileURL} from 'node:url'; import path from 'node:path'; import fs from 'node:fs';
+const [,,root,file,lang,textoArq,bin,...args]=process.argv; const texto=fs.readFileSync(textoArq,'utf8').replace(/\n$/,'');
+const t0=performance.now(); const p=spawn(bin,args,{cwd:root}); let buf=Buffer.alloc(0),id=0; const esp=new Map(); let diags=[];
+p.stderr.on('data',()=>{});
+const envia=m=>{const s=JSON.stringify({jsonrpc:'2.0',...m});p.stdin.write(`Content-Length: ${Buffer.byteLength(s)}\r\n\r\n${s}`)};
+const pede=(method,params)=>new Promise(r=>{const i=++id;esp.set(i,r);envia({id:i,method,params})});
+p.stdout.on('data',d=>{buf=Buffer.concat([buf,d]);for(;;){const i=buf.indexOf('\r\n\r\n');if(i<0)return;const n=+/Content-Length: (\d+)/i.exec(buf.slice(0,i))[1];if(buf.length<i+4+n)return;const m=JSON.parse(buf.slice(i+4,i+4+n));buf=buf.slice(i+4+n);
+ if(m.method&&m.id!==undefined){envia({id:m.id,result:m.method==='workspace/configuration'?m.params.items.map(()=>null):null})}else if(m.method==='textDocument/publishDiagnostics')diags=m.params.diagnostics;else if(esp.has(m.id)){esp.get(m.id)(m.error?{erro:m.error}:m.result);esp.delete(m.id)}}});
+const uri=pathToFileURL(path.join(root,file)).href, ruri=pathToFileURL(root).href;
+const ini=await pede('initialize',{processId:process.pid,rootUri:ruri,workspaceFolders:[{uri:ruri,name:'p'}],capabilities:{workspace:{configuration:true,workspaceFolders:true},textDocument:{completion:{completionItem:{documentationFormat:['markdown'],resolveSupport:{properties:['detail','documentation']}}},hover:{contentFormat:['markdown']},publishDiagnostics:{},diagnostic:{}}}});
+console.log('servidor',JSON.stringify(ini.serverInfo),'init',Math.round(performance.now()-t0),'ms'); envia({method:'initialized',params:{}});
+envia({method:'textDocument/didOpen',params:{textDocument:{uri,languageId:lang,version:1,text:texto}}});
+const linhas=texto.split('\n'); 
+for(let l=0;l<linhas.length;l++){ if(!linhas[l].endsWith('.'))continue; const pos={line:l,character:linhas[l].length};
+ for(let k=0;k<2;k++){const t=performance.now();const r=await pede('textDocument/completion',{textDocument:{uri},position:pos,context:{triggerKind:2,triggerCharacter:'.'}});const it=r?.items??r??[];const ms=Math.round(performance.now()-t);
+ if(k===0){let d=it.slice?.(0,1)[0];if(d&&ini.capabilities.completionProvider?.resolveProvider)d=await pede('completionItem/resolve',d);console.log(JSON.stringify(linhas[l]),it.length,'itens',ms,'ms',(it.slice?.(0,6)??[]).map(x=>x.label).join(', '),'| detalhe:',d?.detail??JSON.stringify(d?.labelDetails), r?.erro??'')}else console.log('  repetido',ms,'ms')}}
+const h=await pede('textDocument/hover',{textDocument:{uri},position:{line:1,character:7}});console.log('hover',JSON.stringify(h?.contents)?.slice(0,160));
+const df=await pede('textDocument/definition',{textDocument:{uri},position:{line:1,character:7}});console.log('def',JSON.stringify(df)?.slice(0,160));
+if(ini.capabilities.diagnosticProvider){const g=await pede('textDocument/diagnostic',{textDocument:{uri}});diags=g?.items??diags}await new Promise(r=>setTimeout(r,800));console.log('diags',diags.length,diags.slice(0,3).map(d=>d.message.slice(0,70)));
+console.log('memoria MB',Math.round(+execSync(`ps -o rss= -p ${p.pid}`)/1024));
+await pede('shutdown',null);envia({method:'exit'});setTimeout(()=>{p.kill();process.exit()},500);

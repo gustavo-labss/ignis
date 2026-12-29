@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>Tela de Git no IGNIS (desenho)</title>
+<link rel="stylesheet" href="letra.css"><link rel="stylesheet" href="tema-git.css">
+<style>
+:root{--h:32px;--g:8px;--r:8px}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--frame);color:var(--ink);font:13px/1.4 Inter,system-ui,sans-serif}
+button,input,textarea{font:inherit;color:inherit}button{cursor:pointer;background:none;border:0;padding:0}button:disabled{cursor:default;opacity:.42}
+:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
+.i{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round;display:block}
+.nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+body{margin:0;background:var(--bg-2);color:var(--text);font:13px/1.4 "IGNIS Texto",system-ui}
+#app{height:100vh;display:grid;grid-template:44px minmax(0,1fr) 28px/48px minmax(0,1fr) 48px;overflow:hidden;position:relative;--linha-moldura:color-mix(in srgb,var(--border) 70%,var(--bg-1))}
+.top{grid-area:1/1/2/-1;position:relative;z-index:2}
+.top .itens{position:absolute;left:calc(50% - 210px);width:420px;height:44px;display:flex;justify-content:space-around;align-items:center}
+.it{width:36px;height:36px;display:grid;place-items:center;border-radius:50%;color:var(--text-2)}.it .i{width:18px;height:18px}.it.on{visibility:hidden}
+.top img{width:22px;height:22px;border-radius:50%;object-fit:cover}
+.lights{position:absolute;left:16px;top:16px;display:flex;gap:8px}.lights i{width:12px;height:12px;border-radius:50%;background:#e0695e}.lights i+i{background:#e8b339}.lights i+i+i{background:#58b947}
+.rail{grid-row:2;position:relative;z-index:2}.rail .it{position:absolute;left:6px}
+.onda{position:absolute;width:1px;height:1px;overflow:visible;pointer-events:none}.onda .cheia{fill:var(--bg-2);stroke:var(--bg-2);stroke-width:3}.onda .linha{fill:none;stroke:var(--linha-moldura)}
+.disco{position:absolute;width:36px;height:36px;border-radius:50%;background:var(--accent);color:var(--on-accent);display:grid;place-items:center}.disco .i{width:18px;height:18px}
+.pagina{grid-area:2/2;margin:0;min-width:0;min-height:0;border:1px solid var(--linha-moldura);border-radius:12px;background:var(--bg-1);display:grid;grid-template-columns:minmax(200px,280px) 10px minmax(400px,1fr) 10px minmax(260px,316px);grid-template-rows:minmax(0,1fr);padding:0 10px;overflow:hidden}
+.vao{background:linear-gradient(var(--line),var(--line)) center/1px 100% no-repeat;opacity:.65}
+.arqs{padding:14px 2px;overflow:hidden}.arqs h2{font-size:13px;margin:0 8px 8px}.arqs div{display:flex;gap:8px;align-items:center;height:32px;padding:0 8px;color:var(--text-2)}.arqs div.f{padding-left:32px}.arqs div.on{background:var(--bg-3);color:var(--accent);border-radius:8px}
+.centro{container:centro/inline-size;display:grid;grid-template:auto minmax(0,1fr)/0 minmax(0,1fr);position:relative;overflow:hidden;min-height:0;--ac:var(--accent)}
+.L .centro{grid-template-columns:248px minmax(0,1fr)}
+.bar{grid-column:1/-1;display:grid;grid-template:"g1 acts g3"/auto auto minmax(0,1fr);gap:8px;align-items:center;padding:12px 8px 10px;border-bottom:1px solid var(--line)}
+.g1{grid-area:g1;display:flex;gap:4px;align-items:center}.acts{grid-area:acts;display:flex;gap:4px;justify-content:center}.g3{grid-area:g3;display:flex;gap:4px;justify-content:flex-end;align-items:center}
+.bt{height:var(--h);padding:0 12px;border-radius:var(--r);background:var(--up);display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;overflow:hidden}
+.bt:hover:not(:disabled){background:var(--hover)}.bt.pri{background:var(--ac);color:var(--sobre-ac);font-weight:600}.bt.pri:hover:not(:disabled){background:var(--ac-hover)}
+.acts .bt{background:none}.acts hr{width:1px;height:20px;border:0;background:var(--line);margin:auto 4px}
+#pn:not(:empty){background:var(--ac);color:var(--sobre-ac);border-radius:9px;min-width:18px;line-height:18px;font-size:12px;font-weight:600;text-align:center}
+.here{color:var(--ac);max-width:190px}.repo{max-width:150px}.cv{width:12px;height:12px;transform:rotate(90deg)}
+#q{flex:1;max-width:240px;height:var(--h);border:1px solid var(--line);border-radius:var(--r);background:none;padding:0 10px}
+.ib[aria-pressed=true],.ib[aria-expanded=true]{color:var(--accent);background:var(--up)}
+#mamb{position:absolute;z-index:12;top:48px;min-width:150px;padding:5px;background:var(--bg-2);border:1px solid var(--line);border-radius:8px;box-shadow:var(--sombra)}#mamb button{display:block;width:100%;text-align:left;padding:6px 9px;border-radius:5px}#mamb button:first-child{background:var(--sel-fundo);color:var(--sel-texto)}
+@container centro (max-width:1147px){.acts .bt span{display:none}.acts .bt{padding:0;min-width:var(--h)}}
+@container centro (max-width:479px){.rot{display:none}}
+@container centro (max-width:759px){.bar{grid-template:"g1 g1" "acts g3"/auto minmax(0,1fr)}#q{max-width:none}}
+@container centro (max-width:679px){.centro #C{grid-column:1/-1}#app.L #L{position:absolute;left:0;top:var(--topo,99px);bottom:0;width:264px;z-index:6;box-shadow:var(--sombra)}}
+#app:not(.L) #L{display:none}#L{grid-column:1;background:var(--bg-1)}#C{grid-column:2}
+.full .pagina{grid-template-columns:minmax(0,1fr);padding:0}.full .arqs,.full .vao,.full #R{display:none}
+.nota{color:var(--dim);font-size:12px;margin:0;padding:4px 8px 4px 32px}
+.foot{grid-area:3/1/4/-1;display:flex;align-items:center;justify-content:space-between;padding:0 16px;color:var(--text-muted);font-size:12px}
+#L,#R{overflow:hidden auto;scrollbar-color:var(--line) transparent}
+#L{border-right:1px solid var(--line);padding:var(--g)}
+#L h2,#R h2{font-size:13px;font-weight:600;margin:0;line-height:var(--h);padding:0 8px}#R h2{padding:0}
+.row{display:flex;align-items:center;gap:var(--g);width:100%;height:var(--h);padding:0 8px;border-radius:var(--r);text-align:left}
+button.row:hover{background:var(--up)}.row.on{background:var(--sel-fundo);color:var(--sel-texto)}.row .nm{flex:1}.row>.i{color:var(--dim)}
+.row small,.tog small{font-size:12px;color:var(--dim);flex:none}.row small.badge{background:var(--ac);color:var(--sobre-ac);font-weight:600;border-radius:9px;min-width:18px;line-height:18px;text-align:center}
+.ok,.row small.ok{color:var(--ok)}.mg{color:var(--ac)}.row small.cur{color:var(--ac)}
+.dot{width:8px;height:8px;margin:0 4px;border-radius:50%;background:var(--c);flex:none}
+.sec{display:flex;align-items:center;margin-top:var(--g)}.tog{flex:1;display:flex;align-items:center;gap:var(--g);height:var(--h);padding:0 8px;font-weight:600;border-radius:var(--r)}.tog .i{color:var(--dim)}.tog.op .i{transform:rotate(90deg)}
+.ib{width:var(--h);height:var(--h);display:grid;place-items:center;border-radius:var(--r);color:var(--dim);flex:none}.ib:hover{background:var(--up);color:var(--ink)}
+.lnk{color:var(--dim);padding-left:32px}.nada{color:var(--dim);margin:0;padding:8px 8px 8px 32px}
+#C{position:relative;display:flex;flex-direction:column}#C ignis-git-graph{flex:1;min-height:0;height:auto}
+.zoom{position:absolute;right:12px;bottom:12px;display:flex;background:var(--up);border:1px solid var(--line);border-radius:var(--r);z-index:3}
+#diff{flex:1;overflow:auto}#diff header{display:flex;align-items:center;gap:12px;padding:var(--g) 12px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--panel)}#diff header .nm{flex:1;text-align:center}#diff .nada{padding:12px}
+.cd{font:13px/22px ui-monospace,Menlo,Consolas,monospace;overflow-x:auto;padding:8px 0}.cd div{display:flex;width:max-content;min-width:100%}.cd i{width:40px;flex:none;text-align:right;padding-right:10px;font-style:normal;color:var(--num-linha)}.cd span{white-space:pre;padding:0 16px 0 6px}.cd .p{background:var(--diff-mais)}.cd .m{background:var(--diff-menos)}
+.ad{color:var(--ok);font-weight:500}.de{color:var(--del);font-weight:500}.nu{font-variant-numeric:tabular-nums;white-space:nowrap;font-size:12px}
+#R{border-left:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden}
+#R header{display:flex;justify-content:space-between;align-items:center;padding:0 var(--g) 0 16px;height:48px;flex:none}
+.bd{flex:1;overflow:auto;padding:0 16px 16px;scrollbar-color:var(--line) transparent}.bd .nada{padding:0}
+#R footer{padding:12px 16px 16px;border-top:1px solid var(--line);display:grid;gap:var(--g)}
+#R h3{font-size:13px;font-weight:600;margin:16px 0 4px}#R h3.ti{font-size:15px;line-height:1.35;margin:0 0 12px;overflow-wrap:anywhere}
+h3 label{display:flex;align-items:center;gap:var(--g);height:var(--h)}input[type=checkbox]{width:16px;height:16px;margin:0;accent-color:var(--ac);flex:none}
+dl{display:grid;grid-template-columns:72px minmax(0,1fr);gap:6px 12px;margin:0 0 16px}dt{color:var(--dim)}dd{margin:0;overflow-wrap:anywhere}
+code{font:12px ui-monospace,Menlo,Consolas,monospace}.a{color:var(--sel-texto);text-align:left}.a:hover{text-decoration:underline}
+.tot{display:flex;align-items:baseline;gap:10px;color:var(--dim)}.tot b{font-size:20px;font-weight:600}.tot span{margin-left:auto}
+.split{display:flex;gap:2px;height:6px;margin:6px 0 10px}.split i{background:var(--ok);border-radius:3px}.split i+i{background:var(--del)}
+.fl{display:flex;align-items:center;gap:var(--g);border-radius:var(--r);margin:0 -8px;padding:0 8px}.fl:hover{background:var(--up)}.fl.on{background:var(--sel-fundo)}
+.fl button{flex:1;display:flex;align-items:center;gap:var(--g);height:44px;text-align:left}.fl .nm{flex:1}.fl small{display:block;font-size:12px;color:var(--dim);overflow:hidden;text-overflow:ellipsis}
+.st{width:14px;font-size:12px;font-weight:600;color:var(--ac);text-align:center;flex:none}.st.A{color:var(--ok)}
+.mini{width:36px;display:flex;gap:1px;height:4px;flex:none}.mini i{background:var(--ok)}.mini i+i{background:var(--del)}.fl .nu{width:72px;text-align:right}
+.lb{display:flex;justify-content:space-between;color:var(--dim)}textarea{width:100%;resize:none;border:1px solid var(--line);border-radius:var(--r);background:none;padding:8px 12px;display:block}
+#R footer .bt{width:100%}.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--g)}.two .bt:last-child:nth-child(odd){grid-column:1/-1}
+.ab{display:grid;grid-template-columns:auto 1fr 1fr auto;gap:0 3px;align-items:center;font-size:12px;color:var(--dim)}.ab span{padding:0 6px 0 0}.ab span:last-child{padding:0 0 0 6px}.ab i{height:6px;background:var(--up);display:flex}.ab .l{justify-content:flex-end}.ab u{background:var(--ac)}.ab .l u{background:var(--dim)}
+#act{width:100%;height:120px;display:block}
+
+#R{border-left:0}
+#toast{display:none}
+dialog{border:1px solid var(--line);border-radius:14px;background:var(--bg-1);color:inherit;padding:20px;width:360px}dialog::backdrop{background:var(--veu)}dialog h2{font-size:15px;margin:0 0 8px}dialog p{color:var(--dim);margin:0 0 16px}dialog label{color:var(--dim)}dialog input{width:100%;height:var(--h);margin:6px 0 16px;border:1px solid var(--line);border-radius:var(--r);background:none;padding:0 12px}dialog form>div{display:flex;justify-content:flex-end;gap:8px}
+.bt.perigo{background:var(--del);color:var(--bg-1);font-weight:600}.bt.perigo:hover{background:var(--del)}
+</style></head><body>
+<div id="app" class="L R">
+<nav class="top"><span class="lights"><i></i><i></i><i></i></span><div class="itens"><span class="it" data-i="code"></span><span class="it" data-i="term"></span><span class="it on" data-i="git"></span><span class="it"><img src="../../../marca/planeta.webp" alt=""></span><span class="it" data-i="board"></span><span class="it" data-i="doc"></span><span class="it" data-i="bot"></span></div><svg class="onda" style="left:calc(50% - 60px);top:44px"><path class="cheia" d="M-50 0C-27.5 0 -25 14 0 14C25 14 27.5 0 50 0"/><path class="linha" d="M-50 0C-27.5 0 -25 14 0 14C25 14 27.5 0 50 0"/></svg><span class="disco" data-i="git" style="left:calc(50% - 78px);top:17px"></span></nav>
+<div class="rail" style="grid-column:1"><span class="it" data-i="side" style="top:8px"></span><span class="it on" data-i="folder" style="top:54px"></span><span class="it" data-i="open" style="top:97px"></span><svg class="onda" style="left:48px;top:72px"><path class="cheia" d="M0 -50C0 -27.5 14 -25 14 0C14 25 0 27.5 0 50"/><path class="linha" d="M0 -50C0 -27.5 14 -25 14 0C14 25 0 27.5 0 50"/></svg><span class="disco" data-i="folder" style="left:21px;top:54px"></span></div>
+<main class="pagina">
+<aside class="arqs" aria-label="Arquivos"><h2>loja-exemplo</h2><div><i data-i="folder"></i>src</div><div class="f"><i data-i="file"></i>App.tsx</div><div class="f on"><i data-i="file"></i>Carrinho.tsx</div><div class="f"><i data-i="file"></i>Resumo.tsx</div><div class="f"><i data-i="file"></i>loja.css</div><div><i data-i="file"></i>package.json</div><div><i data-i="file"></i>README.md</div></aside>
+<div class="vao"></div>
+<section class="centro git-tela" aria-label="Git">
+<div class="bar"><div class="g1"><button class="ib" data-i="side" data-do="tog-l" aria-label="Mostrar ou esconder a lista" aria-expanded="true"></button><button class="bt repo" title="Repositório"><span class="nm">loja-exemplo</span><i class="cv" data-i="chev"></i></button><button class="bt here" data-do="here" title="Branch atual"><span data-i="git"></span><span class="nm" id="cur"></span></button><button class="bt" data-do="pop_amb" title="Ambiente"><span><span class="rot">Ambiente: </span><span id="amb">Todos</span></span><i class="cv" data-i="chev"></i></button></div>
+<div class="acts"><button class="bt" data-i="fetch" data-do="fetch" title="Atualizar"><span>Atualizar</span></button><button class="bt" data-i="down" data-do="pull" title="Pull"><span>Pull</span></button><button class="bt" data-i="up" data-do="push" title="Push"><span>Push</span><b id="pn"></b></button><hr><button class="bt" data-i="plus" data-do="new-branch" title="Nova branch"><span>Branch</span></button><button class="bt" data-i="stash" data-do="stash" title="Stash"><span>Stash</span></button></div>
+<div class="g3"><input id="q" type="search" placeholder="Buscar em tudo" aria-label="Buscar branch, commit, autor ou PR"><button class="ib" data-do="full" aria-label="Tela cheia" aria-pressed="false" title="Tela cheia"><svg class="i" viewBox="0 0 16 16"><path d="M2.5 6V2.500h3.5M13.500 6V2.500H10M2.500 10v3.500H6M13.500 10v3.500H10"/></svg></button></div></div>
+<div id="mamb" role="menu" hidden></div>
+<aside id="L" aria-label="Itens do Git"></aside>
+<section id="C" aria-label="Grafo e diff"><ignis-git-graph bare></ignis-git-graph><div id="diff" hidden></div><div class="zoom"><button class="ib" data-do="zo" aria-label="Linhas mais compactas">−</button><button class="ib" data-do="zi" aria-label="Linhas mais altas">+</button></div></section>
+</section>
+<div class="vao"></div>
+<aside id="R" class="git-detalhe" aria-label="Detalhe"></aside>
+</main>
+<div class="rail" style="grid-column:3"><span class="it" data-i="sideR" style="top:8px"></span><span class="it on" data-i="git" style="top:54px"></span><span class="it" data-i="ai" style="top:97px"></span><svg class="onda" style="left:0;top:72px"><path class="cheia" d="M0 -50C0 -27.5 -14 -25 -14 0C-14 25 0 27.5 0 50"/><path class="linha" d="M0 -50C0 -27.5 -14 -25 -14 0C-14 25 0 27.5 0 50"/></svg><span class="disco" data-i="git" style="left:-9px;top:54px"></span></div>
+<div class="foot"><span id="sb"></span><span>Dados de exemplo</span></div>
+<div id="toast" role="status" hidden></div>
+<dialog id="nova" aria-labelledby="dt"><form method="dialog"><h2 id="dt"></h2><label for="nome"></label><input id="nome" autocomplete="off"><div><button class="bt" type="button">Cancelar</button><button class="bt pri" type="submit" value="ok">Criar</button></div></form></dialog>
+<dialog id="conf" class="git-tela"><form method="dialog"><h2>Apagar a branch feat/cupons?</h2><p>Só a cópia neste computador é apagada. A do servidor continua.</p><div><button class="bt" autofocus>Cancelar</button><button class="bt perigo">Apagar branch</button></div></form></dialog>
+</div>
+<script type="module" src="tela-git.js"></script>
+</body></html>
