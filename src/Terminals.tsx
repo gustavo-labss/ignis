@@ -101,6 +101,20 @@ export function TerminalPane({ id, active }: { id: string; active: boolean }) {
     termRef.current = term;
     telas.set(id, term);
 
+    // A barra do terminal fica à vista enquanto houver histórico acima da tela. O xterm some
+    // com ela sozinho e as classes dele não servem de sinal, então quem marca é esta classe,
+    // conferida a cada desenho, rolagem, mudança de tamanho e troca de buffer. No buffer
+    // alternativo (vim, less) não há o que rolar e a barra não aparece.
+    const verRolagem = () => {
+      const b = term.buffer.active;
+      host.classList.toggle("term-rolavel", b.type === "normal" && b.baseY > 0);
+    };
+    const desenhou = term.onRender(verRolagem);
+    const rolou = term.onScroll(verRolagem);
+    const mudouTamanho = term.onResize(verRolagem);
+    const trocouBuffer = term.buffer.onBufferChange(verRolagem);
+    verRolagem();
+
     const unsub = subscribeTerm(id, {
       data: (bytes) => term.write(bytes),
       exit: () => term.write("\r\n\x1b[90m[sessão encerrada]\x1b[0m\r\n"),
@@ -134,6 +148,10 @@ export function TerminalPane({ id, active }: { id: string; active: boolean }) {
       observer.disconnect();
       unsubPrefs();
       unsubTheme();
+      desenhou.dispose();
+      rolou.dispose();
+      mudouTamanho.dispose();
+      trocouBuffer.dispose();
       input.dispose();
       unsub();
       term.dispose();
