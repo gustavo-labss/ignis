@@ -8,8 +8,8 @@ use std::path::PathBuf;
 use std::process::Command;
 use tauri::AppHandle;
 
-const RELEASE: &str = "https://api.github.com/repos/gustvex/ignis/releases/latest";
-const BAIXAR: &str = "https://github.com/gustvex/ignis/releases/download/";
+const RELEASE: &str = "https://api.github.com/repos/gustavo-labss/ignis/releases/latest";
+const BAIXAR: &str = "https://github.com/gustavo-labss/ignis/releases/download/";
 const EXTENSAO: &str = if cfg!(windows) { "-setup.exe" } else { ".dmg" };
 
 #[derive(Deserialize)]
@@ -114,5 +114,17 @@ mod tests {
         assert_eq!(escolher(&json("main-8", "https://exemplo.com/x-setup.exe"), 7, "-setup.exe"), None);
         assert_eq!(escolher(&json("main-8", &url), 7, ".dmg"), None);
         assert_eq!(escolher("limite de pedidos", 7, ".dmg"), None);
+    }
+
+    /// O endereço do repositório está escrito aqui de propósito: se o dono mudar e alguém esquecer
+    /// de trocar BAIXAR, o botão Atualizar para de oferecer versão nova e este teste avisa antes.
+    #[test]
+    fn aceita_o_instalador_do_repositorio_de_hoje_e_recusa_o_de_outro_dono() {
+        let json = |url: &str| format!(r#"{{"tag_name":"main-9","assets":[{{"name":"IGNIS-setup.exe","browser_download_url":"{url}"}}]}}"#);
+        let nosso = "https://github.com/gustavo-labss/ignis/releases/download/main-9/IGNIS-setup.exe";
+        let outro = "https://github.com/gustvex/ignis/releases/download/main-9/IGNIS-setup.exe";
+        assert_eq!(escolher(&json(nosso), 8, "-setup.exe"), Some((9, nosso.to_string())));
+        assert_eq!(escolher(&json(outro), 8, "-setup.exe"), None);
+        assert!(RELEASE.contains("/repos/gustavo-labss/ignis/"));
     }
 }

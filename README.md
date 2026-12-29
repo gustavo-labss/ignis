@@ -196,7 +196,7 @@ estavam de propósito, para ninguém perder o que já tinha:
   `src-tauri/src/sincronia/cofre.rs` e `src/themes.ts`). A versão antiga nunca é apagada.
 
 A primeira instalação do IGNIS é manual: o botão **Atualizar** do Icarus 0.7.0 só aceita instalador
-vindo de `github.com/gustvex/icarus`, e o repositório passou a ser `gustvex/ignis`.
+vindo de `github.com/gustvex/icarus`, e o repositório passou a ser `gustavo-labss/ignis`.
 
 No Windows, o instalador passa a ver IGNIS e Icarus como dois programas diferentes: o que isso muda e
 o que fazer está em [docs/windows-troca-de-nome.md](docs/windows-troca-de-nome.md).

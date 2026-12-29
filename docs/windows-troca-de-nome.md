@@ -55,7 +55,7 @@ O kanban, as anotações, os bots e a conta não correm esse risco: ficam em `C:
 3. **Não reaproveitar a pasta do Icarus.** Instalar o IGNIS na pasta dele (`...\IGNIS`) e deixar o
    desinstalador antigo limpar a pasta antiga; misturar os dois executáveis na mesma pasta é pior.
 4. **Primeira instalação é manual mesmo.** O botão Atualizar da 0.7.0 só aceita instalador vindo de
-   `github.com/gustvex/icarus`; como o repositório passou a ser `gustvex/ignis`, a pessoa baixa o
+   `github.com/gustvex/icarus`; como o repositório passou a ser `gustavo-labss/ignis`, a pessoa baixa o
    `.exe` do IGNIS uma vez. Da segunda em diante o Atualizar do próprio IGNIS resolve.
 5. **Enquanto os dois existirem, não marcar a caixa de apagar dados** ao remover o Icarus. Vale pôr
    isso no aviso de atualização, não só aqui.

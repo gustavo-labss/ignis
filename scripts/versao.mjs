@@ -69,4 +69,4 @@ try {
 } catch {
   parar(`O commit e a tag ${tag} ficaram só nesta máquina. Quando a internet ou o acesso voltar, rode:\n  git push --atomic origin main ${tag}`);
 }
-console.log(`\n${tag} enviada. Acompanhe os instaladores em https://github.com/gustvex/ignis/actions`);
+console.log(`\n${tag} enviada. Acompanhe os instaladores em https://github.com/gustavo-labss/ignis/actions`);
