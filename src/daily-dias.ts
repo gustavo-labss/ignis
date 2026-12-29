@@ -32,15 +32,22 @@ export class ListaDeDias {
     return this.apagados.size === 0 ? dias : dias.filter((d) => !this.apagados.has(d));
   }
 
-  /** Gravou o dia: ele existe a partir de agora, mesmo que tenha sido excluído antes. */
-  gravou(dias: string[], dia: string): string[] {
+  /**
+   * Gravou o dia: ele existe a partir de agora, mesmo que tenha sido excluído antes.
+   * Marca na hora e devolve a conta sobre a lista, pronta para o setDays da tela.
+   */
+  gravou(dia: string): (dias: string[]) => string[] {
     this.apagados.delete(dia);
-    return comODia(dias, dia);
+    return (dias) => comODia(dias, dia);
   }
 
-  /** Excluiu o dia: sai da lista e fica de fora das leituras que já estavam a caminho. */
-  excluiu(dias: string[], dia: string): string[] {
+  /**
+   * Excluiu o dia: sai da lista e fica de fora das leituras que já estavam a caminho.
+   * A marca entra na hora, não dentro da conta: o React pode adiar a conta até o próximo
+   * desenho da tela, e uma leitura antiga que chegasse nesse intervalo traria o dia de volta.
+   */
+  excluiu(dia: string): (dias: string[]) => string[] {
     this.apagados.add(dia);
-    return dias.filter((d) => d !== dia);
+    return (dias) => dias.filter((d) => d !== dia);
   }
 }

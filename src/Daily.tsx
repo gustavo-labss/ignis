@@ -45,7 +45,7 @@ export function Daily({ version, onStatus }: Props) {
       .then(() => {
         // Gravou: o dia existe a partir de agora. Entra na lista aqui mesmo, senão "Excluir" e
         // "Dias anotados" só apareceriam na próxima troca de dia. O texto da tela não é tocado.
-        setDays((atual) => lista.current.gravou(atual, work.date));
+        setDays(lista.current.gravou(work.date));
       })
       .catch((e) => {
         pending.current ??= work;
@@ -128,7 +128,7 @@ export function Daily({ version, onStatus }: Props) {
       await invoke("daily_delete", { date });
       edits.current += 1;
       setDoc(emptyDaily());
-      setDays((prev) => lista.current.excluiu(prev, date));
+      setDays(lista.current.excluiu(date));
       onStatus("Daily excluída.");
     } catch (e) {
       onStatus(`Não consegui excluir a daily: ${e}`);
