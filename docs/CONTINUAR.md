@@ -39,8 +39,12 @@ Os testes da interface pedem Node 24 ou mais novo (`node --version`).
 ## O que está pronto no código
 
 - Nome Icarus trocado por IGNIS, com cópia dos dados, das preferências e do login antigos.
-- Tema IGNIS como padrão, logo do planeta, medidas e componentes base do design novo.
+- Tema IGNIS como padrão, cores novas e logo do planeta.
 - Endereço do repositório trocado para `gustavo-labss/ignis`, inclusive no botão Atualizar.
+
+**Regra do visual:** a 0.7.0 é a referência. Só mudam nome, logo e cores. Hoje esta branch ainda mostra menus,
+botões, abas e tela inicial diferentes: isso está sendo desfeito e chega aqui num próximo envio. Depois, num
+commit separado, entra a letra nova da interface (GFS Neohellenic). Detalhes em [PLANO.md](PLANO.md).
 
 ## Quem está com o quê
 
@@ -50,8 +54,7 @@ Para ninguém fazer o mesmo trabalho em dobro. Atualizado em 29/12/2026.
 |---|---|
 | Teste das etapas 1 e 2 no Mac (ainda sem relatório final) | só testa |
 | Achar o Node de nvm, fnm e Volta; encerrar os filhos de um processo | `platform.rs`, `verificar.rs`, `usage.rs`, `navegador.rs`, início e fim de processo em `bot.rs` e `lib.rs` |
-| Bugs 1 e 2 da lista abaixo | `bot.rs` (função `folder`), `migracao.rs`, aviso da cópia em `App.tsx` |
-| Bugs 5 e 6 da lista abaixo | `src/PainelDireito.css`, tela do Claude, `Welcome.tsx`, `App.css`, `src/assets/marca/` |
+| Volta ao visual da 0.7.0, bug 5 da lista abaixo e, depois, a letra nova | `Barra`, `Onda`, `neo.css`, `src/ui/`, `Telas.css`, `Terminais.css`, `Welcome.tsx`, `App.css`, `Conta.css`, `src/assets/marca/`, confirmações de excluir, `scripts/guarda-visual.mjs` |
 | Tela de Git nova, pelo [protótipo](prototipos/git/LEIA-ME.md). Reservada: começa depois do teste das etapas 1 e 2 | `GitPainel`, `GrafoView`, `Grafo.css`, `gitGrafo.ts`, `ArvoreGit`, `BranchesTree`, `WorktreesView`, `PrPanel`, `Ambientes`, `ArvoreAmbiente`, `Repos`, a ligação deles em `App.tsx` e `PaineisLaterais.tsx`, a parte de Git de `lib.rs`, `pr.rs`, `ambientes.rs` |
 
 **Livre para o Gustavo, no Windows:**
@@ -64,28 +67,24 @@ Se um bug cair num arquivo da tabela, anote os passos aqui e envie: a equipe cor
 
 ## Bugs abertos
 
-Os de 1 a 4 foram achados lendo o código; nenhum foi visto acontecendo num Windows. O 5 e o 6 aparecem nas
+Os de 1 a 4 foram achados lendo o código; nenhum foi visto acontecendo num Windows. O 5 aparece nas
 fotos do teste no Mac.
 
-1. **Terminal de bot com pasta própria pode abrir na pasta errada ou nem abrir (Windows).**
-   O caminho vai no formato `\\?\C:\...`, que o `cmd` não aceita. Fica em `folder()`, em `src-tauri/src/bot.rs`.
-   Para repetir: crie um bot com uma pasta fora do projeto aberto, abra o bot no terminal e veja em que
-   pasta ele começou. Mais provável com o Claude Code instalado por npm.
-2. **A cópia dos dados antigos falha se o Icarus ou o navegador de um bot estiver aberto (Windows).**
-   O Chrome prende arquivos do perfil, e a cópia é tudo ou nada. Nada se perde: o IGNIS avisa, usa a pasta
-   antiga naquela sessão e tenta de novo na próxima abertura.
-   Para repetir: com o navegador de um bot aberto pelo Icarus, abra o IGNIS pela primeira vez.
-   Para contornar: feche os dois e abra o IGNIS de novo.
+1. **Terminal de bot com pasta própria (Windows): corrigido em 29/12, falta conferir num Windows.**
+   A pasta ia no formato `\\?\C:\...`, que o `cmd` não aceita. Para conferir: crie um bot com uma pasta fora
+   do projeto aberto, abra o bot no terminal e veja em que pasta ele começou.
+2. **Cópia dos dados antigos com programas abertos (Windows): corrigido em parte em 29/12, falta conferir.**
+   A trava do Chrome dos bots não entra mais na cópia, e o IGNIS insiste por até 2 segundos se o antivírus
+   segurar a pasta. Se outro arquivo estiver preso, nada se perde: uma janela diz o que fechar, o IGNIS usa a
+   pasta antiga naquela sessão e tenta de novo na próxima abertura.
+   Para conferir: com o navegador de um bot aberto pelo Icarus, abra o IGNIS pela primeira vez.
 3. **Verificação de erros que passa do tempo pode deixar programas rodando (Mac e Windows).**
    Fica em `run()`, em `src-tauri/src/verificar.rs`. Para repetir: num projeto em que o ESLint ou o `dotnet`
    leve mais de 3 minutos, espere o aviso "demorou demais" e procure `node` ou `dotnet` no Gerenciador de Tarefas.
 4. **O botão Atualizar não tem o que baixar.** O repositório novo ainda não tem nenhuma versão publicada.
    As compilações do GitHub voltaram a funcionar em `gustavo-labss`: em 29/12 saíram os instaladores de
    Windows e Mac de uma branch antiga, ainda Icarus. O IGNIS ainda não foi compilado lá.
-5. **Caixas de marcar somem no painel do Claude.** "Incluir arquivo aberto" e "Incluir diff do Git" aparecem
-   só como texto quando desmarcadas: falta a borda no tema IGNIS. Fica em `.claude-opcoes input`, em
-   `src/PainelDireito.css`. Clicar no texto continua marcando.
-6. **O brilho do planeta aparece cortado em quadrado na tela inicial.** Só visual.
+5. **O brilho do planeta aparece cortado em quadrado na tela inicial.** Só visual.
 
 ## O que conferir no Windows
 
@@ -103,7 +102,7 @@ fotos do teste no Mac.
 
 ## Próximos passos, nesta ordem
 
-1. Corrigir os bugs que aparecerem e fechar nome e marca.
+1. Voltar ao visual da 0.7.0, corrigir os bugs que aparecerem e fechar nome e marca.
 2. Achar o Node instalado por nvm, fnm ou Volta (`search_path`, em `src-tauri/src/platform.rs`) e, no
    Mac, encerrar também os filhos de um processo (`kill_tree`).
 3. Tela de Git nova, igual ao [protótipo](prototipos/git/LEIA-ME.md): primeiro só leitura; depois commit,

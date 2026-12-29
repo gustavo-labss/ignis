@@ -4,6 +4,13 @@ Cópia do plano da equipe em 29/12/2026. O ponto de retomada está em [CONTINUAR
 Os arquivos `marca/`, `codigo/`, `sistema/`, `ferramentas/` e `original.html` citados aqui são do
 material de design e de testes, que não está neste repositório.
 
+## Regra do visual (29/12), vale sobre todo o resto
+- **A 0.7.0 (commit `f9e9eee`) é a referência visual. Só mudam nome, logo e cores.** Menus com o disco redondo e a curva, botões, campos, etiquetas, abas, tela inicial e confirmações ficam como eram.
+- Transformar em componente é trabalho interno: a tela tem que sair igual à da 0.7.0.
+- O desenho IGNIS (`original.html`) vale para marca e cores. As medidas e os componentes dele não valem.
+- Duas exceções: a tela de Git, que segue o protótipo (os menus em volta não mudam), e a letra da interface, que passa a ser GFS Neohellenic com os algarismos da Commissioner, calibrada para ocupar o mesmo espaço. Código e terminal continuam em Menlo.
+- Conferência: cada tela contra a 0.7.0 em 1440x900, 1100x700 e 900x560. Diferença que não seja nome, logo, cor ou letra é erro.
+
 ## Etapa 1. Nome (entrega isolada)
 - Icarus vira IGNIS em textos, janelas, `productName`, pacote npm, crate, `ignis_lib`, comando `ignis term`, plugin `ignis:orquestrar`, variáveis `IGNIS_*`, workflow, endereços do repositório, README, docs e nomes de componentes e classes.
 - Sem perder dados. O que muda de nome precisa ler o antigo e copiar uma vez, sem apagar:
@@ -17,21 +24,19 @@ material de design e de testes, que não está neste repositório.
 - Sincronização: um computador com a 0.7.0 e outro com o IGNIS na mesma conta não podem se estragar.
 - Critério: busca por "icarus" só encontra os pontos de migração, cada um com comentário.
 
-## Etapa 2. Marca e medidas
+## Etapa 2. Marca e cores
 - **Selo descartado pelo Gustavo (28/12):** a figura lisa com a tocha, dentro do anel branco (`e1361303.webp`), não entra em lugar nenhum: app, ícones, README, janelas. O `original.html` e as telas em `codigo/` e `sistema/` ainda mostram o selo; nesse ponto, este plano vence.
 - Só dois logos: `marca/planeta.webp` em fundo escuro e `marca/gravura-fundo-claro.webp` em fundo claro, em todos os tamanhos. Onde o desenho usa o selo (22 px no topo, 36 px no diálogo, ícones de 16 a 32 px), entra o planeta. Para ficar nítido em tamanho pequeno, pode recortar o brilho em volta e ajustar o contraste, sem redesenhar a figura.
 - Nome IGNIS sempre pelo SVG, sem carregar fonte da internet (a CSP do app bloqueia).
 - Ícones do app gerados de `marca/` (o ícone pronto tem 512 px; para 1024, compor com o planeta de 1700 px).
 - Tema "IGNIS" novo e padrão; os outros temas continuam. Quem escolheu outro tema à mão não é trocado.
 - Cores: bg #070B16, bg-2 #0B1224, bg-3 #131E3A, line #20305A, text #E6EFFB, muted #8FA6CC, accent #5FA6FF, ok #5FD6B4, warn #F2C078, danger #FF7A90.
-- Letra: sistema 13 px na interface; Menlo em código e terminal.
-- Botão: raio 6, 5x12 px, quatro tipos (principal, normal, discreto, perigo). Campo: raio 6, foco com anel de 3 px. Etiquetas em pílula. Abas com linha de 2 px no item ativo.
-- O item ativo dos menus segue o desenho; a bolinha azul com onda sai.
-- Horizonte só na tela inicial e no carregamento. Editor com fundo liso.
-- Trava no build: botão, cor ou medida solta fora do padrão falha.
+- Letra da interface: GFS Neohellenic, com os algarismos da Commissioner, embutidas com as licenças (OFL). Ela desenha pequeno: calibrar para o mesmo espaço da letra atual, sem mudar as medidas da 0.7.0. Entra num commit separado, para poder ser desfeita sozinha. O nome é reservado: uma versão reduzida do arquivo precisa de outro nome.
+- Botões, campos, etiquetas, abas, menus, tela inicial e confirmações: iguais aos da 0.7.0, com as cores do tema. Sem horizonte.
+- Trava no build: botão, cor ou medida solta fora do padrão falha. O padrão são as medidas da 0.7.0 (`ui/escala.css` e `neo.css`).
 
 ## Etapa 3. Componentes
-Faixa de título, Lista + detalhe, Estado da tela, Confirmação, Seletor, Caixa de marcar/Liga, Linha de ajuste, Título de seção, Ícone (três sistemas viram um). Depois, troca tela por tela com foto de antes e depois. Corrigir junto: em Bots, "Criar equipe" cortado com nome de projeto longo.
+Faixa de título, Lista + detalhe, Estado da tela, Confirmação, Seletor, Caixa de marcar/Liga, Linha de ajuste, Título de seção, Ícone (três sistemas viram um). Só entra o que reproduz a 0.7.0. Depois, troca tela por tela com foto de antes e depois, que têm de sair iguais. Corrigir junto: em Bots, "Criar equipe" cortado com nome de projeto longo.
 
 ## Etapa 4. Pastas e arquivos grandes
 Pastas por área e arquivos de até 300 linhas. Só começa depois de o Gustavo confirmar que enviou o que está no computador do trabalho.
@@ -44,7 +49,7 @@ Pedido do Gustavo em 29/12: as telas de Git seguem o protótipo dele, com o mesm
 - **Direita, aba Git:** o painel Detalhe. Troca Status, Histórico e Diff. Conforme a escolha, mostra Alterações, Commit, Branch, PR, Worktree ou Stash. Abre em Alterações, também com código no centro.
 - **Centro, aba do grafo:** barra (branch atual, Atualizar, Pull, Push com contador, Branch, Stash, busca) e o grafo, no lugar da árvore de hoje. O diff de um arquivo abre no centro, com "Grafo" para voltar e "Próximo".
 - **Lista** (Alterações, Branches, Pull requests, Worktrees, Stash, Tags): dentro do centro, ao lado do grafo, recolhível. A coluna da esquerda continua com os Arquivos. Este lugar é leitura da equipe; o Gustavo ainda pode corrigir.
-- **Visual:** colunas Branch/tag, Grafo, Commit, Autor, Data e SHA; etiquetas, trilhas, faixa colorida, zoom, barras de + e -, gráfico "Commits por dia" e as medidas da tabela do protótipo. Fundo, linhas e texto vêm do tema, não dos cinzas do protótipo. As 8 cores das trilhas viram variáveis derivadas em CSS, sem chave nova em `TOKENS` (`themes.ts`), para não estragar a sincronização com a 0.7.0. A bolinha azul com onda dos menus não entra.
+- **Visual:** colunas Branch/tag, Grafo, Commit, Autor, Data e SHA; etiquetas, trilhas, faixa colorida, zoom, barras de + e -, gráfico "Commits por dia" e as medidas da tabela do protótipo. Fundo, linhas e texto vêm do tema, não dos cinzas do protótipo. As 8 cores das trilhas viram variáveis derivadas em CSS, sem chave nova em `TOKENS` (`themes.ts`), para não estragar a sincronização com a 0.7.0. Os menus em volta ficam como na 0.7.0, com o disco e a curva.
 
 ### O que existe e o que falta
 - **Já existe no Rust:** status, commit, push, listar branches, log, diff de arquivo local, listar e criar worktree, listar e detalhar PR, link do PR.
@@ -109,7 +114,7 @@ Etapa 3 em paralelo ao autocompletar, em branch própria. O ponto de encontro é
 - **Confiar no projeto.** Vue e Angular só ligam o servidor depois de um clique em "Confiar neste projeto", lembrado por pasta: o servidor do Vue carrega extensões indicadas pelo próprio projeto (`vueCompilerOptions.plugins`, visto no código). Sem confiança, vale o autocompletar atual.
 - As ferramentas não vão dentro do app: são baixadas para `~/.config/ignis/ferramentas/<nome>/<versão>`. Versão, endereço e código de verificação (hash) ficam fixos no IGNIS; arquivo que não confere é recusado. Sem `npm install`. Nunca usar o executável que veio dentro da pasta do projeto.
 - O servidor inicia ao abrir um arquivo da linguagem e encerra ao fechar o projeto. Medir memória e tempo de abertura antes e depois.
-- Mac e Windows. Visual do design system, textos simples em português.
+- Mac e Windows. Visual igual ao do resto do app, textos simples em português.
 - A conversa com as ferramentas passa pelo Rust (comandos e eventos do Tauri). A CSP não é afrouxada.
 - Avisos de licença do que entra no app ou é baixado ficam na tela Sobre.
 
