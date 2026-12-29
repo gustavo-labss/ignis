@@ -213,17 +213,20 @@
 
    Tudo em porcentagem e em cores do tema: a curva acompanha o tamanho da área e o
    horizonte muda de cor junto com o tema. A elipse tem o centro abaixo da área, então a
-   parte de dentro (embaixo) é o planeta e a de fora (em cima) é o céu. */
+   parte de dentro (embaixo) é o planeta e a de fora (em cima) é o céu.
+
+   A borda acesa fica nos 5% de baixo da área, longe do texto: nada que se lê pode cair
+   em cima do brilho. Em janela baixa não sobra essa margem, e aí o fundo fica liso. */
 .ig-horizonte {
   background:
-    radial-gradient(ellipse 30% 9% at 50% 80%, color-mix(in srgb, var(--text-strong) 26%, transparent), transparent 100%),
+    radial-gradient(ellipse 30% 7% at 50% 95%, color-mix(in srgb, var(--text-strong) 22%, transparent), transparent 100%),
     radial-gradient(
       ellipse 50% 60% at 50% 50%,
       transparent 25%,
       color-mix(in srgb, var(--bg-0) 92%, transparent) 100%
     ),
     radial-gradient(
-      ellipse 160% 160% at 50% 240%,
+      ellipse 160% 160% at 50% 255%,
       var(--bg-0) 93%,
       color-mix(in srgb, var(--accent) 30%, var(--bg-0)) 97%,
       color-mix(in srgb, var(--accent) 70%, var(--bg-0)) 99%,
@@ -234,6 +237,13 @@
       color-mix(in srgb, var(--accent) 18%, var(--bg-1)) 104%,
       var(--bg-1) 112%
     );
+}
+
+/* Janela baixa: o conteúdo ocupa tudo e o horizonte passaria por trás do texto. Fundo liso. */
+@media (max-height: 600px) {
+  .ig-horizonte {
+    background: var(--bg-0);
+  }
 }
 
 /* ----- Estado da tela ----- */

@@ -83,12 +83,15 @@
   }
 }
 
-/* Na tela inicial. */
+/* Na tela inicial. Cartão liso do tema: o formulário não disputa leitura com o horizonte. */
 .welcome-conta {
   width: min(360px, 100%);
-  margin-top: 18px;
-  padding-top: 18px;
-  border-top: 1px solid var(--linha);
+  margin-top: var(--ig-esp-6);
+  padding: var(--ig-esp-6);
+  border: var(--ig-borda) solid var(--border);
+  border-radius: var(--ig-r-g);
+  background: var(--bg-1);
+  text-align: start;
 }
 
 .welcome-conta .conta-form + .ui-botao {
