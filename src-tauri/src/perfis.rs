@@ -1,6 +1,6 @@
 //! Perfis de projeto: como reconhecer cada tipo, o que ignorar, onde buscar nomes e que comandos oferecer.
 //! Os que vêm com o IGNIS estão em `perfis.json`. Um arquivo com o mesmo formato em
-//! `~/.config/minicode/perfis.json` acrescenta perfis ou substitui os de mesmo `id`.
+//! `~/.config/ignis/perfis.json` acrescenta perfis ou substitui os de mesmo `id`.
 
 use crate::{is_ignored, platform, root_of, status_dir, AppState};
 use serde::{Deserialize, Serialize};

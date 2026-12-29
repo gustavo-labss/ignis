@@ -356,7 +356,7 @@ function TelaSobre({ root }: { root: string | null }) {
     ["Versão", versao],
     ["Gerado em", new Date(__GERADO_EM__).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })],
     ["Pasta aberta", root ?? "nenhuma"],
-    ["Kanban, daily e anotações", "~/.config/minicode"],
+    ["Kanban, daily e anotações", "~/.config/ignis"],
   ];
   return (
     <Cartao className="config-cartao">

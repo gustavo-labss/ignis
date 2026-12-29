@@ -85,7 +85,7 @@ ignis term list | open | send | read | close
 - **Kanban** das tarefas de código: A fazer, Fazendo, Em revisão e Concluído, com tipo, descrição e branch. Dá para arquivar e excluir tarefas.
 - **Anotações**: a daily (Ontem, Hoje e Impedimentos, um arquivo por dia) e as suas anotações livres, que podem ser arquivadas ou excluídas.
 
-Kanban, daily e anotações são os mesmos em qualquer projeto aberto. Cada tarefa mostra de qual projeto é, e dá para filtrar. Ficam em `~/.config/minicode`, na sua pasta de usuário, e nunca vão junto num commit. O que existia na pasta `.icarus/` de um projeto é trazido na primeira vez que ele é aberto.
+Kanban, daily e anotações são os mesmos em qualquer projeto aberto. Cada tarefa mostra de qual projeto é, e dá para filtrar. Ficam em `~/.config/ignis`, na sua pasta de usuário, e nunca vão junto num commit. O que existia na pasta `.icarus/` de um projeto é trazido na primeira vez que ele é aberto.
 
 ### Conta e sincronização
 
@@ -106,11 +106,11 @@ Kanban, daily e anotações são os mesmos em qualquer projeto aberto. Cada tare
 - Um bot marcado como coordenador passa tarefas para os outros do mesmo projeto, recebe os resultados e continua até concluir. Também pode criar bots, com as permissões dele, e excluir; a exclusão pode ser desfeita na conversa. Há limites de idas e voltas, de tarefas e de bots criados por execução.
 - "Criar equipe" monta um CTO que coordena, um Dev, um DBA e um QA para o projeto aberto.
 - A página dos bots pode ir para uma janela só dela; eles continuam rodando na principal.
-- Cada bot é uma pasta em `~/.config/minicode/bots`, com memória só dele. Dá para exportar um bot, só a memória dele ou todos (uma pasta por projeto), em `.md`, e importar de volta.
+- Cada bot é uma pasta em `~/.config/ignis/bots`, com memória só dele. Dá para exportar um bot, só a memória dele ou todos (uma pasta por projeto), em `.md`, e importar de volta.
 
 ### Skills, exportar e importar
 
-- Em Configurações, Skills: um arquivo `.md` por skill, em `~/.config/minicode/skills`, no formato do Claude Code.
+- Em Configurações, Skills: um arquivo `.md` por skill, em `~/.config/ignis/skills`, no formato do Claude Code.
 - Skills, anotações e dailies podem ser exportadas (uma ou todas) e importadas em `.md`. Importar nunca apaga nem substitui.
 
 ### Atualizar
@@ -172,6 +172,24 @@ npm run tauri build
 ```
 
 O instalador fica em `src-tauri/target/release/bundle/`. No Windows ele instala só para o seu usuário, sem pedir administrador, e cria o atalho no menu Iniciar.
+
+### Nomes que continuam "icarus" ou "minicode"
+
+O app chamava-se Icarus e guardava os dados numa pasta chamada `minicode`. Alguns nomes ficaram como
+estavam de propósito, para ninguém perder o que já tinha:
+
+- `identifier` `dev.minicode.app` em `src-tauri/tauri.conf.json`. É o que o sistema usa para separar o
+  armazenamento do app. Trocando, o macOS criaria outro e as preferências, os temas e os menus
+  sumiriam. Não dá para deixar comentário nesse arquivo, porque ele é JSON puro.
+- `.icarus` dentro de um projeto (`OLD_DIR`, em `src-tauri/src/board.rs`): o kanban e as anotações que
+  ficavam ali continuam sendo trazidos na primeira vez que o projeto é aberto.
+- `~/.config/minicode`, as chaves `icarus.*` e `minicode.*` do navegador do app, o formato
+  `icarus-theme` dos temas exportados e a entrada "Icarus" no cofre do sistema: são lidos uma vez e
+  copiados para os nomes novos (`src-tauri/src/migracao.rs`, `src/migracao.ts`,
+  `src-tauri/src/sincronia/cofre.rs` e `src/themes.ts`). A versão antiga nunca é apagada.
+
+A primeira instalação do IGNIS é manual: o botão **Atualizar** do Icarus 0.7.0 só aceita instalador
+vindo de `github.com/gustvex/icarus`, e o repositório passou a ser `gustvex/ignis`.
 
 O GitHub Actions também gera os dois instaladores a cada push na `main` e em cada pull request. Uma tag como `v0.2.0` os publica em Releases.
 

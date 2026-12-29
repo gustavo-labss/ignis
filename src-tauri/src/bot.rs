@@ -1,4 +1,4 @@
-//! Bots: cada um é uma pasta em `~/.config/minicode/bots/<id>` com a função (bot.md), a memória e o histórico.
+//! Bots: cada um é uma pasta em `~/.config/ignis/bots/<id>` com a função (bot.md), a memória e o histórico.
 //! Uma execução usa o Claude Code em modo não interativo (`claude -p`), com o login e o plano do usuário.
 //! O que é um bot e quando ele roda fica em src/robos.ts; aqui é o disco e o processo.
 

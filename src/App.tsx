@@ -207,6 +207,14 @@ export default function App() {
   useEffect(() => setContagem({ erros: 0, avisos: 0 }), [active?.path]);
   const rootName = root ? folderNameOf(root) : null;
 
+  // A mudança de nome move os dados de pasta (ver src-tauri/src/migracao.rs). Quando não dá certo,
+  // o app segue na pasta antiga e diz isso aqui: ele nunca abre vazio em silêncio.
+  useEffect(() => {
+    invoke<string | null>("migracao_aviso")
+      .then((aviso) => aviso && setStatus(aviso))
+      .catch(() => {});
+  }, []);
+
   // Nome da branch atual, mostrado no topo. Atualiza ao trocar de pasta e quando arquivos mudam.
   const [branch, setBranch] = useState<string | null>(null);
   useEffect(() => {

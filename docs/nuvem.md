@@ -34,4 +34,4 @@ Cada computador guarda a última versão em comum com a nuvem. O que mudou só d
 | Conversas dos bots | As dos dois lados, por hora |
 | Apagado de um lado e mudado do outro | Fica o que mudou |
 
-Antes da primeira mudança do dia que vem de fora, uma cópia do que havia vai para `~/.config/minicode/copias` (as 15 últimas).
+Antes da primeira mudança do dia que vem de fora, uma cópia do que havia vai para `~/.config/ignis/copias` (as 15 últimas).
