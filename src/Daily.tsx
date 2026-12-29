@@ -11,6 +11,7 @@ import {
   shiftDate,
   writeBoard,
 } from "./board";
+import { comODia, semOsApagados } from "./daily-dias";
 import { participar } from "./sincronia";
 import { Botao } from "./ui";
 import { useConfirmacao } from "./ui/useConfirmacao";
@@ -32,16 +33,25 @@ export function Daily({ version, onStatus }: Props) {
   const edits = useRef(0);
   const gravando = useRef<Promise<unknown>>(Promise.resolve());
   const [relidas, setRelidas] = useState(0);
+  // Dias que esta janela excluiu. A leitura do disco que estava a caminho ainda os traz.
+  const apagados = useRef(new Set<string>());
 
   const flush = useCallback(() => {
     window.clearTimeout(timer.current);
     const work = pending.current;
     if (!work) return gravando.current;
     pending.current = null;
-    gravando.current = writeBoard(fileOf(work.date), formatDaily(work.date, work.doc)).catch((e) => {
-      pending.current ??= work;
-      onStatus(`Não consegui salvar a daily: ${e}`);
-    });
+    gravando.current = writeBoard(fileOf(work.date), formatDaily(work.date, work.doc))
+      .then(() => {
+        // Gravou: o dia existe a partir de agora. Entra na lista aqui mesmo, senão "Excluir" e
+        // "Dias anotados" só apareceriam na próxima troca de dia. O texto da tela não é tocado.
+        apagados.current.delete(work.date);
+        setDays((atual) => comODia(atual, work.date));
+      })
+      .catch((e) => {
+        pending.current ??= work;
+        onStatus(`Não consegui salvar a daily: ${e}`);
+      });
     return gravando.current;
   }, [onStatus]);
   useEffect(() => participar({ gravar: flush, reler: () => setRelidas((n) => n + 1) }), [flush]);
@@ -50,7 +60,7 @@ export function Daily({ version, onStatus }: Props) {
     let stale = false;
     const seen = edits.current;
     invoke<string[]>("daily_dates")
-      .then((list) => !stale && setDays(list))
+      .then((list) => !stale && setDays(semOsApagados(list, apagados.current)))
       .catch(() => {});
     readBoard(fileOf(date))
       .then((raw) => {
@@ -119,6 +129,7 @@ export function Daily({ version, onStatus }: Props) {
     pending.current = null;
     try {
       await invoke("daily_delete", { date });
+      apagados.current.add(date);
       edits.current += 1;
       setDoc(emptyDaily());
       setDays((prev) => prev.filter((d) => d !== date));
