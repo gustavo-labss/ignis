@@ -59,6 +59,9 @@ pub fn escolher_pasta(home: &Path) -> Escolha {
 /// `antes_de_trocar` roda no instante em que a pasta nova entra no lugar. Serve só para o teste
 /// simular outra abertura do app terminando a cópia primeiro.
 fn escolher_com(home: &Path, antes_de_trocar: &dyn Fn()) -> Escolha {
+    // Antes de tudo, inclusive quando não há mais nada a copiar: senão a sobra de uma cópia
+    // derrubada no meio ficaria no disco para sempre.
+    limpar_sobras(home);
     let antiga = home.join(ANTIGA);
     let nova = home.join(NOVA);
     // Já migrou antes, ou nunca houve pasta antiga: nada a copiar.
@@ -84,13 +87,47 @@ fn escolher_com(home: &Path, antes_de_trocar: &dyn Fn()) -> Escolha {
     }
 }
 
+/// Apaga pasta provisória que ficou de uma abertura derrubada no meio da cópia. O nome leva o
+/// número do processo, então a pasta de hoje nunca seria reaproveitada e a sobra (que pode ter
+/// gigabytes) ficaria para sempre.
+///
+/// Sai só a sobra de um processo que já não existe. Enquanto o número do nome tiver dono, a pasta
+/// é de outra abertura copiando agora e não se toca nela; se o sistema já tiver dado aquele número
+/// a outro programa qualquer, a sobra fica mais uma vez, que é o lado seguro de errar.
+///
+/// A reserva `de-antes-<número>` não entra aqui: ela guarda o que havia na pasta nova e só sai
+/// quando a conferência diz que está tudo na pasta nova.
+fn limpar_sobras(home: &Path) {
+    let nova = home.join(NOVA);
+    let (Some(pasta), Some(nome)) = (nova.parent(), nova.file_name().and_then(|n| n.to_str())) else { return };
+    let prefixo = format!("{nome}.copiando-");
+    let Ok(itens) = fs::read_dir(pasta) else { return };
+    for item in itens.flatten() {
+        let Some(numero) = item.file_name().to_str().and_then(|n| n.strip_prefix(&prefixo)).map(String::from) else { continue };
+        // Só algarismos: nome parecido, como `ignis.copiando-antigo` ou `ignis.copiando-12x`, fica.
+        if numero.is_empty() || !numero.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        let Ok(pid) = numero.parse::<u32>() else { continue };
+        if pid == std::process::id() || crate::platform::processo_existe(pid) {
+            continue;
+        }
+        // Pasta de verdade: um atalho com esse nome é coisa da pessoa e não se toca nele.
+        if !fs::symlink_metadata(item.path()).is_ok_and(|m| m.is_dir()) {
+            continue;
+        }
+        // Falhar aqui não pode impedir o app de abrir: na pior das hipóteses, a sobra fica.
+        let _ = fs::remove_dir_all(item.path());
+    }
+}
+
 /// Tudo ou nada: a cópia inteira é montada numa pasta provisória, inclusive o que a pasta nova já
 /// tiver, e só entra no lugar por um `rename`. Assim nunca existe uma pasta nova pela metade, que
 /// na abertura seguinte faria as versões velhas ganharem das novas.
 fn migrar(antiga: &Path, nova: &Path, antes_de_trocar: &dyn Fn()) -> Result<Option<String>, Falha> {
     // Pasta provisória ao lado, com o número deste processo no nome: se outra abertura estiver
-    // copiando ao mesmo tempo, cada uma mexe só na sua. Uma sobra de tentativa interrompida
-    // tem o mesmo nome e é refeita do zero.
+    // copiando ao mesmo tempo, cada uma mexe só na sua. A sobra de uma abertura derrubada no meio
+    // tem outro número e não serve de nada aqui: quem a apaga é `limpar_sobras`, no começo.
     let provisoria = nova.with_extension(format!("copiando-{}", std::process::id()));
     let _ = fs::remove_dir_all(&provisoria);
     let existia = nova.is_dir();
@@ -463,6 +500,76 @@ mod tests {
         let nova = home.join(NOVA);
         assert_eq!(fs::read_to_string(nova.join("kanban.md")).unwrap(), "- [ ] tarefa");
         assert!(!nova.join("lixo.md").exists(), "o lixo da cópia interrompida entrou");
+    }
+
+    /// Um processo de verdade que já saiu, e outro que ainda está rodando. Serve para o teste
+    /// das sobras ter números com dono e sem dono, em vez de chutar um número livre.
+    fn processo(dura: bool) -> std::process::Child {
+        let (programa, args): (&str, [&str; 2]) =
+            if cfg!(windows) { ("cmd", ["/c", if dura { "timeout /t 30" } else { "exit" }]) } else { ("/bin/sh", ["-c", if dura { "sleep 30" } else { "exit 0" }]) };
+        crate::platform::background(programa).args(args).spawn().unwrap()
+    }
+
+    #[test]
+    fn sobra_de_abertura_que_morreu_sai_e_a_de_quem_ainda_copia_fica() {
+        let home = casa("sobras");
+        pasta_cheia(&home);
+        let mut morto = processo(false);
+        let pid_morto = morto.id();
+        morto.wait().unwrap();
+        let mut vivo = processo(true);
+        let pid_vivo = vivo.id();
+        assert!(crate::platform::processo_existe(pid_vivo) && !crate::platform::processo_existe(pid_morto));
+
+        let provisoria = |pid: u32| home.join(NOVA).with_extension(format!("copiando-{pid}"));
+        escrever(&provisoria(pid_morto), "kanban.md", "metade de uma cópia de quem já morreu");
+        escrever(&provisoria(pid_vivo), "kanban.md", "a cópia que outra abertura está fazendo agora");
+        // A reserva não é sobra de cópia: fica, mesmo sendo de um processo que já saiu.
+        let reserva = home.join(NOVA).with_extension(format!("de-antes-{pid_morto}"));
+        escrever(&reserva, "kanban.md", "o que havia na pasta nova");
+
+        // Nome parecido que não é sobra nenhuma: fica como está.
+        let parecido = home.join(NOVA).with_extension("copiando-antigo");
+        escrever(&parecido, "kanban.md", "pasta da pessoa, com nome parecido");
+
+        escolher_pasta(&home);
+        assert!(!provisoria(pid_morto).exists(), "a sobra do processo que já saiu ficou no disco");
+        assert!(provisoria(pid_vivo).is_dir(), "mexeu na pasta de outra abertura que ainda está copiando");
+        assert!(reserva.is_dir(), "a reserva de segurança não podia sair daqui");
+        assert!(parecido.is_dir(), "apagou uma pasta que só tem nome parecido");
+        assert!(home.join(NOVA).join(MARCADOR).is_file(), "a migração desta abertura tinha de terminar");
+
+        // Com a migração já feita (marcador no lugar), a abertura seguinte também limpa.
+        escrever(&provisoria(pid_morto), "kanban.md", "outra sobra, agora com a migração já pronta");
+        escolher_pasta(&home);
+        assert!(!provisoria(pid_morto).exists(), "com o marcador presente a sobra ficou para trás");
+
+        // Depois que esse processo sai, a abertura seguinte limpa a sobra dele também.
+        crate::platform::kill_tree(pid_vivo);
+        let _ = vivo.wait();
+        escolher_pasta(&home);
+        assert!(!provisoria(pid_vivo).exists(), "a sobra ficou mesmo depois de o processo sair");
+    }
+
+    /// Atalho com cara de sobra: é coisa da pessoa, não se apaga. Só onde dá para criar atalho.
+    #[cfg(unix)]
+    #[test]
+    fn atalho_com_nome_de_sobra_nao_e_apagado() {
+        let home = casa("sobra-atalho");
+        pasta_cheia(&home);
+        let mut morto = processo(false);
+        let pid_morto = morto.id();
+        morto.wait().unwrap();
+
+        let destino = home.join("coisas-da-pessoa");
+        escrever(&destino, "importante.md", "não pode sumir");
+        let atalho = home.join(NOVA).with_extension(format!("copiando-{pid_morto}"));
+        fs::create_dir_all(atalho.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&destino, &atalho).unwrap();
+
+        escolher_pasta(&home);
+        assert!(fs::symlink_metadata(&atalho).is_ok(), "o atalho foi apagado");
+        assert!(destino.join("importante.md").is_file(), "apagou o que estava do outro lado do atalho");
     }
 
     #[test]

@@ -423,6 +423,34 @@ impl Encerramento {
     pub fn forcar_em_ate(self, _limite: Duration) {}
 }
 
+/// Esse número de processo ainda tem dono? Serve para saber se uma sobra em disco é de uma
+/// abertura que ainda está rodando ou de uma que morreu no meio. Na dúvida responde que sim:
+/// é melhor deixar uma sobra para trás do que mexer no que ainda está em uso.
+#[cfg(unix)]
+pub fn processo_existe(pid: u32) -> bool {
+    i32::try_from(pid).is_ok_and(unix::tem_dono)
+}
+
+/// No Windows, o `tasklist` filtrado pelo número.
+#[cfg(windows)]
+pub fn processo_existe(pid: u32) -> bool {
+    let filtro = format!("PID eq {pid}");
+    match background("tasklist").args(["/FI", &filtro, "/NH", "/FO", "CSV"]).output() {
+        Ok(saida) => achou_na_lista(saida.status.success(), &String::from_utf8_lossy(&saida.stdout), pid),
+        // Nem chegou a rodar: a resposta é "existe".
+        Err(_) => true,
+    }
+}
+
+/// Lê a resposta do `tasklist`. Só uma resposta que veio inteira (`deu_certo`) pode dizer que o
+/// processo não existe: o comando também termina com saída vazia quando o acesso é negado ou o
+/// serviço está parado, e aí "não existe" apagaria a pasta de uma cópia em andamento.
+/// Fica fora da chamada ao sistema para o teste conferir os três casos em qualquer sistema.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn achou_na_lista(deu_certo: bool, saida: &str, pid: u32) -> bool {
+    !deu_certo || saida.contains(&format!("\"{pid}\""))
+}
+
 #[cfg(unix)]
 mod unix {
     use std::time::{Duration, Instant};
@@ -504,6 +532,13 @@ mod unix {
     /// Sinal 0 não mexe em ninguém: só diz se o número ainda tem dono.
     fn existe(pid: i32) -> bool {
         sinal(pid, 0)
+    }
+
+    /// Como `existe`, mas também conta o processo de outro usuário: aí o sinal 0 falha por falta
+    /// de permissão (EPERM), e falta de permissão quer dizer que o número tem dono.
+    pub fn tem_dono(pid: i32) -> bool {
+        const EPERM: i32 = 1;
+        existe(pid) || std::io::Error::last_os_error().raw_os_error() == Some(EPERM)
     }
 
     pub fn pedir_saida(pid: u32, terminal: bool) -> Vec<Processo> {
@@ -731,6 +766,17 @@ mod tests {
         assert_eq!(perguntar_ao_shell(sh, &["-c", "echo lixo"], Duration::from_secs(10)), None);
         // Shell que nem existe.
         assert_eq!(perguntar_ao_shell(Path::new("/bin/nao-existe-mesmo"), &["-c", "echo"], Duration::from_secs(1)), None);
+    }
+
+    #[test]
+    fn resposta_do_tasklist_so_diz_que_nao_existe_quando_veio_inteira() {
+        let linha = "\"ignis.exe\",\"4321\",\"Console\",\"1\",\"80.000 K\"\n";
+        assert!(achou_na_lista(true, linha, 4321), "o processo está na lista");
+        assert!(!achou_na_lista(true, linha, 999), "esse não está na lista");
+        assert!(!achou_na_lista(true, "INFO: No tasks are running which match the specified criteria.\n", 999));
+        // Falhou (acesso negado, serviço parado): saída vazia não pode virar "não existe".
+        assert!(achou_na_lista(false, "", 999), "comando que falhou tem de responder que existe");
+        assert!(achou_na_lista(false, "ERRO: acesso negado\n", 4321));
     }
 
     // ---------- Encerrar processo e filhos ----------
