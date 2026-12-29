@@ -99,6 +99,12 @@ fotos do teste no Mac.
 7. **Conta:** a mesma conta aberta aqui e na 0.7.0 em outro computador, sem um apagar o que é do outro.
 8. **Instalador:** Icarus e IGNIS ficam lado a lado. Ao remover o Icarus, **não** marque a opção de apagar
    os dados: o IGNIS usa a mesma pasta de preferências.
+9. **Mensagens com acento:** abrir uma pasta que não é do Git, ou enviar para um endereço que não existe, e ver
+   se o erro aparece sem símbolos no lugar dos acentos (`run_cmd`, em `lib.rs`).
+10. **Bots com o antivírus ligado:** salvar a função de um bot várias vezes seguidas. Se aparecer "Acesso
+    negado (os error 5)", anote: a troca do arquivo não insiste como a cópia dos dados (`write`, em `bot.rs`).
+11. **Trava do Chrome:** com o navegador de um bot aberto, ver se o arquivo preso se chama mesmo `lockfile` e se
+    há outro preso na pasta do perfil.
 
 ## Próximos passos, nesta ordem
 
