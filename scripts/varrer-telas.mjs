@@ -439,7 +439,7 @@ try {
     ["janela-grafo", async () => {}, "", "tela-graph"],
     ["janela-kanban", async () => {}, "", "tela-kanban"],
     ["janela-anotacoes", async () => {}, "", "tela-notas"],
-    ["janela-quadros", async () => { await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^Pegar o próximo"); await clicar("button", "^Mostrar tudo"); }, "", "tela-quadros"],
+    ["janela-quadros", async () => { await sleep(1500); await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^Pegar o próximo"); await clicar("button", "^Mostrar tudo"); }, "", "tela-quadros"],
     ["menu-do-item", async () => {
       await rodar(`(() => { const e = document.querySelector('.menu-principal [aria-label="Kanban"]'); const r = e.getBoundingClientRect(); e.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.bottom })); })()`);
     }],

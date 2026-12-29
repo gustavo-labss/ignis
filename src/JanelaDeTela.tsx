@@ -109,10 +109,12 @@ function TelaNotas({ onStatus }: Miolo) {
 
 function TelaQuadros({ onStatus }: Miolo) {
   useEffect(() => ligarVizinhos({ onStatus, novaTarefa: () => false, onAnotou: () => {} }), [onStatus]);
-  // Com os bots já aqui, a visão de todas as automações abre enquadrada em todas.
+  // Com os bots já aqui, a visão de todas as automações abre enquadrada em todas. Se demorarem, abre sem eles.
   const [comBots, setComBots] = useState(false);
   useEffect(() => {
+    const demora = window.setTimeout(() => setComBots(true), 1500);
     carregarBots().catch((e) => onStatus(String(e))).finally(() => setComBots(true));
+    return () => window.clearTimeout(demora);
   }, [onStatus]);
   if (!comBots) return null;
   return (
