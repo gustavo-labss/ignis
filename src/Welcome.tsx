@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { FormularioConta } from "./FormularioConta";
 import { useSincronia } from "./sincronia";
-import { NomeIgnis, Planeta } from "./Marca";
+import { Planeta } from "./Marca";
 import { SHORTCUTS, rotuloAtalho } from "./commands";
 import { Botao } from "./ui";
 
@@ -55,15 +55,12 @@ function EscolhaDaConta() {
 /** Tela inicial, mostrada quando nenhuma pasta está aberta. */
 export function Welcome({ onOpenFolder, onOpenPalette }: Props) {
   return (
-    // O conteúdo vai num bloco só, com margem automática: assim ele fica no meio da tela e,
-    // em janela baixa, dá para rolar até o topo em vez de o logo ficar cortado.
-    <section className="welcome ig-horizonte" aria-label="Início">
+    // O conteúdo vai num bloco só, centralizado pela margem automática: em janela baixa
+    // dá para rolar até o topo, em vez de o logo ficar cortado.
+    <section className="welcome" aria-label="Início">
       <div className="welcome-conteudo">
-        <div className="welcome-marca">
-          <Planeta tamanho={160} className="welcome-planeta" />
-          <NomeIgnis altura={30} className="welcome-nome" />
-        </div>
-        <h1>Comece um projeto.</h1>
+        <Planeta tamanho={160} className="welcome-planeta" />
+        <h1>Comece seu voo.</h1>
         <p className="welcome-sub">Abra uma pasta e escreva o próximo projeto, sem distrações.</p>
         <div className="welcome-actions">
           <Botao variante="primario" tamanho="g" onClick={onOpenFolder}>

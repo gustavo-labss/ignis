@@ -5,7 +5,7 @@
  * Reclama de três coisas em src/:
  *   1. <button>, <input>, <select> crus fora de src/ui — controle é componente, não marcação solta.
  *   2. cor escrita na mão (#rrggbb, rgb(), hsl()) em vez de variável de tema.
- *   3. medida em px fora da escala de src/ui/escala-ignis.css.
+ *   3. medida em px fora da escala do aplicativo: src/ui/escala.css e src/neo.css.
  *
  * O que já existia está em scripts/guarda-visual.excecoes.json, como contagem por arquivo e
  * regra. A contagem só pode cair: se um arquivo passar do que está anotado, a guarda falha.
@@ -20,7 +20,9 @@ import { fileURLToPath } from "node:url";
 
 const RAIZ = join(fileURLToPath(new URL(".", import.meta.url)), "..");
 const FONTE = join(RAIZ, "src");
-const ESCALA = join(FONTE, "ui", "escala-ignis.css");
+/* A escala do aplicativo é a da 0.7.0: tamanhos de texto e alturas em ui/escala.css,
+   raios e espaços em neo.css. A escala do desenho IGNIS (escala-ignis.css) vale só na vitrine. */
+const ESCALAS = [join(FONTE, "ui", "escala.css"), join(FONTE, "neo.css")];
 const LISTA = join(RAIZ, "scripts", "guarda-visual.excecoes.json");
 const ANOTAR = process.argv.includes("--anotar");
 
@@ -36,9 +38,11 @@ const DONOS = [
 /* ---------- escala ---------- */
 
 function medidasPermitidas() {
-  const texto = readFileSync(ESCALA, "utf8");
   const valores = new Set([0, 1, 2, 100]);
-  for (const achado of texto.matchAll(/(-?\d+(?:\.\d+)?)px/g)) valores.add(Number(achado[1]));
+  for (const arquivo of ESCALAS) {
+    const texto = readFileSync(arquivo, "utf8");
+    for (const achado of texto.matchAll(/(-?\d+(?:\.\d+)?)px/g)) valores.add(Number(achado[1]));
+  }
   return valores;
 }
 
@@ -94,7 +98,7 @@ const REGRAS = [
       }
       return achados;
     },
-    recado: "medida fora da escala de ui/escala-ignis.css",
+    recado: "medida fora da escala de ui/escala.css e neo.css",
   },
 ];
 

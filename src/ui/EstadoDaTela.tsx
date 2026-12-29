@@ -14,7 +14,6 @@ type Props = {
   acoes?: ReactNode;
   /** De 0 a 1, quando o progresso é conhecido. Sem isto, a barra só anda. */
   progresso?: number;
-  /** Numa tela cheia de carregamento, passe "ig-horizonte" para o fundo com o horizonte. */
   className?: string;
 };
 

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { ask } from "@tauri-apps/plugin-dialog";
 import {
   SECTIONS,
   emptyDaily,
@@ -14,7 +15,6 @@ import {
 import { comODia, semOsApagados } from "./daily-dias";
 import { participar } from "./sincronia";
 import { Botao } from "./ui";
-import { useConfirmacao } from "./ui/useConfirmacao";
 import type { DailyDoc, SectionId } from "./board";
 
 type Props = { version: number; onStatus: (msg: string) => void };
@@ -23,7 +23,6 @@ const fileOf = (date: string) => `daily/${date}.md`;
 
 /** Quadro da daily: um arquivo por dia, salvo sozinho enquanto você digita. */
 export function Daily({ version, onStatus }: Props) {
-  const { confirmar, dialogo } = useConfirmacao();
   const [date, setDate] = useState(() => isoDate(new Date()));
   const [doc, setDoc] = useState<DailyDoc>(emptyDaily);
   const [loaded, setLoaded] = useState<string | null>(null);
@@ -118,13 +117,7 @@ export function Daily({ version, onStatus }: Props) {
   };
 
   const removeDay = async () => {
-    const sim = await confirmar({
-      titulo: "Excluir esta daily?",
-      texto: `A daily de ${longDate(date)} some desta lista. Se você usa conta, sai também dos seus outros computadores. Não dá para desfazer.`,
-      rotuloConfirmar: "Excluir",
-      perigo: true,
-    });
-    if (!sim) return;
+    if (!(await ask(`Excluir a daily de ${longDate(date)}? Não dá para desfazer.`, { title: "Daily", kind: "warning" }))) return;
     window.clearTimeout(timer.current);
     pending.current = null;
     try {
@@ -151,7 +144,6 @@ export function Daily({ version, onStatus }: Props) {
 
   return (
     <div className="daily">
-      {dialogo}
       <header className="daily-head">
         <Botao tamanho="p" onClick={() => go(shiftDate(date, -1))} aria-label="Dia anterior">
           ←
