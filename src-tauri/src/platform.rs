@@ -785,6 +785,8 @@ mod tests {
 
     // ---------- Shell do usuário ----------
 
+    /// Só onde há shell de login: no Windows ninguém pergunta, e `/opt/um` nem é caminho absoluto.
+    #[cfg(unix)]
     #[test]
     fn path_do_shell_vem_depois_da_marca() {
         let saida = format!("Bem-vindo!\nwarning: algo\n{MARCA}/opt/um:/opt/dois\n");

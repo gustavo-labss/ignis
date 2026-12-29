@@ -173,6 +173,11 @@ fn migrar(antiga: &Path, nova: &Path, antes_de_trocar: &dyn Fn()) -> Result<Opti
 /// uma reserva ao lado antes, e volta se a troca falhar no meio.
 fn trocar(nova: &Path, provisoria: &Path, existia: bool) -> Result<Option<String>, Falha> {
     if !existia {
+        // Aqui só cabe pasta nenhuma. O Mac recusa pôr uma pasta por cima de um arquivo, mas o
+        // Windows, em disco sem `FileRenameInfoEx`, aceita e o arquivo da pessoa sumiria.
+        if existe(nova) {
+            return Err(Falha { texto: format!("{} já existe", nova.display()), em_uso: false });
+        }
         return renomear(provisoria, nova).map(|()| None).map_err(|e| erro(nova, &e));
     }
     let reserva = nova.with_extension(format!("de-antes-{}", std::process::id()));
@@ -523,9 +528,10 @@ mod tests {
 
     /// Um processo de verdade que já saiu, e outro que ainda está rodando. Serve para o teste
     /// das sobras ter números com dono e sem dono, em vez de chutar um número livre.
+    /// No Windows quem espera é o `ping`: o `timeout` sai na hora quando não há teclado, como no CI.
     fn processo(dura: bool) -> std::process::Child {
         let (programa, args): (&str, [&str; 2]) =
-            if cfg!(windows) { ("cmd", ["/c", if dura { "timeout /t 30" } else { "exit" }]) } else { ("/bin/sh", ["-c", if dura { "sleep 30" } else { "exit 0" }]) };
+            if cfg!(windows) { ("cmd", ["/c", if dura { "ping -n 30 127.0.0.1 >nul" } else { "exit" }]) } else { ("/bin/sh", ["-c", if dura { "sleep 30" } else { "exit 0" }]) };
         crate::platform::background(programa).args(args).spawn().unwrap()
     }
 
@@ -756,6 +762,29 @@ mod tests {
         fs::set_permissions(&travado, fs::Permissions::from_mode(0o644)).unwrap();
         assert_eq!(escolha.pasta, antiga);
         assert!(aviso.contains(ARQUIVO_ABERTO), "o aviso não diz o que fazer: {aviso}");
+    }
+
+    /// O mesmo no Windows, com o arquivo preso de verdade: é o que acontece com o Icarus aberto.
+    #[test]
+    #[cfg(windows)]
+    fn arquivo_preso_no_windows_avisa_e_a_abertura_seguinte_copia_tudo() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let home = casa("preso-windows");
+        let antiga = pasta_cheia(&home);
+        let antes = conteudo(&antiga);
+        let preso = fs::OpenOptions::new().read(true).share_mode(0).open(antiga.join("conta.json")).unwrap();
+
+        let escolha = escolher_pasta(&home);
+        let aviso = escolha.aviso.unwrap_or_default();
+        assert_eq!(escolha.pasta, antiga, "devia seguir na pasta antiga");
+        assert!(aviso.contains(ARQUIVO_ABERTO), "o aviso não diz o que fazer: {aviso}");
+        assert!(!home.join(NOVA).exists(), "sobrou uma pasta nova pela metade");
+
+        drop(preso);
+        let escolha = escolher_pasta(&home);
+        assert_eq!((escolha.pasta, escolha.aviso), (home.join(NOVA), None));
+        assert_eq!(fs::read_to_string(home.join(NOVA).join("conta.json")).unwrap(), antes["conta.json"]);
+        assert_eq!(conteudo(&antiga), antes, "a pasta antiga foi mexida");
     }
 
     #[test]

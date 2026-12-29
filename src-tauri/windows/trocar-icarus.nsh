@@ -46,10 +46,17 @@
     ${Else}
       DetailPrint "Removendo o Icarus (os dados ficam)..."
       ; Com _?= ele roda no lugar e o ExecWait espera de verdade; por isso não apaga a si mesmo.
+      ClearErrors
       ExecWait '"$R8\uninstall.exe" /S _?=$R8' $R7
-      ${If} $R7 = 0
+      ; Se ele nem chegou a abrir, $R7 não muda e só o erro avisa. Sem o Icarus removido de fato, o
+      ; desinstalador fica: é o que "Aplicativos instalados" usa.
+      ${IfNot} ${Errors}
+      ${AndIf} $R7 = 0
+      ${AndIfNot} ${FileExists} "$R8\icarus.exe"
         Delete "$R8\uninstall.exe"
         RMDir "$R8"
+      ${Else}
+        DetailPrint "Não deu para remover o Icarus. Remova-o em Aplicativos instalados."
       ${EndIf}
     ${EndIf}
   ${EndIf}

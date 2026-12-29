@@ -212,4 +212,15 @@ mod testes_do_windows {
         super::apagar(&conta).unwrap();
         assert_eq!(super::ler(&conta), None);
     }
+
+    #[test]
+    fn quem_estava_conectado_no_icarus_continua_no_ignis() {
+        let conta = format!("teste-antigo-{}", std::process::id());
+        super::sistema::guardar(super::SERVICO_ANTIGO, &conta, "antigo").unwrap();
+        assert_eq!(super::ler(&conta).as_deref(), Some("antigo"));
+        assert_eq!(super::sistema::ler(super::SERVICO, &conta).as_deref(), Some("antigo"), "devia ter copiado");
+        super::apagar(&conta).unwrap();
+        assert_eq!(super::ler(&conta), None, "o login encerrado voltou");
+        assert_eq!(super::sistema::ler(super::SERVICO_ANTIGO, &conta), None);
+    }
 }
