@@ -12,7 +12,7 @@ import {
   shiftDate,
   writeBoard,
 } from "./board";
-import { comODia, semOsApagados } from "./daily-dias";
+import { ListaDeDias } from "./daily-dias";
 import { participar } from "./sincronia";
 import { Botao } from "./ui";
 import type { DailyDoc, SectionId } from "./board";
@@ -32,8 +32,9 @@ export function Daily({ version, onStatus }: Props) {
   const edits = useRef(0);
   const gravando = useRef<Promise<unknown>>(Promise.resolve());
   const [relidas, setRelidas] = useState(0);
-  // Dias que esta janela excluiu. A leitura do disco que estava a caminho ainda os traz.
-  const apagados = useRef(new Set<string>());
+  // A lista de dias anotados. Sabe o que esta janela excluiu enquanto a leitura do disco que
+  // estava a caminho ainda pode trazer o dia de volta.
+  const lista = useRef(new ListaDeDias());
 
   const flush = useCallback(() => {
     window.clearTimeout(timer.current);
@@ -44,8 +45,7 @@ export function Daily({ version, onStatus }: Props) {
       .then(() => {
         // Gravou: o dia existe a partir de agora. Entra na lista aqui mesmo, senão "Excluir" e
         // "Dias anotados" só apareceriam na próxima troca de dia. O texto da tela não é tocado.
-        apagados.current.delete(work.date);
-        setDays((atual) => comODia(atual, work.date));
+        setDays(lista.current.gravou(work.date));
       })
       .catch((e) => {
         pending.current ??= work;
@@ -58,8 +58,10 @@ export function Daily({ version, onStatus }: Props) {
   useEffect(() => {
     let stale = false;
     const seen = edits.current;
+    // A leitura sai agora: o que foi excluído até aqui já saiu do disco e não precisa de filtro.
+    lista.current.pedindoDoDisco();
     invoke<string[]>("daily_dates")
-      .then((list) => !stale && setDays(semOsApagados(list, apagados.current)))
+      .then((list) => !stale && setDays(lista.current.doDisco(list)))
       .catch(() => {});
     readBoard(fileOf(date))
       .then((raw) => {
@@ -120,12 +122,13 @@ export function Daily({ version, onStatus }: Props) {
     if (!(await ask(`Excluir a daily de ${longDate(date)}? Não dá para desfazer.`, { title: "Daily", kind: "warning" }))) return;
     window.clearTimeout(timer.current);
     pending.current = null;
+    // Uma gravação ainda a caminho recriaria o arquivo logo depois de ele ser apagado.
+    await gravando.current;
     try {
       await invoke("daily_delete", { date });
-      apagados.current.add(date);
       edits.current += 1;
       setDoc(emptyDaily());
-      setDays((prev) => prev.filter((d) => d !== date));
+      setDays(lista.current.excluiu(date));
       onStatus("Daily excluída.");
     } catch (e) {
       onStatus(`Não consegui excluir a daily: ${e}`);
