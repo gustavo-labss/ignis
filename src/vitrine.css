@@ -70,3 +70,10 @@ kbd * {
 .vitrine .ig-lista-detalhe {
   height: calc(var(--ig-alt-item) * 6);
 }
+
+/* O grafo de Git, na largura toda. */
+.vitrine-grafo {
+  display: flex;
+  height: 60vh;
+  border-top: 1px solid var(--border);
+}

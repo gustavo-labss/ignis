@@ -5,7 +5,7 @@ import { FilaNaTela } from "./FilaNaTela";
 import { BotAvatar } from "./BotAvatar";
 import { BotInativo } from "./BotInativo";
 import { Marcado } from "./Marcado";
-import { tempoRelativo } from "./gitGrafo";
+import { tempoRelativo } from "./tempo";
 import { separarAnexos, TIPOS_ACEITOS } from "./anexos";
 import { anexar, enviarRascunho, mudarRascunho, podeSair, useRascunhoDoBot } from "./rascunhos";
 import { AnexosDaMensagem, Miniaturas, useColarESoltar } from "./AnexosNaTela";

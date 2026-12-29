@@ -18,6 +18,8 @@ import { LinhaDeAjuste } from "./ui/LinhaDeAjuste";
 import { ListaDetalhe } from "./ui/ListaDetalhe";
 import { Seletor } from "./ui/Seletor";
 import { TituloDeSecao } from "./ui/TituloDeSecao";
+import { comAlteracoes, lerGrafo, pontaDe } from "./git/historico";
+import { Grafo } from "./git/Grafo";
 import "./letra.css";
 import "./neo.css";
 import "./ui/escala.css";
@@ -175,6 +177,42 @@ function Painel({ tema, claro, modal }: { tema: Theme; claro: boolean; modal?: b
   );
 }
 
+/** O grafo de Git com dados inventados: duas branches em andamento, uma juntada, tags e alterações sem commit. */
+const HISTORICO = comAlteracoes(
+  lerGrafo(
+    [
+      ["c9", "c7", "HEAD -> feat/carrinho", "feat: carrinho em uma tela"],
+      ["c8", "c6", "origin/fix/frete-zerado", "fix: frete zerado no checkout"],
+      ["c7", "c5", "origin/feat/carrinho", "refactor: junta resumo e pagamento"],
+      ["c6", "c5 c4", "main, origin/main, origin/HEAD, release, tag: v0.3.0", "Merge pull request #4 from loja/feat/aviso"],
+      ["c4", "c3", "feat/aviso-de-estoque-com-um-nome-bem-comprido", "feat: avisa quando o produto volta"],
+      ["c5", "c3", "develop", "feat: busca de produtos"],
+      ["c3", "c2", "tag: v0.2.0", "feat: filtro por categoria"],
+      ["c2", "c1", "", "feat: lista de desejos"],
+      ["c1", "", "", "Primeiro commit"],
+    ]
+      .map(([sha, pais, enfeites, assunto], i) => [sha, pais, enfeites, i % 2 ? "Bruno Reis" : "Ana Lima", new Date(Date.now() - i * 5 * 3600000).toISOString(), assunto].join("\x1f"))
+      .join("\n"),
+  ),
+  4,
+);
+
+function VitrineDoGrafo() {
+  const [escolhido, setEscolhido] = useState<string | null>("c7");
+  return (
+    <div className="vitrine-grafo">
+      <Grafo
+        commits={HISTORICO}
+        principal={pontaDe(HISTORICO, "main")}
+        escolhido={escolhido}
+        onEscolher={setEscolhido}
+        onAbrirEtiqueta={(_, sha) => setEscolhido(sha)}
+        opcoes={(c) => [{ texto: "Copiar SHA", onEscolher: () => void navigator.clipboard.writeText(c.sha) }]}
+      />
+    </div>
+  );
+}
+
 const OUTRO = BUILTIN_THEMES.find((t) => t.id === "oceano") ?? BUILTIN_THEMES[0];
 
 const lido = parseThemeJson(temaClaroJson);
@@ -190,5 +228,6 @@ createRoot(document.getElementById("raiz")!).render(
       <Painel tema={OUTRO} claro={false} />
       <Painel tema={CLARO} claro />
     </div>
+    <VitrineDoGrafo />
   </StrictMode>,
 );

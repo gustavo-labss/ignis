@@ -4,6 +4,9 @@ import { toLf } from "./platform";
 
 export const readBoard = (name: string) => invoke<string | null>("board_read", { name });
 export const writeBoard = (name: string, content: string) => invoke<void>("board_write", { name, content });
+/** Guarda a imagem de uma tarefa e devolve o caminho dela. */
+export const gravarImagemDoCard = (nome: string, base64: string) => invoke<string>("kanban_anexo_gravar", { nome, base64 });
+export const lerImagemDoCard = (caminho: string) => invoke<string>("kanban_anexo_ler", { caminho });
 
 // ---------- Kanban ----------
 
@@ -33,10 +36,15 @@ export type Card = {
   archived: boolean;
   /** Nome da pasta do projeto; vazio quando a tarefa não é de nenhum. */
   project: string;
+  /** Caminho das imagens da tarefa, em ~/.config/ignis/anexos-kanban. Ausente quando não há nenhuma. */
+  anexos?: string[];
 };
 export type NewCard = Pick<Card, "title"> & Partial<Omit<Card, "id" | "title">>;
 
 const text = (v: unknown) => (typeof v === "string" ? v : "");
+const caminhos = (v: unknown) => (Array.isArray(v) ? v.filter((c): c is string => typeof c === "string" && !!c) : []);
+/** O campo `anexos` pronto para entrar num cartão: sem imagem, nem o campo vai. */
+export const comImagens = (v: unknown): Pick<Card, "anexos"> => (caminhos(v).length ? { anexos: caminhos(v) } : {});
 const pick = <T extends string>(list: readonly { id: T }[], v: unknown): T =>
   list.find((i) => i.id === v)?.id ?? list[0].id;
 
@@ -51,6 +59,7 @@ export const makeCard = (c: NewCard): Card => ({
   column: c.column ?? "todo",
   archived: false,
   project: c.project ?? "",
+  ...comImagens(c.anexos),
 });
 
 /** Falha se o arquivo estiver quebrado (ex.: conflito de merge), para não gravar por cima. */
@@ -67,6 +76,7 @@ export function parseKanban(raw: string | null): Card[] {
     column: pick(COLUMNS, c?.column),
     archived: c?.archived === true,
     project: text(c?.project),
+    ...comImagens(c?.anexos),
   }));
 }
 

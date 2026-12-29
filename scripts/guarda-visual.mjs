@@ -32,6 +32,7 @@ const DONOS = [
   "src/ui/escala-ignis.css",
   "src/ui/escala.css",
   "src/neo.css",
+  "src/git/medidas.css",
   "src/themes.ts",
   "src/temaIgnis.ts",
 ];
@@ -68,11 +69,10 @@ function semRuido(texto) {
 
 /** Quem desenha com SVG algo que não é ícone: gráfico, grafo, onda do menu, logo e rostos. */
 const DESENHOS = [
-  "src/ArvoreAmbiente.tsx",
-  "src/ArvoreGit.tsx",
   "src/BotAvatar.tsx",
   "src/Marca.tsx",
   "src/Mascote.tsx",
+  "src/git/Grafo.tsx",
   "src/Onda.tsx",
   "src/UsagePanel.tsx",
   "src/quadros/Itens.tsx",

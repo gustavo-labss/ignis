@@ -33,7 +33,7 @@ test("o que veio da 0.7.0 chega nas chaves do IGNIS e é lido pelas telas", asyn
   assert.equal(preferencias().compactarEm, 80);
 
   const { barraDe } = await import("../src/barras.ts");
-  assert.equal(barraDe("git"), "direita");
+  assert.equal(barraDe("claude"), "direita");
   assert.equal(barraDe("arquivos"), "esquerda");
 
   const { getActiveId } = await import("../src/themes.ts");

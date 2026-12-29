@@ -1,6 +1,4 @@
-# Continuar daqui
-
-Retrato de 29/12/2026. Branch: `ignis/atual`. Ela tem tudo o que foi feito depois da `main` (0.7.0).
+# Contitens 4 e 5 ainda não começou.6. Branch: `ignis/atual`. Ela tem tudo o que foi feito depois da `main` (0.7.0).
 Passou pelos testes automáticos e por testes do app inteiro no Linux, e o instalador do Windows foi provado no Wine.
 **Num Windows e num Mac de verdade ainda falta conferir**; por isso não entrou na `main`.
 
@@ -66,7 +64,7 @@ Para ninguém fazer o mesmo trabalho em dobro. Atualizado em 29/12/2026.
 
 | Reservado | Onde mexe |
 |---|---|
-| Tela de Git nova, pelo [protótipo](prototipos/git/LEIA-ME.md). É o próximo item grande, ainda não começou | `GitPainel`, `GrafoView`, `Grafo.css`, `gitGrafo.ts`, `ArvoreGit`, `BranchesTree`, `WorktreesView`, `PrPanel`, `Ambientes`, `ArvoreAmbiente`, `Repos`, a ligação deles em `App.tsx` e `PaineisLaterais.tsx`, a parte de Git de `lib.rs`, `pr.rs`, `ambientes.rs` |
+| Tela de Git nova, pelo [desenho](prototipos/git-ignis/ESPEC.md). Grafo, tela única no centro, commit e push prontos na branch `ignis/git`; falta a parte que precisa de Rust | `src/git/`, a ligação dela em `App.tsx` e `JanelaDeTela.tsx`, `Repos`, a parte de Git de `src-tauri/src/git/`, `lib.rs`, `pr.rs`, `ambientes.rs` |
 
 **Livre para o Gustavo, no Windows:**
 
@@ -132,10 +130,10 @@ Todos foram achados lendo o código; nenhum foi visto acontecendo num Windows.
    terminal leva junto o shell, o Claude Code e os comandos dele, inclusive os que ficaram em segundo plano.
    Só continua rodando o serviço que se desligou por completo do terminal (como o do `tmux` ou do Docker).
    Um comando aberto só com `nohup ... &` também é encerrado.
-3. Tela de Git nova, igual ao [protótipo](prototipos/git/LEIA-ME.md): primeiro só leitura; depois commit,
-   push, pull, branches e stash; por fim PRs, worktrees, cherry-pick, revert e IA.
-   Desenho aprovado em 29/12: a lista de branches fica no centro, ao lado do grafo; em 1280 px de largura ela
-   abre por cima do grafo; em 900x560 a coluna da direita fica como na 0.7.0.
+3. Tela de Git nova, pelo [desenho](prototipos/git-ignis/ESPEC.md). Na branch `ignis/git` já estão o grafo novo e a
+   tela única no centro (lista, grafo e detalhe), com commit e push; o Git saiu da coluna da direita. Falta, com
+   Rust: diff no centro e arquivos com + e −; fetch, pull e branches; stash, cherry-pick e revert; criar e juntar
+   PR e mexer em worktree; sugestão de mensagem por IA.
 4. Autocompletar que entende o código: React, Node e Nest; depois Vue; depois Angular. Se houver gente
    livre, anda junto com o item 3.
 5. Depurar passo a passo: Node e Nest; depois o navegador.

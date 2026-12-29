@@ -17,11 +17,15 @@ function tipoDe({ name, type }: Arquivo): string {
   return TIPOS_ACEITOS.find((t) => EXTENSOES[t] === (fim === "jpeg" ? "jpg" : fim)) ?? "";
 }
 
-export const avisoDoLimite = (sobraram: number) =>
-  `Só cabem ${MAX_ANEXOS} imagens por mensagem. ${sobraram === 1 ? "1 ficou de fora" : `${sobraram} ficaram de fora`}.`;
+/** Começo da chave de um rascunho do Kanban; os outros são de um bot. */
+export const CHAVE_DO_KANBAN = "kanban:";
+export type Onde = "mensagem" | "tarefa";
+
+export const avisoDoLimite = (sobraram: number, onde: Onde = "mensagem") =>
+  `Só cabem ${MAX_ANEXOS} imagens por ${onde}. ${sobraram === 1 ? "1 ficou de fora" : `${sobraram} ficaram de fora`}.`;
 
 /** Separa o que entra do que não entra. `aviso` diz por quê, e fica vazio quando tudo entrou. */
-export function triar<T extends Arquivo>(jaTem: number, arquivos: T[]): { aceitos: T[]; aviso: string } {
+export function triar<T extends Arquivo>(jaTem: number, arquivos: T[], onde: Onde = "mensagem"): { aceitos: T[]; aviso: string } {
   const bons: T[] = [];
   const avisos: string[] = [];
   for (const a of arquivos) {
@@ -32,7 +36,7 @@ export function triar<T extends Arquivo>(jaTem: number, arquivos: T[]): { aceito
     else bons.push(a);
   }
   const vagas = Math.max(0, MAX_ANEXOS - jaTem);
-  if (bons.length > vagas) avisos.push(avisoDoLimite(bons.length - vagas));
+  if (bons.length > vagas) avisos.push(avisoDoLimite(bons.length - vagas, onde));
   return { aceitos: bons.slice(0, vagas), aviso: avisos.join(" ") };
 }
 

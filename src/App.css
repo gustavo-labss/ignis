@@ -77,12 +77,7 @@
 code,
 code *,
 kbd,
-kbd *,
-.file-path,
-.file-path *,
-.file-status,
-.file-stat,
-.file-stat * {
+kbd * {
   word-spacing: normal;
 }
 
@@ -463,109 +458,6 @@ code {
   justify-content: center;
   gap: 6px;
   text-align: center;
-}
-
-/* ----- Grafo de branches ----- */
-
-/* Grafo ocupa a área toda; PRs e detalhes flutuam por cima dele. */
-.graph-view {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  height: 100%;
-  min-height: 0;
-  min-width: 0;
-  padding: 0 10px 10px;
-}
-
-.graph-stage {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-}
-
-.detail-body {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.detail-title {
-  font-weight: 600;
-  line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-
-.detail-meta {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 4px 12px;
-  margin: 0;
-  font-size: var(--ui-texto-p);
-}
-
-.detail-meta dt {
-  color: var(--text-muted);
-}
-
-.detail-meta dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.file-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  font-size: var(--ui-texto-p);
-}
-
-.file-list li {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-width: 0;
-}
-
-.file-path {
-  flex: 1;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  font-family: ui-monospace, Menlo, "Cascadia Mono", Consolas, monospace;
-  font-size: var(--ui-texto-p);
-}
-
-.file-status {
-  flex: none;
-  width: 14px;
-  text-align: center;
-  font-family: ui-monospace, Menlo, "Cascadia Mono", Consolas, monospace;
-  font-weight: 600;
-  color: var(--text-muted);
-}
-
-.file-status.s-A,
-.file-stat .add {
-  color: var(--success);
-}
-
-.file-status.s-D,
-.file-stat .del {
-  color: var(--error);
-}
-
-.file-status.s-M {
-  color: var(--text);
-}
-
-.file-stat {
-  flex: none;
-  font-family: ui-monospace, Menlo, "Cascadia Mono", Consolas, monospace;
-  font-size: var(--ui-texto-p);
 }
 
 .section-title {

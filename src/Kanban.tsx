@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { Botao, BotaoNovaJanela, Campo, ItemLista, Lista, MenuSegmentado, Modal, Icone } from "./ui";
-import { COLUMNS, KINDS, formatKanban, makeCard, moveCard, parseKanban, readBoard, writeBoard } from "./board";
+import { COLUMNS, KINDS, comImagens, formatKanban, gravarImagemDoCard, makeCard, moveCard, parseKanban, readBoard, writeBoard } from "./board";
 import type { Card, ColumnId, KindId, NewCard } from "./board";
 import { juntando, participar } from "./sincronia";
+import { useColarESoltar } from "./AnexosNaTela";
+import { BotaoAnexarImagem, ImagensDaTarefa, chaveDaNova, chaveDoCard } from "./KanbanImagens";
+import { guardarAnexos, mudarRascunho, useRascunhoDoBot } from "./rascunhos";
 
 const FILE = "kanban.json";
 const FILTRO_KEY = "ignis.kanbanDoProjeto";
@@ -157,6 +160,8 @@ export function Kanban({ board, onNovaJanela }: Props) {
             className={`kb-column ${over === col.id ? "over" : ""}`}
             aria-label={col.label}
             onDragOver={(e) => {
+              // Só cartão: imagem arrastada vale no campo de nova tarefa.
+              if (!dragging) return;
               e.preventDefault();
               setOver(col.id);
             }}
@@ -194,6 +199,12 @@ export function Kanban({ board, onNovaJanela }: Props) {
                     <span className="kb-etiquetas">
                       <span className={`kb-kind ${card.kind}`}>{KINDS.find((k) => k.id === card.kind)?.label}</span>
                       {card.project && <span className="kb-projeto">{card.project}</span>}
+                      {card.anexos && (
+                        <span className="kb-imagens">
+                          <Icone nome="anexo" />
+                          {card.anexos.length === 1 ? "1 imagem" : `${card.anexos.length} imagens`}
+                        </span>
+                      )}
                     </span>
                     <span className="kb-title">{card.title}</span>
                     {card.description && <span className="kb-desc">{card.description}</span>}
@@ -230,7 +241,7 @@ export function Kanban({ board, onNovaJanela }: Props) {
                 </article>
               ))}
             </div>
-            <QuickAdd column={col.label} onAdd={(title) => add([{ title, column: col.id }])} />
+            <QuickAdd id={col.id} column={col.label} onAdd={(title, anexos) => add([{ title, column: col.id, anexos }])} />
           </section>
         );
       })}
@@ -274,25 +285,43 @@ export function Kanban({ board, onNovaJanela }: Props) {
   );
 }
 
-function QuickAdd({ column, onAdd }: { column: string; onAdd: (title: string) => void }) {
+function QuickAdd({ id, column, onAdd }: { id: ColumnId; column: string; onAdd: (title: string, anexos: string[]) => void }) {
   const [title, setTitle] = useState("");
+  const chave = chaveDaNova(id);
+  const rascunho = useRascunhoDoBot(chave);
+  const { area, soltando } = useColarESoltar(chave, !rascunho.enviando);
+  const criar = async () => {
+    if (!title.trim()) {
+      if (rascunho.anexos.length) mudarRascunho(chave, { aviso: "Escreva o nome da tarefa e aperte Enter." });
+      return;
+    }
+    // Primeiro as imagens: se uma falhar, o texto e as miniaturas continuam aqui.
+    const anexos = await guardarAnexos(chave, gravarImagemDoCard);
+    if (!anexos) return;
+    onAdd(title, anexos);
+    setTitle("");
+  };
   return (
     <form
-      className="kb-add"
+      className={`kb-add${soltando ? " soltando" : ""}`}
+      {...area}
       onSubmit={(e) => {
         e.preventDefault();
-        if (!title.trim()) return;
-        onAdd(title);
-        setTitle("");
+        void criar();
       }}
     >
-      <Campo
-        rotulo={`Nova tarefa em ${column}`}
-        rotuloOculto
-        value={title}
-        onChange={(e) => setTitle(e.target.value)}
-        placeholder="Nova tarefa e Enter"
-      />
+      <ImagensDaTarefa chave={chave} rascunho={rascunho} />
+      <div className="kb-add-linha">
+        <Campo
+          rotulo={`Nova tarefa em ${column}`}
+          rotuloOculto
+          value={title}
+          readOnly={rascunho.enviando}
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="Nova tarefa"
+        />
+        <BotaoAnexarImagem chave={chave} desativado={rascunho.enviando} />
+      </div>
     </form>
   );
 }
@@ -309,19 +338,39 @@ function CardEditor({
   onDelete: () => void;
 }) {
   const [draft, setDraft] = useState(card);
+  const chave = chaveDoCard(card.id);
+  const rascunho = useRascunhoDoBot(chave);
+  const { lendo, enviando } = rascunho;
+  const { area, soltando } = useColarESoltar(chave, !enviando);
+  const guardadas = draft.anexos ?? [];
+  useEffect(() => mudarRascunho(chave, { salvas: guardadas.length }), [chave, guardadas.length]);
+  // Fechou sem salvar: o que foi colado e não guardado é descartado.
+  useEffect(() => () => mudarRascunho(chave, { anexos: [], aviso: "" }), [chave]);
+  const podeSalvar = !!draft.title.trim() && !lendo && !enviando;
+  const salvar = async () => {
+    if (!podeSalvar) return;
+    const novas = await guardarAnexos(chave, gravarImagemDoCard);
+    if (!novas) return;
+    const { anexos: _, ...resto } = draft;
+    onSave({ ...resto, title: draft.title.trim(), ...comImagens([...guardadas, ...novas]) });
+  };
   return (
     <Modal
       aberto
       titulo="Editar tarefa"
-      onFechar={onCancel}
+      onFechar={() => {
+        if (!enviando) onCancel();
+      }}
       rodape={
         <>
-          <Botao variante="perigo" onClick={onDelete}>
+          <Botao variante="perigo" onClick={onDelete} desativado={enviando}>
             Excluir
           </Botao>
           <span className="espaco" />
-          <Botao onClick={onCancel}>Cancelar</Botao>
-          <Botao variante="primario" type="submit" form="kb-form" desativado={!draft.title.trim()}>
+          <Botao onClick={onCancel} desativado={enviando}>
+            Cancelar
+          </Botao>
+          <Botao variante="primario" type="submit" form="kb-form" desativado={!podeSalvar}>
             Salvar
           </Botao>
         </>
@@ -329,10 +378,11 @@ function CardEditor({
     >
       <form
         id="kb-form"
-        className="kb-form"
+        className={`kb-form${soltando ? " soltando" : ""}`}
+        {...area}
         onSubmit={(e) => {
           e.preventDefault();
-          if (draft.title.trim()) onSave({ ...draft, title: draft.title.trim() });
+          void salvar();
         }}
       >
         <Campo rotulo="Título" value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
@@ -343,6 +393,18 @@ function CardEditor({
           value={draft.description}
           onChange={(e) => setDraft({ ...draft, description: e.target.value })}
         />
+        <div className="kb-form-imagens">
+          <div className="kb-add-linha">
+            <span className="ui-rotulo">Imagens</span>
+            <BotaoAnexarImagem chave={chave} desativado={enviando} />
+          </div>
+          <ImagensDaTarefa
+            chave={chave}
+            rascunho={rascunho}
+            guardadas={guardadas}
+            onTirarGuardada={(i) => setDraft((d) => ({ ...d, anexos: d.anexos?.filter((_, n) => n !== i) }))}
+          />
+        </div>
         <div className="kb-fields">
           <label className="kb-tipo">
             <span className="ui-rotulo">Tipo</span>

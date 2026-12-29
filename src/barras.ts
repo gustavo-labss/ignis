@@ -13,7 +13,7 @@ export type LadoId = Exclude<BarraId, "principal">;
 const PADRAO = {
   principal: ["editor", "terminals", "graph", "kanban", "notas", "bots", "quadros"],
   esquerda: ["pasta", "arquivos"],
-  direita: ["git", "claude"],
+  direita: ["claude"],
 } as const satisfies Record<BarraId, readonly string[]>;
 /** Tudo o que pode ir para uma barra. "pasta" é uma ação (abrir pasta); o resto são telas. */
 export type ItemId = (typeof PADRAO)[BarraId][number];
@@ -30,7 +30,7 @@ type Estado = {
 const KEY = "ignis.barras";
 const novo = (): Estado => ({
   itens: { principal: [...PADRAO.principal], esquerda: [...PADRAO.esquerda], direita: [...PADRAO.direita] },
-  aberta: { esquerda: "arquivos", direita: "git" },
+  aberta: { esquerda: "arquivos", direita: null },
 });
 
 /** Só entra o que existe, uma vez. Um item que apareceu numa versão nova vai para a barra padrão dele. */

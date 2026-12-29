@@ -19,6 +19,7 @@ mod arquivos_md;
 mod board;
 mod bot;
 mod chrome;
+mod git;
 mod janelas;
 mod migracao;
 mod navegador;
@@ -1398,6 +1399,9 @@ pub fn run() {
             git_graph,
             ambientes::git_envs,
             ambientes::git_env_tree,
+            git::comandos::git_resumo,
+            git::comandos::git_refs,
+            git::comandos::git_historico,
             git_branch_diffs,
             git_worktrees,
             git_worktree_add,
@@ -1429,6 +1433,8 @@ pub fn run() {
             bot::bots_list,
             bot::bot_write,
             anexos::bot_anexo_gravar,
+            anexos::kanban_anexo_gravar,
+            anexos::kanban_anexo_ler,
             bot::bot_delete,
             bot::bot_trash,
             bot::bot_restore,
