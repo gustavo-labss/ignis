@@ -169,6 +169,18 @@ function instalarSimulacao() {
   // Cenários pela URL: ?cenario=sem-git (pasta sem repositório) e ?cenario=vazio (boas-vindas).
   const cenario = new URLSearchParams(location.search).get("cenario");
   if (cenario === "vazio") respostas.startup_folder = null;
+  // ?cenario=fila: o CTO com mensagens esperando. A primeira sai sozinha e fica rodando, sem resposta.
+  if (cenario === "fila") {
+    const imagem = `\n\nImagens anexadas a esta mensagem (abra cada uma com a ferramenta Read):\n${raiz}/anexos/1767000000000-0-erro.png`;
+    respostas.bots_list[1][0].estado = JSON.stringify({ fila: [
+      { id: "f0", em: 1, texto: "Corrija a agência que some ao salvar" },
+      { id: "f1", em: 2, texto: "Depois confira também o relatório de atendimentos, que está saindo com a data errada quando o filtro pega o mês inteiro" + imagem },
+      { id: "f2", em: 3, texto: "Travei no teste de gravação: falta a massa de dados.", urgente: true, de: { id: "b1", nome: "Dev projeto-de-demonstracao" } },
+      { id: "f3", em: 4, texto: "Revisão pronta.", retida: true, de: { id: "b3", nome: "QA projeto-de-demonstracao" } },
+    ] });
+    respostas.bot_anexo_gravar = `${raiz}/anexos/1767000000000-0-tela.png`;
+  }
+  let parar = () => {};
   const semGit = (cmd) => cenario === "sem-git" && /^git_/.test(cmd);
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
   window.__TAURI_INTERNALS__ = {
@@ -178,6 +190,8 @@ function instalarSimulacao() {
     invoke: async (cmd) => {
       if (semGit(cmd)) throw "fatal: not a git repository (or any of the parent directories): .git";
       if (cmd === "janela_recados") return respostas.janela_recados.splice(0);
+      if (cmd === "bot_run" && cenario === "fila") return new Promise((_, falhar) => (parar = () => falhar("Parado por você")));
+      if (cmd === "bot_stop") parar();
       return cmd in respostas ? respostas[cmd] : cmd.startsWith("plugin:event") ? 1 : null;
     },
   };
@@ -414,6 +428,14 @@ try {
     await sleep(450);
   };
 
+  // Escreve no campo da conversa e aperta Enter, como o usuário.
+  const mandar = async (texto) => {
+    await rodar(`document.querySelector(".compositor textarea")?.focus()`);
+    await enviar("Input.insertText", { text: texto });
+    for (const type of ["keyDown", "keyUp"]) await enviar("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+    await sleep(450);
+  };
+
   const ajustes = (secao) => async () => {
     await clicar("button", "^Configurações$");
     await clicar(".config-menu button", `^${secao}`);
@@ -435,6 +457,8 @@ try {
     ["daily", async () => { await listaDeNotas(); await clicar(".nota-item", "Daily"); }],
     ["bots", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); }],
     ["bots-com-anexo", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await anexarImagens(); }],
+    ["bots-rodando-com-fila", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await mandar("Quando acabar, atualize o README."); }, "fila"],
+    ["bots-fila-parada", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await clicar(".compositor button", "^Parar$"); }, "fila"],
     ["bots-configurar", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Configurar"); }],
     ["bots-memoria", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Memória"); }],
     ["quadros-todas", async () => aba("^Quadros")],

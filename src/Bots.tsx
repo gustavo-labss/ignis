@@ -14,6 +14,7 @@ import {
   excluirBot,
   inativo,
   formatarBot,
+  mandarMensagem,
   marcarVisto,
   novaConversa,
   rodarBot,
@@ -25,6 +26,7 @@ import {
   type Config,
 } from "./robos";
 import { BotAvatar, CORES } from "./BotAvatar";
+import type { Remetente } from "./fila";
 import { esteComputador } from "./computador";
 import { participar } from "./sincronia";
 import { ConversaBot, andamento, type Rodando } from "./ConversaBot";
@@ -292,12 +294,12 @@ function Detalhe({ bot, aba, onAba, rodando, root, onTerminal, onStatus, onExpor
     guardarPainel(abrir);
   };
 
-  const enviar = async (pedido: string) => {
+  const enviar = async (pedido: string, de?: Remetente) => {
     onAba("conversa");
     // Deixa Configurar guardar o que faltava antes de ele começar.
     await new Promise((r) => window.setTimeout(r));
-    const e = await rodarBot(bot.id, "manual", { pedido });
-    if (e) onStatus(e.ok ? `${config.nome} respondeu.` : `${config.nome} não terminou: ${e.texto}`);
+    const e = pedido ? await mandarMensagem(bot.id, pedido, de) : await rodarBot(bot.id, "manual");
+    if (e && e !== "fila") onStatus(e.ok ? `${config.nome} respondeu.` : `${config.nome} não terminou: ${e.texto}`);
     return e;
   };
 

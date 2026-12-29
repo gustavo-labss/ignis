@@ -165,6 +165,9 @@ pub struct Job {
     pedido: String,
     /// Conversa a retomar.
     sessao: Option<String>,
+    /// Id (UUID) da conversa que começa agora, gerado pela tela: assim ela sabe qual é antes
+    /// de terminar e pode retomar uma execução parada no meio. Só vale sem `sessao`.
+    sessao_nova: Option<String>,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -226,6 +229,15 @@ fn args_dos_anexos(bot: &Path) -> Vec<String> {
         return Vec::new();
     }
     vec!["--add-dir".to_string(), platform::plain(&dir).display().to_string()]
+}
+
+/// Retoma a conversa ou abre uma nova com o id que a tela escolheu.
+fn args_da_conversa(job: &Job) -> Vec<&str> {
+    match (&job.sessao, &job.sessao_nova) {
+        (Some(sessao), _) => vec!["--resume", sessao.as_str()],
+        (None, Some(nova)) => vec!["--session-id", nova.as_str()],
+        (None, None) => Vec::new(),
+    }
 }
 
 /// Travas do Git que recusam commit e push, mesmo que o comando escape das permissões.
@@ -292,9 +304,7 @@ fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
         // Na primeira vez o Playwright é baixado, e isso passa do tempo que o Claude Code espera.
         cmd.arg("--mcp-config").arg(navegador::mcp_config(&bot_dir(base, &job.id)?, Some(cwd))?).env("MCP_TIMEOUT", "120000");
     }
-    if let Some(s) = &job.sessao {
-        cmd.args(["--resume", s]);
-    }
+    cmd.args(args_da_conversa(job));
     if job.acesso != Access::Tudo {
         cmd.envs([("GIT_CONFIG_COUNT", "1"), ("GIT_CONFIG_KEY_0", "core.hooksPath"), ("GH_TOKEN", "bloqueado"), ("GITHUB_TOKEN", "bloqueado")])
             .env("GIT_CONFIG_VALUE_0", platform::shown(&write_locks(base)?));
@@ -379,7 +389,8 @@ fn pasta_do_bot(pasta: &str) -> Result<PathBuf, String> {
 pub async fn bot_run(job: Job, state: State<'_, AppState>) -> Result<Reply, String> {
     let base = bots_dir()?;
     bot_dir(&base, &job.id)?;
-    if !safe_token(&job.model, 64) || !valid_effort(&job.effort) || job.sessao.as_deref().is_some_and(|s| !safe_token(s, 64)) {
+    let conversa_invalida = [&job.sessao, &job.sessao_nova].into_iter().flatten().any(|s| !safe_token(s, 64));
+    if !safe_token(&job.model, 64) || !valid_effort(&job.effort) || conversa_invalida {
         return Err("Configuração do bot inválida".into());
     }
     let cwd = folder(&job.pasta, &state)?;
@@ -507,6 +518,19 @@ mod tests {
         let args = args_dos_anexos(&bot);
         assert_eq!((args.len(), args[0].as_str(), Path::new(&args[1]).file_name().unwrap().to_str()), (2, "--add-dir", Some("anexos")));
         let _ = fs::remove_dir_all(&bot);
+    }
+
+    #[test]
+    fn conversa_nova_usa_o_id_da_tela_e_retomar_vale_mais() {
+        // Pelo JSON, para conferir também os nomes que a tela manda.
+        let job = |extra: &str| -> Job {
+            let json = format!(r#"{{"id":"b1","pasta":"","model":"haiku","effort":"low","acesso":"tudo","navegador":false,"sistema":"","pedido":""{extra}}}"#);
+            serde_json::from_str(&json).unwrap()
+        };
+        assert!(args_da_conversa(&job("")).is_empty());
+        assert_eq!(args_da_conversa(&job(r#","sessao":null,"sessaoNova":"u-1""#)), ["--session-id", "u-1"]);
+        assert_eq!(args_da_conversa(&job(r#","sessao":"s-1""#)), ["--resume", "s-1"]);
+        assert_eq!(args_da_conversa(&job(r#","sessao":"s-1","sessaoNova":"u-1""#)), ["--resume", "s-1"]);
     }
 
     #[test]

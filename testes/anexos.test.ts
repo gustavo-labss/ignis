@@ -66,7 +66,6 @@ after(() => vite.close());
 const passar = () => new Promise((ok) => setTimeout(ok, 10));
 const ler = async () => "data:image/png;base64,QUJD";
 const imagem = (name: string) => arquivo(name) as File;
-const livre = () => false;
 
 test("envia só a imagem e esvazia o rascunho", async () => {
   await r.anexar("b1", [imagem("tela.png")], ler);
@@ -74,7 +73,6 @@ test("envia só a imagem e esvazia o rascunho", async () => {
   let enviada = "";
   await r.enviarRascunho("b1", {
     gravar: async (nome, base64) => (gravados.push([nome, base64]), `/anexos/${nome}`),
-    ocupado: livre,
     enviar: async (m) => ((enviada = m), {}),
   });
   await passar();
@@ -91,7 +89,6 @@ test("falha ao gravar a imagem não perde nada nem envia", async () => {
     gravar: async () => {
       throw "disco cheio";
     },
-    ocupado: livre,
     enviar: async () => (enviou = true),
   });
   const agora = r.rascunhoDe("b2");
@@ -109,7 +106,7 @@ test("mensagem não aceita pelo bot volta para o campo", async () => {
   ] as const) {
     r.mudarRascunho(bot, { texto: "olhe isto" });
     await r.anexar(bot, [imagem("tela.png")], ler);
-    await r.enviarRascunho(bot, { gravar: async (nome) => nome, ocupado: livre, enviar });
+    await r.enviarRascunho(bot, { gravar: async (nome) => nome, enviar });
     await passar();
     assert.equal(r.rascunhoDe(bot).texto, "olhe isto");
     assert.equal(r.rascunhoDe(bot).anexos.length, 1);

@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ACESSOS, botOcupado, gravarAnexo, inativo, pararBot, restaurarBot, salvarConfig, sessaoDe, useBots, type Acesso, type Bot, type Execucao } from "./robos";
+import { ACESSOS, gravarAnexo, inativo, pararBot, restaurarBot, salvarConfig, sessaoDe, useBots, type Acesso, type Bot, type Execucao } from "./robos";
+import type { Remetente } from "./fila";
+import { FilaNaTela } from "./FilaNaTela";
 import { BotAvatar } from "./BotAvatar";
 import { BotInativo } from "./BotInativo";
 import { Marcado } from "./Marcado";
@@ -20,8 +22,8 @@ type Props = {
   /** Pasta aberta no IGNIS. */
   root: string | null;
   rodando: Rodando;
-  /** Manda a mensagem; vazia faz a função dele. Resolve em `null` quando o bot não a aceitou. */
-  onEnviar: (texto: string) => Promise<unknown>;
+  /** Manda a mensagem (ocupado, vai para a fila); vazia faz a função dele. Resolve em `null` quando o bot não a aceitou. */
+  onEnviar: (texto: string, de?: Remetente) => Promise<unknown>;
   onStatus: (msg: string) => void;
 };
 
@@ -50,7 +52,8 @@ export function ConversaBot({ bot, root, rodando, onEnviar, onStatus }: Props) {
     return () => o.disconnect();
   }, []);
 
-  const tentar = (e: Execucao) => void onEnviar(e.pedido ?? "");
+  // Um recado de bot tentado de novo continua sendo do bot: não vira pedido do usuário.
+  const tentar = (e: Execucao) => void onEnviar(e.pedido ?? "", e.de);
   const liberar = async (e: Execucao) => {
     try {
       await salvarConfig(bot.id, { ...config, acesso: ACESSOS[0].id });
@@ -84,7 +87,7 @@ export function ConversaBot({ bot, root, rodando, onEnviar, onStatus }: Props) {
           ))}
           {rodando ? (
             <>
-              <Minha pedido={rodando.pedido} gatilho={rodando.gatilho} />
+              <Minha pedido={rodando.pedido} gatilho={rodando.gatilho} de={rodando.de} />
               <Andamento rodando={rodando} />
             </>
           ) : (
@@ -92,6 +95,7 @@ export function ConversaBot({ bot, root, rodando, onEnviar, onStatus }: Props) {
           )}
         </div>
       </div>
+      <FilaNaTela bot={bot} onStatus={onStatus} />
       {parado ? <BotInativo bot={bot} root={root} onStatus={onStatus} /> : <Compositor bot={bot} rodando={!!rodando} onEnviar={onEnviar} onStatus={onStatus} />}
     </div>
   );
@@ -100,11 +104,12 @@ export function ConversaBot({ bot, root, rodando, onEnviar, onStatus }: Props) {
 const Divisoria = () => <p className="conversa-divisoria">Nova conversa</p>;
 
 /** O lado de quem pediu: o texto do usuário, ou o que disparou. */
-function Minha({ pedido, gatilho }: { pedido?: string; gatilho: string }) {
+function Minha({ pedido, gatilho, de }: { pedido?: string; gatilho: string; de?: Remetente }) {
   if (!pedido) return <p className="conversa-gatilho">{gatilho === "manual" ? "Fazer a função" : gatilho}</p>;
   const { texto, caminhos } = separarAnexos(pedido);
   return (
-    <div className="conversa-minha">
+    <div className={de ? "conversa-minha conversa-de-bot" : "conversa-minha"}>
+      {de && <span className="conversa-remetente">de {de.nome}</span>}
       {texto && <p>{texto}</p>}
       {caminhos.length > 0 && <AnexosDaMensagem caminhos={caminhos} />}
     </div>
@@ -125,7 +130,7 @@ function Troca({ bot, e, separar, onTentar, onLiberar, onStatus }: TrocaProps) {
   return (
     <>
       {separar && <Divisoria />}
-      <Minha pedido={e.pedido} gatilho={e.gatilho} />
+      <Minha pedido={e.pedido} gatilho={e.gatilho} de={e.de} />
       <article className="conversa-resposta">
         {e.passos && (
           <details className="conversa-equipe">
@@ -139,7 +144,8 @@ function Troca({ bot, e, separar, onTentar, onLiberar, onStatus }: TrocaProps) {
             </ul>
           </details>
         )}
-        {e.ok ? <Marcado texto={e.texto} /> : <p className="bots-erro">{e.texto}</p>}
+        {e.ok ? e.texto && <Marcado texto={e.texto} /> : <p className="bots-erro">{e.texto}</p>}
+        {e.interrompida && <p className="conversa-interrompida">Interrompido para atender uma mensagem urgente.</p>}
         {excluidos.map((p) => (
           <p key={p.desfazer} className="conversa-excluido">
             <span className="ui-corte">{p.quem} foi excluído.</span>
@@ -162,7 +168,7 @@ function Troca({ bot, e, separar, onTentar, onLiberar, onStatus }: TrocaProps) {
           <span>
             {tempoRelativo(new Date(e.em).toISOString())} · {duracao(e.ms)}
           </span>
-          {e.ok && <BotaoIcone rotulo="Copiar resposta" tamanho="p" icone={<Icone nome="duplicar" />} onClick={copiar} />}
+          {e.ok && e.texto && <BotaoIcone rotulo="Copiar resposta" tamanho="p" icone={<Icone nome="duplicar" />} onClick={copiar} />}
           {e.negados && onLiberar && (
             <Botao tamanho="p" onClick={onLiberar}>
               Liberar tudo e tentar de novo
@@ -204,12 +210,11 @@ function Compositor({ bot, rodando, onEnviar, onStatus }: Omit<Props, "rodando" 
   }, [texto]);
   useEffect(() => campo.current?.focus(), []);
 
-  const podeEnviar = !rodando && podeSair(rascunho);
+  const podeEnviar = podeSair(rascunho);
   const enviar = () => {
     if (!podeEnviar) return;
     void enviarRascunho(bot.id, {
       gravar: (nome, base64) => gravarAnexo(bot.id, nome, base64),
-      ocupado: () => botOcupado(bot.id),
       enviar: onEnviar,
     });
   };
@@ -251,11 +256,8 @@ function Compositor({ bot, rodando, onEnviar, onStatus }: Omit<Props, "rodando" 
           ))}
         </select>
         <span className="espaco" />
-        {rodando ? (
-          <BotaoIcone className="compositor-enviar" rotulo="Parar" icone={<Icone nome="parar" className="compositor-parar" />} onClick={() => void pararBot(bot.id)} />
-        ) : (
-          <BotaoIcone className="compositor-enviar" rotulo="Enviar" desativado={!podeEnviar} icone={<Icone nome="enviar" />} onClick={enviar} />
-        )}
+        {rodando && <BotaoIcone className="compositor-enviar" rotulo="Parar" icone={<Icone nome="parar" className="compositor-parar" />} onClick={() => void pararBot(bot.id)} />}
+        <BotaoIcone className="compositor-enviar" rotulo={rodando ? "Pôr na fila" : "Enviar"} desativado={!podeEnviar} icone={<Icone nome="enviar" />} onClick={enviar} />
       </div>
     </div>
   );
