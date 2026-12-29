@@ -53,7 +53,6 @@ Para ninguém fazer o mesmo trabalho em dobro. Atualizado em 29/12/2026.
 | Em andamento com a equipe | Onde mexe |
 |---|---|
 | Teste das etapas 1 e 2 no Mac (ainda sem relatório final) | só testa |
-| Achar o Node de nvm, fnm e Volta; encerrar os filhos de um processo | `platform.rs`, `verificar.rs`, `usage.rs`, `navegador.rs`, início e fim de processo em `bot.rs` e `lib.rs` |
 | Volta ao visual da 0.7.0, bug 5 da lista abaixo e, depois, a letra nova | `Barra`, `Onda`, `neo.css`, `src/ui/`, `Telas.css`, `Terminais.css`, `Welcome.tsx`, `App.css`, `Conta.css`, `src/assets/marca/`, confirmações de excluir, `scripts/guarda-visual.mjs` |
 | Tela de Git nova, pelo [protótipo](prototipos/git/LEIA-ME.md). Reservada: começa depois do teste das etapas 1 e 2 | `GitPainel`, `GrafoView`, `Grafo.css`, `gitGrafo.ts`, `ArvoreGit`, `BranchesTree`, `WorktreesView`, `PrPanel`, `Ambientes`, `ArvoreAmbiente`, `Repos`, a ligação deles em `App.tsx` e `PaineisLaterais.tsx`, a parte de Git de `lib.rs`, `pr.rs`, `ambientes.rs` |
 
@@ -78,9 +77,11 @@ fotos do teste no Mac.
    segurar a pasta. Se outro arquivo estiver preso, nada se perde: uma janela diz o que fechar, o IGNIS usa a
    pasta antiga naquela sessão e tenta de novo na próxima abertura.
    Para conferir: com o navegador de um bot aberto pelo Icarus, abra o IGNIS pela primeira vez.
-3. **Verificação de erros que passa do tempo pode deixar programas rodando (Mac e Windows).**
-   Fica em `run()`, em `src-tauri/src/verificar.rs`. Para repetir: num projeto em que o ESLint ou o `dotnet`
-   leve mais de 3 minutos, espere o aviso "demorou demais" e procure `node` ou `dotnet` no Gerenciador de Tarefas.
+3. **Verificação de erros que passa do tempo deixava programas rodando: corrigido em 29/12, falta conferir
+   num Windows.** O limite de tempo em `run()` (`src-tauri/src/verificar.rs`) encerrava só o programa
+   principal; agora encerra o grupo inteiro, como o fechamento de um terminal. Para conferir: num projeto em
+   que o ESLint ou o `dotnet` leve mais de 3 minutos, espere o aviso "demorou demais" e procure `node` ou
+   `dotnet` no Gerenciador de Tarefas.
 4. **O botão Atualizar não tem o que baixar.** O repositório novo ainda não tem nenhuma versão publicada.
    As compilações do GitHub voltaram a funcionar em `gustavo-labss`: em 29/12 saíram os instaladores de
    Windows e Mac de uma branch antiga, ainda Icarus. O IGNIS ainda não foi compilado lá.
@@ -109,8 +110,10 @@ fotos do teste no Mac.
 ## Próximos passos, nesta ordem
 
 1. Voltar ao visual da 0.7.0, corrigir os bugs que aparecerem e fechar nome e marca.
-2. Achar o Node instalado por nvm, fnm ou Volta (`search_path`, em `src-tauri/src/platform.rs`) e, no
-   Mac, encerrar também os filhos de um processo (`kill_tree`).
+2. ~~Achar o Node instalado por nvm, fnm ou Volta e encerrar também os filhos de um processo.~~ **Feito em
+   29/12**, em `src-tauri/src/platform.rs`: o `.nvmrc` do projeto manda na versão do Node, e fechar um
+   terminal leva junto o shell, o Claude Code e os comandos dele, inclusive os que ficaram em segundo plano.
+   Quem sai da sessão de propósito (`setsid`, daemon com `nohup`) continua rodando, como num terminal normal.
 3. Tela de Git nova, igual ao [protótipo](prototipos/git/LEIA-ME.md): primeiro só leitura; depois commit,
    push, pull, branches e stash; por fim PRs, worktrees, cherry-pick, revert e IA.
 4. Autocompletar que entende o código: React, Node e Nest; depois Vue; depois Angular. Se houver gente
@@ -118,7 +121,7 @@ fotos do teste no Mac.
 5. Depurar passo a passo: Node e Nest; depois o navegador.
 
 Ferramentas, versões, licenças e cuidados de cada item estão em [PLANO.md](PLANO.md). A construção dos
-itens 3, 4 e 5 ainda não começou; o item 2 está com a equipe.
+itens 3, 4 e 5 ainda não começou.
 
 ## Testes
 

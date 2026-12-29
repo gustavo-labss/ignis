@@ -1200,27 +1200,40 @@ fn term_close(id: String, state: State<AppState>) -> Result<(), String> {
 fn fechar(state: &AppState, id: &str) -> Result<(), String> {
     let removed = state.terms.lock().map_err(|e| e.to_string())?.remove(id);
     if let Some(session) = removed {
-        encerrar(session);
+        // A aba some na hora: pedir, esperar e forçar acontece fora da linha principal,
+        // que é quem desenha a janela.
+        std::thread::spawn(move || encerrar(vec![session], platform::ESPERA_PARA_SAIR));
     }
     Ok(())
 }
 
-/// Encerra o terminal com tudo o que ele abriu: o shell, o Claude Code e os comandos deles.
-fn encerrar(mut session: TermSession) {
-    if let Some(pid) = session.child.process_id() {
-        platform::kill_tree(pid);
+/// Encerra terminais com tudo o que eles abriram: o shell, o Claude Code e os comandos deles.
+/// Todos recebem o pedido juntos e esperam uma vez só; `limite` vale para o conjunto.
+fn encerrar(sessions: Vec<TermSession>, limite: std::time::Duration) {
+    let pids: Vec<u32> = sessions.iter().filter_map(|s| s.child.process_id()).collect();
+    let pedido = platform::pedir_saida(&pids, true);
+    for mut session in sessions {
+        // Recolher o shell numa thread à parte: enquanto ninguém o recolhe, ele continua
+        // na lista do sistema e pareceria vivo, segurando a espera até o fim do limite.
+        // Ela termina sozinha quando o processo sai, e fecha o terminal ao sair daqui.
+        std::thread::spawn(move || {
+            let _ = session.child.wait();
+        });
     }
-    let _ = session.child.kill();
-    let _ = session.child.wait();
+    pedido.forcar_em_ate(limite);
 }
 
 /// Fecha todos os terminais, quando o app fecha: nada fica rodando por trás.
 fn fechar_todos(state: &AppState) {
     let Ok(mut terms) = state.terms.lock() else { return };
-    for (_, session) in terms.drain() {
-        encerrar(session);
-    }
+    let sessions: Vec<TermSession> = terms.drain().map(|(_, session)| session).collect();
+    // Solta a trava antes de encerrar: ninguém fica esperando por ela enquanto o app sai.
+    drop(terms);
+    encerrar(sessions, FECHAR_APP);
 }
+
+/// Fechar o app não pode demorar: dez terminais esperam este tempo juntos, não cada um o seu.
+const FECHAR_APP: std::time::Duration = std::time::Duration::from_secs(1);
 
 const TERM_WINDOW: &str = "terminais";
 

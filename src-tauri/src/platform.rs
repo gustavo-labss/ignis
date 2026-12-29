@@ -371,78 +371,193 @@ fn caminhos_do_shell(saida: &str) -> Option<OsString> {
 
 // ---------- Encerrar um processo e os filhos dele ----------
 
-/// Encerra um processo e os filhos dele: pede para sair, espera pouco e força.
-/// No Mac e no Linux vale para o grupo de processos; no Windows, para a árvore toda.
+/// Tempo que um processo educado tem para fechar o que abriu antes de ser forçado.
+pub const ESPERA_PARA_SAIR: Duration = Duration::from_millis(800);
+
+/// Encerra um processo e os filhos dele: pede para sair, espera pouco e força quem ficar.
 pub fn kill_tree(pid: u32) {
-    if cfg!(windows) {
-        let _ = background("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).output();
-        return;
+    pedir_saida(&[pid], false).forcar_em_ate(ESPERA_PARA_SAIR);
+}
+
+/// Pede a saída de vários processos de uma vez e devolve o que ainda é preciso forçar.
+/// Separado em dois passos de propósito: ao fechar o app, dez terminais pedem juntos e
+/// esperam uma vez só, em vez de virar dez esperas em fila.
+///
+/// `terminal` manda também o SIGHUP, que é o que um terminal fechado manda: o shell
+/// interativo ignora o SIGTERM, mas sai na hora com o SIGHUP e ainda repassa o aviso
+/// aos comandos dele.
+#[cfg(unix)]
+pub fn pedir_saida(pids: &[u32], terminal: bool) -> Encerramento {
+    Encerramento { alvos: pids.iter().flat_map(|p| unix::pedir_saida(*p, terminal)).collect() }
+}
+
+/// O que foi pedido para sair e ainda pode precisar de força.
+#[cfg(unix)]
+pub struct Encerramento {
+    alvos: Vec<unix::Processo>,
+}
+
+#[cfg(unix)]
+impl Encerramento {
+    /// Espera até o limite e força quem sobrar. O limite vale para o conjunto todo.
+    pub fn forcar_em_ate(self, limite: Duration) {
+        unix::forcar_em_ate(&self.alvos, limite);
     }
-    #[cfg(unix)]
-    unix::kill_tree(pid);
+}
+
+/// No Windows o `taskkill /T /F` desce a árvore inteira de uma vez.
+#[cfg(windows)]
+pub fn pedir_saida(pids: &[u32], _terminal: bool) -> Encerramento {
+    for pid in pids {
+        let _ = background("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).output();
+    }
+    Encerramento
+}
+
+/// No Windows o pedido já encerrou tudo: não sobra nada para forçar depois.
+#[cfg(windows)]
+pub struct Encerramento;
+
+#[cfg(windows)]
+impl Encerramento {
+    pub fn forcar_em_ate(self, _limite: Duration) {}
 }
 
 #[cfg(unix)]
 mod unix {
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     unsafe extern "C" {
         fn kill(pid: i32, sig: i32) -> i32;
         fn getpgid(pid: i32) -> i32;
         fn getpgrp() -> i32;
+        fn getsid(pid: i32) -> i32;
     }
 
-    const SIGTERM: i32 = 15;
+    const SIGHUP: i32 = 1;
     const SIGKILL: i32 = 9;
-    /// Tempo que um processo educado tem para fechar o que abriu.
-    const ESPERA: Duration = Duration::from_millis(800);
+    const SIGTERM: i32 = 15;
 
-    /// Quem receber o sinal: negativo é o grupo inteiro. `None` quando mexer ali seria perigoso.
-    pub fn alvo(pid: u32) -> Option<i32> {
-        let pid = i32::try_from(pid).ok()?;
-        // 0 seria "o meu próprio grupo" e 1 é o processo que segura o sistema.
-        if pid <= 1 {
-            return None;
-        }
-        // -1: esse processo já terminou. Sem alvo, ninguém de fora corre risco.
-        let grupo = unsafe { getpgid(pid) };
-        if grupo <= 1 || grupo == unsafe { getpgrp() } {
-            return None;
-        }
-        // Só o grupo que começou neste pid; se ele não é o líder, vai só o processo.
-        Some(if grupo == pid { -pid } else { pid })
+    /// Um processo e a hora em que ele começou. O número sozinho não identifica ninguém:
+    /// o sistema reaproveita números, e um SIGKILL atrasado não pode cair sobre o processo
+    /// de outra pessoa que tenha herdado o número.
+    #[derive(Clone, PartialEq, Debug)]
+    pub struct Processo {
+        pub pid: i32,
+        inicio: String,
     }
 
-    fn sinal(alvo: i32, sig: i32) -> bool {
-        unsafe { kill(alvo, sig) == 0 }
+    /// Todos os processos do computador: número, pai, grupo e hora de início.
+    fn todos() -> Vec<(i32, i32, i32, String)> {
+        let Ok(saida) = super::background("ps").args(["-axo", "pid=,ppid=,pgid=,lstart="]).output() else { return Vec::new() };
+        String::from_utf8_lossy(&saida.stdout)
+            .lines()
+            .filter_map(|linha| {
+                let mut campos = linha.split_whitespace();
+                let pid = campos.next()?.parse().ok()?;
+                let pai = campos.next()?.parse().ok()?;
+                let grupo = campos.next()?.parse().ok()?;
+                Some((pid, pai, grupo, campos.collect::<Vec<_>>().join(" ")))
+            })
+            .collect()
     }
 
-    pub fn kill_tree(pid: u32) {
-        let Some(alvo) = alvo(pid) else { return };
-        if !sinal(alvo, SIGTERM) {
-            return;
+    /// Mexer neste processo seria perigoso: o 0 é "o meu próprio grupo", o 1 segura o sistema,
+    /// e o grupo do próprio IGNIS não pode levar sinal nenhum.
+    fn perigoso(pid: i32) -> bool {
+        pid <= 1 || pid == std::process::id() as i32 || unsafe { getpgid(pid) } == unsafe { getpgrp() }
+    }
+
+    /// Tudo o que pertence a este processo, montado ANTES de encerrar qualquer coisa: depois
+    /// os filhos trocam de pai e o caminho até eles some.
+    ///
+    /// Entra quem está no grupo dele, quem desce dele de pai em pai e, quando ele é líder de uma
+    /// sessão (o shell de um terminal é), todo mundo da mesma sessão, mesmo em outro grupo: o
+    /// shell interativo põe cada comando num grupo próprio, então só o grupo deixaria vivo
+    /// justamente o que ficou em segundo plano (`npm run dev &`).
+    ///
+    /// Fica de fora quem saiu da sessão de propósito (`setsid`, um daemon aberto com `nohup`):
+    /// esse continua rodando depois que o terminal fecha, como num terminal de verdade.
+    fn familia(pid: i32) -> Vec<Processo> {
+        let todos = todos();
+        let sessao: Vec<i32> = todos.iter().map(|(p, ..)| unsafe { getsid(*p) }).collect();
+        let mut dentro: Vec<i32> = vec![pid];
+        // Repete enquanto alguém novo entrar: assim netos e bisnetos também entram.
+        loop {
+            let antes = dentro.len();
+            for (i, (p, pai, grupo, _)) in todos.iter().enumerate() {
+                if !dentro.contains(p) && (dentro.contains(pai) || *grupo == pid || sessao[i] == pid) {
+                    dentro.push(*p);
+                }
+            }
+            if dentro.len() == antes {
+                break;
+            }
         }
-        let fim = std::time::Instant::now() + ESPERA;
-        while std::time::Instant::now() < fim {
-            // Sinal 0 não mexe em ninguém: só diz se ainda há alguém ali.
-            if !sinal(alvo, 0) {
+        todos.into_iter().filter(|(p, ..)| dentro.contains(p) && !perigoso(*p)).map(|(pid, _, _, inicio)| Processo { pid, inicio }).collect()
+    }
+
+    fn sinal(pid: i32, sig: i32) -> bool {
+        unsafe { kill(pid, sig) == 0 }
+    }
+
+    /// Sinal 0 não mexe em ninguém: só diz se o número ainda tem dono.
+    fn existe(pid: i32) -> bool {
+        sinal(pid, 0)
+    }
+
+    pub fn pedir_saida(pid: u32, terminal: bool) -> Vec<Processo> {
+        let Ok(pid) = i32::try_from(pid) else { return Vec::new() };
+        if perigoso(pid) {
+            return Vec::new();
+        }
+        let alvos = familia(pid);
+        for p in &alvos {
+            if terminal {
+                sinal(p.pid, SIGHUP);
+            }
+            sinal(p.pid, SIGTERM);
+        }
+        alvos
+    }
+
+    pub fn forcar_em_ate(alvos: &[Processo], limite: Duration) {
+        let fim = Instant::now() + limite;
+        while Instant::now() < fim {
+            if !alvos.iter().any(|p| existe(p.pid)) {
                 return;
             }
-            std::thread::sleep(Duration::from_millis(20));
+            std::thread::sleep(Duration::from_millis(10));
         }
-        sinal(alvo, SIGKILL);
+        // Quem sobrou leva SIGKILL, mas só depois de provar que o número ainda é dele:
+        // entre o pedido e agora ele pode ter saído e o sistema ter dado o número a outro.
+        let agora = todos();
+        for p in alvos.iter().filter(|p| existe(p.pid)) {
+            if agora.iter().any(|(pid, _, _, inicio)| *pid == p.pid && *inicio == p.inicio) {
+                sinal(p.pid, SIGKILL);
+            }
+        }
     }
 
-    /// Esse processo (ou grupo) ainda existe? Usado pelos testes.
+    /// Esse processo ainda existe? Usado pelos testes.
     #[cfg(test)]
     pub fn vivo(pid: u32) -> bool {
-        i32::try_from(pid).is_ok_and(|p| sinal(p, 0))
+        i32::try_from(pid).is_ok_and(existe)
     }
 
-    /// Só o pedido educado de sair, para os testes compararem com o que `kill_tree` faz.
+    /// Só o pedido educado de sair, para os testes compararem com o que o encerramento faz.
     #[cfg(test)]
     pub fn pedir_para_sair(pid: u32) {
         sinal(pid as i32, SIGTERM);
+    }
+
+    /// O que seria encerrado se o pedido fosse agora. Usado pelos testes das proteções.
+    #[cfg(test)]
+    pub fn alvos_de(pid: u32) -> Vec<i32> {
+        match i32::try_from(pid) {
+            Ok(pid) if !perigoso(pid) => familia(pid).iter().map(|p| p.pid).collect(),
+            _ => Vec::new(),
+        }
     }
 }
 
@@ -457,6 +572,9 @@ pub fn windows_shell() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use portable_pty::MasterPty;
+    use std::time::Instant;
 
     /// Pasta temporária com nome só deste teste.
     fn scratch(nome: &str) -> PathBuf {
@@ -687,13 +805,132 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn nunca_encerra_o_proprio_ignis_nem_pid_0_ou_1() {
-        assert_eq!(unix::alvo(0), None);
-        assert_eq!(unix::alvo(1), None);
-        assert_eq!(unix::alvo(std::process::id()), None, "o grupo do próprio IGNIS fica de fora");
+        assert!(unix::alvos_de(0).is_empty());
+        assert!(unix::alvos_de(1).is_empty());
+        assert!(unix::alvos_de(std::process::id()).is_empty(), "o grupo do próprio IGNIS fica de fora");
         // Processo que já terminou: sem alvo, não acerta quem herdou o número.
         let mut morto = background("/bin/sh").arg("-c").arg("exit 0").spawn().unwrap();
         let pid = morto.id();
         let _ = morto.wait();
-        assert_eq!(unix::alvo(pid), None);
+        assert!(unix::alvos_de(pid).is_empty());
+    }
+
+    // ---------- Terminal de verdade, com shell interativo ----------
+
+    /// Um terminal aberto como no app, com um comando em segundo plano e outro na frente.
+    #[cfg(unix)]
+    struct Aberto {
+        shell: Box<dyn portable_pty::Child + Send + Sync>,
+        /// Enquanto este terminal existir, o lado do app continua aberto.
+        _master: Box<dyn MasterPty + Send>,
+        pasta: PathBuf,
+        /// `sleep &`: o shell interativo põe este num grupo só dele, fora do grupo do shell.
+        fundo: u32,
+        /// O comando da frente, que morre junto com o terminal mesmo sem ninguém mandar.
+        frente: u32,
+    }
+
+    /// Shells interativos que existem neste computador. O caso difícil é justamente o
+    /// interativo: ele dá um grupo próprio a cada comando.
+    #[cfg(unix)]
+    fn shells_daqui() -> Vec<PathBuf> {
+        ["/bin/zsh", "/bin/bash"].iter().map(PathBuf::from).filter(|p| p.is_file()).collect()
+    }
+
+    /// Abre um shell interativo num pty de verdade e digita dois comandos nele.
+    #[cfg(unix)]
+    fn abrir_terminal(nome: &str, shell: &Path) -> Aberto {
+        use portable_pty::{native_pty_system, CommandBuilder, PtySize};
+        use std::io::{Read, Write};
+
+        let pasta = scratch(nome);
+        let pair = native_pty_system().openpty(PtySize { rows: 24, cols: 80, pixel_width: 0, pixel_height: 0 }).unwrap();
+        let mut cmd = CommandBuilder::new(shell);
+        // Sem arquivos de configuração do usuário, para o teste não depender da máquina.
+        let zsh = shell.file_name().is_some_and(|n| n == "zsh");
+        cmd.args(if zsh { ["-f", "-i"] } else { ["--norc", "-i"] });
+        cmd.cwd(&pasta);
+        cmd.env("HOME", &pasta);
+        cmd.env("TERM", "xterm-256color");
+        let shell_proc = pair.slave.spawn_command(cmd).unwrap();
+        drop(pair.slave);
+
+        // Alguém tem de ler a saída, senão o shell trava quando o terminal enche.
+        let mut leitor = pair.master.try_clone_reader().unwrap();
+        std::thread::spawn(move || {
+            let mut buf = [0u8; 4096];
+            while leitor.read(&mut buf).is_ok_and(|n| n > 0) {}
+        });
+        let mut escritor = pair.master.take_writer().unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+
+        let (fundo, frente) = (pasta.join("fundo.pid"), pasta.join("frente.pid"));
+        // `\r` é o que a tecla Enter manda.
+        let _ = escritor.write_all(format!("sleep 97 & echo $! > {}\r", fundo.display()).as_bytes());
+        let _ = escritor.flush();
+        std::thread::sleep(Duration::from_millis(400));
+        let _ = escritor.write_all(format!("sh -c 'echo $$ > {}; exec sleep 98'\r", frente.display()).as_bytes());
+        let _ = escritor.flush();
+
+        let fim = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < fim && (!fundo.is_file() || !frente.is_file()) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(fundo.is_file() && frente.is_file(), "o shell {} não chegou a rodar os comandos", shell.display());
+        Aberto { shell: shell_proc, _master: pair.master, fundo: ler_pid(&fundo), frente: ler_pid(&frente), pasta }
+    }
+
+    /// Fecha os terminais como o app faz: pede a saída de todos juntos, recolhe os shells
+    /// numa thread à parte e força quem sobrar. Devolve quanto tempo levou.
+    #[cfg(unix)]
+    fn fechar(terminais: Vec<Aberto>, limite: Duration) -> (Duration, Vec<u32>) {
+        let pids: Vec<u32> = terminais.iter().filter_map(|t| t.shell.process_id()).collect();
+        let mut todos: Vec<u32> = pids.clone();
+        todos.extend(terminais.iter().flat_map(|t| [t.fundo, t.frente]));
+        let pastas: Vec<PathBuf> = terminais.iter().map(|t| t.pasta.clone()).collect();
+
+        let inicio = Instant::now();
+        let pedido = pedir_saida(&pids, true);
+        for mut t in terminais {
+            std::thread::spawn(move || {
+                let _ = t.shell.wait();
+            });
+        }
+        pedido.forcar_em_ate(limite);
+        let levou = inicio.elapsed();
+        for pasta in pastas {
+            let _ = std::fs::remove_dir_all(pasta);
+        }
+        (levou, todos)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn fechar_o_terminal_leva_o_comando_do_fundo_e_o_da_frente() {
+        for shell in shells_daqui() {
+            let nome = shell.file_name().unwrap().to_string_lossy().to_string();
+            let aberto = abrir_terminal(&format!("terminal-{nome}"), &shell);
+            let (fundo, frente) = (aberto.fundo, aberto.frente);
+            assert!(unix::vivo(fundo), "o comando do fundo tem de estar vivo antes");
+            assert!(unix::vivo(frente), "o comando da frente tem de estar vivo antes");
+
+            let (levou, pids) = fechar(vec![aberto], ESPERA_PARA_SAIR);
+            println!("{nome}: um terminal fechado em {levou:?}");
+            assert!(esperar_morrer(&pids), "no {nome}, alguém continuou vivo depois de fechar o terminal");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn fechar_cinco_terminais_de_uma_vez_cabe_no_limite() {
+        let Some(shell) = shells_daqui().into_iter().next() else { return };
+        let limite = Duration::from_secs(1);
+        let terminais: Vec<Aberto> = (0..5).map(|i| abrir_terminal(&format!("cinco-{i}"), &shell)).collect();
+
+        let (levou, pids) = fechar(terminais, limite);
+        println!("cinco terminais fechados em {levou:?}");
+        // Em fila, cada um esperaria o seu limite; juntos, o limite é um só.
+        assert!(levou < limite + Duration::from_millis(300), "fechar cinco terminais levou {levou:?}");
+        assert!(esperar_morrer(&pids), "alguém continuou vivo depois de fechar os cinco");
     }
 }
