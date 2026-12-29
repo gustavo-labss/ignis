@@ -1,0 +1,50 @@
+/* Só a página da vitrine (foto de entrega). Nada daqui entra no aplicativo. */
+body {
+  margin: 0;
+  background: var(--bg-0);
+}
+.vitrine {
+  font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--ig-esp-6);
+  padding: var(--ig-esp-6);
+  background: var(--bg-0);
+}
+.vitrine .painel {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: var(--ig-borda) solid var(--border);
+  border-radius: var(--ig-r-g);
+  font-size: var(--ig-texto);
+  line-height: var(--ig-entrelinha);
+}
+.vitrine .corpo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ig-esp-7);
+  padding: var(--ig-esp-6);
+}
+.vitrine .linha {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ig-esp-6);
+}
+.vitrine .dois {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--ig-esp-5);
+}
+.vitrine .icones {
+  gap: var(--ig-esp-5);
+  color: var(--text-muted);
+}
+.vitrine .marca {
+  padding-top: var(--ig-esp-5);
+  border-top: var(--ig-borda) solid var(--border);
+}
+.vitrine .ig-lista-detalhe {
+  height: 180px;
+}

@@ -1,0 +1,54 @@
+/* Escala do desenho IGNIS (ignis-design/codigo/3-design-system.html).
+   Só medidas: nenhuma cor mora aqui. Os componentes novos de src/ui usam só estes valores,
+   e a guarda de build (scripts/guarda-visual.mjs) reclama de qualquer medida fora daqui.
+
+   Na etapa 2 fase B esta escala passa a valer para o aplicativo inteiro; por enquanto ela
+   convive com escala.css, que é a escala antiga. */
+
+:root {
+  /* Texto */
+  --ig-texto-selo: 11px; /* selo de branch e versão */
+  --ig-texto-p: 12px; /* rótulo e nota */
+  --ig-texto: 13px; /* padrão da interface */
+  --ig-texto-titulo: 15px; /* título de seção e de faixa */
+  --ig-entrelinha: 1.45;
+
+  /* Espaços */
+  --ig-esp-1: 2px;
+  --ig-esp-2: 4px;
+  --ig-esp-3: 6px;
+  --ig-esp-4: 8px;
+  --ig-esp-5: 12px;
+  --ig-esp-6: 16px;
+  --ig-esp-7: 20px;
+  --ig-esp-8: 28px;
+
+  /* Recheio dos controles, como no desenho */
+  --ig-recheio-botao: 5px 12px;
+  --ig-recheio-campo: 7px 10px;
+  --ig-recheio-pilula: 4px 12px;
+  --ig-recheio-selo: 0 8px;
+
+  /* Raios */
+  --ig-r-p: 6px; /* botão e campo */
+  --ig-r-m: 9px; /* grupo de opções */
+  --ig-r-g: 14px; /* cartão e modal */
+  --ig-r-pilula: 999px;
+
+  /* Linhas */
+  --ig-borda: 1px;
+  --ig-foco: 2px; /* contorno de foco */
+  --ig-anel: 3px; /* anel suave do campo em foco */
+  --ig-linha-aba: 2px; /* traço da aba escolhida */
+  --ig-trilho: 6px; /* altura da barra de progresso */
+
+  /* Alturas fixas */
+  --ig-alt-faixa: 44px; /* faixa de título */
+  --ig-alt-item: 30px; /* item de lista e de menu */
+  --ig-alt-ponto: 7px; /* bolinha de estado */
+
+  /* Larguras de bloco */
+  --ig-larg-lista: 240px; /* coluna da lista com detalhe */
+  --ig-larg-texto: 420px; /* linha de texto confortável */
+  --ig-larg-trilho: 180px; /* barra de progresso do estado da tela */
+}
