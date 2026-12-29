@@ -7,7 +7,7 @@ import type { Card, ColumnId, KindId, NewCard } from "./board";
 import { juntando, participar } from "./sincronia";
 
 const FILE = "kanban.json";
-const FILTRO_KEY = "icarus.kanbanDoProjeto";
+const FILTRO_KEY = "ignis.kanbanDoProjeto";
 
 /** Quadro único, igual em qualquer projeto. Tarefas novas levam o nome do projeto aberto. */
 export function useKanban(projeto: string, version: number, onStatus: (msg: string) => void) {

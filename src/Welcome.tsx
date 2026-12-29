@@ -10,7 +10,7 @@ type Props = {
   onOpenPalette: () => void;
 };
 
-const SEM_CONTA = "icarus.semConta";
+const SEM_CONTA = "ignis.semConta";
 const jaEscolheu = () => {
   try {
     return localStorage.getItem(SEM_CONTA) === "1";

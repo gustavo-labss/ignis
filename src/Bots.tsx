@@ -247,7 +247,7 @@ function ItemBot({ bot, ativo, rodando, onAbrir }: { bot: Bot; ativo: boolean; r
   );
 }
 
-const PAINEL = "icarus.bots.navegador";
+const PAINEL = "ignis.bots.navegador";
 /** O painel do navegador fica como o usuário deixou. */
 const lerPainel = () => {
   try {

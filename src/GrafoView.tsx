@@ -26,7 +26,7 @@ type Props = {
   onToggleFull: () => void;
 };
 
-const AMBIENTE_KEY = "icarus.ambiente";
+const AMBIENTE_KEY = "ignis.ambiente";
 
 /** Aba Grafo: branches de um ambiente, PRs e worktrees. */
 export function GrafoView({ root, seletor, ativo, onStatus, version, full, onToggleFull }: Props) {

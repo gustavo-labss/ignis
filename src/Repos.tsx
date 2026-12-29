@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 export type Repo = { path: string; name: string; worktree: boolean };
 
-const chave = (root: string) => `icarus.repo:${root}`;
+const chave = (root: string) => `ignis.repo:${root}`;
 
 /** Acha os repositórios da pasta aberta e já deixa um em uso: o último escolhido nela ou o primeiro. */
 export async function prepararRepos(root: string): Promise<{ repos: Repo[]; repo: string | null }> {

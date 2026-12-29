@@ -37,7 +37,8 @@ jobs:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          # 24: o `node --test` lê os testes em TypeScript sem precisar de dependência nova.
+          node-version: 24
           cache: npm
       - name: Rust
         run: rustup update stable --no-self-update && rustup default stable
@@ -49,6 +50,8 @@ jobs:
           workspaces: src-tauri
       - run: npm ci
       - run: npm run build
+      - name: Testes da interface
+        run: npm test
       - name: Testes
         run: cargo test --locked
         working-directory: src-tauri

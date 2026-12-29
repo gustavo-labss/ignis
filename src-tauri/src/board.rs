@@ -9,6 +9,7 @@ use std::time::UNIX_EPOCH;
 use tauri::State;
 
 /// Pasta usada até a versão 0.1, dentro de cada projeto. Hoje só é lida, para trazer o que havia nela.
+/// O nome continua `.icarus` de propósito: ela está nos projetos das pessoas e só o nome antigo a encontra.
 const OLD_DIR: &str = ".icarus";
 /// Projetos cujo conteúdo antigo já foi trazido, um caminho por linha.
 const IMPORTED: &str = "importados.txt";

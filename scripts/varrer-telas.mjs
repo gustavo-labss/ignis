@@ -356,10 +356,10 @@ try {
     // Menu mais largo ("Terminais · 12"): doze terminais abertos, para medir o que sobra à esquerda.
     ["doze-terminais", async () => {
       await aba("^Terminais");
-      await rodar(`localStorage.setItem("minicode.termChoice", '{"model":"shell"}')`);
+      await rodar(`localStorage.setItem("ignis.termChoice", '{"model":"shell"}')`);
       await clicar("button", "Terminal simples");
       for (let i = 1; i < 12; i++) await clicar("button", "^Novo terminal$");
-      await rodar(`localStorage.removeItem("minicode.termChoice")`);
+      await rodar(`localStorage.removeItem("ignis.termChoice")`);
     }],
     ["grafo-sem-git", async () => aba("^Grafo"), "sem-git"],
     ["worktrees-sem-git", async () => { await aba("^Grafo"); await aba("^Worktrees"); }, "sem-git"],

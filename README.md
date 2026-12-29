@@ -165,6 +165,13 @@ npm install
 npm run tauri dev
 ```
 
+Os testes:
+
+```bash
+npm test                     # interface, com o `node --test` do próprio Node (24 ou mais novo)
+cd src-tauri && cargo test    # o resto
+```
+
 ## Gerar o app
 
 ```bash

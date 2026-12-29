@@ -55,8 +55,8 @@ type OpenFile = { path: string; name: string; content: string; saved: string; di
 type View = VisaoId | "config" | "vazio";
 
 // Colunas laterais: larguras em pixels, guardadas entre aberturas do app.
-const COL_LEFT_KEY = "minicode.colLeft";
-const COL_RIGHT_KEY = "minicode.colRight";
+const COL_LEFT_KEY = "ignis.colLeft";
+const COL_RIGHT_KEY = "ignis.colRight";
 const COL_LEFT_MIN = 200;
 const COL_RIGHT_MIN = 260;
 /** O centro nunca fica menor que isto: as barras encolhem (até os mínimos) para dar espaço. */

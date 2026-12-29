@@ -338,7 +338,7 @@ export function terminalTheme(c: ThemeColors): ITheme {
 
 // ---------- Estado e armazenamento (localStorage) ----------
 
-const STORAGE_KEY = "icarus.temas.v1";
+const STORAGE_KEY = "ignis.temas.v1";
 
 /** Aumenta quando o tema padrão muda. Quem estava num padrão antigo passa para o novo uma vez; depois, a escolha vale. */
 const PADRAO = 4;
@@ -465,7 +465,9 @@ applyTheme(currentTheme());
 
 // ---------- Exportar e importar (JSON) ----------
 
-const FORMAT = "icarus-theme";
+const FORMAT = "ignis-theme";
+/** O arquivo que o Icarus exportava. Continua sendo aceito na importação, para ninguém perder tema salvo. */
+const FORMATO_ANTIGO = "icarus-theme";
 
 /** Confere as cores: todas as chaves conhecidas, nenhuma extra, todas em #rrggbb. */
 export function validColors(colors: unknown): string | null {
@@ -495,7 +497,9 @@ export function parseThemeJson(text: string): { ok: true; name: string; colors: 
   }
   if (!data || typeof data !== "object") return { ok: false, error: "O conteúdo precisa ser um objeto JSON." };
   const obj = data as Record<string, unknown>;
-  if (obj.format !== FORMAT) return { ok: false, error: `Formato desconhecido: o campo "format" deve ser "${FORMAT}".` };
+  if (obj.format !== FORMAT && obj.format !== FORMATO_ANTIGO) {
+    return { ok: false, error: `Formato desconhecido: o campo "format" deve ser "${FORMAT}".` };
+  }
   if (typeof obj.name !== "string" || obj.name.trim().length === 0 || obj.name.trim().length > 40) {
     return { ok: false, error: "O nome do tema deve ter de 1 a 40 caracteres." };
   }
