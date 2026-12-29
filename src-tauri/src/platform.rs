@@ -105,7 +105,8 @@ pub fn find(name: &str) -> Option<PathBuf> {
     node_dirs().iter().map(|dir| dir.join(name)).find(|p| p.is_file())
 }
 
-/// Comando em segundo plano. No Windows, evita que uma janela preta pisque a cada chamada.
+/// Comando em segundo plano. Fica num grupo de processos só dele, para `kill_tree` encerrar
+/// junto tudo o que ele abrir. No Windows, evita que uma janela preta pisque a cada chamada.
 pub fn background(program: impl AsRef<std::ffi::OsStr>) -> Command {
     let mut cmd = Command::new(program);
     cmd.env("PATH", search_path());
@@ -116,6 +117,11 @@ pub fn background(program: impl AsRef<std::ffi::OsStr>) -> Command {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
     }
     cmd
 }
@@ -363,14 +369,81 @@ fn caminhos_do_shell(saida: &str) -> Option<OsString> {
     if dirs.is_empty() { None } else { std::env::join_paths(&dirs).ok() }
 }
 
-/// Encerra um processo e, no Windows, também os filhos dele.
+// ---------- Encerrar um processo e os filhos dele ----------
+
+/// Encerra um processo e os filhos dele: pede para sair, espera pouco e força.
+/// No Mac e no Linux vale para o grupo de processos; no Windows, para a árvore toda.
 pub fn kill_tree(pid: u32) {
-    let pid = pid.to_string();
-    let _ = if cfg!(windows) {
-        background("taskkill").args(["/PID", &pid, "/T", "/F"]).output()
-    } else {
-        background("kill").arg(&pid).output()
-    };
+    if cfg!(windows) {
+        let _ = background("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).output();
+        return;
+    }
+    #[cfg(unix)]
+    unix::kill_tree(pid);
+}
+
+#[cfg(unix)]
+mod unix {
+    use std::time::Duration;
+
+    unsafe extern "C" {
+        fn kill(pid: i32, sig: i32) -> i32;
+        fn getpgid(pid: i32) -> i32;
+        fn getpgrp() -> i32;
+    }
+
+    const SIGTERM: i32 = 15;
+    const SIGKILL: i32 = 9;
+    /// Tempo que um processo educado tem para fechar o que abriu.
+    const ESPERA: Duration = Duration::from_millis(800);
+
+    /// Quem receber o sinal: negativo é o grupo inteiro. `None` quando mexer ali seria perigoso.
+    pub fn alvo(pid: u32) -> Option<i32> {
+        let pid = i32::try_from(pid).ok()?;
+        // 0 seria "o meu próprio grupo" e 1 é o processo que segura o sistema.
+        if pid <= 1 {
+            return None;
+        }
+        // -1: esse processo já terminou. Sem alvo, ninguém de fora corre risco.
+        let grupo = unsafe { getpgid(pid) };
+        if grupo <= 1 || grupo == unsafe { getpgrp() } {
+            return None;
+        }
+        // Só o grupo que começou neste pid; se ele não é o líder, vai só o processo.
+        Some(if grupo == pid { -pid } else { pid })
+    }
+
+    fn sinal(alvo: i32, sig: i32) -> bool {
+        unsafe { kill(alvo, sig) == 0 }
+    }
+
+    pub fn kill_tree(pid: u32) {
+        let Some(alvo) = alvo(pid) else { return };
+        if !sinal(alvo, SIGTERM) {
+            return;
+        }
+        let fim = std::time::Instant::now() + ESPERA;
+        while std::time::Instant::now() < fim {
+            // Sinal 0 não mexe em ninguém: só diz se ainda há alguém ali.
+            if !sinal(alvo, 0) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        sinal(alvo, SIGKILL);
+    }
+
+    /// Esse processo (ou grupo) ainda existe? Usado pelos testes.
+    #[cfg(test)]
+    pub fn vivo(pid: u32) -> bool {
+        i32::try_from(pid).is_ok_and(|p| sinal(p, 0))
+    }
+
+    /// Só o pedido educado de sair, para os testes compararem com o que `kill_tree` faz.
+    #[cfg(test)]
+    pub fn pedir_para_sair(pid: u32) {
+        sinal(pid as i32, SIGTERM);
+    }
 }
 
 /// PowerShell do Windows: o 7 se estiver instalado, senão o que vem no sistema.
@@ -540,5 +613,87 @@ mod tests {
         assert_eq!(perguntar_ao_shell(sh, &["-c", "echo lixo"], Duration::from_secs(10)), None);
         // Shell que nem existe.
         assert_eq!(perguntar_ao_shell(Path::new("/bin/nao-existe-mesmo"), &["-c", "echo"], Duration::from_secs(1)), None);
+    }
+
+    // ---------- Encerrar processo e filhos ----------
+
+    #[cfg(unix)]
+    fn esperar_morrer(pids: &[u32]) -> bool {
+        let fim = std::time::Instant::now() + Duration::from_secs(5);
+        while std::time::Instant::now() < fim {
+            if pids.iter().all(|p| !unix::vivo(*p)) {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        false
+    }
+
+    /// Abre `sh` com um filho e um neto; devolve o processo e os pids que ele anotou.
+    #[cfg(unix)]
+    fn arvore(nome: &str, trap: &str) -> (std::process::Child, PathBuf, PathBuf) {
+        let dir = scratch(nome);
+        let (filho, neto) = (dir.join("filho.pid"), dir.join("neto.pid"));
+        let script = format!(
+            "sh -c '{trap} while :; do sleep 0.2; done & echo $! > {neto}; echo $$ > {filho}; wait' & \
+             while :; do sleep 0.2; done",
+            neto = neto.display(),
+            filho = filho.display()
+        );
+        let pai = background("/bin/sh").arg("-c").arg(script).spawn().unwrap();
+        let fim = std::time::Instant::now() + Duration::from_secs(5);
+        while std::time::Instant::now() < fim && (!filho.is_file() || !neto.is_file()) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        (pai, filho, neto)
+    }
+
+    #[cfg(unix)]
+    fn ler_pid(arquivo: &Path) -> u32 {
+        std::fs::read_to_string(arquivo).unwrap().trim().parse().unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn encerrar_leva_filho_e_neto_junto() {
+        let (mut pai, filho, neto) = arvore("arvore", "");
+        let (pid_pai, pid_filho, pid_neto) = (pai.id(), ler_pid(&filho), ler_pid(&neto));
+        assert!(unix::vivo(pid_neto), "o neto tem de estar vivo antes");
+
+        kill_tree(pid_pai);
+        let _ = pai.wait();
+        assert!(esperar_morrer(&[pid_pai, pid_filho, pid_neto]), "ninguém pode sobrar");
+        let _ = std::fs::remove_dir_all(filho.parent().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn filho_que_ignora_o_pedido_de_sair_e_forcado() {
+        // O neto fica surdo ao SIGTERM: só o SIGKILL resolve.
+        let (mut pai, filho, neto) = arvore("teimoso", r#"trap "" TERM;"#);
+        let (pid_pai, pid_filho, pid_neto) = (pai.id(), ler_pid(&filho), ler_pid(&neto));
+
+        // Só pedir não resolve com ele: é isso que o SIGKILL do fim tem de cobrir.
+        unix::pedir_para_sair(pid_neto);
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(unix::vivo(pid_neto), "este teste precisa de um filho que ignore o pedido de sair");
+
+        kill_tree(pid_pai);
+        let _ = pai.wait();
+        assert!(esperar_morrer(&[pid_pai, pid_filho, pid_neto]), "o teimoso tem de ser forçado");
+        let _ = std::fs::remove_dir_all(filho.parent().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn nunca_encerra_o_proprio_ignis_nem_pid_0_ou_1() {
+        assert_eq!(unix::alvo(0), None);
+        assert_eq!(unix::alvo(1), None);
+        assert_eq!(unix::alvo(std::process::id()), None, "o grupo do próprio IGNIS fica de fora");
+        // Processo que já terminou: sem alvo, não acerta quem herdou o número.
+        let mut morto = background("/bin/sh").arg("-c").arg("exit 0").spawn().unwrap();
+        let pid = morto.id();
+        let _ = morto.wait();
+        assert_eq!(unix::alvo(pid), None);
     }
 }

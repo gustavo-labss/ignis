@@ -1199,11 +1199,27 @@ fn term_close(id: String, state: State<AppState>) -> Result<(), String> {
 
 fn fechar(state: &AppState, id: &str) -> Result<(), String> {
     let removed = state.terms.lock().map_err(|e| e.to_string())?.remove(id);
-    if let Some(mut session) = removed {
-        let _ = session.child.kill();
-        let _ = session.child.wait();
+    if let Some(session) = removed {
+        encerrar(session);
     }
     Ok(())
+}
+
+/// Encerra o terminal com tudo o que ele abriu: o shell, o Claude Code e os comandos deles.
+fn encerrar(mut session: TermSession) {
+    if let Some(pid) = session.child.process_id() {
+        platform::kill_tree(pid);
+    }
+    let _ = session.child.kill();
+    let _ = session.child.wait();
+}
+
+/// Fecha todos os terminais, quando o app fecha: nada fica rodando por trás.
+fn fechar_todos(state: &AppState) {
+    let Ok(mut terms) = state.terms.lock() else { return };
+    for (_, session) in terms.drain() {
+        encerrar(session);
+    }
 }
 
 const TERM_WINDOW: &str = "terminais";
@@ -1317,6 +1333,7 @@ pub fn run() {
             }
             if window.label() == "main" {
                 bot::stop_all();
+                fechar_todos(&window.app_handle().state::<AppState>());
                 window.app_handle().exit(0);
             } else if window.label() == TERM_WINDOW {
                 // O item Terminais volta para o menu da principal.
