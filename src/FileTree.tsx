@@ -127,7 +127,8 @@ function DirList({ dirPath, depth, version, activePath, onOpenFile, states }: Di
               className={`tree-row file${entry.path === activePath ? " selected ui-ativo" : ""}${
                 states(entry.path) ? ` git-${states(entry.path)}` : ""
               }`}
-              style={{ paddingLeft: BASE + depth * LEVEL + 16 }}
+              // Pula a seta das pastas e o vão dela: o ícone do arquivo fica embaixo do da pasta.
+              style={{ paddingLeft: `calc(${BASE + depth * LEVEL}px + var(--icone) + 6px)` }}
               aria-current={entry.path === activePath || undefined}
               onClick={() => onOpenFile(entry.path)}
             >

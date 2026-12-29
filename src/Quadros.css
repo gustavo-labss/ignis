@@ -12,6 +12,7 @@
   box-shadow: var(--neo-afundado);
   color: var(--neo-texto);
   font: inherit;
+  text-overflow: ellipsis;
   /* Setas e fundo próprios: os do sistema não seguem o tema. */
   appearance: none;
   -webkit-appearance: none;
@@ -41,8 +42,10 @@
   max-width: 240px;
 }
 
+/* O mesmo recuo do que vem embaixo no painel do Git. */
 .panel-body > .repo-select {
   margin-bottom: var(--esp-cartao);
+  padding: 0 var(--esp-dentro) 0 6px;
 }
 
 .panel-body > .repo-select .seletor {
@@ -237,20 +240,27 @@
 /* ----- Anotações ----- */
 
 .notas {
+  container: notas / inline-size;
   flex: 1;
   min-height: 0;
   display: grid;
   grid-template-columns: 220px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+
+.notas > .nota,
+.notas > .daily {
+  grid-area: 1 / 2;
 }
 
 .notas-lista {
   display: flex;
+  grid-area: 1 / 1;
   flex-direction: column;
   gap: var(--esp-dentro);
   min-height: 0;
   overflow-y: auto;
   padding: var(--esp-cartao) var(--esp-itens);
-  border-right: 1px solid var(--linha);
 }
 
 .notas-lista h3 {
@@ -301,13 +311,6 @@
   outline-offset: -2px;
 }
 
-.nota-item span {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .nota-data {
   font-size: var(--ui-texto-p);
   color: var(--text-2);
@@ -322,6 +325,7 @@
 
 .nota-topo {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--esp-itens);
 }
@@ -339,15 +343,33 @@
   line-height: 1.7;
 }
 
-@media (max-width: 1099px) {
-  .notas {
-    grid-template-columns: 160px minmax(0, 1fr);
+.notas-voltar.ui-botao {
+  display: none;
+}
+
+/* Sem largura para as duas partes, mostra a lista ou o que está aberto, como nos bots. */
+@container notas (max-width: 560px) {
+  .notas::before,
+  .notas:not(.na-lista) > .notas-lista,
+  .notas.na-lista > :not(.notas-lista) {
+    display: none;
+  }
+
+  .notas > .notas-lista,
+  .notas > .nota,
+  .notas > .daily {
+    grid-column: 1 / -1;
+  }
+
+  .notas-voltar.ui-botao {
+    display: inline-flex;
   }
 }
 
 /* ----- Daily ----- */
 
 .daily {
+  container: daily / inline-size;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -365,6 +387,15 @@
 
 .daily-date {
   display: inline-block;
+  flex: 1 1 auto;
+}
+
+/* As setas não se separam da data, e os três botões descem juntos quando falta lugar. */
+.daily-dia,
+.daily-acoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--esp-itens);
 }
 
 .daily-date::first-letter {
@@ -419,8 +450,23 @@
   color: var(--text-muted);
 }
 
+/* Coluna estreita: as três partes ficam uma embaixo da outra. 1rem são os 13px da letra do aplicativo. */
+@container daily (max-width: 26rem) {
+  .daily-board {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: minmax(8rem, 1fr);
+    overflow-y: auto;
+  }
+
+  .daily-col + .daily-col {
+    border-top: 1px solid var(--linha);
+    border-left: 0;
+  }
+}
+
 .daily-days {
   display: flex;
+  flex: none;
   gap: var(--esp-dentro);
   overflow-x: auto;
 }
@@ -450,6 +496,13 @@
 
 .kanban-filtro {
   display: flex;
+  min-width: 0;
+}
+
+/* O nome do projeto pode ser longo: ele encolhe com reticências, e a dica mostra inteiro. */
+.kanban-filtro .ui-seg-vaga:last-child,
+.kanban-filtro .ui-seg-vaga:last-child .ui-seg-item {
+  flex-shrink: 1;
   min-width: 0;
 }
 

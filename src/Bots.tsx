@@ -34,7 +34,7 @@ import { FORMAS } from "./Mascote";
 import { EQUIPE } from "./equipe";
 import { EFFORTS, MODELS } from "./claudeOptions";
 import { COLECOES, listarSkills, nomeLivre, nomeSeguro, type ArquivoMd } from "./colecoes";
-import { Botao, BotaoIcone, Campo, MenuSegmentado, Icone } from "./ui";
+import { Botao, BotaoIcone, Campo, Dica, MenuSegmentado, Icone, TextoCortavel } from "./ui";
 import { useTroca } from "./useTroca";
 import "./Bots.css";
 
@@ -134,7 +134,7 @@ export function Bots({ root, onTerminal, onNovaJanela, onStatus, pedido }: Props
   const grupos = [...new Set(soltos.map((b) => b.config.grupo))].sort((a, b) => parado(a) - parado(b) || Number(!a) - Number(!b) || a.localeCompare(b));
 
   return (
-    <div className={bot ? "bots com-aberto" : "bots"}>
+    <div className={bot ? "bots divide-tela com-aberto" : "bots divide-tela"}>
       <nav className="bots-lista" aria-label="Bots">
         <div className="bots-novos">
           <Botao tamanho="p" desativado={!bots} onClick={() => criar("Novo bot", "")}>
@@ -152,14 +152,16 @@ export function Bots({ root, onTerminal, onNovaJanela, onStatus, pedido }: Props
         {fixados.length > 0 && (
           <div className="bots-fixados">
             {fixados.map((b) => (
-              <button key={b.id} className={`bots-fixado${b.id === aberto ? " ativo" : ""}${inativo(b) ? " inativo" : ""}`} aria-current={b.id === aberto} onClick={() => abrir(b.id)}>
-                <span className="bots-rosto">
-                  <BotAvatar {...b.config} tamanho={44} rodando={!!rodando[b.id]} />
-                  <Contador n={b.estado.novos} />
-                </span>
-                <span className="ui-corte">{b.config.nome}</span>
-                {b.config.papel && <span className="bots-papel ui-corte">{b.config.papel}</span>}
-              </button>
+              <Dica key={b.id} texto={nomeEPapel(b.config)} soCortado bloco>
+                <button className={`bots-fixado${b.id === aberto ? " ativo" : ""}${inativo(b) ? " inativo" : ""}`} aria-current={b.id === aberto} onClick={() => abrir(b.id)}>
+                  <span className="bots-rosto">
+                    <BotAvatar {...b.config} tamanho={44} rodando={!!rodando[b.id]} />
+                    <Contador n={b.estado.novos} />
+                  </span>
+                  <span className="ui-corte">{b.config.nome}</span>
+                  {b.config.papel && <span className="bots-papel ui-corte">{b.config.papel}</span>}
+                </button>
+              </Dica>
             ))}
           </div>
         )}
@@ -197,8 +199,8 @@ export function Bots({ root, onTerminal, onNovaJanela, onStatus, pedido }: Props
           <p className="muted">Um agente do Claude Code com uma função, memória própria e hora para rodar.</p>
           <div className="config-acoes">
             {projeto && vagas.length === EQUIPE.length && (
-              <Botao variante="primario" desativado={!bots} dica="Um CTO que coordena, mais Dev, DBA e QA" onClick={criarEquipe}>
-                Criar equipe {projeto}
+              <Botao variante="primario" className="bots-criar-equipe" desativado={!bots} dica={`Um CTO que coordena, mais Dev, DBA e QA, para ${projeto}`} onClick={criarEquipe}>
+                <span className="ui-corte">Criar equipe {projeto}</span>
               </Botao>
             )}
             {EXEMPLOS.map((e) => (
@@ -229,25 +231,30 @@ const quandoFoi = (ms: number) => {
     : d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
 };
 
+/** O que a dica mostra quando o nome ou o papel não cabe. */
+const nomeEPapel = (c: Bot["config"]) => [c.nome, c.papel].filter(Boolean).join(" · ");
+
 /** Linha da lista: rosto, nome, papel, hora e o começo do último resultado. */
 function ItemBot({ bot, ativo, rodando, onAbrir }: { bot: Bot; ativo: boolean; rodando: Rodando; onAbrir: () => void }) {
   const { config: c, historico, estado } = bot;
   const ultima = historico[0];
   return (
-    <button className={`bots-item${ativo ? " ativo" : ""}${inativo(bot) ? " inativo" : ""}`} aria-current={ativo} onClick={onAbrir}>
-      <span className="bots-rosto">
-        <BotAvatar {...c} tamanho={34} rodando={!!rodando} />
-        <Contador n={estado.novos} />
-      </span>
-      <span className="bots-item-texto">
-        <span className="bots-item-topo">
-          <span className="ui-corte bots-nome">{c.nome}</span>
-          {c.papel && <span className="bots-papel ui-corte">{c.papel}</span>}
-          {ultima && <span className="bots-hora">{quandoFoi(ultima.em)}</span>}
+    <Dica texto={nomeEPapel(c)} soCortado bloco>
+      <button className={`bots-item${ativo ? " ativo" : ""}${inativo(bot) ? " inativo" : ""}`} aria-current={ativo} onClick={onAbrir}>
+        <span className="bots-rosto">
+          <BotAvatar {...c} tamanho={34} rodando={!!rodando} />
+          <Contador n={estado.novos} />
         </span>
-        <span className="ui-corte bots-previa">{rodando ? andamento(rodando) : inativo(bot) ? `Inativo aqui${c.origem ? ` · ${c.origem}` : ""}` : ultima ? semMarcas(ultima.texto) : descreverGatilho(c)}</span>
-      </span>
-    </button>
+        <span className="bots-item-texto">
+          <span className="bots-item-topo">
+            <span className="ui-corte bots-nome">{c.nome}</span>
+            {c.papel && <span className="bots-papel ui-corte">{c.papel}</span>}
+            {ultima && <span className="bots-hora">{quandoFoi(ultima.em)}</span>}
+          </span>
+          <span className="ui-corte bots-previa">{rodando ? andamento(rodando) : inativo(bot) ? `Inativo aqui${c.origem ? ` · ${c.origem}` : ""}` : ultima ? semMarcas(ultima.texto) : descreverGatilho(c)}</span>
+        </span>
+      </button>
+    </Dica>
   );
 }
 
@@ -302,8 +309,9 @@ function Detalhe({ bot, aba, onAba, rodando, root, onTerminal, onStatus, onExpor
           ‹ Bots
         </Botao>
         <BotAvatar {...config} tamanho={30} rodando={!!rodando} />
-        <h2 className="ui-titulo ui-corte">{config.nome}</h2>
-        <span className="espaco" />
+        <h2 className="ui-titulo">
+          <TextoCortavel texto={config.nome} />
+        </h2>
         {aba === "conversa" && !rodando && sessaoDe(bot) && (
           <Botao tamanho="p" dica="A próxima mensagem começa do zero. A memória dele continua." onClick={() => void novaConversa(bot.id)}>
             Nova conversa

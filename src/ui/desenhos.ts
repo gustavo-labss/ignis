@@ -292,7 +292,7 @@ export const DESENHOS = {
     ["path", {"d":"M5 9l7 7 7-7"}],
   ],
   "seta-direita": [
-    ["path", {"d":"M9 5l7 7-7 7"}],
+    ["path", {"d":"m9 6 6 6-6 6"}],
   ],
   "tela-cheia": [
     ["path", {"d":"M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"}],

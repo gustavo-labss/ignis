@@ -321,6 +321,23 @@ code {
   --folga-do-menu: 0px;
 }
 
+/* A coluna do meio começa no alto da página, com a folga por dentro: assim a linha que divide uma
+   tela em duas partes (.divide-tela) sobe até o topo, como a que separa as colunas. */
+.workspace > .editor-area {
+  margin-top: calc(-1 * var(--folga-do-menu));
+  padding-top: var(--folga-do-menu);
+}
+
+/* Linha entre a lista e o detalhe de uma tela em grade: fica na borda direita da primeira coluna. */
+.divide-tela::before {
+  content: "";
+  grid-area: 1 / 1;
+  justify-self: end;
+  width: 1px;
+  margin-top: calc(-1 * var(--folga-do-menu, 0px));
+  background: var(--linha);
+}
+
 /* Tela cheia do Grafo (botão no centro da aba): esconde arquivos, divisores e painel direito.
    Sem tela cheia, as barras seguem como em todas as abas, com o estado de largura que já têm. */
 .workspace-full > .sidebar,

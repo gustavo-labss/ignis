@@ -4,7 +4,7 @@ import { ask } from "@tauri-apps/plugin-dialog";
 import { newId, tituloDaNota } from "./board";
 import { Daily } from "./Daily";
 import { participar } from "./sincronia";
-import { Botao } from "./ui";
+import { Botao, Dica } from "./ui";
 
 type Nota = { id: string; text: string; changed: number; archived: boolean };
 type Props = { version: number; /** Muda a cada importação. */ importadas: number; onStatus: (msg: string) => void };
@@ -17,6 +17,8 @@ export function Anotacoes({ version, importadas, onStatus }: Props) {
   const [notas, setNotas] = useState<Nota[] | null>(null);
   // null = a daily está aberta.
   const [aberta, setAberta] = useState<string | null>(null);
+  // Só faz diferença sem largura para as duas partes: aí aparece a lista ou o que está aberto.
+  const [naLista, setNaLista] = useState(false);
   const pendente = useRef<Nota | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const campo = useRef<HTMLTextAreaElement>(null);
@@ -73,6 +75,7 @@ export function Anotacoes({ version, importadas, onStatus }: Props) {
     // Anotação que ficou em branco não é guardada.
     setNotas((prev) => prev?.filter((n) => n.id === id || n.text.trim()) ?? prev);
     setAberta(id);
+    setNaLista(false);
   };
 
   const nova = () => {
@@ -115,20 +118,22 @@ export function Anotacoes({ version, importadas, onStatus }: Props) {
   const ativas = notas?.filter((n) => !n.archived) ?? [];
   const arquivadas = notas?.filter((n) => n.archived) ?? [];
   const item = (n: Nota) => (
-    <button
-      key={n.id}
-      className={`nota-item${n.id === aberta ? " ativa" : ""}`}
-      aria-current={n.id === aberta}
-      onClick={() => abrir(n.id)}
-    >
-      <span>{tituloDaNota(n.text)}</span>
-      <span className="nota-data">{quando(n.changed)}</span>
-    </button>
+    <Dica key={n.id} texto={tituloDaNota(n.text)} soCortado bloco>
+      <button className={`nota-item${n.id === aberta ? " ativa" : ""}`} aria-current={n.id === aberta} onClick={() => abrir(n.id)}>
+        <span className="ui-corte">{tituloDaNota(n.text)}</span>
+        <span className="nota-data">{quando(n.changed)}</span>
+      </button>
+    </Dica>
   );
   const atual = notas?.find((n) => n.id === aberta) ?? null;
+  const voltar = (
+    <Botao className="notas-voltar" tamanho="p" variante="fantasma" onClick={() => setNaLista(true)}>
+      ‹ Anotações
+    </Botao>
+  );
 
   return (
-    <div className="notas">
+    <div className={`notas divide-tela${naLista ? " na-lista" : ""}`}>
       <nav className="notas-lista" aria-label="Anotações">
         <Botao tamanho="p" bloco onClick={nova} desativado={!notas}>
           Nova anotação
@@ -149,6 +154,7 @@ export function Anotacoes({ version, importadas, onStatus }: Props) {
       {atual ? (
         <section className="nota">
           <header className="nota-topo">
+            {voltar}
             <span className="nota-data">{atual.archived ? "Arquivada. Restaure para editar." : "Vale para todos os projetos"}</span>
             <span className="espaco" />
             {atual.text.trim() && (
@@ -170,7 +176,7 @@ export function Anotacoes({ version, importadas, onStatus }: Props) {
           />
         </section>
       ) : (
-        <Daily version={version + importadas} onStatus={onStatus} />
+        <Daily version={version + importadas} onStatus={onStatus} voltar={voltar} />
       )}
     </div>
   );
