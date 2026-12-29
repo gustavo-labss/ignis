@@ -118,7 +118,7 @@ function instalarSimulacao() {
     })),
     daily_dates: [0, 1, 2, 3, 4, 5].map((d) => new Date(Date.now() - d * 86400000).toLocaleDateString("sv")),
     board_read: JSON.stringify({ version: 1, cards: ["Corrigir a agência que some ao salvar", "Gerar o relatório", "Página de login"].map((title, i) => ({
-      id: `c${i}`, title, description: "Descrição de exemplo", kind: ["bug", "feature", "task"][i], branch: "", project: "projeto-de-demonstracao", column: ["todo", "doing", "done"][i],
+      id: `c${i}`, title, description: "Descrição de exemplo", anexos: i ? undefined : [`${raiz}/anexos-kanban/1767000000000-0-tela-de-cadastro.png`], kind: ["bug", "feature", "task"][i], branch: "", project: "projeto-de-demonstracao", column: ["todo", "doing", "done"][i],
     })) }),
     bots_list: ["/Exemplo/bots", ["CTO", "Dev", "DBA", "QA"].map((n, i) => ({
       id: `b${i}`, memoria: "Usa tabulação no código.\nOs testes rodam com npm test.",
@@ -145,6 +145,9 @@ function instalarSimulacao() {
         { id: "p", tipo: "lapis", x: 60, y: 270, cor: "vermelho", pontos: [0, 0, 20, -14, 44, 8, 70, -12, 96, 10, 124, -8, 150, 6, 176, -4] }, { id: "m", tipo: "marca", x: 40, y: 42, cor: "amarelo", pontos: [0, 0, 130, 0] },
       ], ligacoes: [] }) },
     ].map((q) => q),
+    kanban_anexo_gravar: `${raiz}/anexos-kanban/1767000000000-1-tela.png`,
+    // Um quadrado de uma cor, no lugar da imagem guardada.
+    kanban_anexo_ler: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Crect width='8' height='8' fill='teal'/%3E%3C/svg%3E",
     claude_version: "2.1.0 (Claude Code)",
     claude_usage: JSON.stringify({ five_hour: { used_percentage: 38, resets_at: usoEm(0.1) }, seven_day: { used_percentage: 71, resets_at: usoEm(3) }, updated_at: usoEm(0) }),
     claude_usage_history: JSON.stringify([0, 1, 2, 3, 4, 5].map((i) => ({ at: usoEm(i - 6), five_hour: 10 + i * 9, seven_day: 20 + i * 8 }))),
@@ -410,7 +413,7 @@ try {
   let janela = 0;
 
   // Solta na conversa três imagens desenhadas na hora e um arquivo que não entra, para aparecer o aviso.
-  const anexarImagens = async () => {
+  const anexarImagens = async (alvo = ".conversa") => {
     await rodar(`(async () => {
       const dados = new DataTransfer();
       for (const [nome, cor] of [["tela.png", "teal"], ["erro.png", "firebrick"], ["esboco.png", "slateblue"]]) {
@@ -423,7 +426,7 @@ try {
         dados.items.add(new File([await tela.convertToBlob({ type: "image/png" })], nome, { type: "image/png" }));
       }
       dados.items.add(new File(["x"], "relatorio-de-atendimentos.pdf", { type: "application/pdf" }));
-      document.querySelector(".conversa").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dados }));
+      document.querySelector(${JSON.stringify(alvo)}).dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: dados }));
     })()`);
     await sleep(450);
   };
@@ -453,6 +456,8 @@ try {
     ["terminais", async () => aba("^Terminais")],
     ["grafo", async () => aba("^Grafo")],
     ["kanban", async () => aba("^Kanban")],
+    ["kanban-nova-com-anexo", async () => { await aba("^Kanban"); await anexarImagens(".kb-add"); }],
+    ["kanban-editar-com-anexo", async () => { await aba("^Kanban"); await clicar(".kb-open", "Corrigir"); await anexarImagens(".kb-form"); }],
     ["anotacoes", async () => { await listaDeNotas(); await clicar(".nota-item", "Ideias"); }],
     ["daily", async () => { await listaDeNotas(); await clicar(".nota-item", "Daily"); }],
     ["bots", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); }],

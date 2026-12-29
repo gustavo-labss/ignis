@@ -121,3 +121,37 @@ test("duas levas ao mesmo tempo não passam de 5", async () => {
   assert.match(r.rascunhoDe("b5").aviso, /Só cabem 5/);
   assert.equal(r.rascunhoDe("b5").lendo, 0);
 });
+
+test("tarefa do Kanban: o limite conta o que o cartão já tem", async () => {
+  r.mudarRascunho("kanban:card:c1", { salvas: 3 });
+  await r.anexar("kanban:card:c1", [imagem("a.png"), imagem("b.png"), imagem("c.png")], ler);
+  assert.equal(r.rascunhoDe("kanban:card:c1").anexos.length, 2);
+  assert.equal(r.rascunhoDe("kanban:card:c1").aviso, "Só cabem 5 imagens por tarefa. 1 ficou de fora.");
+});
+
+test("tarefa do Kanban: guardar devolve os caminhos, e uma falha não perde as imagens", async () => {
+  const chave = "kanban:nova:todo";
+  assert.deepEqual(await r.guardarAnexos(chave, async () => "nunca"), []);
+  await r.anexar(chave, [imagem("tela.png")], ler);
+  const falha = await r.guardarAnexos(chave, async () => {
+    throw "disco cheio";
+  });
+  assert.equal(falha, null);
+  assert.equal(r.rascunhoDe(chave).anexos.length, 1);
+  assert.equal(r.rascunhoDe(chave).enviando, false);
+  assert.match(r.rascunhoDe(chave).aviso, /disco cheio/);
+  assert.deepEqual(await r.guardarAnexos(chave, async (nome) => `/anexos-kanban/${nome}`), ["/anexos-kanban/tela.png"]);
+  assert.equal(r.rascunhoDe(chave).anexos.length, 0);
+});
+
+test("as imagens do cartão sobrevivem a ler e gravar o kanban.json", async () => {
+  const b = (await vite.ssrLoadModule("/src/board.ts")) as typeof import("../src/board");
+  const com = b.makeCard({ title: "com", anexos: ["C:\\Exemplo\\anexos-kanban\\1-0-a.png"] });
+  const sem = b.makeCard({ title: "sem", anexos: [] });
+  const lidos = b.parseKanban(b.formatKanban([com, sem]));
+  assert.deepEqual(lidos, [com, sem]);
+  assert.deepEqual(b.moveCard(lidos, com.id, "done").find((c) => c.id === com.id)?.anexos, com.anexos);
+  // Sem imagem, o arquivo continua como antes.
+  assert.ok(!("anexos" in lidos[1]));
+  assert.deepEqual(b.parseKanban('{"cards":[{"id":"1","anexos":["a",2,""]}]}')[0].anexos, ["a"]);
+});

@@ -1429,6 +1429,8 @@ pub fn run() {
             bot::bots_list,
             bot::bot_write,
             anexos::bot_anexo_gravar,
+            anexos::kanban_anexo_gravar,
+            anexos::kanban_anexo_ler,
             bot::bot_delete,
             bot::bot_trash,
             bot::bot_restore,

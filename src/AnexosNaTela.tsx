@@ -5,14 +5,24 @@ import { anexar, removerAnexo, type Anexo } from "./rascunhos";
 import { BotaoIcone, Icone, TextoCortavel } from "./ui";
 import "./AnexosNaTela.css";
 
-export function Miniaturas({ bot, anexos, travado }: { bot: string; anexos: Anexo[]; travado: boolean }) {
+export function Miniaturas({
+  bot,
+  anexos,
+  travado,
+  onRemover = (chave) => removerAnexo(bot, chave),
+}: {
+  bot: string;
+  anexos: Anexo[];
+  travado: boolean;
+  onRemover?: (chave: number) => void;
+}) {
   if (!anexos.length) return null;
   return (
     <ul className="anexos" aria-label="Imagens anexadas">
       {anexos.map((a) => (
         <li key={a.chave} className="anexo">
-          <img src={a.url} alt={a.nome} />
-          <BotaoIcone className="anexo-remover" rotulo={`Remover ${a.nome}`} tamanho="p" desativado={travado} icone={<Icone nome="fechar" />} onClick={() => removerAnexo(bot, a.chave)} />
+          {a.url ? <img src={a.url} alt={a.nome} /> : <span className="anexo-sem-imagem" role="img" aria-label={a.nome}><Icone nome="anexo" /></span>}
+          <BotaoIcone className="anexo-remover" rotulo={`Remover ${a.nome}`} tamanho="p" desativado={travado} icone={<Icone nome="fechar" />} onClick={() => onRemover(a.chave)} />
         </li>
       ))}
     </ul>
