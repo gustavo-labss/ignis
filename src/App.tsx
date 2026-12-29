@@ -213,8 +213,12 @@ export default function App() {
   /** Antes de trocar de pasta ou fechar: o editor pergunta pelo que não foi salvo, aqui ou na janela dele. */
   const liberar = async (motivo: "trocar" | "janela") => {
     if (!(await editor.liberar(motivo))) return false;
-    const demora = window.setTimeout(() => setStatus("Há arquivos não salvos na janela do Editor. Responda lá."), 600);
-    return liberarJanelas(motivo).finally(() => window.clearTimeout(demora));
+    const RECADO = "Há arquivos não salvos na janela do Editor. Responda lá.";
+    const demora = window.setTimeout(() => setStatus(RECADO), 600);
+    return liberarJanelas(motivo).finally(() => {
+      window.clearTimeout(demora);
+      setStatus((s) => (s === RECADO ? "" : s));
+    });
   };
   const openPath = async (picked: string) => {
     if (!(await liberar("trocar"))) return;
@@ -316,7 +320,11 @@ export default function App() {
     soltas.forEach(sairDoMeio);
   }, [terminaisFora, botsFora, soltas, sairDoMeio]);
   /** Leva uma tela para a janela dela, com o que está aberto nela. */
+  const levando = useRef(new Set<TelaSolta>());
   const levar = async (id: TelaSolta) => {
+    // Dois cliques seguidos: a janela ainda está nascendo.
+    if (levando.current.has(id)) return;
+    levando.current.add(id);
     await gravarPendencias();
     const abertos = id === "editor" && !foraDaqui(id) ? editor.entregar() : null;
     try {
@@ -324,6 +332,8 @@ export default function App() {
     } catch (e) {
       if (abertos) editor.receber(abertos);
       setStatus(`Não abri a outra janela: ${e}`);
+    } finally {
+      levando.current.delete(id);
     }
   };
   const levarBots = () => void invoke("bots_window_open").catch((e) => setStatus(`Não abri a janela dos bots: ${e}`));
@@ -343,18 +353,19 @@ export default function App() {
   useEvento<ArquivoAtivo | null>(EVENTO_ARQUIVO_ATIVO, setAtivoDeFora);
   const arquivoAtivo = soltas.has("editor") ? ativoDeFora : editor.ativo;
   // A janela do editor fechou: os arquivos continuam aqui, com o que não foi salvo.
-  const [voltaram, setVoltaram] = useState(0);
   useEvento<Abertos>(EVENTO_ARQUIVOS_DEVOLVIDOS, (abertos) => {
     if (!abertos.arquivos.length) return;
     editor.receber(abertos);
-    setVoltaram((n) => n + 1);
+    setVoltando("editor");
     setStatus("Os arquivos da outra janela voltaram para cá.");
   });
+  // O que voltou aparece assim que a janela termina de fechar; até lá a tela ainda conta como fora.
+  const [voltando, setVoltando] = useState<VisaoId | null>(null);
   useEffect(() => {
-    if (!voltaram || soltas.has("editor")) return;
-    setVoltaram(0);
-    abrirVisao("editor");
-  }, [voltaram, soltas, abrirVisao]);
+    if (!voltando || foraRef.current(voltando)) return;
+    setVoltando(null);
+    abrirVisao(voltando);
+  }, [voltando, terminaisFora, soltas, abrirVisao]);
   const { abrirBot } = terminais;
   useEffect(() => {
     const unlisten = listen<Bot>(EVENTO_BOT_NO_TERMINAL, (e) => void abrirBot(e.payload));
@@ -379,13 +390,13 @@ export default function App() {
   useEffect(() => {
     const unlisten = listen<TermInfo[]>(EVENTO_DEVOLVIDOS, (e) => {
       receber(e.payload);
-      abrirVisao("terminals");
+      setVoltando("terminals");
       setStatus("Os terminais da outra janela voltaram para cá.");
     });
     return () => {
       unlisten.then((fn) => fn());
     };
-  }, [receber, abrirVisao]);
+  }, [receber]);
 
   // O que uma automação faz fora do quadro dela.
   useEffect(() => ligarVizinhos({ onStatus: setStatus, novaTarefa: (title, description) => quadro.add([{ title, description }]), onAnotou: () => setImportadas((n) => n + 1) }));

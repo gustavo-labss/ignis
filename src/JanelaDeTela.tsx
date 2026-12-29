@@ -59,7 +59,16 @@ function TelaEditor({ root, onStatus, rodape }: Miolo) {
     return editor.liberar(motivo);
   });
   // Fechar esta janela não fecha os arquivos: eles voltam para a principal, com o que não foi salvo.
-  useAoFechar(() => emitTo("main", EVENTO_ARQUIVOS_DEVOLVIDOS, editor.entregar()));
+  useAoFechar(async () => {
+    const abertos = editor.entregar();
+    try {
+      await emitTo("main", EVENTO_ARQUIVOS_DEVOLVIDOS, abertos);
+    } catch (e) {
+      editor.receber(abertos);
+      onStatus(`Não consegui devolver os arquivos: ${e}`);
+      return false;
+    }
+  });
   useEffect(() => {
     const t = window.setTimeout(() => void emit(EVENTO_ARQUIVO_ATIVO, ativo && ({ path: ativo.path, name: ativo.name, content: ativo.content } satisfies ArquivoAtivo)), 300);
     return () => window.clearTimeout(t);

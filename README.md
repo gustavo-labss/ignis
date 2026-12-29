@@ -27,6 +27,12 @@ Editor de código minimalista, para macOS e Windows, para quem trabalha com Git 
 - Salvamento automático, opcional.
 - Aviso antes de perder texto não salvo.
 
+### Outras janelas
+
+- Todo item do menu principal abre numa janela própria: Editor, Terminais, Grafo, Kanban, Anotações, Bots e Quadros. Use o botão da tela, o botão direito no item ou os Comandos.
+- O item some do menu enquanto a janela está aberta e volta quando ela fecha, com tudo como estava: terminais, bots e automações não param, e arquivos não salvos continuam abertos.
+- O que muda numa janela aparece nas outras. Fechar o IGNIS fecha todas, depois de gravar o que faltava e de perguntar pelos arquivos não salvos.
+
 ### Tipos de projeto
 
 O IGNIS reconhece .NET, Node, Rust, Java e Python. O tipo define as pastas geradas que somem da árvore (`bin`, `obj`, `dist`), os nomes do autocompletar, a verificação de erros e os comandos oferecidos ao abrir um terminal. Tudo isso está em [`src-tauri/src/perfis.json`](src-tauri/src/perfis.json), e dá para acrescentar ou substituir tipos em Configurações, Tipos de projeto.
@@ -51,7 +57,7 @@ O IGNIS reconhece .NET, Node, Rust, Java e Python. O tipo define as pastas gerad
 ### Terminais com o Claude Code
 
 - Terminais dentro do app: com o Claude Code, um terminal simples ou um comando do projeto. Cada terminal novo pergunta modelo, esforço e pasta, só pelo teclado, com favoritos e recentes no topo (Tab favorita).
-- Os terminais podem ir para uma janela só deles. Enquanto ela está aberta, o item Terminais some do menu; ao fechá-la, eles voltam para a principal sem parar.
+- Os terminais podem ir para uma [janela própria](#outras-janelas) sem parar.
 
 ![Tela de terminais](docs/fotos/terminais.png)
 
@@ -105,7 +111,6 @@ Kanban, daily e anotações são os mesmos em qualquer projeto aberto. Cada tare
 - O que ele aprende fica na memória, que você lê e edita. Dá para continuar a conversa num terminal, com confirmação a cada ação.
 - Um bot marcado como coordenador passa tarefas para os outros do mesmo projeto, recebe os resultados e continua até concluir. Também pode criar bots, com as permissões dele, e excluir; a exclusão pode ser desfeita na conversa. Há limites de idas e voltas, de tarefas e de bots criados por execução.
 - "Criar equipe" monta um CTO que coordena, um Dev, um DBA e um QA para o projeto aberto.
-- A página dos bots pode ir para uma janela só dela; eles continuam rodando na principal.
 - Cada bot é uma pasta em `~/.config/ignis/bots`, com memória só dele. Dá para exportar um bot, só a memória dele ou todos (uma pasta por projeto), em `.md`, e importar de volta.
 
 ### Quadros

@@ -1,7 +1,8 @@
 # Continuar daqui
 
-Retrato de 29/12/2026. Branch: `ignis/atual`. Ela tem tudo o que foi feito depois da `main` (0.7.0)
-e **ainda não passou pela revisão do QA**. Por isso não entrou na `main`.
+Retrato de 29/12/2026. Branch: `ignis/atual`. Ela tem tudo o que foi feito depois da `main` (0.7.0).
+Passou pelos testes automáticos e por testes do app inteiro no Linux, e o instalador do Windows foi provado no Wine.
+**Num Windows e num Mac de verdade ainda falta conferir**; por isso não entrou na `main`.
 
 ## Abrir no Windows
 
@@ -27,10 +28,11 @@ git push -u origin trabalho/windows   # só se criou a branch acima
 git fetch origin
 git switch ignis/atual
 npm install
-npm run tauri dev
+npm run provar
 ```
 
-Os testes da interface pedem Node 24 ou mais novo (`node --version`).
+`npm run provar` abre o app com dados de teste. Nunca use `npm run tauri dev` direto: ele abre os seus dados de verdade.
+Os testes da interface pedem Node 22.18 ou mais novo (`node --version`).
 
 **Antes de abrir o IGNIS pela primeira vez**, feche o Icarus e os navegadores dos bots e copie a pasta
 `%USERPROFILE%\.config\minicode` para outro lugar. O IGNIS copia os dados dela para
@@ -46,26 +48,30 @@ Os testes da interface pedem Node 24 ou mais novo (`node --version`).
 botões, abas, tela inicial e confirmações estão de volta como eram. Única diferença de arrumação: em janela
 baixa, a tela inicial rola até o topo em vez de cortar o logo. Detalhes em [PLANO.md](PLANO.md).
 
-**Exceções pedidas pelo Gustavo, já nesta branch mas ainda em andamento (29/12):** a letra nova da interface
-(GFS Neohellenic, em `src/letra.css`) e a barra de rolagem fina, na cor de destaque e sempre à vista
-(`src/rolagem.css`). O código compila e os testes automáticos passam, mas o QA ainda não conferiu as duas na
-tela. Falta o espaço maior entre os menus e as páginas.
+**Exceções pedidas pelo Gustavo, prontas (29/12):**
+
+- letra nova da interface (GFS Neohellenic, em `src/letra.css`);
+- barra de rolagem fina, na cor de destaque (`src/rolagem.css`);
+- espaço maior entre os três menus e as páginas (`--folga-do-menu`, em `App.css`);
+- ícones menores, todos do mesmo tamanho, num componente só (`src/ui/Icone.tsx`);
+- Abrir pasta acima de Arquivos; o planeta saiu do menu e fica no meio do rodapé;
+- módulo **Quadros** (`src/quadros/`): desenho livre e automações na mesma tela infinita, com a visão de todas;
+- **outra janela**: todo item do menu principal abre numa janela própria, pelo botão da tela, pelo botão direito no
+  item ou pelos comandos (`src/janelas.ts`, `src/entreJanelas.ts`, `src/JanelaDeTela.tsx`, `src-tauri/src/janelas.rs`);
+- instalador que tira o Icarus antigo sem apagar os dados (`src-tauri/windows/trocar-icarus.nsh`).
 
 ## Quem está com o quê
 
 Para ninguém fazer o mesmo trabalho em dobro. Atualizado em 29/12/2026.
 
-| Em andamento com a equipe | Onde mexe |
+| Reservado | Onde mexe |
 |---|---|
-| Teste das etapas 1 e 2 no Mac (ainda sem relatório final) | só testa |
-| Letra nova, barra de rolagem, espaço entre menus e páginas, e o que o teste achar no visual | `Barra`, `Onda`, `neo.css`, `src/ui/`, `Telas.css`, `Terminais.css`, `Welcome.tsx`, `App.css`, `Conta.css`, `src/assets/marca/`, confirmações de excluir, `scripts/guarda-visual.mjs` |
-| Tela de Git nova, pelo [protótipo](prototipos/git/LEIA-ME.md). Reservada: começa depois do teste das etapas 1 e 2 | `GitPainel`, `GrafoView`, `Grafo.css`, `gitGrafo.ts`, `ArvoreGit`, `BranchesTree`, `WorktreesView`, `PrPanel`, `Ambientes`, `ArvoreAmbiente`, `Repos`, a ligação deles em `App.tsx` e `PaineisLaterais.tsx`, a parte de Git de `lib.rs`, `pr.rs`, `ambientes.rs` |
+| Tela de Git nova, pelo [protótipo](prototipos/git/LEIA-ME.md). É o próximo item grande, ainda não começou | `GitPainel`, `GrafoView`, `Grafo.css`, `gitGrafo.ts`, `ArvoreGit`, `BranchesTree`, `WorktreesView`, `PrPanel`, `Ambientes`, `ArvoreAmbiente`, `Repos`, a ligação deles em `App.tsx` e `PaineisLaterais.tsx`, a parte de Git de `lib.rs`, `pr.rs`, `ambientes.rs` |
 
 **Livre para o Gustavo, no Windows:**
 
 - fazer a conferência da próxima seção: só um Windows de verdade responde;
-- corrigir o que aparecer nela, fora dos arquivos da tabela;
-- decidir e testar o instalador que remove o Icarus antigo ([proposta](windows-troca-de-nome.md)).
+- corrigir o que aparecer nela, fora dos arquivos da tabela.
 
 Se um bug cair num arquivo da tabela, anote os passos aqui e envie: a equipe corrige.
 
@@ -101,8 +107,8 @@ Todos foram achados lendo o código; nenhum foi visto acontecendo num Windows.
    a linha mudada.
 6. **Verificação de erros** ao salvar num projeto com ESLint e num de .NET.
 7. **Conta:** a mesma conta aberta aqui e na 0.7.0 em outro computador, sem um apagar o que é do outro.
-8. **Instalador:** Icarus e IGNIS ficam lado a lado. Ao remover o Icarus, **não** marque a opção de apagar
-   os dados: o IGNIS usa a mesma pasta de preferências.
+8. **Instalador:** ele tira o Icarus sozinho e não apaga os dados. Conferir que o Icarus sumiu do menu Iniciar e que
+   anotações, quadro e bots continuam lá.
 9. **Mensagens com acento:** abrir uma pasta que não é do Git, ou enviar para um endereço que não existe, e ver
    se o erro aparece sem símbolos no lugar dos acentos (`run_cmd`, em `lib.rs`).
 10. **Bots com o antivírus ligado:** salvar a função de um bot várias vezes seguidas. Se aparecer "Acesso
@@ -113,10 +119,14 @@ Todos foram achados lendo o código; nenhum foi visto acontecendo num Windows.
     e abra o app. Ela tem que sumir, e as pastas `ignis` e `minicode` ficam como estavam (`limpar_sobras`, em
     `migracao.rs`).
 
+13. **Outras janelas:** levar cada item do menu para outra janela, com dois monitores se houver; escrever nela e fechar;
+    fechar o IGNIS com um arquivo não salvo na janela do Editor (a pergunta aparece lá).
+14. **Quadros:** desenhar, montar uma automação com um bot de verdade e deixar uma com hora marcada.
+
 ## Próximos passos, nesta ordem
 
-1. Voltar ao visual da 0.7.0 (feito em 29/12, em teste), pôr a letra nova, corrigir os bugs que aparecerem e
-   fechar nome e marca.
+1. ~~Visual da 0.7.0, letra nova, margens, rolagem, ícones, nome e marca.~~ **Feito em 29/12.** Corrigir o que
+   aparecer na conferência no Windows.
 2. ~~Achar o Node instalado por nvm, fnm ou Volta e encerrar também os filhos de um processo.~~ **Feito em
    29/12**, em `src-tauri/src/platform.rs`: o `.nvmrc` do projeto manda na versão do Node, e fechar um
    terminal leva junto o shell, o Claude Code e os comandos dele, inclusive os que ficaram em segundo plano.

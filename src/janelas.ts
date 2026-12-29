@@ -37,12 +37,14 @@ export function useEvento<T>(evento: string, f: (dado: T) => unknown) {
   }, [evento]);
 }
 
-/** Antes de esta janela fechar. */
-export function useAoFechar(f: () => unknown) {
+/** Antes de esta janela fechar. Devolver `false` a mantém aberta; um erro não a prende. */
+export function useAoFechar(f: () => Promise<unknown>) {
   const ref = useRef(f);
   ref.current = f;
   useEffect(() => {
-    const unlisten = getCurrentWindow().onCloseRequested(async () => void (await ref.current()));
+    const unlisten = getCurrentWindow().onCloseRequested(async (e) => {
+      if ((await ref.current().catch(() => {})) === false) e.preventDefault();
+    });
     return () => {
       unlisten.then((fn) => fn());
     };

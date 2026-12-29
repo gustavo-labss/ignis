@@ -127,7 +127,7 @@ function instalarSimulacao() {
       estado: "{}",
     }))],
     quadros_list: [
-      { id: "q1", texto: JSON.stringify({ versao: 1, nome: "SISCAD: card automático", tipo: "automacao", ligada: true, computador: "PC-DE-EXEMPLO", em: 3, itens: [
+      { id: "q1", texto: JSON.stringify({ versao: 1, nome: "Pegar o próximo card", tipo: "automacao", ligada: true, computador: "PC-DE-EXEMPLO", em: 3, itens: [
         { id: "g", tipo: "gatilho", x: 0, y: 0, quando: "dias-uteis", hora: "09:00", cada: 4 },
         { id: "a", tipo: "agente", x: 410, y: 0, bot: "b0", pedido: "Se já houver um card em andamento, não comece outro. Se não houver, pegue o próximo da fila." },
         { id: "c", tipo: "condicao", x: 820, y: 0, campo: "iniciou", operador: "igual", valor: "sim" },
@@ -417,8 +417,8 @@ try {
     ["bots-configurar", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Configurar"); }],
     ["bots-memoria", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Memória"); }],
     ["quadros-todas", async () => aba("^Quadros")],
-    ["quadros-automacao", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^SISCAD"); await clicar("button", "^Mostrar tudo"); }],
-    ["quadros-tela-cheia", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^SISCAD"); await clicar("button", "^Tela cheia$"); await clicar("button", "^Mostrar tudo"); }],
+    ["quadros-automacao", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^Pegar o próximo"); await clicar("button", "^Mostrar tudo"); }],
+    ["quadros-tela-cheia", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^Pegar o próximo"); await clicar("button", "^Tela cheia$"); await clicar("button", "^Mostrar tudo"); }],
     ["quadros-desenho", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^Rascunho"); await clicar("button", "^Lápis"); }],
     ["quadros-lista", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); }],
     ["git-status", async () => aba("^Status")],
@@ -439,7 +439,7 @@ try {
     ["janela-grafo", async () => {}, "", "tela-graph"],
     ["janela-kanban", async () => {}, "", "tela-kanban"],
     ["janela-anotacoes", async () => {}, "", "tela-notas"],
-    ["janela-quadros", async () => { await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^SISCAD"); await clicar("button", "^Mostrar tudo"); }, "", "tela-quadros"],
+    ["janela-quadros", async () => { await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^Pegar o próximo"); await clicar("button", "^Mostrar tudo"); }, "", "tela-quadros"],
     ["menu-do-item", async () => {
       await rodar(`(() => { const e = document.querySelector('.menu-principal [aria-label="Kanban"]'); const r = e.getBoundingClientRect(); e.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.bottom })); })()`);
     }],

@@ -51,10 +51,14 @@ const mudar = (parte: Partial<Loja>) => {
 };
 type Andamento = Pick<Loja, "rodando" | "resultados" | "avisos">;
 const andamento = (): Andamento => ({ rodando: loja.rodando, resultados: loja.resultados, avisos: loja.avisos });
-const espalhar = canal<Andamento>("quadros", (a) => mudar(a));
+let recebeu = false;
+const espalhar = canal<Andamento>("quadros", (a) => {
+  recebeu = true;
+  mudar(a);
+});
 /** Uma janela que acabou de abrir pergunta como as coisas estão. */
 const perguntarAndamento = naPrincipal("andamentoDosQuadros", async () => andamento());
-if (!naJanelaPrincipal) void perguntarAndamento().then(mudar).catch(() => {});
+if (!naJanelaPrincipal) void perguntarAndamento().then((a) => !recebeu && mudar(a)).catch(() => {});
 export const useQuadros = () =>
   useSyncExternalStore(
     (f) => {
