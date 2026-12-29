@@ -164,8 +164,9 @@ export function sincronizarSozinho(): () => void {
 const AO_FECHAR = 10_000;
 /** Antes de fechar o app, para o outro computador já encontrar tudo. Desiste se a internet demorar. */
 export async function sincronizarAoFechar(avisar: () => void) {
-  if (!estado.info?.conta || estado.entrar) return;
+  // Com ou sem conta: o que ainda esperava para ser gravado no disco vai agora.
   await Promise.all([...participantes].map((p) => p.gravar?.()));
+  if (!estado.info?.conta || estado.entrar) return;
   if (!emCurso && !(await pendente())) return;
   avisar();
   await Promise.race([sincronizar(), new Promise((r) => window.setTimeout(r, AO_FECHAR))]);
