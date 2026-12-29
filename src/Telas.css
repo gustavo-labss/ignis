@@ -437,3 +437,13 @@
   margin: 0;
 }
 
+/* Espaço entre palavras no normal, aqui e em tudo o que está dentro: ver o App.css. */
+.token-hex .ui-campo,
+.token-hex .ui-campo *,
+.token-ratio,
+.token-ratio *,
+.theme-io textarea,
+.wt-create-campo .ui-campo,
+.wt-create-campo .ui-campo * {
+  word-spacing: normal;
+}

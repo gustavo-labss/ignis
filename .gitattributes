@@ -2,3 +2,6 @@
 *.png binary
 *.ico binary
 *.icns binary
+
+# As letras e as licenças delas entram no app como vieram do autor, byte por byte.
+src/assets/letra/** -text

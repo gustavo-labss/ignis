@@ -34,7 +34,14 @@
   --modal-line: var(--border);
   --warn-solid: var(--bg-2);
 
-  font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+  /* A letra do app vem de src/letra.css; a do sistema fica de reserva na lista. */
+  font-family: "IGNIS Algarismos", "IGNIS Texto", -apple-system, BlinkMacSystemFont, "Inter",
+    "Segoe UI", sans-serif;
+
+  /* O espaço entre palavras da GFS é largo: 0,398 do tamanho da letra, contra algo perto de
+     0,25 na letra do sistema. Este valor aperta o espaço de volta para perto disso, já
+     contando o aumento do size-adjust. Ele é aplicado adiante, por elemento, e não aqui. */
+  --espaco-palavra: -0.165em;
   font-size: var(--ui-texto);
   line-height: 1.45;
   color: var(--text);
@@ -44,6 +51,39 @@
 
 * {
   box-sizing: border-box;
+}
+
+/* O aperto do espaço vai em cada elemento, não na raiz. Na raiz o valor em em já vira pixel
+   ali (uns 13 px) e é herdado em pixel: num título de 20 px o mesmo pixel quase não aperta.
+   E botão, campo, área de texto e lista não herdam o espaço da página, voltam ao normal
+   pela regra do próprio navegador, que eram justamente os piores casos. Elemento por
+   elemento cada um aperta na medida da sua própria letra. */
+*,
+::placeholder,
+::before,
+::after {
+  word-spacing: var(--espaco-palavra);
+}
+
+/* Onde a letra é de largura fixa o espaço volta ao normal, senão ele fica mais estreito que
+   as letras e as colunas desalinham. O editor e o terminal montam o próprio conteúdo por
+   dentro, e um trecho de código vem partido em vários pedaços coloridos, então a regra tem
+   que valer também para tudo o que está dentro deles: senão dez espaços deixam de medir o
+   mesmo que dez letras. */
+.cm-editor,
+.cm-editor *,
+.xterm,
+.xterm *,
+code,
+code *,
+kbd,
+kbd *,
+.file-path,
+.file-path *,
+.file-status,
+.file-stat,
+.file-stat * {
+  word-spacing: normal;
 }
 
 html,
