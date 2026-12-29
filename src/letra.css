@@ -1,0 +1,54 @@
+/* Letra da interface: a GFS Neohellenic, com os algarismos da Commissioner.
+   Os dois arquivos vão dentro do app (src/assets/letra), cada um com o OFL.txt do seu autor,
+   sem nenhuma alteração: nada é baixado da internet nem depende de fonte instalada no Mac.
+
+   "GFS Neohellenic" é nome reservado pela licença, então a família aqui chama "IGNIS Texto":
+   assim o nome reservado não fica valendo para uma combinação que o autor não fez.
+
+   São duas famílias, não uma. Os algarismos ficam numa família própria, declarada antes
+   na lista do App.css. Numa família só, o navegador escolhe primeiro o arquivo pelo peso e
+   só depois olha quais letras ele tem: no peso normal ele escolhia o arquivo dos algarismos,
+   não achava as letras nele e caía direto na letra do sistema, deixando só o negrito na GFS.
+   Com duas famílias, os algarismos vêm da primeira e todo o resto da segunda.
+
+   A GFS desenha pequeno. O size-adjust faz a letra ocupar o mesmo espaço visual da letra do
+   sistema que estava aqui antes, sem mexer em nenhum font-size, altura ou espaço da 0.7.0.
+   114% é o maior valor em que nada corta nem quebra onde a 0.7.0 não cortava nem quebrava,
+   medido nas 47 telas da varredura em 1440x900, 1100x700 e 900x560. Em 115% a faixa de dias
+   da daily já precisa rolar em 1100x700, e de 117% para cima a etiqueta "MINHAS ANOTAÇÕES · 3"
+   dos Ajustes quebra em duas linhas.
+
+   Peso: a Regular cobre 100 a 500 e a Bold cobre 600 a 900. Sem isso, texto em peso 600
+   (que o app usa em títulos e nomes) não acha o arquivo e cai na letra do sistema.
+
+   Código, terminal e SHA continuam em Menlo: lá a largura fixa é o que importa. */
+
+/* Só os algarismos. O size-adjust é menor que o da GFS porque a Commissioner desenha os
+   números mais altos: assim eles ficam da mesma altura dos algarismos da GFS ao lado. */
+@font-face {
+  font-family: "IGNIS Algarismos";
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: block;
+  src: url("./assets/letra/commissioner/Commissioner-VF.ttf") format("truetype");
+  unicode-range: U+30-39;
+  size-adjust: 104.8%;
+}
+
+@font-face {
+  font-family: "IGNIS Texto";
+  font-weight: 100 500;
+  font-style: normal;
+  font-display: block;
+  src: url("./assets/letra/gfsneohellenic/GFSNeohellenic.ttf") format("truetype");
+  size-adjust: 114%;
+}
+
+@font-face {
+  font-family: "IGNIS Texto";
+  font-weight: 600 900;
+  font-style: normal;
+  font-display: block;
+  src: url("./assets/letra/gfsneohellenic/GFSNeohellenicBold.ttf") format("truetype");
+  size-adjust: 114%;
+}

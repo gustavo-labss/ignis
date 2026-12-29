@@ -105,6 +105,7 @@
 .config-json textarea,
 .config-padrao {
   font-family: ui-monospace, Menlo, "SF Mono", "Cascadia Mono", Consolas, monospace;
+  word-spacing: normal;
   font-size: var(--ui-texto-p);
 }
 

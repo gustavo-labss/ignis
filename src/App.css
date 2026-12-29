@@ -34,7 +34,13 @@
   --modal-line: var(--border);
   --warn-solid: var(--bg-2);
 
-  font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+  /* A letra do app vem de src/letra.css; a do sistema fica de reserva na lista.
+     O espaço entre palavras da GFS Neohellenic é largo: tirar um pouco faz o texto caber
+     onde cabia antes, sem mexer em nenhum tamanho. Onde a letra é de largura fixa o espaço
+     volta ao normal, senão ele fica mais estreito que as letras e as colunas desalinham. */
+  font-family: "IGNIS Algarismos", "IGNIS Texto", -apple-system, BlinkMacSystemFont, "Inter",
+    "Segoe UI", sans-serif;
+  word-spacing: -0.06em;
   font-size: var(--ui-texto);
   line-height: 1.45;
   color: var(--text);
@@ -44,6 +50,16 @@
 
 * {
   box-sizing: border-box;
+}
+
+/* O editor e o terminal montam o próprio conteúdo por dentro, então não basta acertar as
+   regras de cá: o espaço entre palavras tem que valer o normal neles e em tudo o que está
+   dentro deles, senão dez espaços deixam de medir o mesmo que dez letras. */
+.cm-editor,
+.cm-editor *,
+.xterm,
+.xterm * {
+  word-spacing: normal;
 }
 
 html,
@@ -102,6 +118,7 @@ input:not([type]) {
 
 code {
   font-family: ui-monospace, Menlo, "Cascadia Mono", Consolas, monospace;
+  word-spacing: normal;
   font-size: var(--ui-texto-p);
 }
 
@@ -387,6 +404,7 @@ code {
 
 .editor .cm-scroller {
   font-family: ui-monospace, Menlo, "SF Mono", "Cascadia Mono", Consolas, monospace;
+  word-spacing: normal;
   font-size: inherit;
 }
 
@@ -471,6 +489,7 @@ code {
   min-width: 0;
   overflow-wrap: anywhere;
   font-family: ui-monospace, Menlo, "Cascadia Mono", Consolas, monospace;
+  word-spacing: normal;
   font-size: var(--ui-texto-p);
 }
 
@@ -479,6 +498,7 @@ code {
   width: 14px;
   text-align: center;
   font-family: ui-monospace, Menlo, "Cascadia Mono", Consolas, monospace;
+  word-spacing: normal;
   font-weight: 600;
   color: var(--text-muted);
 }
@@ -500,6 +520,7 @@ code {
 .file-stat {
   flex: none;
   font-family: ui-monospace, Menlo, "Cascadia Mono", Consolas, monospace;
+  word-spacing: normal;
   font-size: var(--ui-texto-p);
 }
 
@@ -554,5 +575,6 @@ kbd {
   box-shadow: var(--neo-afundado);
   color: var(--text-muted);
   font-family: ui-monospace, Menlo, "Cascadia Mono", Consolas, monospace;
+  word-spacing: normal;
   font-size: var(--ui-texto-p);
 }

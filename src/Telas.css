@@ -320,6 +320,7 @@
 
 .token-hex .ui-campo {
   font-family: var(--fonte-mono);
+  word-spacing: normal;
 }
 
 .token-cor {
@@ -335,6 +336,7 @@
 .token-ratio {
   color: var(--text-muted);
   font-family: var(--fonte-mono);
+  word-spacing: normal;
   font-size: var(--ui-texto-p);
   text-align: right;
 }
@@ -359,6 +361,7 @@
 
 .theme-io textarea {
   font-family: var(--fonte-mono);
+  word-spacing: normal;
 }
 
 /* ----- Grafo: linha de cima ----- */
@@ -430,6 +433,7 @@
 
 .wt-create-campo .ui-campo {
   font-family: var(--fonte-mono);
+  word-spacing: normal;
 }
 
 .wt-create-error {

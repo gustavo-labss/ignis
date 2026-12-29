@@ -4,7 +4,8 @@
 body {
   margin: 0;
   background: var(--bg-0);
-  font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+  font-family: "IGNIS Algarismos", "IGNIS Texto", -apple-system, BlinkMacSystemFont, "Inter",
+    "Segoe UI", sans-serif;
 }
 .vitrine {
   display: grid;

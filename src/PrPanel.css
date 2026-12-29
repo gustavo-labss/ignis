@@ -29,6 +29,7 @@
 
 .pr-detalhe .pr-ramo {
   font-family: ui-monospace, Menlo, "Cascadia Mono", Consolas, monospace;
+  word-spacing: normal;
 }
 
 .pr-detalhe .detail-meta {

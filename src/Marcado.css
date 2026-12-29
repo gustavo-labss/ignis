@@ -34,6 +34,7 @@
   border-radius: var(--neo-r-chip-letra);
   background: var(--bg-1);
   font-family: ui-monospace, Menlo, "Cascadia Mono", Consolas, monospace;
+  word-spacing: normal;
   font-size: 0.93em;
 }
 
