@@ -44,9 +44,9 @@ fn browser() -> Result<(&'static str, PathBuf), String> {
 }
 
 /// Programa e primeiros argumentos do npx, que baixa e abre o Playwright MCP.
-fn npx() -> Result<(String, Vec<&'static str>), String> {
-    let name = if cfg!(windows) { "npx.cmd" } else { "npx" };
-    let found = platform::find(name).ok_or("Instale o Node.js 20 ou mais novo para o bot usar o navegador.")?;
+/// O Node vem do PATH, do shell do usuário ou do nvm/fnm/Volta, nunca da pasta do projeto.
+fn npx(projeto: Option<&Path>) -> Result<(String, Vec<&'static str>), String> {
+    let found = platform::node_tool("npx", projeto)?;
     Ok(if cfg!(windows) { ("cmd".into(), vec!["/d", "/c", "npx"]) } else { (found.display().to_string(), vec![]) })
 }
 
@@ -57,13 +57,13 @@ fn profile(bot: &Path) -> PathBuf {
 /// O navegador que os bots usam, ou o que falta instalar.
 #[tauri::command(async)]
 pub fn navegador_estado() -> Result<String, String> {
-    npx()?;
+    npx(None)?;
     browser().map(|(name, _)| name.to_string())
 }
 
 /// Grava a configuração do navegador do bot e devolve o arquivo para o `--mcp-config` do Claude Code.
-pub fn mcp_config(bot: &Path) -> Result<PathBuf, String> {
-    let (program, first) = npx()?;
+pub fn mcp_config(bot: &Path, projeto: Option<&Path>) -> Result<PathBuf, String> {
+    let (program, first) = npx(projeto)?;
     let (_, exe) = browser()?;
     let save = |name: &str, json: serde_json::Value| {
         let path = bot.join(name);
@@ -149,7 +149,7 @@ mod tests {
         let bot = std::env::temp_dir().join(format!("ignis navegador {}", std::process::id()));
         fs::create_dir_all(&bot).unwrap();
         let read = |p: &Path| serde_json::from_str::<serde_json::Value>(&fs::read_to_string(p).unwrap()).unwrap();
-        let args = read(&mcp_config(&bot).unwrap())["mcpServers"]["navegador"]["args"].to_string();
+        let args = read(&mcp_config(&bot, None).unwrap())["mcpServers"]["navegador"]["args"].to_string();
         assert!(args.contains(PACOTE) && args.contains("navegador.json"));
         assert!(read(&bot.join("navegador.json"))["browser"]["userDataDir"].as_str().unwrap().ends_with("navegador"));
         let _ = fs::remove_dir_all(&bot);

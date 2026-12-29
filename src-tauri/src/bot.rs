@@ -278,7 +278,7 @@ fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
             return Err("Feche a janela do navegador deste bot antes: ele usa a mesma.".into());
         }
         // Na primeira vez o Playwright é baixado, e isso passa do tempo que o Claude Code espera.
-        cmd.arg("--mcp-config").arg(navegador::mcp_config(&bot_dir(base, &job.id)?)?).env("MCP_TIMEOUT", "120000");
+        cmd.arg("--mcp-config").arg(navegador::mcp_config(&bot_dir(base, &job.id)?, Some(cwd))?).env("MCP_TIMEOUT", "120000");
     }
     if let Some(s) = &job.sessao {
         cmd.args(["--resume", s]);
@@ -287,8 +287,10 @@ fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
         cmd.envs([("GIT_CONFIG_COUNT", "1"), ("GIT_CONFIG_KEY_0", "core.hooksPath"), ("GH_TOKEN", "bloqueado"), ("GITHUB_TOKEN", "bloqueado")])
             .env("GIT_CONFIG_VALUE_0", platform::shown(&write_locks(base)?));
     }
+    // O Node do projeto (.nvmrc) na frente: o Claude Code e o npx que ele abrir usam esse.
     // `cwd` vem de `folder`, já na forma simples.
-    cmd.current_dir(cwd)
+    cmd.env("PATH", platform::project_path(cwd))
+        .current_dir(cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -385,17 +387,27 @@ pub fn pastas_existem(pastas: Vec<String>) -> Vec<bool> {
 
 #[tauri::command]
 pub fn bot_stop(id: String) {
-    if let Some(r) = RUNNING.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(|r| r.get(&id)) {
-        r.stopped.store(true, Ordering::Relaxed);
-        platform::kill_tree(r.pid);
+    // Marca e pega o número ainda com a trava; encerrar é demorado e fica para fora dela.
+    let pid = {
+        let guard = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+        guard.as_ref().and_then(|r| r.get(&id)).map(|r| {
+            r.stopped.store(true, Ordering::Relaxed);
+            r.pid
+        })
+    };
+    if let Some(pid) = pid {
+        platform::kill_tree(pid);
     }
 }
 
 /// Encerra o que estiver rodando, quando o app fecha.
+/// Todos os bots recebem o pedido juntos: dez bots não podem virar dez esperas em fila.
 pub fn stop_all() {
-    if let Some(running) = RUNNING.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-        running.values().for_each(|r| platform::kill_tree(r.pid));
-    }
+    let pids: Vec<u32> = {
+        let guard = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+        guard.as_ref().map(|r| r.values().map(|r| r.pid).collect()).unwrap_or_default()
+    };
+    platform::pedir_saida(&pids, false).forcar_em_ate(platform::ESPERA_PARA_SAIR);
 }
 
 /// Bot aberto num terminal: ali o Claude Code pede confirmação normalmente.

@@ -116,6 +116,8 @@ fn run(plan: &Plan) -> Result<String, String> {
         let start = Instant::now();
         while child.try_wait().map_err(|e| e.to_string())?.is_none() {
             if start.elapsed() > TIMEOUT {
+                // Alguns compiladores deixam um servidor rodando: encerra o grupo inteiro.
+                platform::kill_tree(child.id());
                 let _ = child.kill();
                 let _ = child.wait();
                 return Err("demorou demais e foi interrompido".to_string());
