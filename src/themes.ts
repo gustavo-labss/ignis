@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { ITheme } from "@xterm/xterm";
+// Com extensão: assim o `node --test` de testes/ resolve o arquivo sem passar pelo Vite.
+import { IGNIS, IGNIS_ID } from "./temaIgnis.ts";
 
 // Temas do IGNIS. Cada tema é um conjunto de cores (tokens). Os mesmos valores alimentam
 // a interface (variáveis CSS), o editor (CodeMirror), os terminais (xterm) e o grafo de branches.
@@ -280,7 +282,7 @@ const VSCODE: Theme = {
 };
 
 /** Um tema pronto novo é uma linha aqui. */
-export const BUILTIN_THEMES: Theme[] = [VSCODE, DRACULA_DARK, OCEANO, GRAFITE, DRACULA, NORD];
+export const BUILTIN_THEMES: Theme[] = [IGNIS, VSCODE, DRACULA_DARK, OCEANO, GRAFITE, DRACULA, NORD];
 
 // ---------- Aplicação ao vivo ----------
 
@@ -351,23 +353,72 @@ function isTheme(v: unknown): v is Theme {
   return typeof t.id === "string" && typeof t.name === "string" && !!t.colors && validColors(t.colors) === null;
 }
 
+/**
+ * Marcador só deste computador, fora do JSON do tema: não vai para a conta nem para a nuvem.
+ * Existindo ele, a passagem para o tema IGNIS já foi avaliada e não se repete.
+ */
+export const MARCA_PADRAO_IGNIS = "ignis.temaPadrao";
+
+/**
+ * Regra da passagem para o tema IGNIS, uma vez por computador.
+ *
+ * `ativo` é o tema guardado depois da migração de `padrao` (null quando não há nada guardado).
+ * Vai para `ignis` quem não tem tema salvo e quem está no `vscode`, que é o padrão da 0.7.0 e
+ * também o destino de quem vinha de um `padrao` menor que 4. Qualquer outro tema fica como está,
+ * inclusive tema próprio. Quem tinha escolhido `vscode` à mão volta nele em um clique.
+ *
+ * Função pura: o teste confere cada caso sem depender do armazenamento.
+ */
+export function escolherTemaPadrao(ativo: string | null, jaPassou: boolean): string {
+  if (jaPassou) return ativo ?? DEFAULT_ID;
+  return ativo === null || ativo === DEFAULT_ID ? IGNIS_ID : ativo;
+}
+
+/** O marcador já existe? Sem armazenamento, finge que sim: nada é trocado às escondidas. */
+function jaPassouPeloIgnis(): boolean {
+  try {
+    return localStorage.getItem(MARCA_PADRAO_IGNIS) !== null;
+  } catch {
+    return true;
+  }
+}
+
+function marcarPassagem(): void {
+  try {
+    localStorage.setItem(MARCA_PADRAO_IGNIS, "1");
+  } catch {
+    // Sem espaço: a regra roda de novo na próxima abertura, e dá no mesmo.
+  }
+}
+
 function readStored(): Stored {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { active: DEFAULT_ID, custom: [], padrao: PADRAO };
+    const jaPassou = jaPassouPeloIgnis();
+    if (!raw) {
+      const active = escolherTemaPadrao(null, jaPassou);
+      if (!jaPassou) {
+        marcarPassagem();
+        if (active !== DEFAULT_ID) writeStored({ active, custom: [], padrao: PADRAO });
+      }
+      return { active, custom: [], padrao: PADRAO };
+    }
     const parsed = JSON.parse(raw) as Partial<Stored>;
     let active = typeof parsed.active === "string" ? parsed.active : DEFAULT_ID;
-    if ((parsed.padrao ?? 0) < PADRAO) {
-      if (PADROES_ANTIGOS.includes(active)) active = DEFAULT_ID;
+    const padraoAntigo = (parsed.padrao ?? 0) < PADRAO;
+    if (padraoAntigo && PADROES_ANTIGOS.includes(active)) active = DEFAULT_ID;
+    const escolhido = escolherTemaPadrao(active, jaPassou);
+    if (!jaPassou) marcarPassagem();
+    if (padraoAntigo || escolhido !== active) {
       // Grava sobre o conteúdo original, para não perder nenhum tema personalizado.
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...parsed, active, padrao: PADRAO }));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...parsed, active: escolhido, padrao: PADRAO }));
       } catch {
         // Sem espaço para gravar: a migração roda de novo na próxima abertura.
       }
     }
     return {
-      active,
+      active: escolhido,
       custom: Array.isArray(parsed.custom) ? parsed.custom.filter(isTheme).map((t) => ({ ...t, builtin: false })) : [],
       padrao: PADRAO,
     };

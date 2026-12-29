@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "node scripts/guarda-visual.mjs && tsc && vite build",
     "test": "node --test testes/",
     "preview": "vite preview",
     "tauri": "tauri",

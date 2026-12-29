@@ -2,8 +2,8 @@ import type { Theme, ThemeColors } from "./themes";
 
 // Tema IGNIS: o desenho da marca virado em cores da interface, do editor, do terminal e do grafo.
 //
-// Este arquivo só define o tema. Ligar o IGNIS como padrão é a etapa seguinte (a regra do plano,
-// com a marca local `ignis.temaPadrao`); aqui nada é registrado, para não mexer em themes.ts.
+// Este arquivo só define o tema. Quem o registra em BUILTIN_THEMES e quem decide a passagem
+// para ele (marcador local `ignis.temaPadrao`) é themes.ts, em escolherTemaPadrao.
 //
 // REGRA DE COMPATIBILIDADE: as chaves são exatamente as de TOKENS, nem uma a mais nem uma a menos.
 // Chave nova ou chave a menos apagaria, pela sincronização, os temas que o usuário criou.
