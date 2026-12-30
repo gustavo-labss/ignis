@@ -247,9 +247,12 @@ export type Entrada = {
   /** O que o último login deixou para ler: o "Pronto" ou o que deu errado. */
   recado: string;
   erro: string;
+  /** O login está sendo encerrado. O cartão já saiu da tela, mas o Claude Code ainda está saindo
+   *  da conta, e nenhum login novo começa antes disso. */
+  cancelando: boolean;
 };
 
-const SEM_LOGIN: Entrada = { conta: null, endereco: "", recado: "", erro: "" };
+const SEM_LOGIN: Entrada = { conta: null, endereco: "", recado: "", erro: "", cancelando: false };
 let entrada: Entrada = SEM_LOGIN;
 const deOlhoNoLogin = new Set<() => void>();
 const assinarEntrada = (f: () => void) => {
@@ -273,16 +276,24 @@ export const esquecerOLogin = () => mudarEntrada({ recado: "", erro: "" });
  */
 let vezDoLogin = 0;
 
+/** Qual tentativa está sendo encerrada. Ela ainda segura a vez do login no Rust. */
+let vezCancelada = 0;
+
+/** A tentativa cancelada terminou por baixo: a vez do login ficou livre e a tela volta ao normal. */
+const fimDoCancelamento = (minha: number) => {
+  if (minha === vezCancelada) mudarEntrada({ cancelando: false });
+};
+
 /**
  * Começa o login no navegador e acompanha até o fim. `id` vazio cria uma conta nova.
  * Não devolve erro: o que acontecer fica guardado aqui, para a tela mostrar quando estiver aberta.
  */
 export async function entrarEAcompanhar(id: string, email: string): Promise<void> {
   const minha = ++vezDoLogin;
-  mudarEntrada({ conta: id, endereco: "", recado: "", erro: "" });
+  mudarEntrada({ conta: id, endereco: "", recado: "", erro: "", cancelando: false });
   try {
     const conta = await entrarNaConta(id, email);
-    if (minha !== vezDoLogin) return;
+    if (minha !== vezDoLogin) return fimDoCancelamento(minha);
     // A conta que já está em uso não tem "Usar": mandar escolher um botão que não existe só
     // confunde quem acabou de entrar de novo nela.
     const jaEmUso = emUso(contasAgora()).id === conta.id;
@@ -290,15 +301,22 @@ export async function entrarEAcompanhar(id: string, email: string): Promise<void
     mudarEntrada({ conta: null, endereco: "", recado: `Pronto: ${nomeDaConta(conta)} entrou.${comoUsar}` });
     await carregarContas().catch(() => {});
   } catch (e) {
-    if (minha !== vezDoLogin) return;
+    if (minha !== vezDoLogin) return fimDoCancelamento(minha);
     mudarEntrada({ conta: null, endereco: "", erro: String(e) });
   }
 }
 
-/** Desiste do login em andamento: o cartão sai na hora, e o Rust encerra o que ficou aberto. */
+/**
+ * Desiste do login em andamento: o cartão sai na hora, e o Rust encerra o que ficou aberto.
+ * Encerrar inclui sair da conta no Claude Code, o que pode levar alguns segundos — e até lá a vez
+ * do login continua tomada. Por isso a tela fica em "Cancelando…" até a tentativa acabar mesmo:
+ * clicar em "Adicionar conta" antes disso só traria "Já há um login em andamento".
+ */
 export async function cancelarLogin(): Promise<void> {
+  const encerrando = entrada.conta !== null;
+  vezCancelada = vezDoLogin;
   vezDoLogin++;
-  mudarEntrada({ ...SEM_LOGIN });
+  mudarEntrada({ ...SEM_LOGIN, cancelando: encerrando });
   await cancelarEntrada();
 }
 

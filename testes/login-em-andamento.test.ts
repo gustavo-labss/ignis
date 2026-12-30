@@ -130,6 +130,30 @@ test("o endereço de um login antigo não entra num cartão que não existe", as
   await passar();
 });
 
+// Cancelar não acaba na hora: o Rust ainda sai da conta no Claude Code, e até lá a vez do login
+// continua tomada. A tela precisa dizer isso, senão clicar em "Adicionar conta" logo depois só
+// traz "Já há um login em andamento".
+test("cancelar deixa a tela encerrando até o login anterior acabar de verdade", async () => {
+  const antes = entrando.length;
+  void entrarEAcompanhar("", "presa@exemplo");
+  assert.equal(entradaAgora().cancelando, false, "um login começando não é um login encerrando");
+
+  await cancelarLogin();
+  assert.equal(entradaAgora().conta, null, "o cartão sai na hora");
+  assert.equal(entradaAgora().cancelando, true, "e a tela continua encerrando o login");
+
+  // Só agora o Rust termina de sair da conta e devolve a vez do login.
+  entrando[antes]!.falhar("Login cancelado.");
+  await passar();
+  assert.equal(entradaAgora().cancelando, false, "acabou de encerrar: dá para começar outro login");
+  assert.equal(entradaAgora().erro, "", "e o cancelamento não deixa erro escrito na tela");
+});
+
+test("cancelar sem login em andamento não deixa a tela encerrando", async () => {
+  await cancelarLogin();
+  assert.equal(entradaAgora().cancelando, false);
+});
+
 test('"Entrar de novo" na conta em uso não manda escolher um botão que ela não tem', async () => {
   const parar = acompanharContas();
   await passar();

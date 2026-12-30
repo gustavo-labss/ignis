@@ -49,6 +49,9 @@ export function TelaContasClaude() {
 
   const entrando = entrada.conta;
   const temLogin = entrando !== null;
+  // O cartão já saiu, mas o login anterior ainda está sendo encerrado: começar outro agora só
+  // traria "Já há um login em andamento".
+  const cancelando = entrada.cancelando;
   const cartaoDoLogin = useRef<HTMLElement>(null);
   const campoDoCodigo = useRef<HTMLInputElement>(null);
   const botaoAdicionar = useRef<HTMLButtonElement>(null);
@@ -75,14 +78,18 @@ export function TelaContasClaude() {
       // código. Sem isto o teclado recomeça do alto da página. Só quando o foco ficou perdido:
       // se a pessoa já clicou em outra coisa, ele fica onde ela pôs.
       const perdido = !document.activeElement || document.activeElement === document.body;
-      if (voltarParaAdicionar.current || perdido) botaoAdicionar.current?.focus();
-      voltarParaAdicionar.current = false;
+      // Enquanto o login anterior é encerrado, "Adicionar conta" está desativado e não recebe
+      // foco: ele é pedido de novo quando o botão volta a valer.
+      if ((voltarParaAdicionar.current || perdido) && !cancelando) {
+        botaoAdicionar.current?.focus();
+        voltarParaAdicionar.current = false;
+      }
       setDoCartao({ recado: "", erro: "" });
       return;
     }
     cartaoDoLogin.current?.scrollIntoView({ block: "nearest" });
     campoDoCodigo.current?.focus();
-  }, [temLogin]);
+  }, [temLogin, cancelando]);
 
   const avisar = (e: unknown) => {
     setRecado("");
@@ -261,7 +268,7 @@ export function TelaContasClaude() {
                       ref={(b) => void (botoes.entrar = b)}
                       tamanho="p"
                       variante={semLogin ? "primario" : "padrao"}
-                      desativado={temLogin || !!ocupada}
+                      desativado={temLogin || cancelando || !!ocupada}
                       onClick={() => void entrar(c.id)}
                     >
                       {semLogin ? "Entrar" : "Entrar de novo"}
@@ -302,16 +309,26 @@ export function TelaContasClaude() {
             }}
           />
           <div className="config-acoes">
-            <Botao ref={botaoAdicionar} variante="primario" desativado={!!ocupada || conferindo} onClick={() => void entrar("")}>
-              Adicionar conta
+            <Botao
+              ref={botaoAdicionar}
+              variante="primario"
+              desativado={!!ocupada || conferindo || cancelando}
+              onClick={() => void entrar("")}
+            >
+              {cancelando ? "Cancelando…" : "Adicionar conta"}
             </Botao>
-            <Botao desativado={conferindo || !!ocupada} onClick={() => void conferir()}>
+            <Botao desativado={conferindo || !!ocupada || cancelando} onClick={() => void conferir()}>
               {conferindo ? "Conferindo…" : "Conferir o login de todas"}
             </Botao>
           </div>
           {conferindo && (
             <p className="ui-nota" role="status">
               Perguntando ao Claude o login de cada conta. Demora alguns segundos.
+            </p>
+          )}
+          {cancelando && (
+            <p className="ui-nota" role="status">
+              Encerrando o login no Claude Code. Demora alguns segundos; depois dá para começar outro.
             </p>
           )}
         </>

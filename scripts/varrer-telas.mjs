@@ -565,6 +565,15 @@ try {
       await rodar(`(() => { const e = document.querySelector(".config.divide-tela"); if (e) e.scrollTop = e.scrollHeight; return document.body.innerText.includes("Endereço copiado"); })()`);
       await sleep(200);
     }],
+    // Cancelar não acaba na hora: enquanto o Claude Code sai da conta, a tela fica em
+    // "Cancelando…" e "Adicionar conta" não aceita clique.
+    ["contas-claude-cancelando", async () => {
+      await ajustes("Contas do Claude")();
+      await clicar(".config-acoes button", "^Adicionar conta$");
+      await sleep(400);
+      await clicar(".contas-login button", "^Cancelar$");
+      await sleep(300);
+    }],
     ["temas", ajustes("Temas")],
     ["layout", ajustes("Layout")],
     ["skills", ajustes("Skills")],
