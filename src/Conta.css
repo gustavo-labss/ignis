@@ -159,7 +159,15 @@
 /* Telas 3 e 5: o aviso fixo ao lado da nuvem, enquanto o problema existir. */
 .statusbar .nuvem-aviso {
   max-width: 340px;
+}
+
+/* Vermelho só quando o envio falhou mesmo: uma pergunta a responder ou um aviso pedem atenção, não susto. */
+.statusbar .nuvem-aviso-erro {
   color: var(--error);
+}
+
+.statusbar .nuvem-aviso-atencao {
+  color: var(--warning);
 }
 
 /* Na tela inicial. */

@@ -74,6 +74,7 @@ function ContaAberta({ email, computador, deNovo }: { email: string; computador:
     mensagem,
     quando: ultima ? tempoRelativo(new Date(ultima).toISOString()) : null,
     fora: fora.length,
+    avisos: avisos.length,
   });
 
   const sair = async () => {

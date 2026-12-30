@@ -57,7 +57,15 @@ type Estado = {
   mensagem: string;
   faltaEnviar: boolean;
   fora: Fora[];
+  /** Quantos avisos da sincronização estão esperando o "Entendi" na Conta. */
+  avisos: number;
 };
+
+/** O começo da mensagem, até o primeiro ponto: é o que cabe na barra de baixo. */
+export const primeiraFrase = (texto: string) => texto.match(/^.*?[.!?…](?=\s|$)/)?.[0] ?? texto;
+
+/** "1 aviso da conta", "3 avisos da conta". */
+export const contagemDeAvisos = (n: number) => `${n} ${n === 1 ? "aviso" : "avisos"} da conta`;
 
 /**
  * Telas 3 e 5: o aviso fixo ao lado da nuvem, na barra de baixo. Fica enquanto o problema existir,
@@ -66,27 +74,34 @@ type Estado = {
 export function avisoDaBarra(e: Estado): string | null {
   if (!e.temConta) return null;
   if (e.pergunta) return "Falta responder";
-  if (e.fase === "erro") return `Falta enviar: ${e.mensagem}`;
+  // Só o começo do motivo: o resto, e o que fazer, ficam na Conta. Aqui a frase inteira seria cortada.
+  if (e.fase === "erro") return `Falta enviar: ${primeiraFrase(e.mensagem)}`;
   if (e.fase === "sincronizando" && e.faltaEnviar) return "Enviando o que ficou da última vez…";
-  return e.fora.length ? emFalta(e.fora) : null;
+  if (e.fora.length) return emFalta(e.fora);
+  // Os avisos da sincronização ficam aqui, à vista, até o usuário lê-los na Conta: no status da esquerda
+  // eles somem no recado seguinte.
+  return e.avisos ? contagemDeAvisos(e.avisos) : null;
 }
 
 /**
  * A nuvem da barra de baixo. Uma pergunta de pé não é erro: a nuvem fica inteira, pedindo atenção, e quem
  * diz o que falta é o aviso ao lado. Nuvem cortada e vermelha só quando o envio falhou mesmo ou não há conta.
  */
-export function nuvemDaBarra(e: { temConta: boolean; pergunta: boolean; fase: string }): { estado: string; icone: "nuvem" | "nuvem-fora" } {
-  const estado = !e.temConta ? "sem-conta" : e.pergunta ? "pendente" : e.fase;
+export function nuvemDaBarra(e: { temConta: boolean; pergunta: boolean; fase: string; avisos?: number }): { estado: string; icone: "nuvem" | "nuvem-fora" } {
+  const atencao = e.pergunta || (!!e.avisos && e.fase !== "erro");
+  const estado = !e.temConta ? "sem-conta" : atencao ? "pendente" : e.fase;
   return { estado, icone: estado === "erro" || estado === "sem-conta" ? "nuvem-fora" : "nuvem" };
 }
 
 /** A linha de situação em Configurações > Conta. `quando` já vem em palavras ("agora"). */
-export function situacaoDaConta(e: { pergunta: boolean; fase: string; mensagem: string; quando: string | null; fora: number }): string {
+export function situacaoDaConta(e: { pergunta: boolean; fase: string; mensagem: string; quando: string | null; fora: number; avisos?: number }): string {
   if (e.pergunta) return "Falta responder antes de enviar.";
   if (e.fase === "sincronizando") return "Sincronizando…";
   if (e.fase === "erro") return `${e.mensagem} Suas mudanças estão salvas neste computador.`;
   if (!e.quando) return "Ainda não sincronizou.";
   // O que não viajou precisa aparecer aqui: senão a linha diz "tudo" com itens de fora logo abaixo.
   if (e.fora) return `Sincronizado ${e.quando}, menos ${e.fora} ${e.fora === 1 ? "item" : "itens"}.`;
+  // Com aviso, "tudo sincronizado" esconderia o que o usuário precisa ler logo abaixo.
+  if (e.avisos) return `Sincronizado ${e.quando}, com ${e.avisos} ${e.avisos === 1 ? "aviso" : "avisos"}.`;
   return `Tudo sincronizado ${e.quando}.`;
 }

@@ -866,7 +866,7 @@ export default function App() {
         <Logo projeto={root ? { pasta: root, branch, repositorios: repos.length } : null} recarregando={recarregando} onRecarregar={recarregar} />
         <div className="statusbar-lado statusbar-fim">
           {visivel("editor") && editor.problemas}
-          <Nuvem onAbrir={() => abrirConfig("conta")} onStatus={setStatus} />
+          <Nuvem onAbrir={() => abrirConfig("conta")} />
           {/* Atualizar segue as mesmas regras do fechar: o que mudou vai para a conta antes (RF-5). */}
           <BotaoAtualizar antes={async () => (await liberarRef.current("janela")) && (await aoFecharRef.current("atualizar").catch(() => true))} onStatus={setStatus} />
           <UsageRing />

@@ -4,7 +4,7 @@ import { avisoDaBarra, emFalta, frasesDaSaida, nomeDoTipo, nuvemDaBarra, oQuePar
 
 const fora = (n: number) => Array.from({ length: n }, (_, i) => ({ tipo: "anotacao", nome: `Nota ${i}`, motivo: "grande" }) as never);
 const barra = (p: Partial<Parameters<typeof avisoDaBarra>[0]>) =>
-  avisoDaBarra({ temConta: true, pergunta: false, fase: "em-dia", mensagem: "", faltaEnviar: false, fora: [], ...p });
+  avisoDaBarra({ temConta: true, pergunta: false, fase: "em-dia", mensagem: "", faltaEnviar: false, fora: [], avisos: 0, ...p });
 const conta = (p: Partial<Parameters<typeof situacaoDaConta>[0]>) => situacaoDaConta({ pergunta: false, fase: "em-dia", mensagem: "", quando: "agora", fora: 0, ...p });
 
 test("a pergunta de saída diz o que cada botão faz", () => {
@@ -68,6 +68,27 @@ test("a conta não diz 'tudo' com itens de fora logo abaixo", () => {
   assert.equal(conta({ fase: "sincronizando" }), "Sincronizando…");
   assert.equal(conta({ fase: "erro", mensagem: "Sem internet." }), "Sem internet. Suas mudanças estão salvas neste computador.");
   assert.equal(emFalta(fora(1)), '"Nota 0" não foi para a conta.');
+});
+
+test("os avisos da sincronização ficam à vista na barra, e não no status que some", () => {
+  assert.equal(barra({ avisos: 1 }), "1 aviso da conta");
+  assert.equal(barra({ avisos: 3 }), "3 avisos da conta");
+  // Com conta nenhuma não há o que avisar.
+  assert.equal(barra({ temConta: false, avisos: 3 }), null);
+  // A nuvem pede atenção junto com o aviso, mas não vira cara de erro.
+  const comAviso = nuvemDaBarra({ temConta: true, pergunta: false, fase: "em-dia", avisos: 2 });
+  assert.equal(comAviso.icone, "nuvem");
+  assert.equal(comAviso.estado, "pendente");
+  // E a Conta diz quantos são, em vez de "tudo sincronizado".
+  assert.equal(conta({ avisos: 1 }), "Sincronizado agora, com 1 aviso.");
+  assert.equal(conta({ avisos: 2 }), "Sincronizado agora, com 2 avisos.");
+});
+
+test("na barra cabe o começo do motivo; o resto fica na Conta", () => {
+  const longo = "A nuvem recusou a imagem anexos-kanban/1-0-print.png. Ela continua neste computador e vai de novo na próxima sincronização.";
+  assert.equal(barra({ fase: "erro", mensagem: longo }), "Falta enviar: A nuvem recusou a imagem anexos-kanban/1-0-print.png.");
+  // Sem ponto nenhum, vai o texto inteiro: é melhor do que cortar no meio de uma palavra.
+  assert.equal(barra({ fase: "erro", mensagem: "Sem internet" }), "Falta enviar: Sem internet");
 });
 
 test("a pergunta aberta pede atenção, sem deixar a nuvem com cara de erro", () => {
