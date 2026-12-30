@@ -65,6 +65,24 @@ test("a conta oferecida quando o plano acaba é a seguinte, dando a volta", () =
   assert.equal(proximaConta(SO_A_PRINCIPAL, PRINCIPAL), null);
   // Conta que já não existe: oferece a primeira seguinte.
   assert.equal(proximaConta(duas(), "apagada")?.id, "c2");
+  // Sem conta nenhuma na lista: não dá erro, só não há o que oferecer.
+  assert.equal(proximaConta({ emUso: PRINCIPAL, contas: [], bots: {} }, PRINCIPAL), null);
+});
+
+test("a conta oferecida nunca é uma que está sem login", () => {
+  const fora = (id: string): Conta => ({ id, email: `${id}@exemplo.com`, plano: "Pro", conectada: false });
+  const naoConferida = (id: string): Conta => ({ id, email: "", plano: "", conectada: null });
+  const lista = (...contas: Conta[]): Contas => ({ emUso: PRINCIPAL, contas, bots: {} });
+  // A seguinte está desconectada: pula ela e oferece a de depois.
+  assert.equal(proximaConta(lista(conta(PRINCIPAL), fora("c2"), conta("c3")), PRINCIPAL)?.id, "c3");
+  // Pulando a desconectada, a volta na lista chega na anterior.
+  assert.equal(proximaConta(lista(conta(PRINCIPAL), conta("c2"), fora("c3")), "c2")?.id, PRINCIPAL);
+  // Todas as outras estão fora: não há o que oferecer.
+  assert.equal(proximaConta(lista(conta(PRINCIPAL), fora("c2"), fora("c3")), PRINCIPAL), null);
+  // Login ainda não conferido nesta sessão: a conta vale, porque não se sabe que está fora.
+  assert.equal(proximaConta(lista(conta(PRINCIPAL), naoConferida("c2")), PRINCIPAL)?.id, "c2");
+  // Com a única outra fora, a conta que acabou não é oferecida de volta a si mesma.
+  assert.equal(proximaConta(lista(fora(PRINCIPAL), conta("c2")), "c2"), null);
 });
 
 test("o email do login é opcional, mas quando vem precisa ser um email", () => {

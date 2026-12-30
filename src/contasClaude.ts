@@ -55,11 +55,22 @@ export const contaFixa = (c: Contas, bot: string): string => {
 /** A conta com que o bot vai rodar: a fixada nele ou a que estiver em uso. */
 export const contaDoBot = (c: Contas, bot: string): Conta => achar(c, contaFixa(c, bot)) ?? emUso(c);
 
-/** A próxima conta a oferecer quando o plano acabou: a seguinte da lista, dando a volta. */
+/**
+ * A próxima conta a oferecer quando o plano acabou: a seguinte da lista, dando a volta.
+ * Conta sem login fica de fora, porque oferecer ela seria oferecer outra parada.
+ * `conectada` em `null` ainda vale: o login não foi conferido nesta sessão, e não se sabe que está fora.
+ * Sem nenhuma outra que sirva, não há o que oferecer.
+ */
 export const proximaConta = (c: Contas, atual: string): Conta | null => {
-  if (c.contas.length < 2) return null;
-  const i = c.contas.findIndex((x) => x.id === atual);
-  return c.contas[(Math.max(i, 0) + 1) % c.contas.length] ?? null;
+  const i = Math.max(
+    c.contas.findIndex((x) => x.id === atual),
+    0,
+  );
+  for (let n = 1; n <= c.contas.length; n++) {
+    const conta = c.contas[(i + n) % c.contas.length];
+    if (conta && conta.id !== atual && conta.conectada !== false) return conta;
+  }
+  return null;
 };
 
 // ---------- Estado, para todas as telas ----------
