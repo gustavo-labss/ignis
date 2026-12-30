@@ -234,8 +234,9 @@ export function sincronizarSozinho(): () => void {
   let fim = false;
   const digitou = () => (tecla = Date.now());
   const conferir = async (aoVoltar = false) => {
-    // Com pergunta de pé, nada sai nem é enviado até o usuário responder.
-    if (fim || emCurso || !estado.info?.conta || estado.entrar || estado.pergunta) return;
+    // Com pergunta de pé, nada sai nem é enviado até o usuário responder. Com trava, uma troca de conta
+    // está em curso: a sincronização seguinte espera a conta nova estar no lugar.
+    if (fim || emCurso || trava || !estado.info?.conta || estado.entrar || estado.pergunta) return;
     // Quem está escrevendo não é interrompido.
     if (Date.now() - tecla < SEM_DIGITAR) return;
     const passou = Date.now() - ultimaTentativa;
@@ -317,11 +318,17 @@ export async function usarConta(levar: boolean | null): Promise<boolean> {
   return perguntar;
 }
 
+/** Nada da conta que saiu fica na tela para a próxima pessoa: nem a pergunta, nem os nomes do que ficou de fora. */
+function limpar() {
+  resposta = null;
+  mudar({ fase: "parada", mensagem: "", entrar: false, ultima: null, avisos: [], pergunta: null, adiada: false, fora: [], faltaEnviar: false });
+}
+
 export async function sairDaConta() {
   // O que falta enviar vai antes; sem internet, fica guardado aqui e vai quando a conta voltar.
   await sincronizar();
   await trocando(async () => ({ prefs: await invoke<Prefs>("conta_sair", { prefs: prefsDaqui() }), valor: null }));
-  mudar({ fase: "parada", mensagem: "", entrar: false, ultima: null, avisos: [] });
+  limpar();
 }
 
 export async function excluirConta(senha: string) {
@@ -329,5 +336,5 @@ export async function excluirConta(senha: string) {
     await invoke("conta_excluir", { senha });
     return { prefs: null, valor: null };
   });
-  mudar({ fase: "parada", mensagem: "", entrar: false, ultima: null, avisos: [] });
+  limpar();
 }

@@ -63,6 +63,43 @@ test("com pergunta de pé nada é enviado, e fechar pede a resposta antes", asyn
   }
 });
 
+test("sair da conta não deixa a pergunta nem os nomes dela na tela", async () => {
+  let respondida: Resposta | "nao-perguntou" = "nao-perguntou";
+  let tirar: typeof PERGUNTA | null = PERGUNTA;
+  const { sincronia: s, fim } = await comApp((comando, args) => {
+    if (comando === "conta_estado") return { nuvem: true, embutida: true, conta: CONTA, computador: "PC-DE-EXEMPLO" };
+    if (comando === "sync_juntar") {
+      respondida = args.resposta as Resposta;
+      return { ...JUNTOU, tirar, fora: [{ tipo: "anotacao", nome: "Contas do mês", motivo: "grande" }] };
+    }
+    if (comando === "conta_sair") return {};
+    return null;
+  });
+  try {
+    await s.lerConta();
+    await s.sincronizar();
+    assert.equal(s.sincronia().pergunta?.chave, "k1");
+    s.adiarSaida();
+    assert.equal(s.sincronia().adiada, true);
+
+    await s.sairDaConta();
+    const depois = s.sincronia();
+    assert.equal(depois.pergunta, null, "a pergunta era da conta que saiu");
+    assert.equal(depois.adiada, false);
+    assert.deepEqual(depois.fora, [], "nenhum nome da conta anterior fica na tela");
+    assert.equal(depois.faltaEnviar, false);
+
+    // E a resposta guardada não vale para a conta seguinte.
+    tirar = null;
+    respondida = "nao-perguntou";
+    await s.lerConta();
+    await s.sincronizar();
+    assert.equal(respondida, null, "a decisão da conta anterior não vai para a nova");
+  } finally {
+    await fim();
+  }
+});
+
 test("sem conseguir conferir o que falta, o app não fecha calado", async () => {
   const { sincronia: s, fim } = await comApp((comando) => {
     if (comando === "conta_estado") return { nuvem: true, embutida: true, conta: CONTA, computador: "PC-DE-EXEMPLO" };

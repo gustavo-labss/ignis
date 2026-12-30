@@ -8,6 +8,8 @@ import { Botao, Campo, Cartao } from "./ui";
 const VAI =
   "Anotações, dailies, kanban, skills, bots com função, memória e conversas, tipos de projeto, tema, menus e preferências. As imagens das tarefas e das conversas vão junto e abrem no outro computador.";
 const NAO_VAI = "O código dos projetos, a pasta de cada bot, os logins do Chrome deles e qualquer senha ficam só neste computador.";
+/** B7 da revisão de segurança: a sincronização nunca apaga imagem, e quem usa precisa saber disso. */
+const IMAGENS_FICAM = "Imagens que você remove do IGNIS continuam guardadas na sua conta: um computador que ficou dias sem abrir ainda pode precisar delas. Elas só saem quando você exclui a conta.";
 
 /** Seção "Conta": entrar, o estado da sincronização, sair e excluir. */
 export function TelaConta() {
@@ -35,6 +37,7 @@ function OQueVai() {
       <h3 className="section-title">O que vai para a conta</h3>
       <p className="ui-nota">{VAI}</p>
       <p className="ui-nota">{NAO_VAI}</p>
+      <p className="ui-nota">{IMAGENS_FICAM}</p>
     </>
   );
 }
