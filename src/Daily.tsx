@@ -10,18 +10,18 @@ import {
   parseDaily,
   readBoard,
   shiftDate,
-  writeBoard,
 } from "./board";
 import { ListaDeDias } from "./daily-dias";
 import { comoMotivo } from "./erros";
+import { arquivoDoDia, gravarDia } from "./gravarTexto";
+import { doDisco, naoEsperaMais } from "./pendencias";
 import { participar } from "./sincronia";
 import { Botao } from "./ui";
 import type { DailyDoc, SectionId } from "./board";
-import { useGravacaoDaTela } from "./gravacaoDaTela";
 
 type Props = { version: number; onStatus: (msg: string) => void; /** Botão que volta para a lista de anotações. */ voltar: ReactNode };
 
-const fileOf = (date: string) => `daily/${date}.md`;
+const fileOf = arquivoDoDia;
 
 /** Quadro da daily: um arquivo por dia, salvo sozinho enquanto você digita. */
 export function Daily({ version, onStatus, voltar }: Props) {
@@ -37,27 +37,22 @@ export function Daily({ version, onStatus, voltar }: Props) {
   // A lista de dias anotados. Sabe o que esta janela excluiu enquanto a leitura do disco que
   // estava a caminho ainda pode trazer o dia de volta.
   const lista = useRef(new ListaDeDias());
-  const { naoGravou, gravou, aoFechar } = useGravacaoDaTela(onStatus);
 
   const flush = useCallback(() => {
     window.clearTimeout(timer.current);
     const work = pending.current;
     if (!work) return gravando.current;
     pending.current = null;
-    gravando.current = writeBoard(fileOf(work.date), formatDaily(work.date, work.doc))
-      .then(() => {
-        gravou();
-        // Gravou: o dia existe a partir de agora. Entra na lista aqui mesmo, senão "Excluir" e
-        // "Dias anotados" só apareceriam na próxima troca de dia. O texto da tela não é tocado.
-        setDays(lista.current.gravou(work.date));
-      })
-      .catch((e) => {
-        pending.current ??= work;
-        naoGravou(`Não consegui salvar a daily: ${comoMotivo(e)}.`);
-      });
+    // O que o disco recusar fica esperando em `pendencias`, um por dia, mesmo depois de a tela sair.
+    gravando.current = gravarDia(work.date, formatDaily(work.date, work.doc)).then((motivo) => {
+      if (motivo) return onStatus(motivo);
+      // Gravou: o dia existe a partir de agora. Entra na lista aqui mesmo, senão "Excluir" e
+      // "Dias anotados" só apareceriam na próxima troca de dia. O texto da tela não é tocado.
+      setDays(lista.current.gravou(work.date));
+    });
     return gravando.current;
-  }, [gravou, naoGravou]);
-  useEffect(() => participar({ assunto: "notas", gravar: aoFechar(flush), reler: () => setRelidas((n) => n + 1) }), [aoFechar, flush]);
+  }, [onStatus]);
+  useEffect(() => participar({ assunto: "notas", gravar: flush, reler: () => setRelidas((n) => n + 1) }), [flush]);
 
   useEffect(() => {
     let stale = false;
@@ -70,7 +65,9 @@ export function Daily({ version, onStatus, voltar }: Props) {
     readBoard(fileOf(date))
       .then((raw) => {
         if (stale || pending.current || seen !== edits.current) return;
-        setDoc(parseDaily(raw));
+        // O que o disco recusou antes volta à tela aqui. Se a conta trouxe algo mais novo deste dia,
+        // vale o da conta: o que ficou para trás não entra por cima dele.
+        setDoc(parseDaily(doDisco(fileOf(date), raw ?? "")));
         setLoaded(date);
       })
       .catch((e) => !stale && onStatus(`Não consegui ler a daily: ${comoMotivo(e)}.`));
@@ -130,6 +127,8 @@ export function Daily({ version, onStatus, voltar }: Props) {
     await gravando.current;
     try {
       await invoke("daily_delete", { date });
+      // Nada do que ficou esperando o disco pode trazer de volta o dia que acabou de ser excluído.
+      naoEsperaMais(fileOf(date));
       edits.current += 1;
       setDoc(emptyDaily());
       setDays(lista.current.excluiu(date));

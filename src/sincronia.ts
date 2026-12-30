@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { comoFrase, emPortugues } from "./erros";
 import { contarAsJanelas, liberarJanelas, ouvirDadosDeFora, type Assunto } from "./entreJanelas";
+import { gravarDeNovo, motivos as motivosPendentes } from "./pendencias";
 import { aplicarPrefs, prefsDaqui, type Prefs } from "./prefsDaConta";
 
 export type Conta = { id: string; email: string };
@@ -82,7 +83,11 @@ function travar(): () => void {
 /** Grava já o que ainda esperava, sem mandar para a conta. Devolve o motivo do que não deu para gravar. */
 export async function gravarPendencias(): Promise<string[]> {
   const feitas = await Promise.allSettled([...participantes].map((p) => p.gravar?.()));
-  return feitas.flatMap((f) => (f.status === "rejected" ? [f.reason instanceof Error ? f.reason.message : String(f.reason)] : []));
+  const recusados = feitas.flatMap((f) => (f.status === "rejected" ? [f.reason instanceof Error ? f.reason.message : String(f.reason)] : []));
+  // O que o disco recusou antes vai de novo agora, depois do texto das telas, que é o mais novo.
+  // O que continuar faltando é dito aqui, arquivo por arquivo, mesmo sem a tela dele de pé.
+  await gravarDeNovo();
+  return [...recusados, ...motivosPendentes()];
 }
 let releu = false;
 const reler = (arquivos: string[] | "tudo") => {
