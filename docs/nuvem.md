@@ -19,7 +19,37 @@ Para testar antes de compilar, cole o trecho em **Configurações > Conta** do p
 - `contas/{id}`: o índice, com o nome de cada arquivo e a marca do conteúdo.
 - `contas/{id}/arquivos/{nome}`: o texto atual e o anterior. O que foi apagado fica marcado como apagado, com o texto.
 
-Quem administra o projeto no Firebase consegue ler esses dados no console. Quem usa pode excluir a conta e tudo o que há nela em **Configurações > Conta**.
+Vão anotações, dailies, kanban, skills, tipos de projeto, preferências e os bots (função, memória e conversas). As imagens anexadas às tarefas (`anexos-kanban`) e às conversas dos bots (`bots/<id>/anexos`) vão junto; o código dos projetos, a pasta de cada bot, os logins do Chrome deles e as senhas ficam só no computador.
+
+Quem administra o projeto no Firebase consegue ler esses dados no console — **inclusive as imagens das conversas**. Quem usa pode excluir a conta e tudo o que há nela em **Configurações > Conta**.
+
+### Imagens, em pedaços
+
+Um documento do Firestore cabe em 1 MB, e uma imagem de 5 MB não cabe em um. Cada imagem vira base64 e é gravada em pedaços de 900 000 bytes, com o nome `<pasta>/<arquivo>.1de4`, `.2de4`… Só quando todos os pedaços estão lá a imagem conta como enviada; um envio interrompido no meio deixa pedaços soltos, que são ignorados e reenviados depois.
+
+Dentro dos arquivos, o caminho da imagem é sempre o curto (`anexos-kanban/<nome>`), e não o caminho absoluto deste computador: o mesmo texto serve nos dois sistemas. Na chegada, cada computador põe de volta o caminho dele.
+
+Arquivo maior que 5 MB ou texto que não é legível não sobem: aparecem em **Configurações > Conta**, com o nome e o motivo, e continuam aqui.
+
+### Tamanho, no plano grátis
+
+O Spark dá 1 GiB guardado e 20 000 gravações por dia. As imagens são o que pesa: 2,7 MB de anexos viram cerca de 3,6 MB em base64, ou umas 16 gravações. Cada sincronização só grava o que mudou.
+
+## Ao fechar o app
+
+Fechar o IGNIS envia o que falta para a conta antes de sair, mas nunca prende: a janela mostra o que está acontecendo e os botões de sair aparecem desde o primeiro instante. Com bot ou automação trabalhando, ele avisa antes de parar. Sem internet ou com a sessão vencida, ele diz o motivo e as mudanças ficam salvas no computador para a próxima vez.
+
+Quando a sincronização tiraria muita coisa deste computador (porque saiu da conta), ela pergunta antes. Até a resposta, nada é apagado aqui nem enviado para lá.
+
+## Nada se perde
+
+- Antes de cada mudança que vem de fora, uma cópia do que havia vai para `~/.config/ignis/copias/<conta>` (as 15 últimas de cada conta, limpas depois de 15 dias).
+- O que sai daqui por ter saído da conta vai para `~/.config/ignis/excluidos` (e os bots para `bots-excluidos`), com a hora no nome quando já existe um arquivo com aquele nome.
+- O envio é por lotes. O computador só passa a considerar a versão nova como a "última em comum" quando o envio inteiro foi aceito.
+
+## Dois IGNIS de versões diferentes
+
+Uma versão antiga ignora o que não conhece, e ao enviar só reescreve o que ela mesma conhece: os pedaços das imagens continuam na conta e voltam inteiros no computador que tem a versão nova. Na versão antiga, uma tarefa com imagem mostra o caminho curto no lugar da imagem — nada se perde.
 
 ## Como as versões se juntam
 
@@ -33,5 +63,4 @@ Cada computador guarda a última versão em comum com a nuvem. O que mudou só d
 | Bot | Cada configuração por si. A função mudada nos dois lados: fica a deste computador, com aviso |
 | Conversas dos bots | As dos dois lados, por hora |
 | Apagado de um lado e mudado do outro | Fica o que mudou |
-
-Antes da primeira mudança do dia que vem de fora, uma cópia do que havia vai para `~/.config/ignis/copias` (as 15 últimas).
+| Imagem anexada | Nunca é apagada pela sincronização; falta aqui, vem de lá |
