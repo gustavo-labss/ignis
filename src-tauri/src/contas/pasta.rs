@@ -165,6 +165,17 @@ fn usado_pela_pessoa(settings: &serde_json::Value, no_ambiente: impl Fn(&str) ->
         nomes.iter().filter_map(|nome| dela(nome).map(|valor| (*nome, valor))).collect::<BTreeMap<_, _>>()
     };
     let mut pelo_caminho = juntar(&PELO_CAMINHO);
+    // O proxy tem duas formas do mesmo nome, e cada programa lê a sua: há quem trate a minúscula
+    // vazia como "sem proxy". A forma que ela não preencheu leva o valor da outra, senão fixar a
+    // vazia tiraria o proxy de quem só pôs a maiúscula. No Windows as duas são a mesma variável,
+    // e a vazia apagaria a que tem valor.
+    for (maiuscula, minuscula) in [("HTTPS_PROXY", "https_proxy"), ("HTTP_PROXY", "http_proxy"), ("ALL_PROXY", "all_proxy")] {
+        for (falta, tem) in [(maiuscula, minuscula), (minuscula, maiuscula)] {
+            if let (None, Some(valor)) = (pelo_caminho.get(falta), pelo_caminho.get(tem).cloned()) {
+                pelo_caminho.insert(falta, valor);
+            }
+        }
+    }
     if let Some(valor) = dela(CONFERIR_O_CERTIFICADO) {
         pelo_caminho.insert(CONFERIR_O_CERTIFICADO, valor);
     }
@@ -877,6 +888,31 @@ mod tests {
         // Se é ela que desliga a conferência, o IGNIS não liga por cima: era assim antes dele.
         assert_eq!(usado.pelo_caminho.get(CONFERIR_O_CERTIFICADO).map(String::as_str), Some("0"));
         assert!(usado.escolhem_a_conta.is_empty(), "nada daqui escolhe a conta");
+    }
+
+    /// Quem define só uma das duas formas do nome do proxy não pode receber a outra em vazio: há
+    /// programa que lê só a minúscula e trata o vazio como "sem proxy", e no Windows, onde as duas
+    /// são a mesma variável, a vazia apagaria o valor dela.
+    #[test]
+    fn a_outra_forma_do_nome_do_proxy_leva_o_mesmo_valor() {
+        let so_a_maiuscula = serde_json::json!({"env": {"HTTPS_PROXY": "http://proxy.empresa:3128"}});
+        let usado = usado_pela_pessoa(&so_a_maiuscula, |_| None);
+        assert_eq!(usado.pelo_caminho.get("https_proxy").map(String::as_str), Some("http://proxy.empresa:3128"));
+
+        // E ao contrário, para quem só pôs a minúscula.
+        let so_a_minuscula = serde_json::json!({"env": {"all_proxy": "socks5://127.0.0.1:1080"}});
+        let usado = usado_pela_pessoa(&so_a_minuscula, |_| None);
+        assert_eq!(usado.pelo_caminho.get("ALL_PROXY").map(String::as_str), Some("socks5://127.0.0.1:1080"));
+
+        // O que ela preencheu nas duas formas fica como está, cada uma com o seu valor.
+        let as_duas = serde_json::json!({"env": {"HTTP_PROXY": "http://um:3128", "http_proxy": "http://outro:3128"}});
+        let usado = usado_pela_pessoa(&as_duas, |_| None);
+        assert_eq!(usado.pelo_caminho.get("HTTP_PROXY").map(String::as_str), Some("http://um:3128"));
+        assert_eq!(usado.pelo_caminho.get("http_proxy").map(String::as_str), Some("http://outro:3128"));
+
+        // Sem proxy nenhum, nada é inventado.
+        let usado = usado_pela_pessoa(&serde_json::json!({}), |_| None);
+        assert!(usado.pelo_caminho.is_empty(), "sem proxy da pessoa não há o que fixar");
     }
 
     /// Sem `~/.claude.json` (instalação nova), a pasta ainda nasce pronta para usar.
