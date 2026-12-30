@@ -8,6 +8,7 @@
 // Usa o Chrome ou o Edge já instalado (ou o de CHROME=/caminho); não instala nada.
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -317,8 +318,28 @@ function varrer() {
 }
 
 // ---------- roteiro ----------
+// Outra cópia do projeto varrendo ao mesmo tempo usaria as mesmas portas, e as fotos sairiam
+// do app e do Chrome dela. Então: conferir antes e mandar trocar a porta.
+const livre = (porta) =>
+  new Promise((pronto) => {
+    const teste = createServer();
+    teste.once("error", () => pronto(false));
+    teste.once("listening", () => teste.close(() => pronto(true)));
+    teste.listen(porta, "127.0.0.1");
+  });
+for (const porta of [PORTA_APP, PORTA_CDP]) {
+  if (!(await livre(porta))) {
+    console.error(`A porta ${porta} está ocupada (outra varredura?). Rode com PORTA=<outra> para não misturar as telas.`);
+    process.exit(1);
+  }
+}
+
 // O Vite direto, e não pelo npx: assim encerrar() fecha o servidor, e não só quem o chamou.
 const preview = spawn(process.execPath, [join(RAIZ, "node_modules", "vite", "bin", "vite.js"), "preview", "--port", String(PORTA_APP), "--strictPort", ...(process.env.DIST ? ["--outDir", process.env.DIST] : [])], { cwd: RAIZ, stdio: "ignore" });
+// Com a porta ocupada por outra cópia, o --strictPort derruba este servidor e as fotos sairiam
+// do app alheio que já estava na porta. Melhor parar na hora e dizer qual porta trocar.
+let previewCaiu = false;
+preview.on("exit", () => (previewCaiu = true));
 const perfil = mkdtempSync(join(tmpdir(), "ignis-chrome-"));
 const chrome = spawn(CHROME, ["--headless=new", `--remote-debugging-port=${PORTA_CDP}`, `--user-data-dir=${perfil}`, ...(process.getuid?.() === 0 ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore" });
 const encerrar = () => {
@@ -331,6 +352,7 @@ try {
   let pagina;
   for (let i = 0; i < 50 && !pagina; i++) {
     await sleep(200);
+    if (previewCaiu) throw new Error(`O vite preview caiu (porta ${PORTA_APP}). Rode com PORTA=<outra>.`);
     try {
       const alvos = await (await fetch(`http://127.0.0.1:${PORTA_CDP}/json/list`)).json();
       pagina = alvos.find((t) => t.type === "page");
@@ -410,6 +432,11 @@ try {
 
   // Solta na conversa três imagens desenhadas na hora e um arquivo que não entra, para aparecer o aviso.
   const anexarImagens = async (alvo = ".conversa") => {
+    // Sem o alvo não há onde soltar: um aviso na varredura, não uma parada no meio dela.
+    if (!(await rodar(`!!document.querySelector(${JSON.stringify(alvo)})`))) {
+      erros.push(`não achei: ${alvo}`);
+      return;
+    }
     await rodar(`(async () => {
       const dados = new DataTransfer();
       for (const [nome, cor] of [["tela.png", "teal"], ["erro.png", "firebrick"], ["esboco.png", "slateblue"]]) {
