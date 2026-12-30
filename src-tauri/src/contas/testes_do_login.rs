@@ -143,6 +143,66 @@ fn os_cinco_casos() {
     cancelar_entrar_de_novo_depois_da_credencial_tira_o_login();
     cancelar_durante_a_conferencia_final_e_cancelar();
     o_logout_preso_desiste_no_prazo();
+    a_pasta_da_tentativa_interrompida_nao_serve_para_a_conta_seguinte();
+    conferir_e_achar_outra_conta_dentro_tira_o_login();
+}
+
+/// Junto: o app caiu no meio de um login e ninguém encerrou nada. O `claude auth login` de antes
+/// pode terminar depois e gravar na pasta dele. A conta seguinte não nasce nessa pasta, senão ela
+/// passaria a usar o login antigo com a tela mostrando o e-mail novo.
+fn a_pasta_da_tentativa_interrompida_nao_serve_para_a_conta_seguinte() {
+    // O app caiu aqui: a pasta existe, está marcada como pendente e ainda não tem credencial.
+    let base = base().unwrap();
+    let interrompida = proximo_id(&agora(), &base);
+    fs::create_dir_all(base.join(&interrompida)).unwrap();
+    mudar(|_, r| {
+        r.pendentes = vec![interrompida.clone()];
+        Ok(())
+    })
+    .unwrap();
+
+    // Reabrir o app limpa a sobra; depois disso a pessoa adiciona outra conta.
+    limpar_ao_abrir();
+    ate(|| agora().pendentes.is_empty(), "8: a sobra do app que caiu não foi limpa ao abrir");
+    mandar("quem", "nova@x.com");
+    let fio = comecar_login(None);
+    mandar("ok", "");
+    let nova = fio.join().unwrap().unwrap();
+    assert_eq!(nova.email, "nova@x.com", "8: a conta nova não entrou");
+    assert_ne!(nova.id, interrompida, "8: a conta nova nasceu na pasta da tentativa interrompida");
+
+    // Só agora a pessoa volta à aba velha do navegador e o login antigo termina.
+    let velha = base.join(&interrompida);
+    fs::create_dir_all(&velha).unwrap();
+    fs::write(velha.join(CREDENCIAL), "velho@x.com").unwrap();
+    listar(true, None).unwrap();
+
+    assert_eq!(login_na_pasta(&nova.id), "nova@x.com", "8: a conta nova ficou com o login da tentativa antiga");
+    let na_lista = agora().contas.iter().find(|c| c.id == nova.id).map(|c| c.email.clone());
+    assert_eq!(na_lista, Some("nova@x.com".into()), "8: a linha da conta nova virou outra conta");
+    let _ = fs::remove_dir_all(&velha);
+}
+
+/// Junto: conferir e achar outro e-mail dentro da pasta não pode trocar a linha em silêncio —
+/// bots e terminais continuariam na conta que a tela mostra e o gasto iria para a outra. O login
+/// sai, a conta fica desconectada e a pessoa fica sabendo.
+fn conferir_e_achar_outra_conta_dentro_tira_o_login() {
+    mandar("quem", "dono@x.com");
+    let fio = comecar_login(None);
+    mandar("ok", "");
+    let conta = fio.join().unwrap().unwrap();
+    assert_eq!(conta.email, "dono@x.com", "9: a conta não entrou");
+
+    // O login de outra pessoa aparece dentro da pasta, sem o IGNIS ter pedido.
+    fs::write(base().unwrap().join(&conta.id).join(CREDENCIAL), "intruso@x.com").unwrap();
+    let estado = listar(true, None).unwrap();
+
+    let recado = estado.recado.unwrap_or_default();
+    assert!(recado.contains("dono@x.com") && recado.contains("intruso@x.com"), "9: o recado não diz o que houve: {recado}");
+    let na_tela = estado.contas.iter().find(|c| c.id == conta.id).expect("9: a conta sumiu da tela");
+    assert_eq!(na_tela.email, "dono@x.com", "9: a linha virou a outra conta em silêncio");
+    assert_eq!(na_tela.conectada, Some(false), "9: a conta continuou aparecendo como conectada");
+    assert!(login_na_pasta(&conta.id).is_empty(), "9: o login da outra conta ficou na pasta");
 }
 
 /// Junto: depois do login ainda vem a conferência da conta, que demora. Cancelar ali é cancelar:

@@ -61,9 +61,11 @@ pub struct Registro {
     /// aqui, a pasta dele pode ter login dentro sem nada na tela — é o caso de o IGNIS ter
     /// fechado no meio do login. A próxima abertura limpa.
     pub pendentes: Vec<String>,
-    /// Ids que já foram de uma conta cadastrada e não voltam a ser de outra. O consumo é
-    /// guardado por id (ver usage.rs): reaproveitar um id faria a conta nova nascer com o
-    /// gasto da antiga no painel. Tentativa de login cancelada não entra aqui.
+    /// Ids que não voltam a ser de outra conta: os que já foram de uma conta cadastrada e os de
+    /// tentativa que o IGNIS não viu terminar. O consumo é guardado por id (ver usage.rs), então
+    /// reaproveitar um id faria a conta nova nascer com o gasto da antiga no painel; e a pasta de
+    /// uma tentativa interrompida ainda pode receber o login de antes. Cancelar um login aqui
+    /// dentro não põe nada nesta lista: o processo acabou junto, e a pasta serve de novo.
     pub usados: Vec<String>,
 }
 
@@ -388,15 +390,32 @@ fn conferir_todas(ids: &[String]) -> Vec<(String, Achado)> {
 }
 
 /// Guarda o que a conferência achou. Rápido, porque aqui a trava das contas está na mão.
-fn guardar_o_conferido(r: &mut Registro, achados: Vec<(String, Achado)>) {
+///
+/// Devolve as contas que apareceram com outro e-mail dentro: trocar a linha em silêncio faria
+/// bots e terminais continuarem na conta que a tela mostra e gastar na outra. Essas ficam como
+/// estavam, desconectadas, e quem chamou tira o login — a mesma regra do "Entrar de novo" com
+/// outra conta. A principal não entra nisso: o login dela é o do Claude Code deste computador, e
+/// trocar de conta por lá é coisa que a pessoa fez de propósito, fora do IGNIS.
+fn guardar_o_conferido(r: &mut Registro, achados: Vec<(String, Achado)>) -> Vec<(String, String, String)> {
     let mut conhecidas = CONECTADAS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut trocadas = Vec::new();
     for (id, (conectada, email, plano, org)) in achados {
-        conhecidas.insert(id.clone(), conectada);
-        let Some(conta) = r.contas.iter_mut().find(|c| c.id == id) else { continue };
+        let Some(conta) = r.contas.iter_mut().find(|c| c.id == id) else {
+            conhecidas.insert(id, conectada);
+            continue;
+        };
+        let outra = conectada && id != PRINCIPAL && !conta.email.is_empty() && !email.is_empty() && email != conta.email;
+        if outra {
+            trocadas.push((id.clone(), conta.email.clone(), email));
+            conhecidas.insert(id, false);
+            continue;
+        }
         if conectada {
             (conta.email, conta.plano, conta.org) = (email, plano, org);
         }
+        conhecidas.insert(id, conectada);
     }
+    trocadas
 }
 
 // ---------- Comandos ----------
@@ -412,15 +431,20 @@ fn listar(conferir: bool, app: Option<&AppHandle>) -> Result<Estado, String> {
         return Ok(estado(&agora()));
     }
     // Abrir a tela é a hora de limpar o login que sobrou de uma tentativa interrompida.
-    let recado = limpar_pendentes();
+    let mut recados: Vec<String> = limpar_pendentes().into_iter().collect();
     // Perguntar ao Claude Code demora, então acontece aqui fora, sem a trava das contas na mão.
     let achados = conferir_todas(&ids());
-    let (_, mut estado) = mudar(|_, r| {
-        guardar_o_conferido(r, achados);
-        Ok(())
-    })?;
+    let (trocadas, mut estado) = mudar(|_, r| Ok(guardar_o_conferido(r, achados)))?;
+    // Conta com outro login dentro: ele sai, a linha fica "Desconectada" e a pessoa fica sabendo.
+    for (id, registrado, achado) in trocadas {
+        recados.extend(limpar_login_que_sobrou(&id));
+        recados.push(format!(
+            "A conta {registrado} estava com o login de {achado} no Claude Code. Tirei esse login: ela ficou desconectada, entre nela de novo."
+        ));
+        estado = estado_sem_login(&id);
+    }
     avisar(app, &estado);
-    estado.recado = recado;
+    estado.recado = (!recados.is_empty()).then(|| recados.join(" "));
     Ok(estado)
 }
 
@@ -473,9 +497,8 @@ fn ja_removidos(base: &Path) -> Vec<String> {
         .collect()
 }
 
-/// Id livre para uma conta nova. Uma pasta que sobrou de uma tentativa cancelada é reaproveitada,
-/// mas um id que já foi de conta cadastrada, não: o consumo é guardado por id, e a conta nova
-/// nasceria com o gasto da antiga no painel.
+/// Id livre para uma conta nova. A pasta de uma tentativa cancelada aqui dentro é reaproveitada;
+/// a de um id que já foi de conta cadastrada ou de uma tentativa interrompida, não (ver `usados`).
 fn proximo_id(r: &Registro, base: &Path) -> String {
     let removidos = ja_removidos(base);
     let ocupado = |id: &str| r.contas.iter().any(|c| c.id == id) || r.usados.iter().any(|u| u == id) || removidos.iter().any(|u| u == id);
@@ -634,9 +657,13 @@ fn nao_deu_para_conferir(id: &str) -> String {
 }
 
 /// A conta perdeu o login que tinha: a tela precisa parar de mostrá-la como conectada.
-fn avisar_sem_login(app: Option<&AppHandle>, id: &str) {
+fn estado_sem_login(id: &str) -> Estado {
     CONECTADAS.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string(), false);
-    avisar(app, &estado(&agora()));
+    estado(&agora())
+}
+
+fn avisar_sem_login(app: Option<&AppHandle>, id: &str) {
+    avisar(app, &estado_sem_login(id));
 }
 
 /// O login em si, da pasta pronta até a conta cadastrada.
@@ -721,6 +748,27 @@ fn limpar_login_que_sobrou(id: &str) -> Option<String> {
     }
 }
 
+/// Pasta de tentativa que o IGNIS não viu terminar: o `claude auth login` de antes pode continuar
+/// vivo e gravar o login nela mais tarde. O id sai de circulação, para a conta seguinte nunca
+/// nascer nessa pasta — senão ela passaria a usar o login da tentativa antiga, com a tela
+/// mostrando o e-mail da conta nova.
+///
+/// A pasta só é apagada quando a limpeza deu certo. Se o logout falhou, ela fica para a próxima
+/// tentativa de limpeza; o id, de qualquer jeito, não volta.
+fn aposentar(id: &str, limpou: bool) {
+    let _ = mudar(|base, r| {
+        if !r.usados.iter().any(|u| u == id) {
+            r.usados.push(id.to_string());
+        }
+        if limpou {
+            if let Ok(Some(pasta)) = pasta_da_conta(base, id) {
+                let _ = fs::remove_dir_all(pasta);
+            }
+        }
+        Ok(())
+    });
+}
+
 /// Logins que ficaram pela metade: o IGNIS fechou entre o login e o cadastro da conta, e a pasta
 /// ficou com credencial sem nada na tela. Roda ao abrir a tela das contas.
 /// Nunca com a trava na mão: cada limpeza grava sozinha.
@@ -737,7 +785,15 @@ fn limpar_pendentes() -> Option<String> {
     for id in cadastrada {
         marcar_pendente(&id, false);
     }
-    let recados: Vec<String> = sobrou.iter().filter_map(|id| limpar_login_que_sobrou(id)).collect();
+    let recados: Vec<String> = sobrou
+        .iter()
+        .filter_map(|id| {
+            let recado = limpar_login_que_sobrou(id);
+            // Continuar pendente quer dizer que o logout não deu certo.
+            aposentar(id, !agora().pendentes.iter().any(|p| p == id));
+            recado
+        })
+        .collect();
     (!recados.is_empty()).then(|| recados.join(" "))
 }
 
