@@ -53,9 +53,12 @@ export function ContaDoUso({ contas }: { contas: Contas }) {
 function NomeCortadoNoMeio({ nome }: { nome: string }) {
   const arroba = nome.lastIndexOf("@");
   const corte = arroba < 0 ? nome.length : Math.max(0, arroba - 6);
+  const comeco = nome.slice(0, corte);
   return (
     <span className="conta-nome">
-      <span className="ui-corte">{nome.slice(0, corte)}</span>
+      {/* O lugar das reticências é guardado só quando há começo de nome para cortar: com um começo
+          de uma ou duas letras, o lugar guardado viraria um buraco antes do e-mail. */}
+      <span className={comeco.length > 2 ? "ui-corte conta-nome-corta" : "ui-corte"}>{comeco}</span>
       <span>{nome.slice(corte)}</span>
     </span>
   );
@@ -102,7 +105,13 @@ export function ContinuarEmOutraConta({ bot, erro, onTentar, onStatus }: { bot: 
     }
   };
   return (
-    <Botao tamanho="p" variante="primario" dica={dicaDoContinuar(contas, bot, outra)} onClick={() => void trocar()}>
+    <Botao
+      tamanho="p"
+      variante="primario"
+      className="continuar-com-a-conta"
+      dica={dicaDoContinuar(contas, bot, outra)}
+      onClick={() => void trocar()}
+    >
       Continuar com <NomeCortadoNoMeio nome={nomeDaConta(outra)} />
     </Botao>
   );

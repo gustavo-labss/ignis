@@ -273,3 +273,18 @@ div.conversa-de-bot {
 .conta-nome .ui-corte {
   min-width: 0;
 }
+
+/* Com começo de nome para cortar, o lugar das reticências e de uma letra é guardado: sem isto o
+   começo some inteiro quando a janela aperta, e o nome passa a aparecer começado no meio. */
+.conta-nome .conta-nome-corta {
+  min-width: 2.2em;
+}
+
+/* Numa janela estreita o e-mail desce para a segunda linha do botão, em vez de ser espremido. */
+.ui-botao.continuar-com-a-conta {
+  height: auto;
+  min-height: var(--ui-alt-p);
+  padding-block: 4px;
+  flex-wrap: wrap;
+  white-space: normal;
+}
