@@ -7,7 +7,6 @@ import {
   entrarNaConta,
   mandarCodigo,
   nomeDaConta,
-  ouvirContas,
   ouvirEndereco,
   removerConta,
   usarConta,
@@ -44,12 +43,11 @@ export function TelaContasClaude() {
   const cancelado = useRef(false);
   const { confirmar, dialogo } = useConfirmacao();
 
+  // A lista já chega pronta e acompanhada desde a abertura da janela (`acompanharContas`);
+  // aqui só falta o endereço do login, que é desta tela.
   useEffect(() => {
-    carregarContas().catch((e) => setErro(String(e)));
-    const paradas = [ouvirContas(), ouvirEndereco(setEndereco)];
-    return () => {
-      for (const p of paradas) p.then((parar) => parar());
-    };
+    const parada = ouvirEndereco(setEndereco);
+    return () => void parada.then((parar) => parar());
   }, []);
 
   const avisar = (e: unknown) => {
