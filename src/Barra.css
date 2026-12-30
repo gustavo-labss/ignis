@@ -37,6 +37,7 @@
 }
 
 .barra-vaga {
+  position: relative;
   display: inline-flex;
 }
 
@@ -60,10 +61,6 @@
 }
 
 /* Aba: uma página aberta no meio, que não tem ícone fixo. O x fecha a aba. */
-.barra-vaga-aba {
-  position: relative;
-}
-
 .barra-fechar.ui-botao.ui-botao-icone-so {
   position: absolute;
   z-index: 2; /* na aba aberta, o x fica sobre o disco da onda */
@@ -94,6 +91,29 @@
 
 .barra-fechar:hover {
   color: var(--text-strong);
+}
+
+/* Página com alteração não salva: ponto no canto de cima à esquerda da aba (e no "+N"). */
+.barra-ponto {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 0;
+  width: var(--ig-alt-ponto);
+  height: var(--ig-alt-ponto);
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* O "+N" com as páginas que não couberam na barra: do tamanho de um item, redondo. */
+.barra-mais.ui-botao {
+  width: var(--ui-alt-m);
+  height: var(--ui-alt-m);
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+  font-size: var(--ui-texto-p);
+  font-weight: 600;
 }
 
 .barra-item {

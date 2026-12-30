@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { COMMAND_GROUPS, SHORTCUTS, rotuloAtalho } from "./commands";
@@ -44,10 +44,12 @@ type Props = {
   onPerfis: () => void;
   /** Anotações ou dailies entraram por importação. */
   onImportou: () => void;
+  /** Tem (ou deixou de ter) alteração que se perde ao fechar: a aba mostra o ponto e pergunta antes. */
+  onNaoSalvo?: (aviso: string | boolean) => void;
 };
 
 /** Página de configurações, no lugar do editor. */
-export function Configuracoes({ secao, onSecao, onFechar, root, version, onPerfis, onImportou }: Props) {
+export function Configuracoes({ secao, onSecao, onFechar, root, version, onPerfis, onImportou, onNaoSalvo }: Props) {
   const TELAS: Record<Secao, () => ReactNode> = {
     conta: () => <TelaConta />,
     temas: () => <Temas />,
@@ -56,7 +58,7 @@ export function Configuracoes({ secao, onSecao, onFechar, root, version, onPerfi
     terminal: () => <TelaTerminal />,
     skills: () => <TelaSkills />,
     troca: () => <TelaTroca onMudou={onImportou} />,
-    projetos: () => <TelaProjetos root={root} version={version} onPerfis={onPerfis} />,
+    projetos: () => <TelaProjetos root={root} version={version} onPerfis={onPerfis} onNaoSalvo={onNaoSalvo} />,
     atalhos: () => <TelaAtalhos />,
     sobre: () => <TelaSobre root={root} />,
   };
@@ -240,7 +242,7 @@ const EXEMPLO = `[
 ]
 `;
 
-function TelaProjetos({ root, version, onPerfis }: Pick<Props, "root" | "version" | "onPerfis">) {
+function TelaProjetos({ root, version, onPerfis, onNaoSalvo }: Pick<Props, "root" | "version" | "onPerfis" | "onNaoSalvo">) {
   const [projetos, setProjetos] = useState<Projeto[] | null>(null);
   const [perfis, setPerfis] = useState<Perfis | null>(null);
   const [texto, setTexto] = useState("");
@@ -259,6 +261,15 @@ function TelaProjetos({ root, version, onPerfis }: Pick<Props, "root" | "version
       })
       .catch((e) => setAviso({ erro: true, texto: String(e) }));
   }, []);
+
+  // Com o JSON mudado e não salvo, a aba das Configurações mostra o ponto e fechar pergunta antes.
+  const avisar = useRef(onNaoSalvo);
+  avisar.current = onNaoSalvo;
+  const porSalvar = !!perfis && texto !== perfis.usuario;
+  useEffect(() => {
+    avisar.current?.(porSalvar);
+    return () => avisar.current?.(false);
+  }, [porSalvar]);
 
   const salvar = async () => {
     try {

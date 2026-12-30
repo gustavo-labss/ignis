@@ -1,7 +1,8 @@
 import { Fragment, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { Onda, type Borda } from "./Onda";
+import { abasQueCabem, dobrarAbas } from "./abasDoCentro";
 import type { BarraId } from "./barras";
-import { BotaoIcone, Dica, Icone } from "./ui";
+import { Botao, BotaoIcone, Dica, Icone, MenuDeContexto } from "./ui";
 import "./Barra.css";
 
 export type ItemDaBarra = {
@@ -12,6 +13,8 @@ export type ItemDaBarra = {
   acao?: boolean;
   /** Aba: dá para fechar, e some da barra. */
   onFechar?: () => void;
+  /** Tem alteração que se perde ao fechar: a aba ganha o ponto. */
+  naoSalvo?: boolean;
 };
 
 type Props = {
@@ -24,12 +27,26 @@ type Props = {
   onAbrir: (id: string) => void;
   /** Botão direito na barra ou num item dela. */
   onMenu: (e: MouseEvent, barra: BarraId, item: string | null) => void;
+  /** Fecha todas as páginas de uma vez; aparece no menu do "+N". */
+  onFecharPaginas?: () => void;
+};
+
+/** Tamanho de um elemento no sentido da barra, com as margens dele. */
+const tamanhoCom = (el: Element | null, deitada: boolean) => {
+  if (!el) return 0;
+  const r = el.getBoundingClientRect();
+  const s = getComputedStyle(el);
+  const margens = deitada ? parseFloat(s.marginLeft) + parseFloat(s.marginRight) : parseFloat(s.marginTop) + parseFloat(s.marginBottom);
+  return (deitada ? r.width : r.height) + (Number.isFinite(margens) ? margens : 0);
 };
 
 /** Uma barra de ícones na borda da janela, com a onda no item aberto. */
-export function Barra({ id, nome, borda, itens, valor, onAbrir, onMenu }: Props) {
+export function Barra({ id, nome, borda, itens, valor, onAbrir, onMenu, onFecharPaginas }: Props) {
   const caixa = useRef<HTMLDivElement>(null);
   const [medida, setMedida] = useState<{ comprimento: number; antes: number; alvo: number | null }>({ comprimento: 0, antes: 0, alvo: null });
+  // Espaço da barra e tamanho de uma vaga, para saber quantas abas cabem.
+  const [cabe, setCabe] = useState({ espaco: 0, passo: 0, risco: 0 });
+  const [maisN, setMaisN] = useState<{ x: number; y: number } | null>(null);
   const deitada = borda === "cima";
   const aberto = itens.find((i) => i.id === valor);
   const chave = itens.map((i) => i.id).join("|");
@@ -45,10 +62,31 @@ export function Barra({ id, nome, borda, itens, valor, onAbrir, onMenu }: Props)
         alvo: a ? (deitada ? (a.left + a.right) / 2 - r.left : (a.top + a.bottom) / 2 - r.top) : null,
       };
       setMedida((m) => (m.comprimento === nova.comprimento && m.antes === nova.antes && m.alvo === nova.alvo ? m : nova));
+      // Mede a barra, não a janela: espaço útil, tamanho de uma vaga (com o espaçamento) e o do risco.
+      const fila = el.querySelector(".barra-itens");
+      const estilo = getComputedStyle(el);
+      const gap = parseFloat(getComputedStyle(fila!).gap);
+      const vazio = (v: number) => (Number.isFinite(v) ? v : 0);
+      // Em pé a barra cresce com o conteúdo: o espaço de verdade é o que a faixa deixa depois do resto.
+      const pai = el.parentElement;
+      const sobraDaFaixa = () => {
+        if (!pai) return el.clientHeight;
+        const dele = getComputedStyle(pai);
+        const outros = [...pai.children].reduce((t, c) => (c === el ? t : t + tamanhoCom(c, false)), 0);
+        return pai.clientHeight - vazio(parseFloat(dele.paddingTop)) - vazio(parseFloat(dele.paddingBottom)) - outros;
+      };
+      const espaco = deitada
+        ? (fila?.clientWidth ?? 0)
+        : sobraDaFaixa() - vazio(parseFloat(estilo.paddingTop)) - vazio(parseFloat(estilo.paddingBottom));
+      const passo = tamanhoCom(el.querySelector(".barra-vaga"), deitada) + vazio(gap);
+      const risco = tamanhoCom(el.querySelector(".barra-risco"), deitada) + (el.querySelector(".barra-risco") ? vazio(gap) : 0);
+      setCabe((c) => (c.espaco === espaco && c.passo === passo && c.risco === risco ? c : { espaco, passo, risco }));
     };
     medir();
     const o = new ResizeObserver(medir);
     o.observe(el);
+    // Em pé, quem muda de tamanho com a janela é a faixa, não a barra.
+    if (el.parentElement) o.observe(el.parentElement);
     return () => o.disconnect();
   }, [chave, valor, deitada]);
 
@@ -56,7 +94,18 @@ export function Barra({ id, nome, borda, itens, valor, onAbrir, onMenu }: Props)
   const ultimo = useRef<ReactNode>(null);
   if (aberto) ultimo.current = aberto.icone;
 
-  const telas = itens.filter((i) => !i.acao);
+  // Sem espaço, as abas inativas mais antigas vão para o "+N" no fim da barra.
+  const fixos = itens.filter((i) => !i.onFechar);
+  const todasAsAbas = itens.filter((i) => i.onFechar);
+  const { escondidas } = dobrarAbas(
+    todasAsAbas.map((i) => i.id),
+    valor,
+    abasQueCabem(cabe.espaco, cabe.passo, fixos.length, cabe.risco, todasAsAbas.length),
+  );
+  const guardadas = todasAsAbas.filter((i) => escondidas.includes(i.id));
+  const mostrados = itens.filter((i) => !escondidas.includes(i.id));
+
+  const telas = mostrados.filter((i) => !i.acao);
   const focavel = aberto?.id ?? telas[0]?.id;
   const teclas = (e: KeyboardEvent) => {
     if ((e.target as HTMLElement).getAttribute("role") !== "tab") return;
@@ -77,14 +126,15 @@ export function Barra({ id, nome, borda, itens, valor, onAbrir, onMenu }: Props)
     caixa.current?.querySelectorAll<HTMLElement>('[role="tab"]')[proximo]?.focus();
   };
   // As abas vêm depois de um risco, para não se confundirem com os ícones fixos.
-  const primeiraAba = itens.findIndex((i) => i.onFechar);
+  const primeiraAba = mostrados.findIndex((i) => i.onFechar);
+  const risco = <span className="barra-risco" aria-hidden="true" />;
 
   return (
     <div
       ref={caixa}
       className={`barra barra-${borda} menu-${id}`}
       // A barra cresce com as abas, para os ícones fixos não apertarem.
-      style={{ "--barra-abas": itens.length - (primeiraAba < 0 ? itens.length : primeiraAba) } as CSSProperties}
+      style={{ "--barra-abas": todasAsAbas.length } as CSSProperties}
       data-dicas={deitada ? undefined : borda}
       onKeyDown={teclas}
       onContextMenu={(e) => !e.defaultPrevented && onMenu(e, id, null)}
@@ -93,13 +143,13 @@ export function Barra({ id, nome, borda, itens, valor, onAbrir, onMenu }: Props)
         {ultimo.current}
       </Onda>
       <div className="barra-itens" role="tablist" aria-orientation={deitada ? "horizontal" : "vertical"} aria-label={nome}>
-        {itens.map((i, n) => {
+        {mostrados.map((i, n) => {
           const tela = !i.acao;
           const classe = i.onFechar ? `barra-vaga barra-vaga-aba${i.id === valor ? " barra-vaga-ativa" : ""}` : "barra-vaga";
           return (
             <Fragment key={i.id}>
-              {n === primeiraAba && <span className="barra-risco" aria-hidden="true" />}
-              <Dica texto={i.rotulo} className={classe}>
+              {n === primeiraAba && risco}
+              <Dica texto={i.naoSalvo ? `${i.rotulo} · alteração não salva` : i.rotulo} className={classe}>
               <button
                 type="button"
                 role={tela ? "tab" : undefined}
@@ -114,6 +164,7 @@ export function Barra({ id, nome, borda, itens, valor, onAbrir, onMenu }: Props)
               >
                 {i.icone}
               </button>
+              {i.naoSalvo && <span className="barra-ponto" aria-hidden="true" />}
               {i.onFechar && (
                 <BotaoIcone
                   className="barra-fechar"
@@ -128,7 +179,44 @@ export function Barra({ id, nome, borda, itens, valor, onAbrir, onMenu }: Props)
             </Fragment>
           );
         })}
+        {guardadas.length > 0 && (
+          <Fragment key="mais">
+            {primeiraAba < 0 && risco}
+            <Dica texto={`${guardadas.length} ${guardadas.length === 1 ? "página aberta" : "páginas abertas"} que não cabem na barra`} className="barra-vaga">
+              <Botao
+                variante="fantasma"
+                tamanho="p"
+                aria-label={`Mais ${guardadas.length} páginas abertas`}
+                aria-haspopup="menu"
+                aria-expanded={!!maisN}
+                className="barra-item barra-mais"
+                onClick={(e) => {
+                  const r = e.currentTarget.getBoundingClientRect();
+                  setMaisN(deitada ? { x: r.left, y: r.bottom + 4 } : { x: r.right + 4, y: r.top });
+                }}
+              >
+                +{guardadas.length}
+              </Botao>
+              {guardadas.some((i) => i.naoSalvo) && <span className="barra-ponto" aria-hidden="true" />}
+            </Dica>
+          </Fragment>
+        )}
       </div>
+      {maisN && (
+        <MenuDeContexto
+          x={maisN.x}
+          y={maisN.y}
+          rotulo="Páginas abertas"
+          opcoes={[
+            ...guardadas.map((i) => ({
+              texto: i.naoSalvo ? `${i.rotulo} · alteração não salva` : i.rotulo,
+              onEscolher: () => onAbrir(i.id),
+            })),
+            ...(onFecharPaginas ? [{ tipo: "linha" } as const, { texto: "Fechar todas as páginas", onEscolher: onFecharPaginas }] : []),
+          ]}
+          onFechar={() => setMaisN(null)}
+        />
+      )}
     </div>
   );
 }

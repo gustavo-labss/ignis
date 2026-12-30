@@ -16,7 +16,7 @@ import { esquecerProblemas } from "./problemas";
 import { usePreferencias } from "./preferencias";
 import { Barra, type ItemDaBarra } from "./Barra";
 import { BARRAS, ITENS, abrirNoLado, barraDe, ehVisao, porNaBarra, restaurarBarras, useBarras, type BarraId, type ItemId, type LadoId, type VisaoId } from "./barras";
-import { aoAbrirDaBarra, comAba, ondeAparece, semAba, type Abas } from "./abasDoCentro";
+import { aoAbrirDaBarra, comAba, comNaoSalvo, ondeAparece, pedidoDeFechar, semAba, type Abas, type NaoSalvo } from "./abasDoCentro";
 import { TELAS_DO_REGISTRO, ehTelaRegistrada, telaRegistrada, type ContextoDaTela, type TelaRegistradaId } from "./registroDeTelas";
 import { AbrirPastaOuArquivo, dentroDaPasta, escolherArquivo, escolherPasta, pastaDoArquivo } from "./AbrirPastaOuArquivo";
 import { telaInicial } from "./telaInicial";
@@ -28,7 +28,7 @@ import { esquecerLeituras } from "./useLeitura";
 import { Welcome } from "./Welcome";
 import { isShortcut, type CommandId } from "./commands";
 import { CommandPalette } from "./CommandPalette";
-import { Botao, BotaoIcone, Dica, MenuDeContexto, Modal, TextoCortavel, type OpcaoDoMenu, Icone } from "./ui";
+import { Botao, BotaoIcone, Dica, MenuDeContexto, Modal, TextoCortavel, useConfirmacao, type OpcaoDoMenu, Icone } from "./ui";
 import { Kanban, useKanban } from "./Kanban";
 import { trazerConteudoAntigo } from "./board";
 import { Bots } from "./Bots";
@@ -122,6 +122,9 @@ export default function App() {
   const [view, setView] = useState<View>(() => telaInicial(barras.itens.principal.filter(ehVisao)) ?? "vazio");
   // Telas abertas no meio que não têm ícone fixo no menu: cada uma vira aba no dock, e dá para fechar.
   const [abas, setAbas] = useState<Abas>([]);
+  // O que cada página aberta tem de não salvo, para o ponto na aba e a pergunta antes de fechar.
+  const [naoSalvo, setNaoSalvo] = useState<NaoSalvo>({});
+  const { confirmar, dialogo } = useConfirmacao();
   const emAba = (id: string) => abas.includes(id);
   // As telas que estão na janela delas somem daqui até a janela fechar.
   const [terminaisFora, setTerminaisFora] = useState(false);
@@ -411,7 +414,11 @@ export default function App() {
   /** Dá para mostrar esta tela no meio agora? */
   const noMeio = (v: View) => v !== "vazio" && (ehTelaRegistrada(v) ? emAba(v) : (emAba(v) || barraDe(v) === "principal") && !foraDaqui(v));
   /** Fecha a aba. Se ela estava à frente, volta para a tela de antes, ou para a primeira do menu. */
-  const fecharAba = (id: string) => {
+  const fecharAba = async (id: string) => {
+    // Com coisa não salva, pergunta antes: fechar a aba perde o que foi começado.
+    const pedido = pedidoDeFechar(naoSalvo, [id]);
+    if (pedido && !(await confirmar(pedido))) return;
+    setNaoSalvo((m) => comNaoSalvo(m, id, "", false));
     setAbas((l) => semAba(l, id));
     if (view !== id) return;
     const antes = antesDaAba.current;
@@ -612,10 +619,10 @@ export default function App() {
     root
       ? abas.flatMap((id) => {
           const tela = telaRegistrada(id);
-          if (tela) return [{ id, rotulo: tela.titulo, icone: tela.icone, onFechar: () => fecharAba(id) }];
+          if (tela) return [{ id, rotulo: tela.titulo, icone: tela.icone, naoSalvo: !!naoSalvo[id], onFechar: () => void fecharAba(id) }];
           const dados = ITENS.includes(id as ItemId) ? DADOS[id as ItemId] : null;
           if (!dados || foraDaqui(id as ItemId)) return [];
-          return [{ id, ...dados, onFechar: () => fecharAba(id) }];
+          return [{ id, ...dados, onFechar: () => void fecharAba(id) }];
         })
       : [];
   const noLado = (lado: LadoId) => {
@@ -665,7 +672,11 @@ export default function App() {
   };
   const nomeDe = (id: ItemId) => DADOS[id].rotulo.split(" · ")[0];
   /** Fecha de uma vez as abas de todas as páginas (as telas do registro). */
-  const fecharAsPaginas = () => {
+  const fecharAsPaginas = async () => {
+    const paginas = abas.filter(ehTelaRegistrada);
+    const pedido = pedidoDeFechar(naoSalvo, paginas);
+    if (pedido && !(await confirmar(pedido))) return;
+    setNaoSalvo((m) => paginas.reduce((atual, id) => comNaoSalvo(atual, id, "", false), m));
     setAbas((l) => l.filter((a) => !ehTelaRegistrada(a)));
     if (!ehTelaRegistrada(view)) return;
     const antes = antesDaAba.current;
@@ -676,12 +687,12 @@ export default function App() {
     // Aba de página: só fechar, que é o que dá para fazer com ela.
     if (pagina)
       return [
-        { texto: "Fechar", onEscolher: () => fecharAba(pagina) },
-        { texto: "Fechar todas as páginas", onEscolher: fecharAsPaginas },
+        { texto: "Fechar", onEscolher: () => void fecharAba(pagina) },
+        { texto: "Fechar todas as páginas", onEscolher: () => void fecharAsPaginas() },
       ];
     const doItem: OpcaoDoMenu[] = item
       ? [
-          ...(emAba(item) ? [{ texto: "Fechar a aba", onEscolher: () => fecharAba(item) }, { tipo: "linha" } as const] : []),
+          ...(emAba(item) ? [{ texto: "Fechar a aba", onEscolher: () => void fecharAba(item) }, { tipo: "linha" } as const] : []),
           ...(temJanela(item) ? [{ texto: "Abrir em outra janela", onEscolher: () => emJanela(item) }, { tipo: "linha" } as const] : []),
           { texto: `Remover ${nomeDe(item)}`, onEscolher: () => porItem(item, null) },
           ...BARRAS.filter((b) => b.id !== barra).map((b) => ({ texto: `Mandar para: ${b.nome}`, onEscolher: () => porItem(item, b.id) })),
@@ -741,7 +752,8 @@ export default function App() {
       if (ehSecao(p)) setSecao(p);
     },
     onStatus: setStatus,
-    onFechar: () => fecharAba(id),
+    onFechar: () => void fecharAba(id),
+    onNaoSalvo: (aviso) => setNaoSalvo((m) => comNaoSalvo(m, id, telaRegistrada(id)?.titulo ?? "", aviso)),
     recarregar,
     onImportou: () => setImportadas((n) => n + 1),
   });
@@ -756,6 +768,7 @@ export default function App() {
       valor={view}
       onAbrir={abrirItem}
       onMenu={abrirMenuDaBarra}
+      onFecharPaginas={() => void fecharAsPaginas()}
     />
   );
   const barraLateral = (lado: LadoId) => (
@@ -915,6 +928,7 @@ export default function App() {
       <AvisosDasAutomacoes />
       {menuDaBarra && <MenuDeContexto x={menuDaBarra.x} y={menuDaBarra.y} rotulo="Itens da barra" opcoes={opcoesDaBarra()} onFechar={() => setMenuDaBarra(null)} />}
       {palette && <CommandPalette onRun={runCommand} onClose={() => setPalette(false)} />}
+      {dialogo}
       {editor.modal}
 
       <Modal

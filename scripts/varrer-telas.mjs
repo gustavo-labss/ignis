@@ -138,6 +138,7 @@ function instalarSimulacao() {
       { name: "package.json", path: `${raiz}/package.json`, is_dir: false },
       { name: "README.md", path: `${raiz}/README.md`, is_dir: false },
     ],
+    profiles_read: { usuario: "", padrao: '[\n  { "id": "node", "nome": "Node" }\n]\n', caminho: `${raiz}/.ignis/perfis.json` },
     read_file: 'const http = require("http");\n\nconst porta = process.env.PORT || 3000;\nhttp.createServer((req, res) => res.end("ok")).listen(porta);\n',
   };
   localStorage.clear();
@@ -441,6 +442,23 @@ try {
     await clicar("button", "^Configurações$");
     await clicar(".config-menu button", `^${secao}`);
   };
+  // Põe o menu das visões na lateral, pela própria página de configurações.
+  const menuNoLado = async () => {
+    await ajustes("Layout")();
+    await rodar(`(() => {
+      const s = document.querySelector('select[aria-label="Posição do menu"]');
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(s, "lado");
+      s.dispatchEvent(new Event("change", { bubbles: true }));
+    })()`);
+    await sleep(600);
+  };
+  // Digita no JSON dos tipos de projeto: as Configurações passam a ter alteração não salva.
+  const mexerNosTipos = async () => {
+    await ajustes("Tipos de projeto")();
+    if (!(await rodar(`(() => { const e = document.querySelector("textarea.config-json, .config-json textarea"); e?.focus(); return !!e; })()`))) erros.push("não achei: o JSON dos tipos de projeto");
+    await enviar("Input.insertText", { text: '[{ "id": "go", "nome": "Go" }]' });
+    await sleep(500);
+  };
   // Na coluna estreita a lista de anotações fica atrás do botão de voltar.
   const listaDeNotas = async () => {
     await aba("^Anotações");
@@ -511,6 +529,27 @@ try {
       await clicar("button", "^Configurações$");
       await aba("^Kanban");
       await sobre(".menu-principal .barra-item", "^Configurações$");
+    }],
+    // A página avisou que tem alteração não salva: ponto no canto da aba e dica dizendo isso.
+    ["abas-ponto", async () => {
+      await mexerNosTipos();
+      await sobre(".menu-principal .barra-item", "^Configurações");
+    }],
+    // Fechar a aba com alteração não salva pergunta antes.
+    ["abas-ponto-fechar", async () => {
+      await mexerNosTipos();
+      await clicar(".menu-principal .barra-fechar", "^Fechar Configurações$");
+    }],
+    // Barra cheia (menu na lateral, janela estreita): as abas inativas mais antigas vão para o "+N".
+    ["abas-mais-n", async () => {
+      await menuNoLado();
+      await aba("^Claude");
+    }],
+    // O "+N" aberto: o nome de cada página guardada e o fechar todas.
+    ["abas-mais-n-aberto", async () => {
+      await menuNoLado();
+      await aba("^Claude");
+      await clicar(".barra-mais", "páginas abertas");
     }],
     // O "+" ao lado do nome da pasta atual e as duas opções dele.
     ["abrir-pasta-mais", async () => sobre(".sidebar-top button", "^Abrir pasta ou arquivo$")],

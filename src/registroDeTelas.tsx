@@ -18,6 +18,11 @@ export type ContextoDaTela = {
   onStatus: (msg: string) => void;
   /** Fecha a aba desta tela. */
   onFechar: () => void;
+  /**
+   * A tela avisa que tem (ou deixou de ter) alteração que se perde ao fechar: a aba ganha o ponto e
+   * fechar passa a perguntar. Mande a frase do que se perde, `true` para a frase padrão, `false` quando salvar.
+   */
+  onNaoSalvo: (aviso: string | boolean) => void;
   /** Relê a pasta aberta. */
   recarregar: () => void;
   /** Entraram anotações ou dailies por importação. */
@@ -45,6 +50,7 @@ const TELAS = [
         version={c.versao}
         onPerfis={c.recarregar}
         onImportou={c.onImportou}
+        onNaoSalvo={c.onNaoSalvo}
       />
     ),
   },
