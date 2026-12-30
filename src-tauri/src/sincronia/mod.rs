@@ -44,9 +44,10 @@ struct Memoria {
     /// Entrou, mas ainda falta confirmar o email ou escolher o que fazer com o que já está aqui.
     pendente: Option<Sessao>,
     token: Option<(String, String, Instant)>,
-    /// O que veio da nuvem no `buscar`, e o que o `juntar` deixou para enviar.
-    nuvem: Option<(Raiz, Arquivos)>,
-    envio: Option<Arquivos>,
+    /// O que veio da nuvem no `buscar`, e o que o `juntar` deixou para enviar. O id da conta vai junto:
+    /// se ela trocar no meio do caminho, o passo seguinte recomeça em vez de misturar duas contas.
+    nuvem: Option<(String, Raiz, Arquivos)>,
+    envio: Option<(String, Arquivos)>,
 }
 static MEMORIA: Mutex<Memoria> = Mutex::new(Memoria { pendente: None, token: None, nuvem: None, envio: None });
 
@@ -58,10 +59,26 @@ fn conta(base: &Path) -> Option<Conta> {
     serde_json::from_str(&fs::read_to_string(base.join("conta.json")).ok()?).ok()
 }
 
+/// Deixa a pasta (0700) ou o arquivo (0600) só para o dono do computador: o que a sincronização guarda é o
+/// conteúdo do usuário. No Windows a pasta do usuário já não é de outros.
+pub(super) fn so_do_dono(caminho: &Path, modo: u32) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(caminho, fs::Permissions::from_mode(modo));
+    }
+    #[cfg(not(unix))]
+    let _ = (caminho, modo);
+}
+
 fn guardar(arquivo: &Path, texto: &str) -> Result<(), String> {
-    fs::create_dir_all(arquivo.parent().ok_or("Caminho inválido")?).map_err(|e| e.to_string())?;
+    let pasta = arquivo.parent().ok_or("Caminho inválido")?;
+    fs::create_dir_all(pasta).map_err(|e| e.to_string())?;
+    so_do_dono(pasta, 0o700);
     let tmp = arquivo.with_extension("tmp");
-    fs::write(&tmp, texto).and_then(|()| fs::rename(&tmp, arquivo)).map_err(|e| format!("{}: {e}", arquivo.display()))
+    fs::write(&tmp, texto).map_err(|e| format!("{}: {e}", arquivo.display()))?;
+    so_do_dono(&tmp, 0o600);
+    fs::rename(&tmp, arquivo).map_err(|e| format!("{}: {e}", arquivo.display()))
 }
 
 /// Token para falar com a nuvem, renovado quando está para vencer.
@@ -299,9 +316,13 @@ pub fn sync_buscar() -> Result<(), String> {
     // As imagens citadas lá e as que sumiram daqui: elas não entram na junção, chegam como arquivo.
     let mut citadas = imagens::citadas(&la);
     citadas.extend(imagens::citadas(&dados::retrato(&base)?.arquivos));
+    // A conta pode ter saído enquanto a rede respondia: nada desta é gravado na pasta da seguinte.
+    if conta(&base).map(|a| a.id) != Some(c.id.clone()) {
+        return Err(MUDOU.to_string());
+    }
     imagens::trazer(&base, &citadas, &raiz.indice, |p| nuvem::baixar(&c.id, &t, &raiz, p))?;
     anotar_imagens(&base, &c.id, &raiz.indice);
-    memoria().nuvem = Some((raiz, la));
+    memoria().nuvem = Some((c.id, raiz, la));
     Ok(())
 }
 
@@ -324,7 +345,8 @@ pub struct Resultado {
 pub fn sync_juntar(prefs: Prefs, resposta: Option<passo::Resposta>) -> Result<Resultado, String> {
     let base = status_dir()?;
     let c = conta(&base).ok_or(ENTRAR)?;
-    let (raiz, la) = memoria().nuvem.clone().ok_or(MUDOU)?;
+    // O que veio da nuvem é da conta de agora, ou a sincronização recomeça.
+    let (raiz, la) = memoria().nuvem.clone().filter(|(id, _, _)| *id == c.id).map(|(_, r, l)| (r, l)).ok_or(MUDOU)?;
     let comum = comum_com(raiz.existe(), comum(&base, &c.id));
     let retrato = aqui(&base, &prefs)?;
     let mut fora = dados::fora(&base, &retrato.de_fora);
@@ -336,10 +358,10 @@ pub fn sync_juntar(prefs: Prefs, resposta: Option<passo::Resposta>) -> Result<Re
     let faltam = imagens::falta_subir(&base, &imagens::citadas(&p.depois), &imagens_na_conta(&base, &c.id));
     let enviar = p.depois != p.la || !faltam.is_empty();
     let mut m = memoria();
-    if let Some(n) = m.nuvem.as_mut() {
-        n.1 = p.la;
+    if let Some(n) = m.nuvem.as_mut().filter(|n| n.0 == c.id) {
+        n.2 = p.la;
     }
-    m.envio = Some(p.depois);
+    m.envio = Some((c.id.clone(), p.depois));
     Ok(Resultado { mudou: p.mudou, enviar, prefs: p.prefs, avisos: p.avisos, tirar: None, fora })
 }
 
@@ -350,8 +372,13 @@ pub fn sync_enviar() -> Result<(), String> {
     let c = conta(&base).ok_or(ENTRAR)?;
     let (raiz, la, depois) = {
         let mut m = memoria();
-        let (raiz, la) = m.nuvem.take().ok_or(MUDOU)?;
-        (raiz, la, m.envio.take().ok_or(MUDOU)?)
+        let (id, raiz, la) = m.nuvem.take().ok_or(MUDOU)?;
+        let (id_envio, depois) = m.envio.take().ok_or(MUDOU)?;
+        // Nada é enviado com o que foi buscado por outra conta.
+        if id != c.id || id_envio != c.id {
+            return Err(MUDOU.to_string());
+        }
+        (raiz, la, depois)
     };
     // As imagens vão junto, em pedaços. Elas não entram na versão comum: a conta é quem diz quais já estão lá.
     let para = imagens::com_pedacos(&base, &depois, &raiz.indice)?;

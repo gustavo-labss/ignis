@@ -31,10 +31,18 @@ pub fn data(dias: u64) -> String {
 }
 
 fn gravar(arquivo: &Path, daqui: &Arquivos) -> Result<(), String> {
-    fs::create_dir_all(arquivo.parent().ok_or("Caminho inválido")?).map_err(|e| e.to_string())?;
+    let pasta = arquivo.parent().ok_or("Caminho inválido")?;
+    fs::create_dir_all(pasta).map_err(|e| e.to_string())?;
+    // A cópia tem anotações, memória e conversas: a pasta e o arquivo ficam só para o dono.
+    super::so_do_dono(pasta, 0o700);
+    if let Some(copias) = pasta.parent() {
+        super::so_do_dono(copias, 0o700);
+    }
     let tmp = arquivo.with_extension("tmp");
     let texto = serde_json::to_string_pretty(daqui).map_err(|e| e.to_string())?;
-    fs::write(&tmp, texto).and_then(|()| fs::rename(&tmp, arquivo)).map_err(|e| format!("{}: {e}", arquivo.display()))
+    fs::write(&tmp, texto).map_err(|e| format!("{}: {e}", arquivo.display()))?;
+    super::so_do_dono(&tmp, 0o600);
+    fs::rename(&tmp, arquivo).map_err(|e| format!("{}: {e}", arquivo.display()))
 }
 
 /// Deixa só as `QUANTAS` mais novas. O nome começa pela data, então a ordem alfabética é a do tempo.
@@ -96,6 +104,22 @@ mod tests {
         // Sem nada aqui, não grava cópia vazia por cima.
         assert!(antes_de_tirar(&base, "ana", &Arquivos::new()).is_ok());
         assert_eq!(fs::read_dir(pasta(&base, "ana")).unwrap().count(), QUANTAS);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_copia_fica_so_para_o_dono() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = std::env::temp_dir().join(format!("ignis-copias-dono-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let daqui: Arquivos = [("notas/a.md".to_string(), "a senha que o usuário digitou".to_string())].into();
+        do_dia(&base, "ana", &daqui).unwrap();
+        let modo = |p: PathBuf| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        let arquivo = fs::read_dir(pasta(&base, "ana")).unwrap().next().unwrap().unwrap().path();
+        assert_eq!(modo(arquivo), 0o600);
+        assert_eq!(modo(pasta(&base, "ana")), 0o700);
+        assert_eq!(modo(base.join("copias")), 0o700);
         let _ = fs::remove_dir_all(&base);
     }
 }

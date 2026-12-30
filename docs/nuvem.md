@@ -29,7 +29,9 @@ Um documento do Firestore cabe em 1 MB, e uma imagem de 5 MB não cabe em um. Ca
 
 Dentro dos arquivos, o caminho da imagem é sempre o curto (`anexos-kanban/<nome>`), e não o caminho absoluto deste computador: o mesmo texto serve nos dois sistemas. Na chegada, cada computador põe de volta o caminho dele.
 
-Arquivo maior que 5 MB ou texto que não é legível não sobem: aparecem em **Configurações > Conta**, com o nome e o motivo, e continuam aqui.
+Arquivo maior que 5 MB ou texto que não é legível não sobem: aparecem em **Configurações > Conta**, com o nome e o motivo, e continuam aqui. Sobe só o que é mesmo imagem e está mesmo dentro da pasta de anexos: um arquivo de texto com nome `.png`, ou uma ligação para outro lugar do disco, fica onde está. Na chegada vale o mesmo limite do envio — 5 MB e no máximo 8 pedaços —, e o que não for imagem não vira arquivo aqui.
+
+**A imagem que você remove do IGNIS continua guardada na sua conta.** A sincronização nunca apaga imagem: um computador que ficou dias sem abrir ainda pode precisar dela para não perder o anexo de um cartão. Para tirar de vez, exclua a conta em **Configurações > Conta**.
 
 ### Tamanho, no plano grátis
 
@@ -43,7 +45,7 @@ Quando a sincronização tiraria muita coisa deste computador (porque saiu da co
 
 ## Nada se perde
 
-- Antes de cada mudança que vem de fora, uma cópia do que havia vai para `~/.config/ignis/copias/<conta>` (as 15 últimas de cada conta, limpas depois de 15 dias).
+- Antes de cada mudança que vem de fora, uma cópia do que havia vai para `~/.config/ignis/copias/<conta>`: ficam as 15 últimas de cada conta, e a 16ª apaga a mais velha. Não há prazo — uma cópia só sai quando chegam 15 mais novas. No Mac e no Linux, a pasta é `0700` e os arquivos `0600`: só o dono do computador lê.
 - O que sai daqui por ter saído da conta vai para `~/.config/ignis/excluidos` (e os bots para `bots-excluidos`), com a hora no nome quando já existe um arquivo com aquele nome.
 - O envio é por lotes. O computador só passa a considerar a versão nova como a "última em comum" quando o envio inteiro foi aceito.
 

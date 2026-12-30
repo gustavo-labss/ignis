@@ -111,8 +111,11 @@ fn pedir(url: &str, token: Option<&str>, corpo: Option<&Value>) -> Result<(u16, 
             // Só anotações passam desse tamanho; senha e token nunca vão para um arquivo.
             let dir = status_dir()?.join("sincronia");
             std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            super::so_do_dono(&dir, 0o700);
             let arquivo = dir.join(format!("envio-{}.tmp", std::process::id()));
             std::fs::write(&arquivo, texto).map_err(|e| e.to_string())?;
+            // O que vai subir passa por aqui: só o dono lê.
+            super::so_do_dono(&arquivo, 0o600);
             config += &format!("data-binary = {}\n", aspas(&format!("@{}", platform::shown(&arquivo))));
             temporario = Some(arquivo);
         }
