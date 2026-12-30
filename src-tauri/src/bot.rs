@@ -222,6 +222,9 @@ fn settings(access: Access, ignis: &Path) -> serde_json::Value {
     if access == Access::Tudo {
         return serde_json::json!({
             "hooks": guarda::gancho(ignis, "tudo"),
+            // Um arquivo de ajustes do usuário ou do projeto pode desligar todos os ganchos, inclusive a guarda.
+            // Dizendo que não aqui, no arquivo do `--settings`, que vale mais que os dois, o de fora não pega.
+            "disableAllHooks": false,
             "permissions": {
                 "defaultMode": "auto",
                 // Olhar a página não muda nada; navegar, clicar e digitar passam pela avaliação do modo automático.
@@ -237,6 +240,7 @@ fn settings(access: Access, ignis: &Path) -> serde_json::Value {
     };
     serde_json::json!({
         "hooks": guarda::gancho(ignis, "travado"),
+        "disableAllHooks": false,
         "permissions": {
             "defaultMode": if access == Access::Leitura { "dontAsk" } else { "acceptEdits" },
             "allow": allow,
@@ -618,6 +622,10 @@ mod tests {
         // A guarda vale nos dois, cada um com o seu limite.
         assert_eq!(auto["hooks"]["PreToolUse"][0]["hooks"][0]["args"], serde_json::json!(["guarda", "tudo"]));
         assert_eq!(settings(Access::Comandos, Path::new("/ignis"))["hooks"]["PreToolUse"][0]["hooks"][0]["args"][1], "travado");
+        // E ninguém desliga a guarda por um arquivo de ajustes do usuário ou do projeto.
+        for a in [Access::Tudo, Access::Leitura, Access::Editar, Access::Comandos] {
+            assert_eq!(settings(a, Path::new("/ignis"))["disableAllHooks"], serde_json::json!(false));
+        }
     }
 
     #[cfg(unix)]
