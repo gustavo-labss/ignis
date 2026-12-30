@@ -68,6 +68,10 @@ test("aperto passageiro e limite de outro serviço não são o limite do plano",
   assert.equal(limiteDoPlano("You have reached your rate limit for GitHub API"), false);
   // O modo rápido acabou: a conversa segue devagar, na mesma conta.
   assert.equal(limiteDoPlano("You've hit your fast limit"), false);
+  // Cota de disco com o código do sistema junto (segunda revisão do QA).
+  assert.equal(limiteDoPlano("npm ERR! code EDQUOT: quota exceeded"), false);
+  assert.equal(limiteDoPlano("ENOSPC: Quota exceeded"), false);
+  assert.equal(limiteDoPlano("Error: ENOSPC: no space left on device, write"), false);
 });
 
 // Hora da mensagem nos testes abaixo: 4 de janeiro de 2026, 10:00 no relógio do computador.

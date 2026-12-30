@@ -8,6 +8,9 @@ const NAO_E_O_PLANO: RegExp[] = [
   /not your usage limit/,
   // "Disk quota exceeded": é o disco do computador que encheu.
   /\bdisk quota\b/,
+  // "npm ERR! code EDQUOT: quota exceeded", "ENOSPC: Quota exceeded", "No space left on device":
+  // é o disco ou a cota de arquivos da máquina, e vem com o código do sistema junto.
+  /\b(edquot|enospc)\b|\bno space left on device\b/,
   // "API rate limit exceeded", "reached your rate limit for GitHub API": aperto de quem atende,
   // nunca o fim da assinatura, que o Claude Code chama de "usage limit".
   // "You've hit your fast limit": é o modo rápido que acabou; a conversa segue devagar.
