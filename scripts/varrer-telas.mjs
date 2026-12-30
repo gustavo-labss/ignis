@@ -7,7 +7,7 @@
 //       npm run telas -- bots    só as telas com "bots" no nome; várias partes: "bots,git"
 // Usa o Chrome ou o Edge já instalado (ou o de CHROME=/caminho); não instala nada.
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -143,6 +143,12 @@ function instalarSimulacao() {
   localStorage.clear();
   localStorage.setItem("ignis.semConta", "1");
   localStorage.setItem("ignis.quadros.resultados", JSON.stringify({ q1: { g: { ok: true, texto: "", em: 1 }, a: { ok: true, texto: "Já existe um card em andamento, então não comecei outro.\n\niniciou: não\ncard: 14161 em andamento", em: 1 }, c: { ok: true, texto: "", porta: "nao", em: 1 } } }));
+  // ?tema=claro: o tema de papel da vitrine, para ver as telas fora do escuro de todos os embutidos.
+  if (new URLSearchParams(location.search).get("tema") === "claro" && window.__TEMA_CLARO) {
+    const claro = { id: "claro-de-teste", name: window.__TEMA_CLARO.name, builtin: false, colors: window.__TEMA_CLARO.colors };
+    localStorage.setItem("ignis.temas.v1", JSON.stringify({ active: claro.id, custom: [claro], padrao: 4 }));
+    localStorage.setItem("ignis.temaPadrao", "1");
+  }
   // Uma tela na janela dela: ?janela=tela-kanban.
   const janela = new URLSearchParams(location.search).get("janela") ?? "main";
   if (janela === "tela-editor") {
@@ -175,6 +181,12 @@ function instalarSimulacao() {
       { tipo: "tarefa", nomes: ["Corrigir a agência que some ao salvar", "Gerar o relatório", "Página de login"] },
       { tipo: "bot", nomes: ["DBA projeto-de-demonstracao", "QA projeto-de-demonstracao"] },
     ] };
+  // ?cenario=conta-atualizar: há versão nova, e o envio ao atualizar fala em atualizar, não em fechar.
+  if (cenario === "conta-atualizar") {
+    respostas.atualizacao_ver = 13;
+    respostas.atualizacao_baixar = 13;
+    respostas["plugin:dialog|message"] = "Yes"; // o "sim" da confirmação do atualizar
+  }
   if (cenario === "conta-fora")
     respostas.sync_juntar.fora = [
       { tipo: "imagem", nome: "gravacao-da-tela-de-cadastro-da-agencia.png", motivo: "grande" },
@@ -202,7 +214,7 @@ function instalarSimulacao() {
       }
       if (cmd === "bot_run" && (cenario === "fila" || cenario === "conta-bots")) return new Promise((_, falhar) => (parar = () => falhar("Parado por você")));
       // O envio que não termina, o que falha por falta de internet e o que pede para entrar de novo.
-      if (cmd === "sync_buscar" && cenario === "conta-enviando") return new Promise(() => {});
+      if (cmd === "sync_buscar" && (cenario === "conta-enviando" || cenario === "conta-atualizar")) return new Promise(() => {});
       if (cmd === "sync_buscar" && cenario === "conta-falha") throw "SEM_REDE";
       if (cmd === "sync_buscar" && cenario === "conta-sessao") throw "ENTRAR";
       if (cmd === "bot_stop") parar();
@@ -375,7 +387,9 @@ try {
   };
   await enviar("Runtime.enable");
   await enviar("Page.enable");
-  await enviar("Page.addScriptToEvaluateOnNewDocument", { source: `(${instalarSimulacao})()` });
+  // O tema claro é lido aqui e entregue à página: dentro dela não há acesso a arquivo.
+  const temaClaro = readFileSync(join(RAIZ, "vitrine", "tema-claro.json"), "utf8");
+  await enviar("Page.addScriptToEvaluateOnNewDocument", { source: `window.__TEMA_CLARO = ${temaClaro};\n(${instalarSimulacao})()` });
 
   // Clica no primeiro elemento visível do seletor cujo texto, aria-label ou título casa.
   const clicar = async (seletor, texto) => {
@@ -516,6 +530,15 @@ try {
     ["conta-fechar-enviando", fechar, "conta-enviando"],
     ["conta-fechar-sem-internet", fechar, "conta-falha"],
     ["conta-fechar-entrar-de-novo", fechar, "conta-sessao"],
+    // Tela 7: o mesmo envio, pedido pelo botão Atualizar; os botões falam em atualizar.
+    // A pergunta às outras janelas espera 1,5 s por quem não responde, e só então vem o modal.
+    ["conta-atualizar-enviando", async () => { await clicar(".statusbar-fim .ui-botao", "^Atualizar$"); await sleep(2200); }, "conta-atualizar"],
+    // Tela 3: o aviso fixo na barra de baixo, sem nenhum modal aberto.
+    ["conta-barra-falta-enviar", async () => sleep(900), "conta-falha"],
+    // As mesmas telas num tema claro: todos os embutidos são escuros, e o contraste muda tudo.
+    ["conta-aberta-clara", ajustes("Conta"), "conta-ok", "", "claro"],
+    ["conta-pergunta-de-saida-clara", async () => sleep(600), "conta-pergunta", "", "claro"],
+    ["conta-fechar-sem-internet-clara", fechar, "conta-falha", "", "claro"],
     ["conta-fechar-com-bots", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await mandar("Corrija a agência que some ao salvar."); await fechar(); }, "conta-bots"],
     ["temas", ajustes("Temas")],
     ["layout", ajustes("Layout")],
@@ -547,9 +570,9 @@ try {
   for (const [largura, altura] of TAMANHOS) {
     await enviar("Emulation.setDeviceMetricsOverride", { width: largura, height: altura, deviceScaleFactor: 1, mobile: false });
     janela = largura;
-    for (const [nome, abrir, cenario, qual] of telas) {
+    for (const [nome, abrir, cenario, qual, tema] of telas) {
       erros.length = 0;
-      await enviar("Page.navigate", { url: `http://localhost:${PORTA_APP}/?${new URLSearchParams({ ...(cenario && { cenario }), ...(qual && { janela: qual }) })}` });
+      await enviar("Page.navigate", { url: `http://localhost:${PORTA_APP}/?${new URLSearchParams({ ...(cenario && { cenario }), ...(qual && { janela: qual }), ...(tema && { tema }) })}` });
       await sleep(900);
       await abrir();
       await sleep(500);

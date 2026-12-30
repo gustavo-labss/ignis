@@ -9,6 +9,7 @@
     "test": "node --test \"testes/*.test.*\"",
     "preview": "vite preview",
     "telas": "node scripts/telas.mjs",
+    "foco": "node scripts/provar-foco.mjs",
     "provar": "node scripts/provar.mjs",
     "tauri": "tauri",
     "versao": "node scripts/versao.mjs"
