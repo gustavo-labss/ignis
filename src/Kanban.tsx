@@ -100,16 +100,21 @@ export function useKanban(projeto: string, version: number, onStatus: (msg: stri
     // o que está no disco ficou diferente — e nunca quando não deu para ler o que havia lá.
     const marcar = podeGravarMarcas.current ? marcas.montarArquivo(next, guardado.current) : "";
     const mudou = !!marcar && marcar !== noDisco.current;
+    // Já conta como gravado: a mudança seguinte pode vir antes de o disco responder.
+    if (mudou) noDisco.current = marcar;
     gravando.current = writeBoard(FILE, formatKanban(next))
       .then(() =>
         mudou
           ? writeBoard(marcas.ARQUIVO, marcar).then(() => {
-              noDisco.current = marcar;
               guardado.current = marcas.lerArquivo(marcar);
             })
           : undefined,
       )
-      .catch((e) => onStatus(`Não consegui salvar o kanban: ${e}`));
+      .catch((e) => {
+        // Falhou: a próxima mudança, qualquer que seja, tenta de novo.
+        if (mudou) noDisco.current = "";
+        onStatus(`Não consegui salvar o kanban: ${e}`);
+      });
     return true;
   };
   const updateRef = useRef(update);
