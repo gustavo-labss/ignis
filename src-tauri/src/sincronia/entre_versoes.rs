@@ -211,3 +211,79 @@ fn os_dois_computadores_mexem_nas_marcas_e_nada_se_perde() {
     assert_eq!(cards[1]["id"], "c2");
     assert_eq!(cards[1]["duvida"], true, "a dúvida aberta no outro computador chega");
 }
+
+/// Um cartão do jeito que o quadro grava, com o título que se quiser.
+fn cartao(id: &str, titulo: &str) -> String {
+    format!(r#"{{"id":"{id}","title":"{titulo}","description":"","kind":"feature","branch":"","column":"doing","archived":false,"project":"app"}}"#)
+}
+
+fn quadro_com(cards: &[String]) -> String {
+    format!(r#"{{"version":1,"cards":[{}]}}"#, cards.join(","))
+}
+
+fn marcas_com(cards: &[&str]) -> String {
+    format!(r#"{{"versao":1,"cards":[{}]}}"#, cards.join(","))
+}
+
+#[test]
+fn a_duvida_respondida_aqui_nao_volta_quando_la_mexe_na_prioridade() {
+    // Aqui a dúvida do c1 foi respondida: sem marca nenhuma, o cartão sai da lista de marcas.
+    let base: Arquivos = [(MARCAS.to_string(), marcas_com(&[r#"{"id":"c1","duvida":true}"#]))].into();
+    let aqui: Arquivos = [(MARCAS.to_string(), marcas_com(&[]))].into();
+    let la: Arquivos = [(MARCAS.to_string(), marcas_com(&[r#"{"id":"c1","duvida":true,"prioridade":"P2"}"#]))].into();
+
+    let junto = juntar(&base, &aqui, &la, "IGNIS");
+    let v: serde_json::Value = serde_json::from_str(&junto.arquivos[MARCAS]).unwrap();
+    let cards = v["cards"].as_array().unwrap();
+    assert_eq!(cards.len(), 1);
+    assert_eq!(cards[0]["id"], "c1");
+    assert!(cards[0].get("duvida").is_none(), "a dúvida respondida aqui não volta: {}", cards[0]);
+    assert_eq!(cards[0]["prioridade"], "P2", "a prioridade escolhida lá chega");
+}
+
+#[test]
+fn cartao_que_ficou_no_quadro_recupera_as_marcas_de_quem_o_manteve() {
+    let base: Arquivos = [
+        ("kanban.json".to_string(), quadro_com(&[cartao("c1", "Qual provedor usar?"), cartao("c2", "Outro")])),
+        (MARCAS.to_string(), marcas_com(&[r#"{"id":"c1","duvida":true,"prioridade":"P1"}"#, r#"{"id":"c2","prioridade":"P3"}"#])),
+    ]
+    .into();
+    // Aqui o cartão c1 foi editado; lá ele foi excluído, e com ele as marcas dele.
+    let mut aqui = base.clone();
+    aqui.insert("kanban.json".to_string(), quadro_com(&[cartao("c1", "Qual provedor usar mesmo?"), cartao("c2", "Outro")]));
+    let la: Arquivos = [
+        ("kanban.json".to_string(), quadro_com(&[cartao("c2", "Outro")])),
+        (MARCAS.to_string(), marcas_com(&[r#"{"id":"c2","prioridade":"P3"}"#])),
+    ]
+    .into();
+
+    let junto = juntar(&base, &aqui, &la, "IGNIS");
+    assert!(junto.arquivos["kanban.json"].contains("Qual provedor usar mesmo?"), "o cartão editado aqui fica");
+    let v: serde_json::Value = serde_json::from_str(&junto.arquivos[MARCAS]).unwrap();
+    let cards = v["cards"].as_array().unwrap();
+    let c1 = cards.iter().find(|c| c["id"] == "c1").expect("as marcas do cartão que ficou");
+    assert_eq!(c1["duvida"], true, "o cartão continua esperando resposta");
+    assert_eq!(c1["prioridade"], "P1");
+    assert_eq!(cards.len(), 2, "e nada mais entra na lista: {}", v["cards"]);
+}
+
+#[test]
+fn marca_de_cartao_excluido_nos_dois_sai_do_arquivo() {
+    let base: Arquivos = [
+        ("kanban.json".to_string(), quadro_com(&[cartao("c1", "Qual provedor usar?"), cartao("c2", "Outro")])),
+        (MARCAS.to_string(), marcas_com(&[r#"{"id":"c1","duvida":true}"#, r#"{"id":"c2","prioridade":"P3"}"#])),
+    ]
+    .into();
+    // Lá o c1 foi excluído e aqui ninguém mexeu nele: ele sai, e a marca dele não fica sobrando.
+    let la: Arquivos = [
+        ("kanban.json".to_string(), quadro_com(&[cartao("c2", "Outro")])),
+        (MARCAS.to_string(), marcas_com(&[r#"{"id":"c2","prioridade":"P3"}"#])),
+    ]
+    .into();
+
+    let junto = juntar(&base, &base, &la, "IGNIS");
+    let v: serde_json::Value = serde_json::from_str(&junto.arquivos[MARCAS]).unwrap();
+    let cards = v["cards"].as_array().unwrap();
+    assert_eq!(cards.len(), 1);
+    assert_eq!(cards[0]["id"], "c2");
+}

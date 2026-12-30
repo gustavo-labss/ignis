@@ -2,6 +2,7 @@
 //! Só um lado mudou: vale ele. Os dois mudaram: depende do tipo do arquivo, e nada some sem aviso.
 //! Aqui não se lê nem se grava dado do usuário; quem faz isso é `dados.rs`.
 
+use crate::board::MARCAS;
 use diffy::{ConflictStyle, MergeOptions};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -29,6 +30,8 @@ pub fn juntar(base: &Arquivos, aqui: &Arquivos, la: &Arquivos, computador: &str)
     let nomes: BTreeSet<&String> = base.keys().chain(aqui.keys()).chain(la.keys()).collect();
     for nome in nomes {
         let (b, a, l) = (base.get(nome), aqui.get(nome), la.get(nome));
+        // Arquivo de marcas quebrado num computador não passa por cima do outro nem sobe para a nuvem.
+        let (a, l) = if nome == MARCAS { (legivel(a, b), legivel(l, b)) } else { (a, l) };
         let texto = match (a, l) {
             _ if a == l => a.cloned(),
             _ if a == b => l.cloned(),
@@ -43,8 +46,17 @@ pub fn juntar(base: &Arquivos, aqui: &Arquivos, la: &Arquivos, computador: &str)
         }
     }
     bots_inteiros(&mut out.arquivos, aqui, la);
+    marcas_dos_cartoes(&mut out.arquivos, aqui, la);
     skills_sem_repetir(&mut out.arquivos);
     out
+}
+
+/// O lado que não é JSON válido não conta: vale a última versão boa, a da base.
+fn legivel<'a>(lado: Option<&'a String>, base: Option<&'a String>) -> Option<&'a String> {
+    match lado {
+        Some(t) if serde_json::from_str::<Value>(t).is_err() => base,
+        outro => outro,
+    }
 }
 
 fn conflito(nome: &str, t: Tres, computador: &str, out: &mut Juntado) -> String {
@@ -58,6 +70,9 @@ fn conflito(nome: &str, t: Tres, computador: &str, out: &mut Juntado) -> String 
     }
     if nome.ends_with("/historico.json") {
         return conversas(&t);
+    }
+    if nome == MARCAS {
+        return marcas(&t);
     }
     if nome.ends_with(".json") {
         return json(&t, !nome.starts_with("preferencias/") && !nome.starts_with("quadros/"));
@@ -234,6 +249,78 @@ fn por_id(base: &[Value], aqui: &[Value], la: &[Value]) -> Vec<Value> {
         }
     }
     ordem.iter().filter_map(|i| presenca("", acha(base, i).as_ref(), acha(aqui, i).as_ref(), acha(la, i).as_ref())).collect()
+}
+
+// ---------- Marcas do Kanban ----------
+
+/// O arquivo de marcas não é o quadro: faltar nele é não ter marca, não é ter sido excluído.
+/// Cada marca se junta por si, para a dúvida respondida num computador não voltar porque o outro
+/// mexeu na prioridade do mesmo cartão. Cartão que fica sem marca nenhuma sai da lista.
+fn marcas(t: &Tres) -> String {
+    let ler = |s: &str| serde_json::from_str::<Value>(s).ok();
+    let (Some(a), Some(l)) = (ler(t.aqui), ler(t.la)) else {
+        return if ler(t.aqui).is_some() { t.aqui.to_string() } else { t.la.to_string() };
+    };
+    let b = t.base.and_then(ler);
+    let lista = |v: &Value| v.get("cards").and_then(Value::as_array).cloned().unwrap_or_default();
+    let (ca, cl, cb) = (lista(&a), lista(&l), b.as_ref().map(lista).unwrap_or_default());
+    let acha = |de: &[Value], i: &str| de.iter().find(|v| id(v) == Some(i)).cloned();
+    let mut ordem: Vec<String> = ca.iter().filter_map(id).map(String::from).collect();
+    for i in cl.iter().filter_map(id) {
+        if !ordem.iter().any(|x| x == i) {
+            ordem.push(i.to_string());
+        }
+    }
+    let vazio = Value::Object(Map::new());
+    let mut juntas = Vec::new();
+    for i in &ordem {
+        let (va, vl) = (acha(&ca, i).unwrap_or_else(|| vazio.clone()), acha(&cl, i).unwrap_or_else(|| vazio.clone()));
+        let mut junta = valor("", acha(&cb, i).as_ref(), &va, &vl);
+        let Some(campos) = junta.as_object_mut() else { continue };
+        // Sem o id a linha não serve para nada, e a junção campo a campo pode tê-lo deixado de fora.
+        campos.insert("id".to_string(), Value::String(i.clone()));
+        if campos.len() > 1 {
+            juntas.push(junta);
+        }
+    }
+    // O resto do arquivo (a versão dele, e o que uma versão mais nova guardar) vem do lado que mudou.
+    let mut fora = if b.as_ref() == Some(&a) { l } else { a };
+    let Some(campos) = fora.as_object_mut() else { return t.aqui.to_string() };
+    campos.insert("cards".to_string(), Value::Array(juntas));
+    format!("{}\n", serde_json::to_string_pretty(&fora).unwrap_or_default())
+}
+
+/// A marca acompanha o cartão: a de cartão que já não está no quadro sai, e o cartão que um
+/// computador manteve e o outro excluiu volta com as marcas de quem o manteve.
+fn marcas_dos_cartoes(arquivos: &mut Arquivos, aqui: &Arquivos, la: &Arquivos) {
+    let cards = |lado: &Arquivos, nome: &str| -> Option<Vec<Value>> {
+        let v: Value = serde_json::from_str(lado.get(nome)?).ok()?;
+        Some(v.get("cards")?.as_array()?.clone())
+    };
+    let ids = |lado: &Arquivos| -> BTreeSet<String> {
+        cards(lado, "kanban.json").unwrap_or_default().iter().filter_map(id).map(String::from).collect()
+    };
+    let Some(mut arquivo) = arquivos.get(MARCAS).and_then(|t| serde_json::from_str::<Value>(t).ok()) else { return };
+    let (Some(_), Some(antes)) = (arquivos.get("kanban.json"), cards(arquivos, MARCAS)) else { return };
+    let ficaram = ids(arquivos);
+    let mut depois: Vec<Value> = antes.iter().filter(|m| id(m).is_some_and(|i| ficaram.contains(i))).cloned().collect();
+    let lados = [(ids(aqui), cards(aqui, MARCAS)), (ids(la), cards(la, MARCAS))];
+    let sem_marca: Vec<&String> = ficaram.iter().filter(|i| !depois.iter().any(|m| id(m) == Some(i.as_str()))).collect();
+    for i in sem_marca {
+        for (n, (quadro, marcas)) in lados.iter().enumerate() {
+            let perdido = quadro.contains(i) && !lados[1 - n].0.contains(i);
+            if let (true, Some(m)) = (perdido, marcas.as_deref().unwrap_or(&[]).iter().find(|m| id(m) == Some(i.as_str()))) {
+                depois.push(m.clone());
+                break;
+            }
+        }
+    }
+    if depois != antes {
+        if let Some(campos) = arquivo.as_object_mut() {
+            campos.insert("cards".to_string(), Value::Array(depois));
+        }
+        arquivos.insert(MARCAS.to_string(), format!("{}\n", serde_json::to_string_pretty(&arquivo).unwrap_or_default()));
+    }
 }
 
 // ---------- Bots ----------

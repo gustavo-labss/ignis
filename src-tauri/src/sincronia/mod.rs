@@ -11,6 +11,9 @@ mod dados;
 mod entre_versoes;
 mod juntar;
 mod nuvem;
+/// As provas que a revisão do CTO pediu para o quadro e as marcas dele.
+#[cfg(test)]
+mod provas_cto_kanban;
 
 use crate::{bot, platform, status_dir};
 use juntar::Arquivos;
@@ -341,11 +344,13 @@ fn comum_com(nuvem_existe: bool, comum: Arquivos) -> Arquivos {
 }
 
 /// Uma categoria inteira sumiu daqui (pasta apagada, disco com problema): em vez de apagar na nuvem, ela volta de lá.
+/// O quadro e as marcas dele são um arquivo só cada um: basta esse arquivo sumir daqui para a regra valer.
 fn proteger(comum: &mut Arquivos, daqui: &Arquivos) {
     comum.retain(|k, _| !k.starts_with("preferencias/") || daqui.contains_key(k));
-    for tipo in ["daily/", "notas/", "skills/", "quadros/", "bots/", "kanban.json"] {
+    for tipo in ["daily/", "notas/", "skills/", "quadros/", "bots/", "kanban.json", crate::board::MARCAS] {
         let tinha = comum.keys().filter(|k| k.starts_with(tipo)).count();
-        if (tinha >= 3 || (tipo == "kanban.json" && tinha > 0)) && !daqui.keys().any(|k| k.starts_with(tipo)) {
+        let minimo = if tipo.ends_with('/') { 3 } else { 1 };
+        if tinha >= minimo && !daqui.keys().any(|k| k.starts_with(tipo)) {
             comum.retain(|k, _| !k.starts_with(tipo));
         }
     }
