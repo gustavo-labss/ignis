@@ -220,10 +220,13 @@ fn tools(access: Access) -> Option<&'static str> {
 /// Permissões de uma execução sem ninguém olhando: o que não está liberado é negado.
 /// Enviar código só é possível no automático, e ali nunca reescrevendo o que já está no servidor.
 /// As regras daqui comparam só o texto; quem entende o comando é a guarda (`ignis` é o programa que ela roda).
-fn settings(access: Access, ignis: &Path) -> serde_json::Value {
+fn settings(access: Access, ignis: &Path, travas: &[(String, String)]) -> serde_json::Value {
     if access == Access::Tudo {
         return serde_json::json!({
             "hooks": guarda::gancho(ignis, "tudo"),
+            // Um arquivo de ajustes do usuário ou do projeto pode desligar todos os ganchos, inclusive a guarda.
+            // Dizendo que não aqui, no arquivo do `--settings`, que vale mais que os dois, o de fora não pega.
+            "disableAllHooks": false,
             "permissions": {
                 "defaultMode": "auto",
                 // Olhar a página não muda nada; navegar, clicar e digitar passam pela avaliação do modo automático.
@@ -239,6 +242,10 @@ fn settings(access: Access, ignis: &Path) -> serde_json::Value {
     };
     serde_json::json!({
         "hooks": guarda::gancho(ignis, "travado"),
+        "disableAllHooks": false,
+        // As mesmas travas que vão no ambiente. Aqui elas vencem o `env` que o projeto ou o usuário
+        // tenham posto nos ajustes deles, que de outro jeito as apagaria.
+        "env": travas.iter().map(|(k, v)| (k.clone(), serde_json::Value::from(v.clone()))).collect::<serde_json::Map<_, _>>(),
         "permissions": {
             "defaultMode": if access == Access::Leitura { "dontAsk" } else { "acceptEdits" },
             "allow": allow,
@@ -292,13 +299,24 @@ fn ajustes_do_git(travas: &Path) -> Vec<(String, String)> {
         ("gpg.format", "openpgp".into()),
         ("gpg.program", "bloqueado-pelo-ignis".into()),
     ];
-    ajustes.extend(["https://", "http://", "ssh://", "git://", "git@", "file://", "/"].map(|inicio| ("url.bloqueado-pelo-ignis://.pushInsteadOf", inicio.to_string())));
+    // `./` e `../`: um remoto escrito como caminho relativo (`../servidor.git`) não começa por
+    // nenhum dos outros, e sem eles o envio saía por ali.
+    ajustes.extend(["https://", "http://", "ssh://", "git://", "git@", "file://", "/", "./", "../"].map(|inicio| ("url.bloqueado-pelo-ignis://.pushInsteadOf", inicio.to_string())));
     let mut todos = vec![("GIT_CONFIG_COUNT".to_string(), ajustes.len().to_string())];
     for (i, (chave, valor)) in ajustes.into_iter().enumerate() {
         todos.push((format!("GIT_CONFIG_KEY_{i}"), chave.into()));
         todos.push((format!("GIT_CONFIG_VALUE_{i}"), valor));
     }
     todos
+}
+
+/// Tudo o que vai no ambiente de quem não pode enviar código: as travas do Git e as credenciais do
+/// GitHub bloqueadas. Uma lista só, usada no processo do Claude Code e no `env` do `--settings`, para
+/// que os dois não fiquem diferentes.
+fn travas_do_ambiente(base: &Path) -> Result<Vec<(String, String)>, String> {
+    let mut todas = vec![("GH_TOKEN".to_string(), "bloqueado".to_string()), ("GITHUB_TOKEN".to_string(), "bloqueado".to_string())];
+    todas.extend(ajustes_do_git(&write_locks(base)?));
+    Ok(todas)
 }
 
 fn parse_reply(stdout: &str, stderr: &str) -> Result<Reply, String> {
@@ -330,7 +348,8 @@ fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
     let system = write(base, &job.id, "sistema.md", &job.sistema)?;
     let config = bot_dir(base, &job.id)?.join("permissoes.json");
     let ignis = std::env::current_exe().map(|p| platform::plain(&p)).map_err(|e| e.to_string())?;
-    fs::write(&config, settings(job.acesso, &ignis).to_string()).map_err(|e| e.to_string())?;
+    let travas = if job.acesso == Access::Tudo { Vec::new() } else { travas_do_ambiente(base)? };
+    fs::write(&config, settings(job.acesso, &ignis, &travas).to_string()).map_err(|e| e.to_string())?;
 
     let line = platform::claude_command();
     let mut cmd = platform::background(&line[0]);
@@ -354,9 +373,7 @@ fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
         cmd.arg("--mcp-config").arg(navegador::mcp_config(&bot_dir(base, &job.id)?, Some(cwd))?).env("MCP_TIMEOUT", "120000");
     }
     cmd.args(args_da_conversa(job));
-    if job.acesso != Access::Tudo {
-        cmd.envs([("GH_TOKEN", "bloqueado"), ("GITHUB_TOKEN", "bloqueado")]).envs(ajustes_do_git(&write_locks(base)?));
-    }
+    cmd.envs(travas.iter().map(|(nome, valor)| (nome.as_str(), valor.as_str())));
     // O Node do projeto (.nvmrc) na frente: o Claude Code e o npx que ele abrir usam esse.
     // `cwd` vem de `folder`, já na forma simples.
     cmd.env("PATH", platform::project_path(cwd))
@@ -650,20 +667,42 @@ mod tests {
     #[test]
     fn enviar_codigo_so_no_automatico() {
         for a in [Access::Leitura, Access::Editar, Access::Comandos] {
-            let config = settings(a, Path::new("/ignis"));
+            let config = settings(a, Path::new("/ignis"), &[]);
             let deny = config["permissions"]["deny"].to_string();
             let allow = config["permissions"]["allow"].to_string();
             assert_eq!(allow.contains("\"Bash\""), a == Access::Comandos);
             assert!(deny.contains("git push") && deny.contains("git commit") && deny.contains("mcp__"));
         }
         assert!(!tools(Access::Leitura).unwrap().contains("Edit"));
-        assert_eq!(settings(Access::Leitura, Path::new("/ignis"))["permissions"]["defaultMode"], "dontAsk");
-        let auto = settings(Access::Tudo, Path::new("/ignis"));
+        assert_eq!(settings(Access::Leitura, Path::new("/ignis"), &[])["permissions"]["defaultMode"], "dontAsk");
+        let auto = settings(Access::Tudo, Path::new("/ignis"), &[]);
         assert_eq!((auto["permissions"]["defaultMode"].as_str(), tools(Access::Tudo)), (Some("auto"), None));
         assert!(auto["permissions"]["deny"].to_string().contains("--force"));
         // A guarda vale nos dois, cada um com o seu limite.
         assert_eq!(auto["hooks"]["PreToolUse"][0]["hooks"][0]["args"], serde_json::json!(["guarda", "tudo"]));
-        assert_eq!(settings(Access::Comandos, Path::new("/ignis"))["hooks"]["PreToolUse"][0]["hooks"][0]["args"][1], "travado");
+        assert_eq!(settings(Access::Comandos, Path::new("/ignis"), &[])["hooks"]["PreToolUse"][0]["hooks"][0]["args"][1], "travado");
+        // E ninguém desliga a guarda por um arquivo de ajustes do usuário ou do projeto.
+        for a in [Access::Tudo, Access::Leitura, Access::Editar, Access::Comandos] {
+            assert_eq!(settings(a, Path::new("/ignis"), &[])["disableAllHooks"], serde_json::json!(false));
+        }
+    }
+
+    #[test]
+    fn as_travas_do_ambiente_tambem_vao_no_settings() {
+        let base = std::env::temp_dir().join(format!("ignis-travas-env-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let travas = travas_do_ambiente(&base).unwrap();
+        let env = settings(Access::Comandos, Path::new("/ignis"), &travas)["env"].clone();
+        // O arquivo do `--settings` leva exatamente o que vai no ambiente: nem a mais, nem a menos.
+        assert_eq!(env.as_object().map(serde_json::Map::len), Some(travas.len()));
+        for (nome, valor) in &travas {
+            assert_eq!(env[nome], serde_json::Value::from(valor.clone()), "{nome}");
+        }
+        let tem = |nome: &str| travas.iter().any(|(n, _)| n == nome);
+        assert!(tem("GH_TOKEN") && tem("GITHUB_TOKEN") && tem("GIT_CONFIG_COUNT") && tem("GIT_CONFIG_KEY_0"));
+        // No automático não vai nada disso, nem no ambiente nem no arquivo.
+        assert_eq!(settings(Access::Tudo, Path::new("/ignis"), &[])["env"], serde_json::Value::Null);
+        let _ = fs::remove_dir_all(&base);
     }
 
     #[cfg(unix)]
@@ -700,6 +739,14 @@ mod tests {
         let (fez, erro) = git(&repo, true, &["push", "--no-verify", "origin", "main"]);
         assert!(!fez && erro.contains("bloqueado-pelo-ignis"), "{erro}");
         assert!(git(&repo, true, &["fetch", "origin"]).0, "ler do servidor continua valendo");
+
+        // O mesmo servidor por um caminho relativo: não começa por `/` nem por `file://`.
+        assert!(git(&repo, false, &["remote", "set-url", "origin", "../servidor.git"]).0);
+        let (fez, erro) = git(&repo, true, &["push", "--no-verify", "origin", "main"]);
+        assert!(!fez && erro.contains("bloqueado-pelo-ignis"), "{erro}");
+        let (fez, erro) = git(&repo, true, &["push", "--no-verify", "./servidor.git", "main"]);
+        assert!(!fez && erro.contains("bloqueado-pelo-ignis"), "{erro}");
+        // E o caminho relativo funciona quando não há trava, senão o teste de cima não provava nada.
         assert!(git(&repo, false, &["push", "origin", "main"]).0);
         let _ = fs::remove_dir_all(&base);
     }
