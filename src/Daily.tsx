@@ -13,7 +13,7 @@ import {
   writeBoard,
 } from "./board";
 import { ListaDeDias } from "./daily-dias";
-import { emPortugues } from "./erros";
+import { comoMotivo } from "./erros";
 import { participar } from "./sincronia";
 import { Botao } from "./ui";
 import type { DailyDoc, SectionId } from "./board";
@@ -53,7 +53,7 @@ export function Daily({ version, onStatus, voltar }: Props) {
       })
       .catch((e) => {
         pending.current ??= work;
-        naoGravou(`Não consegui salvar a daily: ${emPortugues(e)}.`);
+        naoGravou(`Não consegui salvar a daily: ${comoMotivo(e)}.`);
       });
     return gravando.current;
   }, [gravou, naoGravou]);
@@ -73,7 +73,7 @@ export function Daily({ version, onStatus, voltar }: Props) {
         setDoc(parseDaily(raw));
         setLoaded(date);
       })
-      .catch((e) => !stale && onStatus(`Não consegui ler a daily: ${emPortugues(e)}.`));
+      .catch((e) => !stale && onStatus(`Não consegui ler a daily: ${comoMotivo(e)}.`));
     return () => {
       stale = true;
     };
@@ -135,7 +135,7 @@ export function Daily({ version, onStatus, voltar }: Props) {
       setDays(lista.current.excluiu(date));
       onStatus("Daily excluída.");
     } catch (e) {
-      onStatus(`Não consegui excluir a daily: ${emPortugues(e)}.`);
+      onStatus(`Não consegui excluir a daily: ${comoMotivo(e)}.`);
     }
   };
 

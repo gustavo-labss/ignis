@@ -5,7 +5,7 @@
 import { useRef } from "react";
 import { formatKanban, writeBoard } from "./board";
 import type { Card } from "./board";
-import { emPortugues } from "./erros";
+import { comoMotivo } from "./erros";
 import { gravacaoDaTela, type GravacaoDaTela } from "./gravacaoDaTela";
 
 export type QuadroGravado = {
@@ -28,7 +28,7 @@ export function gravacaoDoQuadro(escrever: (cards: Card[]) => Promise<unknown>, 
       },
       (e) => {
         faltou = cards;
-        tela.naoGravou(`Não consegui salvar o kanban: ${emPortugues(e)}.`);
+        tela.naoGravou(`Não consegui salvar o kanban: ${comoMotivo(e)}.`);
       },
     ));
   return {
