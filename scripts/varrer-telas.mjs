@@ -595,6 +595,10 @@ try {
     ["avisos-do-vigia", async () => temCartao(), "vigia"],
     // A mesma pilha, agora só pelo teclado: a foto mostra onde o contorno do foco para.
     ["avisos-do-vigia-foco", async () => { await temCartao(); await tabearAte(".ui-avisos"); }, "vigia"],
+    // "Responder" nas pendências leva à conversa do bot, com a pergunta à vista, não à aba de configurar.
+    ["pendencias-responder", async () => { await temCartao(); await clicar(".statusbar button", "pendência"); await clicar(".pend-botoes button", "^Responder$"); }, "vigia"],
+    // A pendência parada pelo limite do plano, no fim da lista: o botão diz "Enviar agora" e o "Falta" cabe inteiro.
+    ["pendencias-plano", async () => { await temCartao(); await clicar(".statusbar button", "pendência"); await rolarAte(".pend-lista li:last-child"); }, "vigia"],
     ["pendencias-suspensa", async () => clicar(".statusbar button", "Vigia parada"), "vigia-parado"],
     ["pendencias-vazia", async () => clicar(".statusbar button", "Vigia parada"), "vigia-vazio"],
     ["bots-configurar", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Configurar"); }],

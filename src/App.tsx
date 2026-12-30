@@ -32,7 +32,7 @@ import { trazerConteudoAntigo } from "./board";
 import { Bots } from "./Bots";
 import { EVENTO_BOT_NO_TERMINAL } from "./JanelaBots";
 import { contarAsJanelas, liberarJanelas, useDadosDeFora } from "./entreJanelas";
-import { EVENTO_ARQUIVOS_DEVOLVIDOS, EVENTO_ARQUIVO_ATIVO, EVENTO_MOSTRAR_BOT, type ArquivoAtivo, type RecadoDoEditor } from "./JanelaDeTela";
+import { EVENTO_ARQUIVOS_DEVOLVIDOS, EVENTO_ARQUIVO_ATIVO, EVENTO_MOSTRAR_BOT, type ArquivoAtivo, type PedidoDeBot, type RecadoDoEditor } from "./JanelaDeTela";
 import { ehTelaSolta, mostrarEstaJanela, soltarTela, useEvento, useJanelaAberta, useTelasSoltas, type TelaSolta } from "./janelas";
 import { carregarBots, conferirGatilhos, type Bot } from "./robos";
 import { PilhaDeAvisos } from "./PilhaDeAvisos";
@@ -400,14 +400,15 @@ export default function App() {
 
   // O que uma automação faz fora do quadro dela.
   useEffect(() => ligarVizinhos({ onStatus: setStatus, novaTarefa: (title, description) => quadro.add([{ title, description }]), onAnotou: () => setImportadas((n) => n + 1) }));
-  const [botPedido, setBotPedido] = useState<{ id: string } | null>(null);
-  const mostrarBot = (id: string) => {
-    if (!botsFora) setBotPedido({ id });
+  const [botPedido, setBotPedido] = useState<PedidoDeBot | null>(null);
+  // O pedido leva a aba: quem vem das pendências quer responder, quem vem do bloco de bot do quadro quer ajustar.
+  const mostrarBot = (id: string, aba: PedidoDeBot["aba"] = "conversa") => {
+    if (!botsFora) setBotPedido({ id, aba });
     abrirVisao("bots");
   };
-  useEvento<string>(EVENTO_MOSTRAR_BOT, (id) => {
+  useEvento<PedidoDeBot>(EVENTO_MOSTRAR_BOT, (p) => {
     if (!botsFora) void mostrarEstaJanela();
-    mostrarBot(id);
+    mostrarBot(p.id, p.aba);
   });
 
   // Conta: sincroniza sozinho. Os tipos de projeto que vierem de outro computador valem na hora.
@@ -798,7 +799,7 @@ export default function App() {
               "quadros",
               <Quadros
                 onStatus={setStatus}
-                onAbrirBot={mostrarBot}
+                onAbrirBot={(id) => mostrarBot(id, "configurar")}
                 telaCheia={fullGraph}
                 onTelaCheia={view === "quadros" ? () => setGraphFull((v) => !v) : undefined}
                 onNovaJanela={() => emJanela("quadros")}

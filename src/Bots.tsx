@@ -65,7 +65,7 @@ type Props = {
   onNovaJanela?: () => void;
   onStatus: (msg: string) => void;
   /** Bot que outra tela pediu para mostrar. */
-  pedido?: { id: string } | null;
+  pedido?: { id: string; aba?: Aba } | null;
 };
 
 /** Página dos bots: a lista à esquerda e, à direita, a conversa, a configuração e a memória do escolhido. */
@@ -82,8 +82,20 @@ export function Bots({ root, onTerminal, onNovaJanela, onStatus, pedido }: Props
     setAba(nova);
   };
   useEffect(() => {
-    if (pedido) abrir(pedido.id, "configurar");
+    if (pedido) abrir(pedido.id, pedido.aba ?? "conversa");
   }, [pedido]);
+  // A leitura do disco pode falhar: sem isto a lista ficava em "Carregando os bots…" para sempre.
+  const [erroAoLer, setErroAoLer] = useState<string | null>(null);
+  const [tentativa, setTentativa] = useState(0);
+  useEffect(() => {
+    if (bots) return;
+    let vivo = true;
+    void carregarBots().then(
+      () => vivo && setErroAoLer(null),
+      (e) => vivo && setErroAoLer(String(e)),
+    );
+    return () => void (vivo = false);
+  }, [bots, tentativa]);
   const novos = bot?.estado.novos ?? 0;
   useEffect(() => {
     if (aberto && aba === "conversa" && novos) void marcarVisto(aberto).catch(() => {});
@@ -150,10 +162,20 @@ export function Bots({ root, onTerminal, onNovaJanela, onStatus, pedido }: Props
           )}
           <BotaoNovaJanela rotulo="Abrir os bots em outra janela" onClick={onNovaJanela} />
         </div>
-        {/* Enquanto o disco não responde a lista fica vazia: sem esta linha parece que não há bot nenhum. */}
+        {/* Enquanto o disco não responde a lista fica vazia: sem esta linha parece que não há bot nenhum.
+            A frase fica só aqui: ao lado ela saía de novo, lado a lado, em tela larga. */}
         {!bots && (
           <p className="muted" aria-live="polite">
-            Carregando os bots…
+            {erroAoLer ? (
+              <>
+                Não consegui ler os bots.{" "}
+                <Botao tamanho="p" onClick={() => setTentativa((n) => n + 1)}>
+                  Tentar de novo
+                </Botao>
+              </>
+            ) : (
+              "Carregando os bots…"
+            )}
           </p>
         )}
         {fixados.length > 0 && (
@@ -203,7 +225,7 @@ export function Bots({ root, onTerminal, onNovaJanela, onStatus, pedido }: Props
       ) : (
         <div className="bots-vazio">
           <h2 className="ui-titulo">Bots</h2>
-          <p className="muted">{bots ? "Um agente do Claude Code com uma função, memória própria e hora para rodar." : "Carregando os bots…"}</p>
+          <p className="muted">Um agente do Claude Code com uma função, memória própria e hora para rodar.</p>
           <div className="config-acoes">
             {projeto && vagas.length === EQUIPE.length && (
               <Botao variante="primario" className="bots-criar-equipe" desativado={!bots} dica={`Um CTO que coordena, mais Dev, DBA e QA, para ${projeto}`} onClick={criarEquipe}>

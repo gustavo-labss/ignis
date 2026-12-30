@@ -26,8 +26,9 @@ import "./Quadros.css";
 export const EVENTO_ARQUIVOS_DEVOLVIDOS = "arquivos-devolvidos";
 /** O arquivo que está na frente na janela do editor, para a árvore e o painel do Claude. */
 export const EVENTO_ARQUIVO_ATIVO = "arquivo-ativo";
-/** Pede que a principal mostre um bot. */
+/** Pede que a principal mostre um bot, na aba de quem pediu: conversa para responder, configurar para ajustar. */
 export const EVENTO_MOSTRAR_BOT = "mostrar-bot";
+export type PedidoDeBot = { id: string; aba: "conversa" | "configurar" };
 /** O que a principal manda para a janela do editor. */
 export type RecadoDoEditor = { tipo: "abrir"; path: string } | ({ tipo: "receber" } & Abertos);
 export type ArquivoAtivo = { path: string; name: string; content: string };
@@ -122,13 +123,14 @@ function TelaQuadros({ onStatus, rodape }: Miolo) {
     return () => window.clearTimeout(demora);
   }, [onStatus]);
   if (!comBots) return null;
-  const mostrarBot = (id: string) => void emitTo("main", EVENTO_MOSTRAR_BOT, id);
+  const mostrarBot = (id: string, aba: PedidoDeBot["aba"]) => void emitTo("main", EVENTO_MOSTRAR_BOT, { id, aba } satisfies PedidoDeBot);
   return (
     <>
-      <Quadros onStatus={onStatus} onAbrirBot={mostrarBot} telaCheia={false} />
+      {/* No quadro o bot é a automação do card: abre onde se ajusta. Nas pendências é a conversa que você responde. */}
+      <Quadros onStatus={onStatus} onAbrirBot={(id) => mostrarBot(id, "configurar")} telaCheia={false} />
       <PilhaDeAvisos />
       {/* Sem a lista aqui, "Responder", "Ver" e "e mais N" dos cartões não teriam quem os atendesse. */}
-      {rodape && createPortal(<Pendencias onStatus={onStatus} onAbrirBot={mostrarBot} />, rodape)}
+      {rodape && createPortal(<Pendencias onStatus={onStatus} onAbrirBot={(id) => mostrarBot(id, "conversa")} />, rodape)}
     </>
   );
 }
