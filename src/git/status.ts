@@ -44,6 +44,20 @@ export function parseGitStatus(text: string) {
 
 export type StatusDoGit = ReturnType<typeof parseGitStatus>;
 
+/**
+ * Só o nome da branch atual, da primeira linha de `git status --branch` ("## main...origin/main").
+ * `null` quando não há cabeçalho de branch nenhum.
+ */
+export function nomeDaBranch(raw: string): string | null {
+  const first = raw.split("\n")[0] ?? "";
+  if (!first.startsWith("## ")) return null;
+  const body = first.slice(3).replace(/\r$/, "");
+  if (body.startsWith("No commits yet on ")) return body.slice("No commits yet on ".length).trim();
+  // Sem branch o git escreve exatamente "HEAD (no branch)"; "HEADER-novo" é branch como outra qualquer.
+  if (body.trim() === "HEAD (no branch)") return "HEAD (sem branch)";
+  return body.split(/\.\.\.| \[/)[0].trim() || null;
+}
+
 /** A letra do arquivo: A entrou, D saiu, M mudou (conflito e renomeado ficam em M). */
 export function letraDe(code: string): "M" | "A" | "D" {
   if (code === "??" || code.includes("A")) return "A";

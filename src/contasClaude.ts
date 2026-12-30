@@ -28,10 +28,15 @@ export type Contas = {
   contas: Conta[];
   /** Conta fixada em cada bot. Sem entrada, o bot usa a que estiver em uso. */
   bots: Record<string, string>;
+  /**
+   * Nomes (nunca valores) do que está no `settings.json` de todas as contas e passaria na frente
+   * da conta escolhida: `apiKeyHelper`, chave de API, outro provedor. Vazio é o normal.
+   */
+  avisos?: string[];
 };
 
 /** O que a tela mostra antes da primeira leitura: só a conta de sempre. */
-export const SO_A_PRINCIPAL: Contas = { emUso: PRINCIPAL, contas: [{ id: PRINCIPAL, email: "", plano: "", conectada: null }], bots: {} };
+export const SO_A_PRINCIPAL: Contas = { emUso: PRINCIPAL, contas: [{ id: PRINCIPAL, email: "", plano: "", conectada: null }], bots: {}, avisos: [] };
 
 // ---------- Regras ----------
 
@@ -135,8 +140,16 @@ export const cancelarEntrada = (): Promise<void> => invoke("contas_claude_cancel
 /** O endereço para abrir no navegador, avisado assim que o login começa. */
 export const ouvirEndereco = (f: (endereco: string) => void) => ouvir<string>("contas-claude-endereco", f);
 
-/** Um endereço de e-mail serve para o campo opcional do login? */
-export const emailValido = (email: string): boolean => email.trim() === "" || /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim());
+/**
+ * Um endereço de e-mail serve para o campo opcional do login?
+ * O endereço vai para a linha de comando do Claude Code, então a regra é a mesma do lado de lá
+ * (`contas/mod.rs`): letras, números e `. _ + -` antes do arroba, sem começar por `-`.
+ * Vazio também serve: o campo é opcional.
+ */
+export const emailValido = (email: string): boolean => {
+  const e = email.trim();
+  return e === "" || (e.length <= 254 && !e.startsWith("-") && /^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+$/.test(e));
+};
 
 // ---------- Consumo, por conta ----------
 

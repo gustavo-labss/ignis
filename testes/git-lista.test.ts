@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { letraDe, parseGitStatus } from "../src/git/status.ts";
+import { letraDe, nomeDaBranch, parseGitStatus } from "../src/git/status.ts";
 import { juntarBranches, situacaoEmTexto } from "../src/git/lista.ts";
 
 test("o status diz o que falta enviar e separa os arquivos", () => {
@@ -33,6 +33,15 @@ test("só é HEAD solto quem o git chama assim; nome começado por HEAD é branc
   const comum = parseGitStatus("## main...origin/main\n");
   assert.deepEqual([comum.branch, comum.atual, comum.enviar], ["main", "main", false]);
   assert.equal(comum.sync, "em dia com origin/main");
+});
+
+test("o nome da branch do cabeçalho do app segue a mesma regra do HEAD solto", () => {
+  // O nome vai para o cabeçalho e para o seletor de branch: "HEADER-novo" é branch de verdade.
+  assert.equal(nomeDaBranch("## HEAD (no branch)\n"), "HEAD (sem branch)");
+  assert.equal(nomeDaBranch("## HEADER-novo\n"), "HEADER-novo");
+  assert.equal(nomeDaBranch("## main...origin/main [ahead 1]\n"), "main");
+  assert.equal(nomeDaBranch("## No commits yet on main\n"), "main");
+  assert.equal(nomeDaBranch(" M src/a.ts\n"), null);
 });
 
 test("a lista junta ambientes e etiquetas, com a atual primeiro", () => {

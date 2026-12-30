@@ -85,9 +85,25 @@ test("a conta oferecida nunca é uma que está sem login", () => {
   assert.equal(proximaConta(lista(fora(PRINCIPAL), conta("c2")), "c2"), null);
 });
 
+// A mesma regra do lado do Rust (`contas/mod.rs`), que é a pedida pela Segurança: o endereço
+// vai para a linha de comando do Claude Code, então nada de sinal que o terminal leia como outra coisa.
 test("o email do login é opcional, mas quando vem precisa ser um email", () => {
-  for (const bom of ["", "  ", "pessoa@exemplo.com", "nome.sobrenome+teste@empresa.com.br"]) assert.equal(emailValido(bom), true, bom);
-  for (const ruim of ["pessoa", "pessoa@", "@exemplo.com", "a b@exemplo.com", "pessoa@exemplo"]) assert.equal(emailValido(ruim), false, ruim);
+  for (const bom of ["", "  ", "pessoa@exemplo.com", "nome.sobrenome+teste@empresa.com.br", "pessoa@intranet"])
+    assert.equal(emailValido(bom), true, bom);
+  for (const ruim of [
+    "pessoa",
+    "pessoa@",
+    "@exemplo.com",
+    "a b@exemplo.com",
+    "a&b@exemplo.com",
+    "a%b@exemplo.com",
+    "-pessoa@exemplo.com",
+    "pessoa@exemplo+1.com",
+    "a@b@c.com",
+    "pessoa@exemplo.com;rm -rf /",
+    `${"a".repeat(260)}@exemplo.com`,
+  ])
+    assert.equal(emailValido(ruim), false, ruim);
 });
 
 test("o seletor de conta do bot começa pela opção de seguir a conta em uso", () => {

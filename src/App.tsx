@@ -7,6 +7,7 @@ import { FileTree } from "./FileTree";
 import { PainelClaudeVista } from "./PaineisLaterais";
 import { UsageRing } from "./UsagePanel";
 import { TelaGit } from "./git/TelaGit";
+import { nomeDaBranch } from "./git/status";
 import { BotaoAtualizar } from "./BotaoAtualizar";
 import type { TermInfo } from "./Terminals";
 import { EVENTO_DEVOLVIDOS, useTerminais } from "./useTerminais";
@@ -72,16 +73,6 @@ const readWidth = (key: string, fallback: number, min: number): number => {
   const n = parseInt(localStorage.getItem(key) ?? "", 10);
   return Number.isFinite(n) ? Math.max(n, min) : fallback;
 };
-
-/** Nome da branch atual, lido da primeira linha de `git status --branch` ("## main...origin/main"). */
-function parseBranch(raw: string): string | null {
-  const first = raw.split("\n")[0] ?? "";
-  if (!first.startsWith("## ")) return null;
-  const body = first.slice(3);
-  if (body.startsWith("No commits yet on ")) return body.slice("No commits yet on ".length).trim();
-  if (body.startsWith("HEAD")) return "HEAD (sem branch)";
-  return body.split(/\.\.\.| \[/)[0].trim() || null;
-}
 
 /**
  * Larguras usadas na tela. Em janela estreita as barras abertas encolhem até os mínimos; as larguras
@@ -205,7 +196,7 @@ export default function App() {
       return;
     }
     invoke<string>("git_status")
-      .then((raw) => setBranch(parseBranch(raw)))
+      .then((raw) => setBranch(nomeDaBranch(raw)))
       .catch(() => setBranch(null));
   }, [root, repo, treeVersion]);
 

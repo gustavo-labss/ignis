@@ -165,6 +165,12 @@ export function TelaContasClaude() {
       <p className="ui-nota">
         Cada conta do Claude tem o login e o histórico dela. O IGNIS usa a que você escolher aqui. {AVISO}
       </p>
+      {!!contas.avisos?.length && (
+        <p className="ui-nota ui-nota-erro" role="alert">
+          O arquivo settings.json do Claude vale para todas as contas e traz {contas.avisos.join(", ")}. Enquanto
+          estiver ali, o Claude usa isso em vez da conta escolhida aqui, e o gasto não vai para a assinatura dela.
+        </p>
+      )}
       {erro && (
         <p className="ui-nota ui-nota-erro" role="alert">
           {erro}

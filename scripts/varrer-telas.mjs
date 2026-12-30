@@ -74,6 +74,7 @@ function instalarSimulacao() {
       { id: "c2", email: "segunda.conta.de.exemplo@exemplo.com.br", plano: "Pro", conectada: false },
     ],
     bots: { b1: "c2" },
+    avisos: [],
   };
   const respostas = {
     startup_folder: raiz,
@@ -173,6 +174,12 @@ function instalarSimulacao() {
   if (cenario === "uma-conta") {
     for (const cmd of ["contas_claude_listar", "contas_claude_usar", "contas_claude_do_bot", "contas_claude_remover"]) {
       respostas[cmd] = { emUso: "principal", contas: [contas.contas[0]], bots: {} };
+    }
+  }
+  // ?cenario=chave-por-cima: o settings.json de todas as contas traz o que passa na frente do login.
+  if (cenario === "chave-por-cima") {
+    for (const cmd of ["contas_claude_listar", "contas_claude_usar", "contas_claude_do_bot", "contas_claude_remover"]) {
+      respostas[cmd] = { ...contas, avisos: ["apiKeyHelper", "ANTHROPIC_API_KEY"] };
     }
   }
   // ?cenario=fila: o CTO com mensagens esperando. A primeira sai sozinha e fica rodando, sem resposta.
@@ -525,6 +532,7 @@ try {
     ["conta", ajustes("Conta")],
     ["contas-claude", ajustes("Contas do Claude")],
     ["contas-claude-uma", ajustes("Contas do Claude"), "uma-conta"],
+    ["contas-claude-chave", ajustes("Contas do Claude"), "chave-por-cima"],
     // O login não termina sozinho: fica mostrando o endereço, o código e o cancelar.
     ["contas-claude-entrando", async () => {
       await ajustes("Contas do Claude")();
