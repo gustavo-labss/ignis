@@ -9,6 +9,7 @@ import { descrever } from "./TerminalChooser";
 import { alternarFavorito, esquecerRecente, lerRecentes } from "./recentes";
 import { escreverRascunho, lerRascunho, limparRascunho, porSalvar } from "./rascunhoDosProjetos";
 import { TelaConta } from "./TelaConta";
+import { TelaContasClaude } from "./TelaContasClaude";
 import { TelaSkills } from "./TelaSkills";
 import { TelaTroca } from "./TelaTroca";
 import { gravarAjustes, lerAjustes } from "./vigia/ajustes";
@@ -18,11 +19,12 @@ import { Botao, BotaoIcone, Campo, Cartao, ItemLista, Lista, Icone } from "./ui"
 import { useLarguraDaLista } from "./LarguraDaLista";
 import "./Configuracoes.css";
 
-export type Secao = "conta" | "temas" | "layout" | "editor" | "terminal" | "vigia" | "skills" | "troca" | "projetos" | "atalhos" | "sobre";
+export type Secao = "conta" | "contasClaude" | "temas" | "layout" | "editor" | "terminal" | "vigia" | "skills" | "troca" | "projetos" | "atalhos" | "sobre";
 
 /** Acrescentar uma seção é acrescentar um item aqui e a tela dela em `TELAS`. */
 export const SECOES: { id: Secao; nome: string }[] = [
   { id: "conta", nome: "Conta" },
+  { id: "contasClaude", nome: "Contas do Claude" },
   { id: "temas", nome: "Temas" },
   { id: "layout", nome: "Layout" },
   { id: "editor", nome: "Editor" },
@@ -61,6 +63,7 @@ export function Configuracoes({ secao, onSecao, onVoltar, root, version, onPerfi
   const lista = useLarguraDaLista("config", 160, 320, "var(--config-menu)", "do menu das configurações");
   const TELAS: Record<Secao, () => ReactNode> = {
     conta: () => <TelaConta />,
+    contasClaude: () => <TelaContasClaude />,
     temas: () => <Temas />,
     layout: () => <TelaLayout />,
     editor: () => <TelaEditor />,

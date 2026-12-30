@@ -12,6 +12,8 @@ import { separarAnexos, TIPOS_ACEITOS } from "./anexos";
 import { anexar, enviarRascunho, mudarRascunho, podeSair, useRascunhoDoBot } from "./rascunhos";
 import { AnexosDaMensagem, Miniaturas, useColarESoltar } from "./AnexosNaTela";
 import { Botao, BotaoDeArquivo, BotaoIcone, Engrenagem, Icone } from "./ui";
+import { ContinuarEmOutraConta } from "./ContasNaTela";
+import { limiteDoPlano, textoDoLimite } from "./limiteDoPlano";
 import "./ConversaBot.css";
 
 export type Rodando = ReturnType<typeof useBots>["rodando"][string] | undefined;
@@ -130,6 +132,20 @@ function Minha({ pedido, gatilho, de }: { pedido?: string; gatilho: string; de?:
   );
 }
 
+/**
+ * Por que a resposta não veio. O limite do plano sai em português, porque é o único erro que a
+ * pessoa resolve sozinha ali mesmo; o inglês do Claude Code fica na dica, para conferir. Os
+ * outros erros saem como vieram: mexer neles esconderia o que o programador precisa ler.
+ */
+function Parada({ e }: { e: Execucao }) {
+  if (!limiteDoPlano(e.texto)) return <p className="bots-erro">{e.texto}</p>;
+  return (
+    <p className="bots-erro" title={e.texto}>
+      {textoDoLimite(e.texto, e.em).conversa}
+    </p>
+  );
+}
+
 type TrocaProps = { bot: Bot; e: Execucao; separar: boolean; onTentar?: () => void; onLiberar?: () => void; onStatus: (m: string) => void };
 
 /** Um pedido e a resposta dele. */
@@ -158,7 +174,7 @@ function Troca({ bot, e, separar, onTentar, onLiberar, onStatus }: TrocaProps) {
             </ul>
           </details>
         )}
-        {e.ok ? e.texto && <Marcado texto={e.texto} /> : <p className="bots-erro">{e.texto}</p>}
+        {e.ok ? e.texto && <Marcado texto={e.texto} /> : <Parada e={e} />}
         {e.interrompida && <p className="conversa-interrompida">Interrompido para atender uma mensagem urgente.</p>}
         {excluidos.map((p) => (
           <p key={p.desfazer} className="conversa-excluido">
@@ -188,6 +204,8 @@ function Troca({ bot, e, separar, onTentar, onLiberar, onStatus }: TrocaProps) {
               Liberar tudo e tentar de novo
             </Botao>
           )}
+          {/* Parou porque o plano acabou: dá para seguir na outra conta, com a mesma mensagem. */}
+          {onTentar && <ContinuarEmOutraConta bot={bot.id} erro={e.texto} onTentar={onTentar} onStatus={onStatus} />}
           {onTentar && (
             <Botao tamanho="p" onClick={onTentar}>
               Tentar de novo

@@ -77,6 +77,16 @@ function instalarSimulacao() {
   const status = [`## ${longa}...origin/${longa} [ahead 2]`, ` M ${arquivos[0]}`, `A  ${arquivos[1]}`, "?? notas-de-reuniao-sobre-o-fluxo-de-entrada.md", " D antigo.js"].join("\n");
   const diff = `diff --git a/${arquivos[0]} b/${arquivos[0]}\n--- a/${arquivos[0]}\n+++ b/${arquivos[0]}\n@@ -1,3 +1,4 @@\n import React from "react";\n-const antigo = true;\n+const novoValorComUmNomeBemExplicativoParaVerComoALinhaSeComporta = "entrada por provedor externo";\n+export default novoValorComUmNomeBemExplicativoParaVerComoALinhaSeComporta;\n`;
   const usoEm = (dias) => Math.floor(Date.now() / 1000) + dias * 86400;
+  // Duas contas do Claude, com o bot b1 fixado na segunda. ?cenario=uma-conta deixa só a principal.
+  const contas = {
+    emUso: "principal",
+    contas: [
+      { id: "principal", email: "pessoa.de.exemplo.com.nome.comprido@exemplo.com.br", plano: "Max 20x", conectada: true },
+      { id: "c2", email: "segunda.conta.de.exemplo@exemplo.com.br", plano: "Pro", conectada: false },
+    ],
+    bots: { b1: "c2" },
+    avisos: [],
+  };
   const respostas = {
     startup_folder: raiz,
     current_workspace: raiz,
@@ -141,8 +151,16 @@ function instalarSimulacao() {
     // Um quadrado de uma cor, no lugar da imagem guardada.
     kanban_anexo_ler: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Crect width='8' height='8' fill='teal'/%3E%3C/svg%3E",
     claude_version: "2.1.0 (Claude Code)",
-    claude_usage: JSON.stringify({ five_hour: { used_percentage: 38, resets_at: usoEm(0.1) }, seven_day: { used_percentage: 71, resets_at: usoEm(3) }, updated_at: usoEm(0) }),
-    claude_usage_history: JSON.stringify([0, 1, 2, 3, 4, 5].map((i) => ({ at: usoEm(i - 6), five_hour: 10 + i * 9, seven_day: 20 + i * 8 }))),
+    // Como o IGNIS grava: o uso num JSON com rate_limits, e o histórico em JSONL, uma amostra por linha.
+    claude_usage: JSON.stringify({ rate_limits: { five_hour: { used_percentage: 38, resets_at: usoEm(0.1) }, seven_day: { used_percentage: 71, resets_at: usoEm(3) } }, updated_at: usoEm(0) }),
+    claude_usage_history: Array.from({ length: 84 }, (_, i) => {
+      const t = Math.floor(Date.now() / 1000) - (83 - i) * 2 * 3600;
+      return JSON.stringify({ t, five_hour: 20 + ((i * 7) % 60), seven_day: Math.min(95, 20 + i) });
+    }).join("\n"),
+    contas_claude_listar: contas,
+    contas_claude_usar: contas,
+    contas_claude_do_bot: contas,
+    contas_claude_remover: contas,
     list_dir: [
       { name: "componentes-de-interface-compartilhados-entre-as-telas", path: `${raiz}/componentes`, is_dir: true },
       { name: "FormularioDeEntradaComProvedorExternoERenovacaoDeSessao.tsx", path: `${raiz}/Formulario.tsx`, is_dir: false },
@@ -211,6 +229,31 @@ function instalarSimulacao() {
   if (cenario("barra-cheia")) barras(["editor", "bots"], ["arquivos", "kanban", "notas", "quadros", "graph", "terminals"], ["claude"]);
   // ?cenario=fila: mensagens esperando no primeiro bot sem pasta própria, ou no CTO. A primeira sai sozinha
   // e fica rodando, sem resposta; sem pasta nenhuma, a fila inteira espera.
+  // ?cenario=uma-conta: como fica antes de o usuário acrescentar a segunda conta do Claude.
+  if (cenario("uma-conta")) {
+    for (const cmd of ["contas_claude_listar", "contas_claude_usar", "contas_claude_do_bot", "contas_claude_remover"]) {
+      respostas[cmd] = { emUso: "principal", contas: [contas.contas[0]], bots: {} };
+    }
+  }
+  // ?cenario=chave-por-cima: o settings.json de todas as contas traz o que passa na frente do login.
+  if (cenario("chave-por-cima")) {
+    for (const cmd of ["contas_claude_listar", "contas_claude_usar", "contas_claude_do_bot", "contas_claude_remover"]) {
+      // Uma parte está no arquivo da pessoa e outra no ambiente em que o IGNIS abriu: a saída é outra.
+      respostas[cmd] = { ...contas, avisos: ["apiKeyHelper", "ANTHROPIC_API_KEY"], avisosDoAmbiente: ["ANTHROPIC_BASE_URL"] };
+    }
+  }
+  // ?cenario=claude-conta-comprida: o bot fixado na conta de nome mais comprido, para ver o seletor cheio.
+  if (cenario("claude-conta-comprida")) {
+    for (const cmd of ["contas_claude_listar", "contas_claude_usar", "contas_claude_do_bot", "contas_claude_remover"]) {
+      respostas[cmd] = { ...contas, bots: { b1: "principal" } };
+    }
+  }
+  // No limite do plano, a segunda conta está logada: é ela que o "Continuar com" oferece.
+  if (cenario("limite")) {
+    for (const cmd of ["contas_claude_listar", "contas_claude_usar", "contas_claude_do_bot", "contas_claude_remover"]) {
+      respostas[cmd] = { ...contas, contas: contas.contas.map((c) => ({ ...c, conectada: true })) };
+    }
+  }
   if (cenario("fila")) {
     const imagem = `\n\nImagens anexadas a esta mensagem (abra cada uma com a ferramenta Read):\n${raiz}/anexos/1767000000000-0-erro.png`;
     const alvo = listaDeBots.find((b) => !/\npasta: /.test(b.bot)) ?? listaDeBots[0];
@@ -347,7 +390,21 @@ function instalarSimulacao() {
       if (cmd === "sync_buscar" && (cenario("conta-falha") || cenario("conta-falha-disco"))) throw "SEM_REDE";
       if (cmd === "sync_buscar" && cenario("conta-sessao")) throw "ENTRAR";
       if (cmd === "note_save" && (cenario("conta-disco") || cenario("conta-falha-disco"))) throw "não há espaço no disco";
+      // ?cenario=limite: o plano da conta em uso acabou no meio do trabalho.
+      // A hora de voltar é sempre daqui a duas horas: a foto mostra o recado com hora, que é o
+      // caso de quem acabou de esbarrar no limite.
+      if (cmd === "bot_run" && cenario("limite")) throw `Claude AI usage limit reached|${Math.floor(Date.now() / 1000) + 7200}`;
       if (cmd === "bot_stop") parar();
+      // ?cenario=contas-ilegiveis: o contas.json está no disco e não abre. A lista não vem, e a
+      // seção precisa dizer o que houve em vez de parecer uma instalação nova.
+      if (cmd === "contas_claude_listar" && cenario("contas-ilegiveis")) {
+        throw "Não consegui ler a lista de contas do Claude. Confira quem pode ler o arquivo contas.json, dentro de contas-claude na pasta de dados do IGNIS, e tente de novo.";
+      }
+      // O login de uma conta do Claude só termina no navegador: aqui ele fica esperando, como de verdade.
+      if (cmd === "contas_claude_entrar") {
+        setTimeout(() => window.__emitir("contas-claude-endereco", "https://claude.ai/oauth/authorize?code=1&client_id=ignis-exemplo"), 200);
+        return new Promise(() => {});
+      }
       return cmd in respostas ? respostas[cmd] : cmd.startsWith("plugin:event") ? 1 : null;
     },
   };
@@ -861,6 +918,13 @@ try {
     ["pendencias-suspensa", async () => clicar(".statusbar button", "Vigia parada"), "vigia-parado"],
     ["pendencias-vazia", async () => clicar(".statusbar button", "Vigia parada"), "vigia-vazio"],
     ["bots-configurar", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Configurar"); }],
+    // O Dev está fixado na segunda conta do Claude.
+    ["bots-configurar-contas", async () => { await aba("^Bots"); await clicar(".bots-item", "^Dev"); await aba("^Configurar"); await rolarAte('select[aria-label="Conta do Claude"]'); }],
+    // Com uma conta só, a escolha de conta nem aparece.
+    // O seletor com o nome de conta mais comprido escolhido.
+    ["bots-configurar-conta-comprida", async () => { await aba("^Bots"); await clicar(".bots-item", "^Dev"); await aba("^Configurar"); await rolarAte('select[aria-label="Conta do Claude"]'); }, "claude-conta-comprida"],
+    ["bots-configurar-contas-uma", async () => { await aba("^Bots"); await clicar(".bots-item", "^Dev"); await aba("^Configurar"); await rolarAte(".bots-rostos"); }, "uma-conta"],
+    ["bots-contas-limite", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await mandar("Revise os commits de hoje."); }, "limite"],
     ["bots-rosto", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Configurar"); await rolarAte(".bots-rostos"); }],
     ["bots-memoria", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Memória"); }],
     ["quadros-todas", async () => aba("^Quadros")],
@@ -966,6 +1030,39 @@ try {
     ["conta-pergunta-de-saida-clara", async () => sleep(600), "conta-pergunta", "", "", "claro"],
     ["conta-fechar-sem-internet-clara", fechar, "conta-falha", "", "", "claro"],
     ["conta-fechar-com-bots", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await mandar("Corrija a agência que some ao salvar."); await fechar(); }, "conta-bots"],
+    // De qual conta é o uso, e a troca rápida: no cartão da aba e no anel do rodapé.
+    ["uso-contas", async () => aba("^Claude")],
+    ["uso-contas-historico", async () => { await aba("^Claude"); await clicar(".usage-actions button", "^Mostrar histórico$"); }],
+    ["uso-contas-anel", async () => clicar(".usage-ring", "^Uso do Claude$")],
+    ["contas-claude", ajustes("Contas do Claude")],
+    ["contas-claude-uma", ajustes("Contas do Claude"), "uma-conta"],
+    ["contas-claude-chave", ajustes("Contas do Claude"), "chave-por-cima"],
+    // O contas.json não abre: a seção diz o que houve e onde olhar, em vez de ficar vazia.
+    ["contas-claude-ilegivel", ajustes("Contas do Claude"), "contas-ilegiveis"],
+    // O login não termina sozinho: fica mostrando o endereço, o código e o cancelar.
+    ["contas-claude-entrando", async () => {
+      await ajustes("Contas do Claude")();
+      await clicar(".config-acoes button", "^Adicionar conta$");
+    }],
+    // O que o cartão do login responde ("Endereço copiado", ou a falha) sai junto dele.
+    ["contas-claude-copiado", async () => {
+      await ajustes("Contas do Claude")();
+      await clicar(".config-acoes button", "^Adicionar conta$");
+      await sleep(400);
+      await clicar(".contas-login button", "^Copiar endereço$");
+      await sleep(200);
+      await rodar(`(() => { const e = document.querySelector(".config.divide-tela"); if (e) e.scrollTop = e.scrollHeight; return document.body.innerText.includes("Endereço copiado"); })()`);
+      await sleep(200);
+    }],
+    // Cancelar não acaba na hora: enquanto o Claude Code sai da conta, a tela fica em
+    // "Cancelando…" e "Adicionar conta" não aceita clique.
+    ["contas-claude-cancelando", async () => {
+      await ajustes("Contas do Claude")();
+      await clicar(".config-acoes button", "^Adicionar conta$");
+      await sleep(400);
+      await clicar(".contas-login button", "^Cancelar$");
+      await sleep(300);
+    }],
     ["temas", ajustes("Temas")],
     ["layout", ajustes("Layout")],
     ["vigia", ajustes("Vigia")],

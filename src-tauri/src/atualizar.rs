@@ -96,6 +96,8 @@ pub fn atualizacao_instalar(numero: u64, app: AppHandle) -> Result<(), String> {
         c
     };
     abrir.spawn().map_err(|e| e.to_string())?;
+    // `app.exit` não passa pelo fechamento da janela: o login em andamento sai aqui.
+    crate::contas::cancelar_login();
     app.exit(0);
     Ok(())
 }

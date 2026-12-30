@@ -1202,7 +1202,8 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
         }
         // O Claude Code apaga conversas antigas (e uma parada logo no começo pode nem existir): começa outra.
         if (!conversa.sessao || !/no conversation found/i.test(String(e))) {
-          // Quem repetir a mensagem continua desta conversa, se ela chegou a existir.
+          // Parou já na primeira mensagem (o limite do plano chega assim): a conversa chegou a nascer
+          // com este número, então quem retomar — aqui ou em outra conta — continua de dentro dela.
           conversa.sessao ??= sessaoNova;
           throw e;
         }
@@ -1364,8 +1365,9 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
     const aviso = e === PARADO && seguem.length ? `. Continuam trabalhando: ${seguem.join(", ")}. O resultado entra na fila desta conversa.` : "";
     // O que o usuário parou não volta sozinho, nem o que ele tinha passado à equipe.
     if (e === PARADO && !parouDeFora) for (const filho of filhasDe(id)) void gravarEstado(filho, { emAndamento: undefined }).catch(() => {});
-    // Parado no meio, a conversa continua valendo: a próxima mensagem retoma dela.
-    if (e === PARADO && conversa.sessao) await gravarEstado(id, { sessao: conversa.sessao, pastaDaSessao: c.pasta }).catch(() => {});
+    // Parado no meio ou travado pelo limite do plano, a conversa continua valendo: a próxima
+    // mensagem retoma dela, mesmo que seja em outra conta do Claude.
+    if (conversa.sessao) await gravarEstado(id, { sessao: conversa.sessao, pastaDaSessao: c.pasta }).catch(() => {});
     // Com erro, a fila espera: senão o mesmo erro (sem rede, sem limite) queimaria uma mensagem atrás da outra.
     // A que falhou volta para ela (numa só gravação, para não sumir nem dobrar). O que o usuário parou não volta.
     const fila = achar(id)?.estado.fila ?? [];

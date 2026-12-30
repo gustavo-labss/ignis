@@ -6,6 +6,7 @@ import { FileTree } from "./FileTree";
 import { PainelClaudeVista } from "./PaineisLaterais";
 import { UsageRing } from "./UsagePanel";
 import { TelaGit } from "./git/TelaGit";
+import { nomeDaBranch } from "./git/status";
 import { BotaoAtualizar } from "./BotaoAtualizar";
 import { Pendencias } from "./vigia/PendenciasNaTela";
 import type { TermInfo } from "./Terminals";
@@ -35,7 +36,7 @@ import { CommandPalette } from "./CommandPalette";
 import { Botao, BotaoIcone, Dica, MenuDeContexto, Modal, TextoCortavel, useConfirmacao, type OpcaoDoMenu, Icone } from "./ui";
 import { Kanban, useKanban } from "./Kanban";
 import { trazerConteudoAntigo } from "./board";
-import { Bots } from "./Bots";
+import { Bots, recadoDaParada } from "./Bots";
 import { EVENTO_BOT_NO_TERMINAL } from "./JanelaBots";
 import { contarAsJanelas, liberarJanelas, useDadosDeFora } from "./entreJanelas";
 import { EVENTO_ARQUIVOS_DEVOLVIDOS, EVENTO_ARQUIVO_ATIVO, type ArquivoAtivo, type RecadoDoEditor } from "./JanelaDeTela";
@@ -80,16 +81,6 @@ const readWidth = (key: string, fallback: number, min: number): number => {
   const n = parseInt(localStorage.getItem(key) ?? "", 10);
   return Number.isFinite(n) ? Math.max(n, min) : fallback;
 };
-
-/** Nome da branch atual, lido da primeira linha de `git status --branch` ("## main...origin/main"). */
-function parseBranch(raw: string): string | null {
-  const first = raw.split("\n")[0] ?? "";
-  if (!first.startsWith("## ")) return null;
-  const body = first.slice(3);
-  if (body.startsWith("No commits yet on ")) return body.slice("No commits yet on ".length).trim();
-  if (body.startsWith("HEAD")) return "HEAD (sem branch)";
-  return body.split(/\.\.\.| \[/)[0].trim() || null;
-}
 
 /**
  * Larguras usadas na tela. Em janela estreita as barras abertas encolhem até os mínimos; as larguras
@@ -247,7 +238,7 @@ export default function App() {
       return;
     }
     invoke<string>("git_status")
-      .then((raw) => setBranch(parseBranch(raw)))
+      .then((raw) => setBranch(nomeDaBranch(raw)))
       .catch(() => setBranch(null));
   }, [root, repo, treeVersion]);
 
@@ -521,7 +512,9 @@ export default function App() {
     void carregarQuadros().catch((e) => setStatus(`Não consegui ler os quadros: ${e}`));
     const conferir = () => {
       void conferirAutomacoes(rootRef.current).catch(() => {});
-      return conferirGatilhos(rootRef.current, (b, e) => setStatus(e.ok ? `${b.config.nome} terminou.` : `${b.config.nome} não terminou: ${e.texto}`)).catch(() => {});
+      return conferirGatilhos(rootRef.current, (b, e) =>
+        setStatus(e.ok ? `${b.config.nome} terminou.` : `${b.config.nome} ${recadoDaParada(e)}`),
+      ).catch(() => {});
     };
     carregarBots()
       .then(conferir)

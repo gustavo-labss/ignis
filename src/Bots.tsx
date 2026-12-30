@@ -24,6 +24,7 @@ import {
   useBots,
   type Bot,
   type Config,
+  type Execucao,
 } from "./robos";
 import { CORES, TIPOS, formaDoTipo, rostoDoBot, tipoDaForma } from "./rosto";
 import type { Remetente } from "./fila";
@@ -32,6 +33,7 @@ import { participar } from "./sincronia";
 import { ConversaBot, andamento, type Rodando } from "./ConversaBot";
 import { semPastaParaTrabalhar } from "./semPasta";
 import { semMarcas } from "./Marcado";
+import { limiteDoPlano, textoDoLimite } from "./limiteDoPlano";
 import { NavegadorDoBot } from "./NavegadorDoBot";
 import { EQUIPE } from "./equipe";
 import { EFFORTS, MODELS } from "./claudeOptions";
@@ -41,6 +43,7 @@ import { AbrirPastaOuArquivo } from "./AbrirPastaOuArquivo";
 import { EscolhaDaConta } from "./EscolhaDaConta";
 import { Botao, BotaoIcone, BotaoNovaJanela, Campo, Dica, Engrenagem, MenuSegmentado, Icone, TextoCortavel } from "./ui";
 import { useGruposFechados } from "./gruposFechados";
+import { contaFixa, fixarContaDoBot, itensDeConta, notaDaContaDoBot, useContas, varias } from "./contasClaude";
 import { useTroca } from "./useTroca";
 import { useLarguraDaLista } from "./LarguraDaLista";
 import "./Bots.css";
@@ -313,10 +316,30 @@ const quandoFoi = (ms: number) => {
 /** O que a dica mostra quando o nome ou o papel não cabe. */
 const nomeEPapel = (c: Bot["config"]) => [c.nome, c.papel].filter(Boolean).join(" · ");
 
+/** Por que o bot parou, na barra de baixo. Vai depois do nome dele. */
+export const recadoDaParada = (e: Execucao): string =>
+  limiteDoPlano(e.texto) ? textoDoLimite(e.texto, e.em).barra : `não terminou: ${e.texto}`;
+
+/**
+ * O começo do último resultado, na lista. A parada no limite do plano sai em português, com a
+ * hora de voltar quando a mensagem traz; o inglês do Claude Code vai na dica, para conferir.
+ */
+function previaDaUltima(ultima: Execucao): { texto: string; titulo?: string } {
+  if (ultima.ok || !limiteDoPlano(ultima.texto)) return { texto: semMarcas(ultima.texto) };
+  return { texto: textoDoLimite(ultima.texto, ultima.em).lista, titulo: ultima.texto };
+}
+
 /** Linha da lista: rosto, nome, papel, hora e o começo do último resultado. */
 function ItemBot({ bot, ativo, rodando, onAbrir }: { bot: Bot; ativo: boolean; rodando: Rodando; onAbrir: () => void }) {
   const { config: c, historico, estado } = bot;
   const ultima = historico[0];
+  const previa: { texto: string; titulo?: string } = rodando
+    ? { texto: andamento(rodando) }
+    : inativo(bot)
+      ? { texto: `Inativo aqui${c.origem ? ` · ${c.origem}` : ""}` }
+      : ultima
+        ? previaDaUltima(ultima)
+        : { texto: descreverGatilho(c) };
   return (
     <Dica texto={nomeEPapel(c)} soCortado bloco>
       <button className={`bots-item${ativo ? " ativo" : ""}${inativo(bot) ? " inativo" : ""}`} aria-current={ativo} onClick={onAbrir}>
@@ -330,7 +353,9 @@ function ItemBot({ bot, ativo, rodando, onAbrir }: { bot: Bot; ativo: boolean; r
             {c.papel && <span className="bots-papel ui-corte">{c.papel}</span>}
             {ultima && <span className="bots-hora">{quandoFoi(ultima.em)}</span>}
           </span>
-          <span className="ui-corte bots-previa">{rodando ? andamento(rodando) : inativo(bot) ? `Inativo aqui${c.origem ? ` · ${c.origem}` : ""}` : ultima ? semMarcas(ultima.texto) : descreverGatilho(c)}</span>
+          <span className="ui-corte bots-previa" title={previa.titulo}>
+            {previa.texto}
+          </span>
         </span>
       </button>
     </Dica>
@@ -380,7 +405,7 @@ function Detalhe({ bot, aba, onAba, rodando, root, onAbrirPasta, onTerminal, onS
     // Deixa Configurar guardar o que faltava antes de ele começar.
     await new Promise((r) => window.setTimeout(r));
     const e = pedido ? await mandarMensagem(bot.id, pedido, de) : await rodarBot(bot.id, "manual");
-    if (e && e !== "fila") onStatus(e.ok ? `${config.nome} respondeu.` : `${config.nome} não terminou: ${e.texto}`);
+    if (e && e !== "fila") onStatus(e.ok ? `${config.nome} respondeu.` : `${config.nome} ${recadoDaParada(e)}`);
     return e;
   };
 
@@ -510,8 +535,9 @@ function Linha({ nome, nota, children }: { nome: string; nota?: string; children
 }
 
 function Escolha({ nome, valor, itens, onMudar }: { nome: string; valor: string; itens: { id: string; nome: string }[]; onMudar: (v: string) => void }) {
+  // O escolhido pode ser comprido demais para a coluna (um e-mail inteiro): o nome todo fica na dica.
   return (
-    <select className="seletor" aria-label={nome} value={valor} onChange={(e) => onMudar(e.target.value)}>
+    <select className="seletor" aria-label={nome} title={itens.find((i) => i.id === valor)?.nome} value={valor} onChange={(e) => onMudar(e.target.value)}>
       {itens.map((i) => (
         <option key={i.id} value={i.id}>
           {i.nome}
@@ -542,6 +568,7 @@ type ConfigurarProps = {
 };
 
 function Configurar({ bot, onStatus, onFazer, semPasta, onTerminal, onExportar, onExcluido }: ConfigurarProps) {
+  const contas = useContas();
   const [c, setC] = useRascunho(
     bot.config,
     (v) => salvarConfig(bot.id, { ...v, nome: v.nome.trim() || "Bot" }),
@@ -709,6 +736,16 @@ function Configurar({ bot, onStatus, onFazer, semPasta, onTerminal, onExportar, 
             <Escolha nome="Esforço" valor={c.esforco} itens={EFFORTS.map((e) => ({ id: e.id, nome: e.name }))} onMudar={(esforco) => mudar({ esforco })} />
           </span>
         </Linha>
+        {varias(contas) && (
+          <Linha nome="Conta do Claude" nota={notaDaContaDoBot(contas, bot.id)}>
+            <Escolha
+              nome="Conta do Claude"
+              valor={contaFixa(contas, bot.id)}
+              itens={itensDeConta(contas)}
+              onMudar={(conta) => void fixarContaDoBot(bot.id, conta).catch((e) => onStatus(`Não salvei a conta: ${e}`))}
+            />
+          </Linha>
+        )}
         <Linha nome="Rosto">
           <span className="bots-rostos">
             {TIPOS.map((tipo) => (

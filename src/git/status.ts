@@ -20,7 +20,9 @@ export function parseGitStatus(text: string) {
   const ahead = Number(track.match(/ahead (\d+)/)?.[1] ?? 0);
   const behind = Number(track.match(/behind (\d+)/)?.[1] ?? 0);
   const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
-  const solto = branch.startsWith("HEAD");
+  // Sem branch o git escreve exatamente "HEAD (no branch)". Comparar o começo tratava
+  // "HEADER-novo" como HEAD solto: o painel mandava branch nenhuma e o commit era recusado.
+  const solto = branch === "HEAD (no branch)";
   let sync: string;
   if (solto) sync = "sem branch (HEAD solto)";
   else if (!upstream) sync = "branch ainda não enviada ao servidor";
@@ -41,6 +43,20 @@ export function parseGitStatus(text: string) {
 }
 
 export type StatusDoGit = ReturnType<typeof parseGitStatus>;
+
+/**
+ * Só o nome da branch atual, da primeira linha de `git status --branch` ("## main...origin/main").
+ * `null` quando não há cabeçalho de branch nenhum.
+ */
+export function nomeDaBranch(raw: string): string | null {
+  const first = raw.split("\n")[0] ?? "";
+  if (!first.startsWith("## ")) return null;
+  const body = first.slice(3).replace(/\r$/, "");
+  if (body.startsWith("No commits yet on ")) return body.slice("No commits yet on ".length).trim();
+  // Sem branch o git escreve exatamente "HEAD (no branch)"; "HEADER-novo" é branch como outra qualquer.
+  if (body.trim() === "HEAD (no branch)") return "HEAD (sem branch)";
+  return body.split(/\.\.\.| \[/)[0].trim() || null;
+}
 
 /** A letra do arquivo: A entrou, D saiu, M mudou (conflito e renomeado ficam em M). */
 export function letraDe(code: string): "M" | "A" | "D" {

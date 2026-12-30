@@ -153,7 +153,7 @@ pub fn bot_screen(id: String) -> Result<Option<navegador::Tela>, String> {
 /// Commit em que a pasta está, para perceber um commit novo. None fora de um repositório.
 #[tauri::command(async)]
 pub fn bot_head(folder: String) -> Option<String> {
-    let out = platform::background("git").arg("-C").arg(folder).args(["rev-parse", "HEAD"]).output().ok()?;
+    let out = platform::git(Path::new(&folder), &["rev-parse", "HEAD"]).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
@@ -222,7 +222,49 @@ fn tools(access: Access) -> Option<&'static str> {
 /// Permissões de uma execução sem ninguém olhando: o que não está liberado é negado.
 /// Enviar código só é possível no automático, e ali nunca reescrevendo o que já está no servidor.
 /// As regras daqui comparam só o texto; quem entende o comando é a guarda (`ignis` é o programa que ela roda).
+/// O login das contas do Claude não é assunto de bot nenhum: nem a credencial da conta principal,
+/// nem as pastas das outras contas, que guardam login e servidores MCP com segredo dentro.
+fn longe_do_login() -> Vec<String> {
+    let mut regras = vec!["Read(~/.claude/.credentials.json)".to_string(), "Read(~/.claude/.credentials.json.*)".to_string()];
+    if let Ok(pastas) = crate::contas::pastas_das_contas() {
+        // Só o que leva login e segredo, e não a pasta inteira: o Claude Code lê, na pasta da conta
+        // em uso, as suas habilidades, a sua memória e os resultados grandes que ele mesmo guardou.
+        for pasta in pastas {
+            let caminho = caminho_da_regra(&platform::plain(&pasta));
+            regras.extend(SO_DO_IGNIS.iter().map(|fim| format!("Read({caminho}/{fim})")));
+        }
+    }
+    // Os arquivos de `--settings` repetem o que a pessoa usa, inclusive chave e token, e ficam
+    // na pasta de dados do IGNIS. O do bot é apagado no fim; os das contas ficam.
+    if let Ok(dados) = status_dir() {
+        let caminho = caminho_da_regra(&platform::plain(&dados));
+        regras.extend(SO_DOS_AJUSTES.iter().map(|fim| format!("Read({caminho}/{fim})")));
+    }
+    regras
+}
+
+/// O que, dentro da pasta de dados do IGNIS, leva o que a pessoa usa para se identificar.
+const SO_DOS_AJUSTES: [&str; 2] = ["bots/*/permissoes.json*", "claude-settings-*.json"];
+
+/// O que, dentro das pastas das contas, leva login, segredo ou a lista das contas.
+const SO_DO_IGNIS: [&str; 5] =
+    ["contas.*", "**/.credentials.json*", "**/.claude.json*", "**/backups/**", "**/*.de-antes"];
+
+/// O caminho como as regras de permissão o escrevem: barras para a frente e, no Windows,
+/// `C:\Users\alice` virando `/c/Users/alice` — a regra então começa com `//c/`.
+fn caminho_da_regra(pasta: &Path) -> String {
+    let texto = pasta.display().to_string().replace('\\', "/");
+    let unix = match texto.split_once(':') {
+        Some((letra, resto)) if letra.len() == 1 && letra.starts_with(|c: char| c.is_ascii_alphabetic()) => {
+            format!("/{}{resto}", letra.to_ascii_lowercase())
+        }
+        _ => texto,
+    };
+    format!("//{}", unix.trim_start_matches('/'))
+}
+
 fn settings(access: Access, ignis: &Path, travas: &[(String, String)]) -> serde_json::Value {
+    let negados = |outros: &[&str]| -> Vec<String> { outros.iter().map(|s| s.to_string()).chain(longe_do_login()).collect() };
     if access == Access::Tudo {
         return serde_json::json!({
             "hooks": guarda::gancho(ignis, "tudo"),
@@ -233,7 +275,7 @@ fn settings(access: Access, ignis: &Path, travas: &[(String, String)]) -> serde_
                 "defaultMode": "auto",
                 // Olhar a página não muda nada; navegar, clicar e digitar passam pela avaliação do modo automático.
                 "allow": ["mcp__navegador__browser_snapshot", "mcp__navegador__browser_take_screenshot", "mcp__navegador__browser_wait_for", "mcp__navegador__browser_mouse_move_xy", "mcp__navegador__browser_console_messages"],
-                "deny": ["Bash(git push --force*)", "Bash(git push -f*)", "Bash(git push * --force*)", "Bash(git push * -f*)"],
+                "deny": negados(&["Bash(git push --force*)", "Bash(git push -f*)", "Bash(git push * --force*)", "Bash(git push * -f*)"]),
             }
         });
     }
@@ -251,7 +293,7 @@ fn settings(access: Access, ignis: &Path, travas: &[(String, String)]) -> serde_
         "permissions": {
             "defaultMode": if access == Access::Leitura { "dontAsk" } else { "acceptEdits" },
             "allow": allow,
-            "deny": ["mcp__*", "Bash(git commit:*)", "Bash(git push:*)", "Bash(gh:*)", "Bash(az:*)", "Bash(git * --output*)", "Bash(git * --ext-diff*)"],
+            "deny": negados(&["mcp__*", "Bash(git commit:*)", "Bash(git push:*)", "Bash(gh:*)", "Bash(az:*)", "Bash(git * --output*)", "Bash(git * --ext-diff*)"]),
         }
     })
 }
@@ -348,12 +390,30 @@ pub(crate) fn texto_da_acao(tool: &str, input: &serde_json::Value) -> String {
     if line.is_empty() { tool.to_string() } else { format!("{tool}: {line}") }
 }
 
+/// Apaga o arquivo ao sair da função: fim normal, erro, parada ou tempo esgotado.
+struct AteOFim<'a>(&'a Path);
+
+impl Drop for AteOFim<'_> {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(self.0);
+    }
+}
+
 fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
     let system = write(base, &job.id, "sistema.md", &job.sistema)?;
     let config = bot_dir(base, &job.id)?.join("permissoes.json");
     let ignis = std::env::current_exe().map(|p| platform::plain(&p)).map_err(|e| e.to_string())?;
     let travas = if job.acesso == Access::Tudo { Vec::new() } else { travas_do_ambiente(base)? };
-    fs::write(&config, settings(job.acesso, &ignis, &travas).to_string()).map_err(|e| e.to_string())?;
+    // A conta do Claude deste bot: a fixada nele ou a que estiver em uso quando o trabalho começa.
+    // Trocar de conta no meio não mexe em quem já está rodando.
+    let conta = crate::contas::ambiente_do_bot(&job.id)?;
+    let mut permissoes = settings(job.acesso, &ignis, &travas);
+    // O `settings.json` da pasta aberta não pode trocar a conta nem o endereço dos pedidos.
+    conta.fixar_no_settings(&mut permissoes);
+    // O arquivo repete o que a pessoa usa, inclusive chave e token: só ela lê, e ele sai do disco
+    // assim que o trabalho acaba, por qualquer caminho.
+    platform::escrever_so_do_dono(&config, &permissoes.to_string()).map_err(|e| e.to_string())?;
+    let _ate_o_fim = AteOFim(&config);
 
     let line = platform::claude_command();
     let mut cmd = platform::background(&line[0]);
@@ -378,6 +438,7 @@ fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
     }
     cmd.args(args_da_conversa(job));
     cmd.envs(travas.iter().map(|(nome, valor)| (nome.as_str(), valor.as_str())));
+    conta.aplicar(&mut cmd);
     // O Node do projeto (.nvmrc) na frente: o Claude Code e o npx que ele abrir usam esse.
     // `cwd` vem de `folder`, já na forma simples.
     cmd.env("PATH", platform::project_path(cwd))
@@ -545,6 +606,23 @@ pub fn stop_all() {
         guard.as_ref().map(|r| r.values().map(|r| r.pid).collect()).unwrap_or_default()
     };
     platform::pedir_saida(&pids, false).forcar_em_ate(platform::ESPERA_PARA_SAIR);
+    // O arquivo de permissões sai com o fim de cada trabalho, mas quem o apaga é o fio do bot, e
+    // o app não espera por ele para fechar. Como o arquivo repete chave e token da pessoa, a
+    // saída passa por todos eles: o que sobrou de um trabalho que não teve tempo de limpar.
+    if let Ok(base) = bots_dir() {
+        limpar_permissoes(&base);
+    }
+}
+
+/// Apaga o `permissoes.json` de cada bot. Só na saída do app: durante o trabalho o arquivo é o
+/// `--settings` do Claude Code, e tirá-lo no meio tiraria as permissões dele.
+fn limpar_permissoes(base: &Path) {
+    let Ok(pastas) = fs::read_dir(base) else {
+        return;
+    };
+    for pasta in pastas.flatten() {
+        let _ = fs::remove_file(pasta.path().join("permissoes.json"));
+    }
 }
 
 /// Põe um processo na lista dos que estão rodando, como se um bot o tivesse aberto.
@@ -568,6 +646,11 @@ fn esquecer(id: &str) {
 pub struct BotTerm {
     id: String,
     sessao: Option<String>,
+}
+
+/// A conta do Claude com que o terminal deste bot abre: a fixada nele ou a que estiver em uso.
+pub fn conta_do_terminal(bot: &BotTerm) -> String {
+    crate::contas::do_bot(&bot.id)
 }
 
 /// Argumentos extras e pasta do terminal de um bot.
@@ -737,6 +820,16 @@ mod tests {
         let auto = settings(Access::Tudo, Path::new("/ignis"), &[]);
         assert_eq!((auto["permissions"]["defaultMode"].as_str(), tools(Access::Tudo)), (Some("auto"), None));
         assert!(auto["permissions"]["deny"].to_string().contains("--force"));
+        // O login do Claude fica fora do alcance de qualquer bot, em todos os níveis de acesso.
+        for a in [Access::Tudo, Access::Leitura, Access::Editar, Access::Comandos] {
+            let deny = settings(a, Path::new("/ignis"), &[])["permissions"]["deny"].to_string();
+            assert!(deny.contains(".credentials.json"), "{a:?}");
+            assert!(deny.contains("contas-claude/**/.claude.json*"), "{a:?}: {deny}");
+            // A pasta da conta removida fica guardada um tempo: ela também não é assunto de bot.
+            assert!(deny.contains("contas-claude-excluidas/**/.credentials.json*"), "{a:?}: {deny}");
+            // A cópia guardada ao lado traz o mesmo que o arquivo trazia, chave inclusive.
+            assert!(deny.contains("contas-claude/**/*.de-antes"), "{a:?}: {deny}");
+        }
         // A guarda vale nos dois, cada um com o seu limite.
         assert_eq!(auto["hooks"]["PreToolUse"][0]["hooks"][0]["args"], serde_json::json!(["guarda", "tudo"]));
         assert_eq!(settings(Access::Comandos, Path::new("/ignis"), &[])["hooks"]["PreToolUse"][0]["hooks"][0]["args"][1], "travado");
@@ -764,6 +857,102 @@ mod tests {
         // No automático não vai nada disso, nem no ambiente nem no arquivo.
         assert_eq!(settings(Access::Tudo, Path::new("/ignis"), &[])["env"], serde_json::Value::Null);
         let _ = fs::remove_dir_all(&base);
+    }
+
+    /// O arquivo do `--settings` repete o que a pessoa usa para se identificar: nenhum bot o lê,
+    /// nem o seu, nem o de outro projeto, em nenhum nível de acesso.
+    #[test]
+    fn nenhum_bot_le_o_arquivo_de_ajustes_de_bot_nenhum() {
+        let dados = caminho_da_regra(&platform::plain(&status_dir().unwrap()));
+        for a in [Access::Tudo, Access::Leitura, Access::Editar, Access::Comandos] {
+            let deny = settings(a, Path::new("/ignis"), &[])["permissions"]["deny"].to_string();
+            // O `*` depois do nome pega também o que o editor ou o sistema deixe ao lado.
+            assert!(deny.contains(&format!("Read({dados}/bots/*/permissoes.json*)")), "{a:?}: {deny}");
+            assert!(deny.contains(&format!("Read({dados}/claude-settings-*.json)")), "{a:?}: {deny}");
+        }
+    }
+
+    /// O arquivo do `--settings` do bot sai do disco quando o trabalho acaba, inclusive quando
+    /// ele acaba em erro ou parado.
+    #[cfg(unix)]
+    #[test]
+    fn o_arquivo_de_ajustes_do_bot_e_so_do_dono_e_nao_fica_para_tras() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("ignis-ajustes-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let arquivo = dir.join("permissoes.json");
+        // Um arquivo que já existe, da versão antiga, aberto a quem quiser.
+        fs::write(&arquivo, "{}").unwrap();
+        fs::set_permissions(&arquivo, fs::Permissions::from_mode(0o644)).unwrap();
+
+        platform::escrever_so_do_dono(&arquivo, r#"{"env":{"ANTHROPIC_API_KEY":"sk-falsa"}}"#).unwrap();
+        let modo = fs::metadata(&arquivo).unwrap().permissions().mode() & 0o777;
+        assert_eq!(modo, 0o600, "o arquivo que já existia continuou aberto: {modo:o}");
+        assert!(fs::read_to_string(&arquivo).unwrap().contains("sk-falsa"));
+
+        // Qualquer saída da função que grava o arquivo leva o arquivo junto.
+        let erro: Result<(), String> = (|| {
+            let _ate_o_fim = AteOFim(&arquivo);
+            Err("parado por você".into())
+        })();
+        assert!(erro.is_err());
+        assert!(!arquivo.exists(), "o arquivo ficou para trás depois do trabalho");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Fechar o app leva junto o arquivo de permissões que tenha sobrado: ele repete chave e
+    /// token da pessoa, e no Cmd+Q o fio do bot pode não ter tempo de apagar o dele.
+    #[test]
+    fn fechar_o_app_nao_deixa_arquivo_de_permissoes_para_tras() {
+        let base = std::env::temp_dir().join(format!("ignis-permissoes-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        for bot in ["um", "dois"] {
+            fs::create_dir_all(base.join(bot)).unwrap();
+            fs::write(base.join(bot).join("permissoes.json"), r#"{"env":{"ANTHROPIC_API_KEY":"sk-falsa"}}"#).unwrap();
+            fs::write(base.join(bot).join("sistema.md"), "o bot continua").unwrap();
+        }
+
+        limpar_permissoes(&base);
+
+        for bot in ["um", "dois"] {
+            assert!(!base.join(bot).join("permissoes.json").exists(), "{bot}: o arquivo de permissões ficou no disco");
+            assert!(base.join(bot).join("sistema.md").exists(), "{bot}: a limpeza levou o que não era dela");
+        }
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// A regra de permissão não usa o caminho do Windows como ele é escrito por lá: `C:\Users\ana`
+    /// vale como `/c/Users/ana`, e a regra começa com duas barras. Sem isso, no Windows a regra
+    /// não casa com nada e a pasta das contas fica aberta ao bot.
+    #[test]
+    fn a_regra_escreve_o_caminho_do_windows_do_jeito_do_claude() {
+        assert_eq!(caminho_da_regra(Path::new(r"C:\Users\ana\AppData\Roaming\ignis\contas-claude")), "//c/Users/ana/AppData/Roaming/ignis/contas-claude");
+        assert_eq!(caminho_da_regra(Path::new(r"d:\dados")), "//d/dados");
+        // Fora do Windows o caminho só ganha a segunda barra, espaço e tudo.
+        assert_eq!(caminho_da_regra(Path::new("/Users/ana/Library/Application Support/ignis")), "//Users/ana/Library/Application Support/ignis");
+        // Dois-pontos no meio do nome de uma pasta não é letra de unidade.
+        assert_eq!(caminho_da_regra(Path::new("/dados/ab:cd/ignis")), "//dados/ab:cd/ignis");
+    }
+
+    /// O arquivo do `--settings` leva as permissões do bot e, junto, a conta em que ele roda:
+    /// o `settings.json` da pasta aberta não troca o endereço dos pedidos nem a conta que paga.
+    #[test]
+    fn o_arquivo_de_permissoes_tambem_fixa_a_conta() {
+        let conta = crate::contas::Ambiente {
+            por: vec![(crate::contas::CONFIG_DIR, std::ffi::OsString::from("/dados/contas-claude/c2"))],
+            tirar: Vec::new(),
+        };
+        for a in [Access::Tudo, Access::Leitura, Access::Editar, Access::Comandos] {
+            let mut cfg = settings(a, Path::new("/ignis"), &[]);
+            conta.fixar_no_settings(&mut cfg);
+            assert_eq!(cfg["env"]["ANTHROPIC_BASE_URL"], "https://api.anthropic.com", "{a:?}");
+            assert_eq!(cfg["env"]["ANTHROPIC_API_KEY"], "", "{a:?}");
+            assert_eq!(cfg["apiKeyHelper"], "", "{a:?}");
+            // E nada do que já estava no arquivo se perdeu.
+            assert!(cfg["permissions"]["deny"].to_string().contains(".credentials.json"), "{a:?}");
+            assert!(cfg["hooks"]["PreToolUse"][0]["hooks"][0]["args"].is_array(), "{a:?}");
+        }
     }
 
     #[cfg(unix)]

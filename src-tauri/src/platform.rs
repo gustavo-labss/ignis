@@ -17,6 +17,31 @@ pub fn plain(p: &Path) -> PathBuf {
     dunce::simplified(p).to_path_buf()
 }
 
+/// Grava um arquivo que só o dono lê, mesmo quando ele já existia. Para o que leva login,
+/// chave ou token: o conteúdo nunca chega a existir no disco com a permissão larga.
+///
+/// No Unix é modo 0600, apertado antes de o conteúdo entrar. No Windows não há modo: o arquivo
+/// herda as permissões da pasta de dados do IGNIS, que fica dentro do perfil da pessoa, onde por
+/// padrão só ela e quem administra a máquina entram.
+pub fn escrever_so_do_dono(arquivo: &Path, conteudo: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut abrir = std::fs::OpenOptions::new();
+    abrir.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        abrir.mode(0o600);
+    }
+    let mut f = abrir.open(arquivo)?;
+    // `mode` vale só para arquivo novo: o que já existia manteria a permissão antiga.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    }
+    f.write_all(conteudo.as_bytes())
+}
+
 /// Caminho como a interface usa: sempre com `/`, que o Windows também aceita.
 pub fn shown(p: &Path) -> String {
     let text = p.display().to_string();
@@ -122,6 +147,265 @@ pub fn background(program: impl AsRef<std::ffi::OsStr>) -> Command {
     {
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
+    }
+    cmd
+}
+
+/// Os subcomandos que mostram o conteúdo dos arquivos. Só eles aceitam `--no-ext-diff` e
+/// `--no-textconv`.
+const MOSTRAM_CONTEUDO: [&str; 8] = ["diff", "diff-files", "diff-index", "diff-tree", "log", "show", "blame", "grep"];
+
+/// Os subcomandos que olham o estado do trabalho e aceitam `--ignore-submodules`.
+const OLHAM_O_TRABALHO: [&str; 2] = ["status", "diff"];
+
+/// Onde o git procura hook nas leituras do IGNIS: um lugar sem nada dentro. No Unix `/dev/null`
+/// não é pasta, e o git desiste. No Windows não existe `/dev/null`, então vale uma pasta vazia
+/// do próprio IGNIS — dentro do perfil da pessoa, e não a temporária, onde qualquer um escreve.
+#[cfg(not(windows))]
+fn sem_hooks() -> PathBuf {
+    PathBuf::from("/dev/null")
+}
+
+#[cfg(windows)]
+fn sem_hooks() -> PathBuf {
+    static PASTA: OnceLock<PathBuf> = OnceLock::new();
+    PASTA
+        .get_or_init(|| {
+            let pasta = crate::status_dir().unwrap_or_else(|_| std::env::temp_dir()).join("sem-hooks");
+            let _ = std::fs::create_dir_all(&pasta);
+            pasta
+        })
+        .clone()
+}
+
+/// Os valores que o `git lfs install` escreve, com e sem `--skip-smudge`. O Git LFS posto só
+/// neste repositório (`--local`) continua trabalhando quando é exatamente ele; qualquer outro
+/// valor é desligado, porque aí o comando foi escolhido por quem montou a pasta.
+const LFS_COMO_ELE_VEM: [(&str, [&str; 2]); 3] = [
+    ("clean", ["git-lfs clean -- %f", "git-lfs clean -- %f"]),
+    ("smudge", ["git-lfs smudge -- %f", "git-lfs smudge --skip -- %f"]),
+    ("process", ["git-lfs filter-process", "git-lfs filter-process --skip"]),
+];
+
+/// O que precisa ser desligado em cada filtro que o IGNIS não reconhece.
+const DESLIGAR_O_FILTRO: [(&str, &str); 4] =
+    [("clean", ""), ("smudge", ""), ("process", ""), ("required", "false")];
+
+/// A configuração do próprio repositório, lida uma vez. Devolve `(escopo, chave, valor)`.
+///
+/// `None` quando não dá para ler ou para entender a resposta. Um nome de filtro pode ter byte que
+/// não é UTF-8, e trocá-lo pelo sinal de pergunta mandaria a trava para um nome que não existe:
+/// nesse caso a leitura não acontece, em vez de acontecer sem trava.
+fn config_do_repo(repo: &Path) -> Option<Vec<(String, String, String)>> {
+    let mut cmd = background("git");
+    cmd.env("LC_ALL", "C").env("GIT_TERMINAL_PROMPT", "0");
+    cmd.stdin(Stdio::null());
+    cmd.arg("-C").arg(repo);
+    // `config` não roda filtro nem hook: dá para perguntar antes de ligar as travas.
+    cmd.args(["config", "--show-scope", "-z", "--get-regexp", r"^(filter|hook|lfs)\."]);
+    let saida = cmd.output().ok()?;
+    let texto = String::from_utf8(saida.stdout).ok()?;
+    let mut linhas = texto.split('\0');
+    let mut achados = Vec::new();
+    while let (Some(escopo), Some(resto)) = (linhas.next(), linhas.next()) {
+        if escopo.is_empty() {
+            break;
+        }
+        let (chave, valor) = resto.split_once('\n').unwrap_or((resto, ""));
+        achados.push((escopo.to_string(), chave.to_string(), valor.to_string()));
+    }
+    Some(achados)
+}
+
+/// Onde ficam os arquivos de configuração do repositório aberto. `.git` é pasta no clone comum e
+/// arquivo com `gitdir:` dentro no worktree; no worktree a configuração `local` continua no lugar
+/// apontado por `commondir`.
+fn arquivos_de_config(repo: &Path) -> Option<Vec<PathBuf>> {
+    let marca = repo.join(".git");
+    let pasta = if std::fs::metadata(&marca).ok()?.is_dir() {
+        marca
+    } else {
+        let destino = std::fs::read_to_string(&marca).ok()?;
+        let destino = Path::new(destino.strip_prefix("gitdir:")?.trim()).to_path_buf();
+        if destino.is_absolute() { destino } else { repo.join(destino) }
+    };
+    let mut arquivos = vec![pasta.join("config"), pasta.join("config.worktree")];
+    if let Ok(comum) = std::fs::read_to_string(pasta.join("commondir")) {
+        let comum = Path::new(comum.trim()).to_path_buf();
+        arquivos.push(if comum.is_absolute() { comum } else { pasta.join(comum) }.join("config"));
+    }
+    Some(arquivos)
+}
+
+/// Data e tamanho de cada arquivo de configuração do repositório. Muda o arquivo, muda a marca.
+///
+/// `None` quando a configuração traz outro arquivo com `include`: esse outro não entra na marca.
+/// Aí não há lembrança, e cada leitura pergunta de novo.
+fn marca_da_config(repo: &Path) -> Option<Vec<Option<(std::time::SystemTime, u64)>>> {
+    let mut marcas = Vec::new();
+    for arq in arquivos_de_config(repo)? {
+        let Ok(dados) = std::fs::read(&arq) else {
+            marcas.push(None);
+            continue;
+        };
+        if traz_outro_arquivo(&dados) {
+            return None;
+        }
+        marcas.push(std::fs::metadata(&arq).ok().and_then(|d| Some((d.modified().ok()?, d.len()))));
+    }
+    Some(marcas)
+}
+
+/// A configuração tem seção `[include]` ou `[includeIf ...]`?
+fn traz_outro_arquivo(dados: &[u8]) -> bool {
+    String::from_utf8_lossy(dados).lines().any(|linha| {
+        let linha = linha.trim_start();
+        linha.starts_with('[') && linha[1..].trim_start().to_ascii_lowercase().starts_with("include")
+    })
+}
+
+/// Quanto tempo a configuração lida continua valendo. Uma tela do IGNIS faz várias leituras
+/// seguidas — estado, ramos, histórico, diff — e sem isto cada uma pagaria o seu próprio
+/// `git config`, que num repositório grande é um terço do tempo da leitura.
+const VALIDADE_DA_CONFIG: Duration = Duration::from_millis(500);
+
+type Lembranca = std::collections::HashMap<PathBuf, (std::time::Instant, Vec<Option<(std::time::SystemTime, u64)>>, Vec<(String, String)>)>;
+
+/// O que foi lido da configuração na última leitura da tela.
+fn lembranca() -> &'static std::sync::Mutex<Lembranca> {
+    static LEMBRANCA: OnceLock<std::sync::Mutex<Lembranca>> = OnceLock::new();
+    LEMBRANCA.get_or_init(Default::default)
+}
+
+/// Os ajustes que desligam o que o repositório aberto escolheu e viraria programa rodando numa
+/// leitura: filtro de conteúdo, hook por configuração e extensão do LFS.
+///
+/// Só o que está na configuração do próprio repositório (`local` e `worktree`) é desligado: o que
+/// a pessoa pôs na configuração dela continua valendo, senão o Git LFS e o proxy dela parariam.
+///
+/// O que foi lido vale por [`VALIDADE_DA_CONFIG`] e só enquanto os arquivos de configuração
+/// estiverem do mesmo jeito: qualquer mudança neles manda ler de novo na hora.
+fn travas_do_repo(repo: &Path) -> Option<Vec<(String, String)>> {
+    let marca = marca_da_config(repo);
+    let agora = std::time::Instant::now();
+    if let (Some(marca), Ok(mut lembradas)) = (&marca, lembranca().lock()) {
+        lembradas.retain(|_, (quando, _, _)| agora.duration_since(*quando) < VALIDADE_DA_CONFIG);
+        if let Some((_, antes, travas)) = lembradas.get(repo) {
+            if antes == marca {
+                return Some(travas.clone());
+            }
+        }
+    }
+    let travas = ler_as_travas(repo)?;
+    if let (Some(marca), Ok(mut lembradas)) = (marca, lembranca().lock()) {
+        lembradas.insert(repo.to_path_buf(), (agora, marca, travas.clone()));
+    }
+    Some(travas)
+}
+
+/// O repositório aberto tem filtro de conteúdo próprio (git-crypt, nbstripout e parecidos)?
+///
+/// As leituras do IGNIS não rodam esse filtro, então o que está na pasta pode parecer diferente do
+/// que está guardado sem estar: quem mostra o resultado de uma mudança precisa poder dizer isso.
+pub fn tem_filtro_do_repo(repo: &Path) -> bool {
+    travas_do_repo(repo).is_some_and(|travas| travas.iter().any(|(chave, _)| chave.starts_with("filter.")))
+}
+
+fn ler_as_travas(repo: &Path) -> Option<Vec<(String, String)>> {
+    use std::collections::{BTreeMap, BTreeSet};
+    let mut filtros: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+    let mut hooks: BTreeSet<String> = BTreeSet::new();
+    let mut extensoes: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (escopo, chave, valor) in config_do_repo(repo)? {
+        if escopo != "local" && escopo != "worktree" {
+            continue;
+        }
+        // O nome pode ter ponto dentro (`filter.a.b.clean` é o filtro `a.b`), então o corte é
+        // pela direita: o campo é o pedaço depois do último ponto, e todo o resto é o nome.
+        if let Some(resto) = chave.strip_prefix("lfs.extension.") {
+            if let Some((nome, campo)) = resto.rsplit_once('.') {
+                extensoes.entry(nome.to_string()).or_default().insert(campo.to_string());
+            }
+        } else if let Some(resto) = chave.strip_prefix("filter.") {
+            if let Some((nome, campo)) = resto.rsplit_once('.') {
+                filtros.entry(nome.to_string()).or_default().insert(campo.to_string(), valor);
+            }
+        } else if let Some(resto) = chave.strip_prefix("hook.") {
+            if let Some((nome, _)) = resto.rsplit_once('.') {
+                hooks.insert(nome.to_string());
+            }
+        }
+    }
+    // Uma extensão do LFS também é comando escolhido pelo repositório. Com ela à vista, nem o
+    // filtro do LFS como ele vem fica de pé.
+    let tem_extensao = !extensoes.is_empty();
+    let mut travas = Vec::new();
+    for (nome, valores) in &filtros {
+        let como_ele_vem = nome == "lfs"
+            && !tem_extensao
+            && LFS_COMO_ELE_VEM
+                .iter()
+                .all(|(campo, aceitos)| valores.get(*campo).is_some_and(|v| aceitos.contains(&v.as_str())));
+        if como_ele_vem {
+            continue;
+        }
+        for (campo, valor) in DESLIGAR_O_FILTRO {
+            travas.push((format!("filter.{nome}.{campo}"), valor.to_string()));
+        }
+    }
+    for nome in &hooks {
+        travas.push((format!("hook.{nome}.enabled"), "false".into()));
+    }
+    for (nome, campos) in &extensoes {
+        for campo in campos {
+            travas.push((format!("lfs.extension.{nome}.{campo}"), String::new()));
+        }
+    }
+    Some(travas)
+}
+
+/// O git de toda leitura que o IGNIS faz por conta própria. Num lugar só, sem programa escolhido
+/// pelo repositório. O que a pessoa manda fazer não passa por aqui.
+///
+/// `args` começa pelo subcomando. A saída sai sempre na mesma língua e no mesmo formato, porque é
+/// lida aqui dentro.
+pub fn git(repo: &Path, args: &[&str]) -> Command {
+    let mut cmd = background("git");
+    cmd.env("LC_ALL", "C").env("GIT_TERMINAL_PROMPT", "0");
+    // Ler não sai à rede: nenhuma leitura do IGNIS busca objeto que falte na pasta.
+    cmd.env("GIT_NO_LAZY_FETCH", "1");
+    cmd.args(["-c", "core.fsmonitor=false", "-c", "core.quotePath=false", "-c", "i18n.logOutputEncoding=utf-8"]);
+    cmd.args(["-c", "log.showSignature=false", "-c", "color.ui=false"]);
+    // De um submódulo a leitura mostra o nome do commit, nunca o conteúdo de dentro.
+    cmd.args(["-c", "diff.submodule=short", "-c", "status.submoduleSummary=false"]);
+    cmd.arg("-c").arg(format!("core.hooksPath={}", plain(&sem_hooks()).display()));
+    // Nome de filtro pode ter `=` dentro: estes vão pelo ambiente, onde chave e valor viajam
+    // separados, e não por `-c`.
+    match travas_do_repo(repo) {
+        Some(travas) => {
+            cmd.env("GIT_CONFIG_COUNT", travas.len().to_string());
+            for (n, (chave, valor)) in travas.iter().enumerate() {
+                cmd.env(format!("GIT_CONFIG_KEY_{n}"), chave).env(format!("GIT_CONFIG_VALUE_{n}"), valor);
+            }
+        }
+        // Sem saber o que está na configuração, não há leitura: uma contagem que não é número faz
+        // o git recusar o comando em vez de rodá-lo sem trava.
+        None => {
+            cmd.env("GIT_CONFIG_COUNT", "invalido");
+        }
+    }
+    cmd.arg("-C").arg(repo);
+    if let Some((sub, resto)) = args.split_first() {
+        cmd.arg(sub);
+        if MOSTRAM_CONTEUDO.contains(sub) {
+            cmd.args(["--no-ext-diff", "--no-textconv"]);
+        }
+        // O submódulo tem configuração própria, e olhar dentro dele é abrir outro repositório que
+        // o IGNIS não travou. O que já está em commit continua aparecendo.
+        if OLHAM_O_TRABALHO.contains(sub) {
+            cmd.arg("--ignore-submodules=dirty");
+        }
+        cmd.args(resto);
     }
     cmd
 }
@@ -908,6 +1192,8 @@ mod tests {
     use super::*;
     #[cfg(unix)]
     use portable_pty::MasterPty;
+    // Só os testes de terminal usam o relógio direto, e eles são de Unix.
+    #[cfg(unix)]
     use std::time::Instant;
 
     /// Pasta temporária com nome só deste teste.
