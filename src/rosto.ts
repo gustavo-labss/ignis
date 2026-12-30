@@ -59,8 +59,6 @@ export const formaDe = (nome: string): Forma => FORMAS[soma(nome) % FORMAS.lengt
 export const corDe = (nome: string) => soma(`${nome}cor`) % CORES;
 
 export const tipoDaForma = (forma: Forma): Tipo => TIPOS[FORMAS.indexOf(forma) % TIPOS.length];
-/** A forma que se grava quando alguém escolhe o tipo na tela. */
-export const formaDoTipo = (tipo: Tipo): Forma => FORMAS[TIPOS.indexOf(tipo)];
 
 export const rostoDoBot = (c: { forma: Forma; cor: number }): Rosto => ({ tipo: tipoDaForma(c.forma), cor: c.cor });
 

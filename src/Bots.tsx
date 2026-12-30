@@ -26,7 +26,7 @@ import {
   type Config,
   type Execucao,
 } from "./robos";
-import { CORES, TIPOS, formaDoTipo, tipoDaForma } from "./rosto";
+import { CORES } from "./rosto";
 import { RostoDoBot } from "./RostoDoBot";
 import type { Remetente } from "./fila";
 import { esteComputador } from "./computador";
@@ -42,7 +42,7 @@ import { COLECOES, listarSkills, nomeLivre, nomeSeguro, type ArquivoMd } from ".
 import { SKILLS_DA_IGNIS, trocadaPeloUsuario } from "./ignisSkills";
 import { AbrirPastaOuArquivo } from "./AbrirPastaOuArquivo";
 import { EscolhaDaConta } from "./EscolhaDaConta";
-import { Botao, BotaoIcone, BotaoNovaJanela, Campo, Dica, Engrenagem, MenuSegmentado, Icone, TextoCortavel } from "./ui";
+import { Botao, BotaoIcone, BotaoNovaJanela, Campo, Dica, MenuSegmentado, Icone, TextoCortavel } from "./ui";
 import { useGruposFechados } from "./gruposFechados";
 import { contaFixa, fixarContaDoBot, itensDeConta, notaDaContaDoBot, useContas, varias } from "./contasClaude";
 import { useTroca } from "./useTroca";
@@ -749,12 +749,6 @@ function Configurar({ bot, onStatus, onFazer, semPasta, onTerminal, onExportar, 
         )}
         <Linha nome="Rosto">
           <span className="bots-rostos">
-            {TIPOS.map((tipo) => (
-              // Clicar no tipo que já vale não regrava a forma salva.
-              <button key={tipo} type="button" aria-label={`Engrenagem ${tipo}`} aria-pressed={tipoDaForma(c.forma) === tipo} onClick={() => tipoDaForma(c.forma) !== tipo && mudar({ forma: formaDoTipo(tipo) })}>
-                <Engrenagem tipo={tipo} cor={c.cor} tamanho={24} />
-              </button>
-            ))}
             {Array.from({ length: CORES }, (_, cor) => (
               <button key={cor} type="button" aria-label={`Cor ${cor + 1}`} aria-pressed={c.cor === cor} onClick={() => mudar({ cor })}>
                 <i style={{ background: `var(--lane-${cor})` }} />

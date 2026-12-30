@@ -1,15 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CORES, FELIZ_MS, FORMAS, TIPOS, corDe, estadoDoBot, estadoNoTerminal, fezPergunta, formaDe, formaDoTipo, rostoAtual, rostoDoBot, rostoDoTerminal, tipoDaForma } from "../src/rosto.ts";
+import { CORES, FELIZ_MS, FORMAS, TIPOS, corDe, estadoDoBot, estadoNoTerminal, fezPergunta, formaDe, rostoAtual, rostoDoBot, rostoDoTerminal, tipoDaForma } from "../src/rosto.ts";
 
 test("toda forma salva vira um dos três tipos, sempre o mesmo, e os três aparecem", () => {
   const tipos = FORMAS.map(tipoDaForma);
   assert.deepEqual(tipos, FORMAS.map(tipoDaForma));
   assert.deepEqual([...new Set(tipos)].sort(), [...TIPOS].sort());
-});
-
-test("escolher um tipo grava uma forma que volta a ser aquele tipo", () => {
-  for (const tipo of TIPOS) assert.equal(tipoDaForma(formaDoTipo(tipo)), tipo);
 });
 
 test("o bot mantém a forma e a cor que já tinha", () => {
