@@ -10,11 +10,13 @@ import { alternarFavorito, esquecerRecente, lerRecentes } from "./recentes";
 import { TelaConta } from "./TelaConta";
 import { TelaSkills } from "./TelaSkills";
 import { TelaTroca } from "./TelaTroca";
+import { gravarAjustes, lerAjustes } from "./vigia/ajustes";
+import type { Ajustes } from "./vigia/regras";
 import { Temas } from "./ThemesScreen";
 import { Botao, BotaoIcone, Campo, Cartao, ItemLista, Lista, Icone } from "./ui";
 import "./Configuracoes.css";
 
-export type Secao = "conta" | "temas" | "layout" | "editor" | "terminal" | "skills" | "troca" | "projetos" | "atalhos" | "sobre";
+export type Secao = "conta" | "temas" | "layout" | "editor" | "terminal" | "vigia" | "skills" | "troca" | "projetos" | "atalhos" | "sobre";
 
 /** Acrescentar uma seção é acrescentar um item aqui e a tela dela em `TELAS`. */
 const SECOES: { id: Secao; nome: string }[] = [
@@ -23,6 +25,7 @@ const SECOES: { id: Secao; nome: string }[] = [
   { id: "layout", nome: "Layout" },
   { id: "editor", nome: "Editor" },
   { id: "terminal", nome: "Terminal" },
+  { id: "vigia", nome: "Vigia" },
   { id: "skills", nome: "Skills" },
   { id: "troca", nome: "Exportar e importar" },
   { id: "projetos", nome: "Tipos de projeto" },
@@ -51,6 +54,7 @@ export function Configuracoes({ secao, onSecao, onFechar, root, version, onPerfi
     layout: () => <TelaLayout />,
     editor: () => <TelaEditor />,
     terminal: () => <TelaTerminal />,
+    vigia: () => <TelaVigia />,
     skills: () => <TelaSkills />,
     troca: () => <TelaTroca onMudou={onImportou} />,
     projetos: () => <TelaProjetos root={root} version={version} onPerfis={onPerfis} />,
@@ -152,6 +156,30 @@ function TelaEditor() {
         <Liga valor={p.editorVerificar} onMudar={(editorVerificar) => mudarPreferencias({ editorVerificar })} />
       </Linha>
     </Cartao>
+  );
+}
+
+function TelaVigia() {
+  const [a, setA] = useState(lerAjustes);
+  const mudar = (parte: Partial<Ajustes>) => setA(gravarAjustes(parte));
+  return (
+    <>
+      <p className="ui-nota">Retoma o bot que parou de avançar. Conferir não gasta o plano; retomar gasta. Só funciona com o IGNIS aberto.</p>
+      <Cartao className="config-cartao">
+        <Linha nome="Vigiar os agentes">
+          <Liga valor={a.ligado} onMudar={(ligado) => mudar({ ligado })} />
+        </Linha>
+        <Linha nome="Conferir a cada">
+          <Numero valor={a.intervaloMin} opcoes={[1, 2, 5, 10, 30, 60]} unidade="min" onMudar={(intervaloMin) => mudar({ intervaloMin })} />
+        </Linha>
+        <Linha nome="Considerar travado após">
+          <Numero valor={a.travadoMin} opcoes={[2, 5, 10, 15, 30, 60, 120]} unidade="min" onMudar={(travadoMin) => mudar({ travadoMin })} />
+        </Linha>
+        <Linha nome="Desistir após 3 falhas iguais" nota="Desligado, para depois de 3 retomadas.">
+          <Liga valor={a.desistir} onMudar={(desistir) => mudar({ desistir })} />
+        </Linha>
+      </Cartao>
+    </>
   );
 }
 

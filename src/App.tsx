@@ -8,6 +8,7 @@ import { PainelClaudeVista } from "./PaineisLaterais";
 import { UsageRing } from "./UsagePanel";
 import { TelaGit } from "./git/TelaGit";
 import { BotaoAtualizar } from "./BotaoAtualizar";
+import { Pendencias } from "./vigia/PendenciasNaTela";
 import type { TermInfo } from "./Terminals";
 import { EVENTO_DEVOLVIDOS, useTerminais } from "./useTerminais";
 import { useEditor, type Abertos } from "./useEditor";
@@ -860,6 +861,7 @@ export default function App() {
         <Logo projeto={root ? { pasta: root, branch, repositorios: repos.length } : null} recarregando={recarregando} onRecarregar={recarregar} />
         <div className="statusbar-lado statusbar-fim">
           {visivel("editor") && editor.problemas}
+          <Pendencias onStatus={setStatus} onAbrirBot={mostrarBot} />
           <Nuvem onAbrir={() => abrirConfig("conta")} onStatus={setStatus} />
           <BotaoAtualizar antes={() => liberarRef.current("janela")} onStatus={setStatus} />
           <UsageRing />

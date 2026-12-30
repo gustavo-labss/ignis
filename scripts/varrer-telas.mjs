@@ -166,7 +166,7 @@ function instalarSimulacao() {
   // ?cenario=fila-erro e fila-desistida: a que falhou, antes e depois de o IGNIS parar de tentar.
   if (cenario === "fila-erro" || cenario === "fila-desistida") {
     const vezes = cenario === "fila-erro" ? 1 : 3;
-    respostas.bots_list[1][0].estado = JSON.stringify({ pausada: "erro", fila: [
+    respostas.bots_list[1][0].estado = JSON.stringify({ pausada: "erro", pergunta: vezes === 3 ? { em: 5, texto: "Posso fazer o push da branch de correção?" } : undefined, fila: [
       { id: "f0", em: 1, texto: "Corrija a agência que some ao salvar", interrompida: true, falhas: { erro: "sem rede", iguais: vezes, total: vezes, em: Date.now() } },
       ...(vezes === 3 ? [{ id: "f3", em: 4, texto: "Revisão pronta.", retida: true, cadeia: { id: "x", n: 81 }, de: { id: "b3", nome: "QA projeto-de-demonstracao" } }] : []),
     ] });
@@ -484,6 +484,7 @@ try {
     ["bots-fila-parada", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await clicar(".compositor button", "^Parar$"); }, "fila"],
     ["bots-fila-erro", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); }, "fila-erro"],
     ["bots-fila-desistida", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); }, "fila-desistida"],
+    ["pendencias", async () => clicar(".statusbar button", "pendências$"), "fila-desistida"],
     ["bots-configurar", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Configurar"); }],
     ["bots-rosto", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Configurar"); await rodar(`document.querySelector(".bots-rostos").scrollIntoView({ block: "center" })`); }],
     ["bots-memoria", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Memória"); }],
@@ -496,6 +497,7 @@ try {
     ["conta", ajustes("Conta")],
     ["temas", ajustes("Temas")],
     ["layout", ajustes("Layout")],
+    ["vigia", ajustes("Vigia")],
     ["skills", ajustes("Skills")],
     ["exportar", ajustes("Exportar")],
     ["atalhos", ajustes("Atalhos")],
