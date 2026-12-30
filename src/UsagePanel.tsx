@@ -459,21 +459,43 @@ function UsageChart() {
   );
 }
 
+function Limites({ usage }: { usage: ClaudeUsage | null }) {
+  const rl = usage?.rate_limits;
+  if (!rl) return <p className="usage-empty">{NO_DATA}</p>;
+  return (
+    <>
+      <UsageRow label="Sessão restante" win={rl.five_hour} />
+      <UsageRow label="Semana restante" win={rl.seven_day} />
+    </>
+  );
+}
+
+/** "Seus planos", na tela de consumo: quanto resta agora e o gráfico de 24 h e 7 dias. */
+export function PlanosDoClaude() {
+  const { usage } = useClaudeUsage();
+  return (
+    <div className="usage">
+      <Limites usage={usage} />
+      <UsageChart />
+    </div>
+  );
+}
+
 function UsageView({
   usage,
   loading,
   onRefresh,
+  onGraficos,
   solto,
 }: {
   usage: ClaudeUsage | null;
   loading: boolean;
   onRefresh: () => void;
+  /** Abre a tela de consumo. */
+  onGraficos: () => void;
   /** Sem cartão próprio: já está dentro do popover. */
   solto?: boolean;
 }) {
-  const [chart, setChart] = useState(false);
-  const rl = usage?.rate_limits;
-
   const miolo = (
     <div className="usage">
       <div className="usage-head">
@@ -491,24 +513,14 @@ function UsageView({
           />
           <BotaoIcone
             tamanho="p"
-            rotulo="Mostrar histórico"
+            rotulo="Ver consumo e gráficos"
             icone={<Icone nome="grafico" />}
-            ativo={chart}
-            onClick={() => setChart((c) => !c)}
+            onClick={onGraficos}
           />
         </span>
       </div>
 
-      {chart ? (
-        <UsageChart />
-      ) : !rl ? (
-        <p className="usage-empty">{NO_DATA}</p>
-      ) : (
-        <>
-          <UsageRow label="Sessão restante" win={rl.five_hour} />
-          <UsageRow label="Semana restante" win={rl.seven_day} />
-        </>
-      )}
+      <Limites usage={usage} />
     </div>
   );
 
@@ -516,9 +528,9 @@ function UsageView({
 }
 
 /** Cartão de uso da aba Claude. */
-export function UsageCard() {
+export function UsageCard({ onGraficos }: { onGraficos: () => void }) {
   const { usage, loading, load } = useClaudeUsage();
-  return <UsageView usage={usage} loading={loading} onRefresh={load} />;
+  return <UsageView usage={usage} loading={loading} onRefresh={load} onGraficos={onGraficos} />;
 }
 
 /** Anel de sessão no rodapé; ao clicar abre o cartão de uso logo acima. */
@@ -542,7 +554,7 @@ function usageTip(left: number | null, week: number | null): string {
   return `Uso do Claude\nSessão de 5 horas: ${s}\nSemana: ${w}`;
 }
 
-export function UsageRing() {
+export function UsageRing({ onGraficos }: { onGraficos: () => void }) {
   const { usage, loading, load } = useClaudeUsage();
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -591,7 +603,16 @@ export function UsageRing() {
         alinhar="fim"
         largura={300}
       >
-        <UsageView usage={usage} loading={loading} onRefresh={load} solto />
+        <UsageView
+          usage={usage}
+          loading={loading}
+          onRefresh={load}
+          onGraficos={() => {
+            setOpen(false);
+            onGraficos();
+          }}
+          solto
+        />
       </Popover>
     </>
   );

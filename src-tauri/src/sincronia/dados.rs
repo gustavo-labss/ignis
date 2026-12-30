@@ -69,6 +69,8 @@ pub fn conhecido(nome: &str) -> bool {
         ["notas", n] => md(n).is_some_and(|i| safe_token(&i, 64) && safe_name(&i)),
         ["skills", n] => md(n).is_some_and(|s| safe_name(&s)),
         ["quadros", n] => n.strip_suffix(".json").is_some_and(|i| safe_token(i, 64) && safe_name(i)),
+        // O total de cada dia, um arquivo por computador e por mês (consumo.rs).
+        ["consumo", n] => n.strip_suffix(".json").is_some_and(|i| safe_name(i)),
         ["preferencias", n] => n.strip_suffix(".json").is_some_and(|p| safe_token(p, 40)),
         ["bots", id, n] => DO_BOT.contains(&n) && safe_name(id) && bot_dir(Path::new(""), id).is_ok(),
         _ => false,
@@ -130,7 +132,7 @@ fn com_formato(nome: &str) -> bool {
 
 pub fn retrato(base: &Path) -> Result<Retrato, String> {
     let mut nomes: Vec<String> = vec!["kanban.json".into(), MARCAS.into(), "perfis.json".into()];
-    for dir in ["daily", "notas", "skills", "quadros"] {
+    for dir in ["daily", "notas", "skills", "quadros", "consumo"] {
         nomes.extend(listar(&base.join(dir))?.into_iter().map(|n| format!("{dir}/{n}")));
     }
     let arquivadas: Vec<String> = listar(&base.join("notas/arquivadas"))?.into_iter().filter(|n| conhecido(&format!("notas/{n}"))).collect();
@@ -205,6 +207,7 @@ fn tipo_de(nome: &str) -> &'static str {
         ["daily", _] => "daily",
         ["skills", _] => "skill",
         ["quadros", _] => "quadro",
+        ["consumo", _] => "consumo",
         ["bots", _, _] => "bot",
         ["kanban.json"] => "tarefa",
         _ => "tipos",
@@ -525,7 +528,7 @@ mod tests {
 
     #[test]
     fn so_leva_o_que_e_do_usuario() {
-        for bom in ["kanban.json", MARCAS, "daily/2026-12-28.md", "notas/a1.md", "skills/revisão de PR.md", "bots/x1/bot.md", "bots/x1/historico.json", "quadros/q1.json", "preferencias/tema.json"] {
+        for bom in ["kanban.json", MARCAS, "daily/2026-12-28.md", "notas/a1.md", "skills/revisão de PR.md", "bots/x1/bot.md", "bots/x1/historico.json", "quadros/q1.json", "preferencias/tema.json", "consumo/PC DE CASA_2026-12.json"] {
             assert!(conhecido(bom), "{bom}");
         }
         // Nome reservado do Windows em qualquer um deles: a gravação falharia lá e pararia a sincronização.

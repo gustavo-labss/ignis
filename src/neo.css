@@ -38,6 +38,10 @@
      Barra.css; esta linha é a medida de onde eles saem. */
   --janela-baixa: 640px;
 
+  /* Tela de consumo do Claude: largura da coluna e altura do gráfico por dia. */
+  --consumo-largura: 760px;
+  --consumo-grafico: 120px;
+
   /* Lado da miniatura de uma imagem anexada a uma mensagem. */
   --anexo-miniatura: 64px;
 

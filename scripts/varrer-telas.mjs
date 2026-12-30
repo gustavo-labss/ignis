@@ -141,8 +141,20 @@ function instalarSimulacao() {
     // Um quadrado de uma cor, no lugar da imagem guardada.
     kanban_anexo_ler: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Crect width='8' height='8' fill='teal'/%3E%3C/svg%3E",
     claude_version: "2.1.0 (Claude Code)",
-    claude_usage: JSON.stringify({ five_hour: { used_percentage: 38, resets_at: usoEm(0.1) }, seven_day: { used_percentage: 71, resets_at: usoEm(3) }, updated_at: usoEm(0) }),
-    claude_usage_history: JSON.stringify([0, 1, 2, 3, 4, 5].map((i) => ({ at: usoEm(i - 6), five_hour: 10 + i * 9, seven_day: 20 + i * 8 }))),
+    claude_usage: JSON.stringify({ rate_limits: { five_hour: { used_percentage: 38, resets_at: usoEm(0.1) }, seven_day: { used_percentage: 71, resets_at: usoEm(3) } } }),
+    claude_usage_history: [0, 1, 2, 3, 4, 5].map((i) => JSON.stringify({ t: usoEm((i - 6) / 12), five_hour: 10 + i * 5, seven_day: 60 + i * 2 })).join("\n"),
+    claude_consumo: {
+      primeira: usoEm(-20), ultima: usoEm(0), computadores: 2, avisos: [],
+      dias: Object.fromEntries(Array.from({ length: 24 }, (_, i) => {
+        const linha = (modelo, agente, habilidade, n) => ({ modelo, agente, habilidade, respostas: n, entrada: n * 900, saida: n * 700, cache5m: n * 1200, cache1h: n * 2500, leitura: n * 60000 });
+        return [new Date(Date.now() - i * 86400000).toLocaleDateString("sv"), i % 6 === 5 ? [] : [
+          linha("claude-opus-5-5", "", "", 40 + ((i * 37) % 90)),
+          linha("claude-sonnet-5-6", "general-purpose", "criar-chamado-com-um-nome-de-habilidade-bem-comprido", 15 + ((i * 11) % 40)),
+          linha("claude-haiku-5-5", "Explore", "", 8 + (i % 5) * 4),
+          ...(i % 7 === 0 ? [linha("claude-modelo-sem-preco-20261201", "fork", "", 3)] : []),
+        ]];
+      })),
+    },
     list_dir: [
       { name: "componentes-de-interface-compartilhados-entre-as-telas", path: `${raiz}/componentes`, is_dir: true },
       { name: "FormularioDeEntradaComProvedorExternoERenovacaoDeSessao.tsx", path: `${raiz}/Formulario.tsx`, is_dir: false },
@@ -240,6 +252,12 @@ function instalarSimulacao() {
       };
     }),
   });
+  // ?cenario=sem-consumo: computador novo, sem conversa nem uso do plano.
+  if (cenario("sem-consumo")) {
+    respostas.claude_consumo = { dias: {}, primeira: usoEm(0), ultima: usoEm(0), computadores: 0, avisos: [] };
+    respostas.claude_usage = "";
+    respostas.claude_usage_history = "";
+  }
   // ?cenario=marcas-quebradas: o arquivo de marcas acabou no meio. O quadro abre, com aviso.
   if (cenario("marcas-quebradas")) respostas.duvidas_read = respostas.duvidas_read.slice(0, 60);
   // ?cenario=duvida-de-outro-projeto: a única dúvida esperando é de outro projeto.
@@ -869,6 +887,9 @@ try {
     ["quadros-desenho", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^Rascunho"); await clicar("button", "^Lápis"); }],
     ["quadros-lista", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); }],
     ["claude", async () => aba("^Claude")],
+    ["consumo", async () => { await aba("^Claude"); await clicar("button", "^Ver consumo e gráficos$"); }],
+    ["consumo-distribuicao", async () => { await aba("^Claude"); await clicar("button", "^Ver consumo e gráficos$"); await clicar("button", "^Recolher seus planos$"); await aba("^Habilidade$"); await rolarAte(".consumo-sobre"); }],
+    ["consumo-sem-dados", async () => { await aba("^Claude"); await clicar("button", "^Ver consumo e gráficos$"); }, "sem-consumo"],
     // Claude é painel: com a coluna recolhida, o ícone dele reabre a coluna e não vira aba no dock.
     ["claude-na-coluna", async () => {
       await clicar("button", "^Abrir barra da direita$");

@@ -1,0 +1,146 @@
+/* Tela de consumo do Claude: uma coluna que rola, no centro. */
+
+.consumo {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.consumo-pagina {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-cartao);
+  max-width: var(--consumo-largura);
+  margin: 0 auto;
+  padding: var(--esp-blocos) var(--esp-folga) var(--esp-folga);
+}
+
+.consumo-pagina h3 {
+  margin: 0;
+}
+
+.consumo-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--esp-itens);
+}
+
+.consumo-periodo {
+  display: flex;
+}
+
+.consumo-total {
+  margin: 0 0 var(--esp-dentro);
+  font-size: var(--ui-numero);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.consumo-colunas {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  height: var(--consumo-grafico);
+  margin: var(--esp-itens) 0 var(--esp-dentro);
+  padding: 0;
+  list-style: none;
+}
+
+.consumo-colunas li {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+}
+
+.consumo-colunas li > * {
+  flex: 1;
+  min-width: 0;
+}
+
+.consumo-coluna {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  height: var(--consumo-grafico);
+}
+
+.consumo-coluna-cheia {
+  background: var(--accent);
+  border-radius: var(--neo-r-trilho-progresso);
+}
+
+.consumo-eixo {
+  display: flex;
+  justify-content: space-between;
+}
+
+.consumo-totais {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-dentro);
+  margin: 0;
+  font-size: var(--ui-texto-p);
+}
+
+.consumo-totais div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(100px, auto);
+  gap: var(--esp-blocos);
+}
+
+.consumo-totais dd {
+  margin: 0;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.consumo-partes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-cartao);
+  margin: var(--esp-cartao) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.consumo-partes li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-dentro);
+  min-width: 0;
+}
+
+.consumo-parte {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--esp-blocos);
+  font-size: var(--ui-texto-p);
+}
+
+.consumo-parte-valor {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.consumo-trilho {
+  height: 8px;
+  overflow: hidden;
+  border-radius: var(--neo-r-trilho-progresso);
+  box-shadow: var(--neo-afundado);
+}
+
+.consumo-cheio {
+  height: 100%;
+  background: var(--accent);
+  border-radius: var(--neo-r-trilho-progresso);
+}
+
+.consumo-sobre {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-dentro);
+  margin: 0;
+  padding-left: var(--esp-blocos);
+}

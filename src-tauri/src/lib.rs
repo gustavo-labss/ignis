@@ -20,6 +20,7 @@ mod avanco;
 mod board;
 mod bot;
 mod chrome;
+mod consumo;
 mod git;
 mod guarda;
 mod janelas;
@@ -1050,6 +1051,23 @@ fn claude_usage_history() -> String {
         .unwrap_or_default()
 }
 
+/// Consumo do Claude por dia: lê o que há de novo nas conversas e soma os computadores (ver consumo.rs).
+/// `fuso` são os minutos que o horário local está à frente do UTC.
+#[tauri::command]
+async fn claude_consumo(fuso: i64) -> Result<consumo::Consumo, String> {
+    // Duas janelas pedindo ao mesmo tempo leriam e gravariam por cima uma da outra.
+    static UMA_VEZ: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    tauri::async_runtime::spawn_blocking(move || {
+        let _vez = UMA_VEZ.lock().unwrap_or_else(|e| e.into_inner());
+        let claude = std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).or_else(|| platform::home_dir().map(|h| h.join(".claude")));
+        let projetos = claude.ok_or("Pasta pessoal não encontrada")?.join("projects");
+        let agora = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?.as_secs() as i64;
+        consumo::coletar(&projetos, &status_dir()?, &platform::computador(), agora, fuso.clamp(-840, 840) * 60)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// Uma leitura do arquivo de uso; grava amostra no histórico se a medição for nova.
 fn sample_usage_once() -> Option<()> {
     let dir = status_dir().ok()?;
@@ -1593,6 +1611,7 @@ pub fn run() {
             claude_version,
             claude_usage,
             claude_usage_history,
+            claude_consumo,
             board::board_read,
             board::board_write,
             board::daily_dates,

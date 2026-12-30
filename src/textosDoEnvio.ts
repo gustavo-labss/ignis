@@ -20,6 +20,7 @@ const TIPOS: Record<string, [string, string]> = {
   tarefa: ["tarefa", "tarefas"],
   tipos: ["lista de tipos de projeto", "listas de tipos de projeto"],
   imagem: ["imagem", "imagens"],
+  consumo: ["total de consumo do Claude", "totais de consumo do Claude"],
 };
 export const nomeDoTipo = (tipo: string, n: number) => TIPOS[tipo]?.[n === 1 ? 0 : 1] ?? (n === 1 ? "item" : "itens");
 

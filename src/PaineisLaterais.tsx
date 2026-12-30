@@ -6,7 +6,7 @@ import { Botao, Campo, Dica } from "./ui";
 
 type ActiveFile = { path: string; name: string; content: string };
 
-export function PainelClaudeVista(props: { root: string; activeFile: ActiveFile | null; onStatus: (msg: string) => void }) {
+export function PainelClaudeVista(props: { root: string; activeFile: ActiveFile | null; onStatus: (msg: string) => void; onGraficos: () => void }) {
   return (
     <div className="panel-body" role="tabpanel" aria-label="Claude">
       <ClaudeView {...props} />
@@ -20,10 +20,12 @@ const CLAUDE_HINT =
 function ClaudeView({
   activeFile,
   onStatus,
+  onGraficos,
 }: {
   root: string;
   activeFile: ActiveFile | null;
   onStatus: (msg: string) => void;
+  onGraficos: () => void;
 }) {
   const [includeFile, setIncludeFile] = useState(true);
   const [includeDiff, setIncludeDiff] = useState(false);
@@ -62,7 +64,7 @@ function ClaudeView({
 
   return (
     <div className="claude-vista">
-      <UsageCard />
+      <UsageCard onGraficos={onGraficos} />
       <p className="ui-nota">{CLAUDE_HINT}</p>
 
       <div className="claude-opcoes">

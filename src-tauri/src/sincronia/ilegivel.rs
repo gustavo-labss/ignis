@@ -19,6 +19,8 @@ enum Cara {
     ComItens,
     /// Um objeto com `cards` em forma de lista, como `board.ts` exige.
     ComCartoes,
+    /// Um objeto com `dias` em forma de objeto, como `consumo.rs` grava.
+    ComDias,
     /// Qualquer valor serve, menos nada.
     Qualquer,
 }
@@ -30,6 +32,7 @@ fn cara(nome: &str) -> Cara {
         "perfis.json" => Cara::ComIds,
         "historico.json" => Cara::Lista,
         _ if nome.starts_with("quadros/") => Cara::ComItens,
+        _ if nome.starts_with("consumo/") => Cara::ComDias,
         _ if nome.starts_with("preferencias/") => Cara::Objeto,
         _ => Cara::Qualquer,
     }
@@ -53,6 +56,7 @@ pub fn quebrado(nome: &str, texto: &str) -> bool {
         Cara::Objeto => !v.is_object(),
         Cara::ComItens => !v["itens"].is_array(),
         Cara::ComCartoes => !v["cards"].is_array(),
+        Cara::ComDias => !v["dias"].is_object(),
         Cara::Qualquer => v.is_null(),
     }
 }

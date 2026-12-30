@@ -1,9 +1,10 @@
 // Registro das telas que abrem no meio como aba do dock central, fora os ícones fixos do menu principal.
 //
-// Para registrar uma tela nova (a Tela de consumo do Claude, por exemplo), acrescente uma entrada em
+// Para registrar uma tela nova, acrescente uma entrada em
 // `TELAS` com id, título, ícone e `montar`; a aba no dock, o voltar e o fechar já vêm prontos.
 import type { ReactNode } from "react";
 import { Configuracoes, ehSecao } from "./Configuracoes";
+import { TelaConsumo } from "./consumo/Consumo";
 import { Icone } from "./ui";
 
 /** O que a janela principal empresta a uma tela do registro. */
@@ -55,6 +56,12 @@ const TELAS = [
         onNaoSalvo={c.onNaoSalvo}
       />
     ),
+  },
+  {
+    id: "consumo",
+    titulo: "Consumo do Claude",
+    icone: <Icone nome="grafico" />,
+    montar: (c: ContextoDaTela) => <TelaConsumo onStatus={c.onStatus} />,
   },
 ] as const satisfies readonly TelaDoRegistro[];
 

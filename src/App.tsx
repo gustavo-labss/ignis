@@ -5,6 +5,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { FileTree } from "./FileTree";
 import { PainelClaudeVista } from "./PaineisLaterais";
 import { UsageRing } from "./UsagePanel";
+import { useColetaDeConsumo } from "./consumo/coleta";
 import { TelaGit } from "./git/TelaGit";
 import { BotaoAtualizar } from "./BotaoAtualizar";
 import { Pendencias } from "./vigia/PendenciasNaTela";
@@ -463,6 +464,13 @@ export default function App() {
     if (s) setSecao(s);
     abrirTelaDoRegistro("config");
   };
+  /** O ícone de gráfico do uso: fecha a coluna do Claude e abre a tela de consumo no meio. */
+  const abrirConsumo = () => {
+    const lado = barraDe("claude");
+    if ((lado === "esquerda" || lado === "direita") && aberta[lado] === "claude") abrirNoLado(lado, null);
+    abrirTelaDoRegistro("consumo");
+  };
+  useColetaDeConsumo();
   /** Dá para mostrar esta tela no meio agora? */
   const noMeio = (v: View) => v !== "vazio" && (ehTelaRegistrada(v) ? emAba(v) : (emAba(v) || barraDe(v) === "principal") && !foraDaqui(v));
   /** Sai da tela que está à frente e volta para a de antes, ou para a primeira do menu. */
@@ -1015,7 +1023,7 @@ export default function App() {
               </div>
             </>,
           )}
-          {vista("claude", <PainelClaudeVista root={root} activeFile={arquivoAtivo} onStatus={setStatus} />)}
+          {vista("claude", <PainelClaudeVista root={root} activeFile={arquivoAtivo} onStatus={setStatus} onGraficos={abrirConsumo} />)}
         </>
       )}
 
@@ -1056,7 +1064,7 @@ export default function App() {
           <Nuvem onAbrir={() => abrirConfig("conta")} />
           {/* Atualizar segue as mesmas regras do fechar: o que mudou vai para a conta antes (RF-5). */}
           <BotaoAtualizar antes={async () => (await liberarRef.current("janela")) && (await aoFecharRef.current("atualizar").catch(() => true))} onStatus={setStatus} />
-          <UsageRing />
+          <UsageRing onGraficos={abrirConsumo} />
         </div>
       </footer>
 
