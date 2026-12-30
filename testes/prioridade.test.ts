@@ -69,11 +69,21 @@ test("quem escreveu a prioridade no título continua vendo a etiqueta, e o títu
   ]);
 });
 
+test("com a prioridade escrita no título, o seletor diz de onde ela vem", () => {
+  // "Sem prioridade" seria mentira: a etiqueta continua na tela, vinda do título.
+  assert.deepEqual(p.opcoesPara({ title: "P1 · Arrumar o login" })[0], { valor: p.SEM, rotulo: "P1 (do título)" });
+  assert.deepEqual(p.opcoesPara({ title: "Arrumar o login" }), p.OPCOES);
+  // As outras opções continuam as mesmas, na mesma ordem.
+  assert.deepEqual(p.opcoesPara({ title: "P3 - Revisar" }).map((o) => o.valor), p.OPCOES.map((o) => o.valor));
+});
+
 test("mudar a prioridade regrava o arquivo de marcas; mexer no resto do cartão não", () => {
   const card = b.makeCard({ title: "Arrumar o login", prioridade: "P2" });
-  assert.equal(m.mudou([card], [{ ...card, prioridade: "P1" }]), true);
-  assert.equal(m.mudou([card], [{ ...card, prioridade: undefined }]), true);
-  assert.equal(m.mudou([card], [{ ...card, title: "Outro nome", description: "x", column: "done" }]), false);
+  // O que vale é o texto que iria para o disco: igual ao de lá, não se regrava nada.
+  const antes = m.montarArquivo([card], []);
+  assert.notEqual(m.montarArquivo([{ ...card, prioridade: "P1" }], []), antes);
+  assert.notEqual(m.montarArquivo([{ ...card, prioridade: undefined }], []), antes);
+  assert.equal(m.montarArquivo([{ ...card, title: "Outro nome", description: "x", column: "done" }], []), antes);
   // Tirar a prioridade apaga só ela; a dúvida do mesmo cartão continua.
   const esperando = { ...card, duvida: true as const };
   assert.deepEqual(m.lerArquivo(m.montarArquivo([{ ...esperando, prioridade: undefined }], m.lerArquivo(m.montarArquivo([esperando], [])))), [

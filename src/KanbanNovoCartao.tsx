@@ -16,9 +16,23 @@ type Props = {
   rotuloDaColuna: string;
   onCriar: (titulo: string, anexos: string[], prioridade: Pick<Card, "prioridade">) => void;
   onFechar: () => void;
+  /** Avisa o quadro quando há algo escrito ou colado aqui, para o + de outra coluna não o apagar. */
+  onConteudo?: (tem: boolean) => void;
+  /** Muda de número quando o quadro quer trazer o cursor de volta para este cartão. */
+  foco?: number;
 };
 
-export function NovoCartao({ coluna, rotuloDaColuna, onCriar, onFechar }: Props) {
+/** Há algo aqui que se perderia ao fechar: o que foi digitado ou o que foi colado. */
+export const temConteudo = (titulo: string, anexos: readonly unknown[]) => !!titulo.trim() || anexos.length > 0;
+
+/**
+ * O que o + de uma coluna faz quando já existe um cartão em digitação em outra. Trocar de coluna
+ * jogaria fora o escrito e as imagens coladas, então, havendo rascunho, só o cursor volta para ele.
+ */
+export const aoApertarOMais = (criando: string | null, coluna: string, temRascunho: boolean): "focar" | "trocar" =>
+  criando && criando !== coluna && temRascunho ? "focar" : "trocar";
+
+export function NovoCartao({ coluna, rotuloDaColuna, onCriar, onFechar, onConteudo, foco = 0 }: Props) {
   const [titulo, setTitulo] = useState("");
   const [qual, setQual] = useState(prioridade.SEM);
   const chave = chaveDaNova(coluna);
@@ -29,7 +43,16 @@ export function NovoCartao({ coluna, rotuloDaColuna, onCriar, onFechar }: Props)
   useEffect(() => () => mudarRascunho(chave, { anexos: [], aviso: "" }), [chave]);
   // Clicar fora fecha só o que está vazio: o que foi escrito ou colado continua esperando.
   const vazio = useRef(true);
-  vazio.current = !titulo.trim() && !rascunho.anexos.length;
+  const temAlgo = temConteudo(titulo, rascunho.anexos);
+  vazio.current = !temAlgo;
+  useEffect(() => {
+    onConteudo?.(temAlgo);
+  }, [temAlgo, onConteudo]);
+  useEffect(() => () => onConteudo?.(false), [onConteudo]);
+  // O + de outra coluna não troca o cartão em digitação: ele traz o cursor de volta para cá.
+  useEffect(() => {
+    if (foco) caixa.current?.querySelector("input")?.focus();
+  }, [foco]);
   useEffect(() => {
     const fora = (e: PointerEvent) => {
       if (vazio.current && !caixa.current?.contains(e.target as Node)) onFechar();

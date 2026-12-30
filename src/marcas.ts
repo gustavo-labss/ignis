@@ -24,23 +24,102 @@ const NOMES = Object.keys(CAMPOS);
 const meus = (o: Record<string, unknown>) => Object.fromEntries(NOMES.filter((n) => CAMPOS[n](o[n])).map((n) => [n, o[n]]));
 const comoObjeto = (c: Card) => c as unknown as Record<string, unknown>;
 
+/** Arquivo maior que isto não é lido: o quadro inteiro já não sincroniza nesse tamanho. */
+const LIMITE = 900_000;
+/** Id de cartão é curto (ver `newId` em src/board.ts). Linha com id comprido não é deste arquivo. */
+const LIMITE_DO_ID = 64;
+
+const ehMarca = (m: unknown): m is Marca =>
+  !!m && typeof m === "object" && typeof (m as Marca).id === "string" && !!(m as Marca).id;
+
+/** O que o arquivo tinha fora de `cards`, preso à lista lida para a regravação não o perder. */
+const FORA = "__foraDosCards";
+const comFora = (marcas: Marca[], fora: Record<string, unknown>): Marca[] =>
+  Object.defineProperty(marcas, FORA, { value: fora, enumerable: false, configurable: true });
+const foraDos = (lidas: Marca[]): Record<string, unknown> =>
+  ((lidas as Marca[] & { [FORA]?: Record<string, unknown> })[FORA] ?? {});
+
+/** O que veio do arquivo: as marcas aproveitadas e, quando ele não deu para ler, o aviso ao usuário. */
+export type Lidas = { marcas: Marca[]; aviso: string | null };
+
+const NAO_REGRAVA = `Para não perder nada, o ${ARQUIVO} não vai ser regravado até você arrumá-lo.`;
+
 /** As marcas guardadas, como estão no disco. Arquivo faltando ou quebrado vale como nenhuma. */
-export function lerArquivo(raw: string | null): Marca[] {
-  if (!raw) return [];
-  try {
-    const lista = (JSON.parse(raw) as { cards?: unknown } | null)?.cards;
-    if (!Array.isArray(lista)) return [];
-    return lista
-      .filter((m: unknown): m is Marca => !!m && typeof m === "object" && typeof (m as Marca).id === "string" && !!(m as Marca).id)
-      .map((m) => ({ ...m }));
-  } catch {
-    return [];
+export const lerArquivo = (raw: string | null): Marca[] => lerTexto(raw).marcas;
+
+/**
+ * Lê o texto do arquivo sem nunca jogar fora o que sobrou: quebrado, ele ainda entrega os cartões
+ * que dá para ler e devolve o aviso. Quem recebe um aviso não pode regravar o arquivo por cima.
+ */
+export function lerTexto(raw: string | null): Lidas {
+  if (raw === null || !raw.trim()) return { marcas: [], aviso: null };
+  if (raw.length > LIMITE) return { marcas: [], aviso: `O ${ARQUIVO} está grande demais para ser lido. ${NAO_REGRAVA}` };
+  const inteiro = tentar(raw);
+  if (inteiro && Array.isArray(inteiro.cards)) {
+    const { cards, ...fora } = inteiro;
+    const lista = (cards as unknown[]).filter(ehMarca);
+    const curtas = lista.filter((m) => m.id.length <= LIMITE_DO_ID);
+    return {
+      marcas: comFora(curtas.map((m) => ({ ...m })), fora),
+      aviso: curtas.length < lista.length ? `O ${ARQUIVO} tem linhas que não são de um cartão daqui. ${NAO_REGRAVA}` : null,
+    };
   }
+  // Nem JSON inteiro nem a lista de cartões: aproveita cada cartão que ainda dá para ler.
+  const salvos = new Map<string, Marca>();
+  for (const pedaco of objetosInteiros(raw)) {
+    const o = tentar(pedaco);
+    if (ehMarca(o) && o.id.length <= LIMITE_DO_ID && !salvos.has(o.id)) salvos.set(o.id, { ...o });
+  }
+  return { marcas: [...salvos.values()], aviso: `Não consegui ler o ${ARQUIVO} inteiro. ${NAO_REGRAVA}` };
+}
+
+/**
+ * Lê o arquivo do disco sem derrubar o quadro: sem permissão, em outra codificação ou quebrado,
+ * o quadro abre do mesmo jeito e o usuário recebe um aviso dizendo o nome do arquivo.
+ */
+export async function lerDoDisco(ler: (nome: string) => Promise<string | null>): Promise<Lidas> {
+  try {
+    return lerTexto(await ler(ARQUIVO));
+  } catch (e) {
+    return { marcas: [], aviso: `Não consegui ler o ${ARQUIVO}: ${e instanceof Error ? e.message : String(e)}. ${NAO_REGRAVA}` };
+  }
+}
+
+const tentar = (texto: string): Record<string, unknown> | null => {
+  try {
+    const v: unknown = JSON.parse(texto);
+    return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * Cada `{...}` que fecha no texto, do que começa antes para o que começa depois. O arquivo cortado
+ * no meio não fecha a chave de fora, mas os cartões dentro dele continuam inteiros.
+ */
+function objetosInteiros(texto: string): string[] {
+  const achados: [number, number][] = [];
+  const abertos: number[] = [];
+  let aspas = false;
+  for (let i = 0; i < texto.length; i++) {
+    const c = texto[i];
+    if (aspas) {
+      if (c === "\\") i++;
+      else if (c === '"') aspas = false;
+      continue;
+    }
+    if (c === '"') aspas = true;
+    else if (c === "{") abertos.push(i);
+    else if (c === "}" && abertos.length) achados.push([abertos.pop() as number, i + 1]);
+  }
+  return achados.sort((a, b) => a[0] - b[0]).map(([de, ate]) => texto.slice(de, ate));
 }
 
 /**
  * O arquivo pronto para gravar: o que os cartões dizem agora, por cima do que veio do disco.
- * Marca de cartão que não existe mais sai; campo desconhecido de quem continua fica.
+ * Marca de cartão que não existe mais sai; campo desconhecido de quem continua fica, e o que o
+ * arquivo trazia fora dos cartões (inclusive uma versão mais nova) continua como estava.
  */
 export function montarArquivo(cards: Card[], lidas: Marca[]): string {
   const antes = new Map(lidas.map((m) => [m.id, m]));
@@ -51,7 +130,7 @@ export function montarArquivo(cards: Card[], lidas: Marca[]): string {
       return { ...resto, id: c.id, ...meus(comoObjeto(c)) };
     })
     .filter((m) => Object.keys(m).length > 1);
-  return JSON.stringify({ versao: 1, cards: marcas }, null, 2) + "\n";
+  return JSON.stringify({ versao: 1, ...foraDos(lidas), cards: marcas }, null, 2) + "\n";
 }
 
 /** Põe nos cartões lidos do `kanban.json` o que estava guardado aqui. */
@@ -64,7 +143,3 @@ export function aplicar(cards: Card[], marcas: Marca[]): Card[] {
   });
 }
 
-/** Se o arquivo precisa ser regravado: compara só o que mudaria nele. */
-export const mudou = (antes: Card[], agora: Card[]) => resumo(antes) !== resumo(agora);
-const resumo = (cards: Card[]) =>
-  JSON.stringify(cards.map((c) => ({ id: c.id, ...meus(comoObjeto(c)) })).filter((m) => Object.keys(m).length > 1));

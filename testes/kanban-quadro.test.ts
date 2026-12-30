@@ -1,0 +1,126 @@
+// O quadro do Kanban: as setas que movem o cartão, o arquivo de marcas que não deu para ler e o
+// cartão em digitação que não pode ser jogado fora pelo + de outra coluna.
+// Nada aqui toca no disco: o arquivo de marcas é texto na memória e a leitura é uma função falsa.
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { after, before, test } from "node:test";
+import { createServer, type ViteDevServer } from "vite";
+import "./ambiente.ts";
+
+// O cartão em digitação vem com a casca do tema junto; sem janela de verdade, ela precisa disto.
+(globalThis as Record<string, unknown>).matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+class Olheiro {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+Object.assign(globalThis, {
+  IntersectionObserver: Olheiro,
+  ResizeObserver: Olheiro,
+  MutationObserver: Olheiro,
+  HTMLElement: class {},
+  customElements: { define() {}, get() {} },
+  addEventListener() {},
+  removeEventListener() {},
+  requestAnimationFrame: () => 0,
+});
+Object.assign(document, { querySelectorAll: () => [], querySelector: () => null, addEventListener() {}, removeEventListener() {} });
+
+let vite: ViteDevServer;
+let b: typeof import("../src/board");
+let d: typeof import("../src/duvidas");
+let m: typeof import("../src/marcas");
+let n: typeof import("../src/KanbanNovoCartao");
+before(async () => {
+  vite = await createServer({
+    configFile: false,
+    root: fileURLToPath(new URL("..", import.meta.url)),
+    logLevel: "silent",
+    server: { middlewareMode: true, hmr: false, ws: false, watch: null },
+  });
+  b = (await vite.ssrLoadModule("/src/board.ts")) as typeof b;
+  d = (await vite.ssrLoadModule("/src/duvidas.ts")) as typeof d;
+  m = (await vite.ssrLoadModule("/src/marcas.ts")) as typeof m;
+  n = (await vite.ssrLoadModule("/src/KanbanNovoCartao.tsx")) as typeof n;
+});
+after(() => vite.close());
+
+/** O mesmo caminho da seta na tela: a coluna de agora, mais um passo para o lado. */
+const andar = (card: import("../src/board").Card, delta: number) => {
+  const agora = d.colunaDe(card);
+  const proxima = d.COLUNAS_DO_QUADRO[d.COLUNAS_DO_QUADRO.findIndex((c) => c.id === agora) + delta];
+  return proxima ? b.moveCard([card], card.id, d.mudarPara(proxima.id))[0] : card;
+};
+
+const caminho = (de: string, delta: number) => {
+  let card = b.makeCard({ title: "T", column: de });
+  const passou = [d.colunaDe(card)];
+  for (let i = 0; i < 6; i++) {
+    card = andar(card, delta);
+    if (d.colunaDe(card) === passou[passou.length - 1]) break;
+    passou.push(d.colunaDe(card));
+  }
+  return passou;
+};
+
+test("trava 1: a seta → anda pelas cinco colunas em ordem, e a ← desanda", () => {
+  assert.deepEqual(caminho("todo", 1), ["todo", "doing", "duvidas", "review", "done"]);
+  assert.deepEqual(caminho("done", -1), ["done", "review", "duvidas", "doing", "todo"]);
+});
+
+test("trava 1: passar por Dúvidas e sair devolve o cartão à coluna seguinte, sem marca", () => {
+  const card = b.makeCard({ title: "T", column: "doing" });
+  const emDuvida = andar(card, 1);
+  assert.equal(emDuvida.duvida, true);
+  // A coluna guardada não muda enquanto ele está em Dúvidas: é ela que uma versão antiga mostra.
+  assert.equal(emDuvida.column, "doing");
+  const saiu = andar(emDuvida, 1);
+  assert.equal(saiu.duvida, false);
+  assert.equal(d.colunaDe(saiu), "review");
+  // E o arquivo de marcas volta a não ter nada deste cartão.
+  assert.deepEqual(m.lerArquivo(m.montarArquivo([saiu], [])), []);
+});
+
+test("trava 2: arquivo de marcas quebrado avisa dizendo o nome dele e não é regravado", async () => {
+  const cards = [b.makeCard({ title: "um" }), b.makeCard({ title: "dois" })];
+  const inteiro = m.montarArquivo([{ ...cards[0], duvida: true }, { ...cards[1], prioridade: "P1" }], []);
+  const lido = await m.lerDoDisco(async () => inteiro.slice(0, -4));
+  assert.match(lido.aviso ?? "", /kanban-marcas\.json/);
+  assert.match(lido.aviso ?? "", /não vai ser regravado/);
+  // O que dava para ler continua valendo na tela, inclusive a prioridade do segundo cartão.
+  assert.deepEqual(m.aplicar(cards, lido.marcas).map((c) => [c.duvida, c.prioridade]), [[true, undefined], [undefined, "P1"]]);
+});
+
+test("trava 2: a marca grande demais ou de id comprido vale como arquivo que não deu para ler", () => {
+  const grande = m.lerTexto(`{"versao":1,"cards":[],"lixo":"${"x".repeat(900_001)}"}`);
+  assert.deepEqual(grande.marcas, []);
+  assert.match(grande.aviso ?? "", /kanban-marcas\.json/);
+  const comprido = m.lerTexto(JSON.stringify({ versao: 1, cards: [{ id: "x".repeat(65), duvida: true }, { id: "c1", duvida: true }] }));
+  assert.deepEqual(comprido.marcas.map((x) => x.id), ["c1"]);
+  assert.match(comprido.aviso ?? "", /kanban-marcas\.json/);
+});
+
+test("trava 3: sem permissão ou em outra codificação, o quadro abre e o aviso acusa o arquivo certo", async () => {
+  const semPermissao = await m.lerDoDisco(() => Promise.reject(new Error("Permissão negada (os error 13)")));
+  assert.deepEqual(semPermissao.marcas, []);
+  assert.match(semPermissao.aviso ?? "", /^Não consegui ler o kanban-marcas\.json: /);
+  assert.match(semPermissao.aviso ?? "", /Permissão negada/);
+  assert.doesNotMatch(semPermissao.aviso ?? "", /\bkanban\.json\b/);
+  // UTF-16: o texto chega cheio de bytes nulos e nenhum cartão sai de lá, mas o quadro continua.
+  const utf16 = m.lerTexto(Buffer.from('{"versao":1,"cards":[]}', "utf16le").toString("utf8"));
+  assert.deepEqual(utf16.marcas, []);
+  assert.match(utf16.aviso ?? "", /kanban-marcas\.json/);
+});
+
+test("trava 4: o + de outra coluna não apaga o que já foi digitado ou colado", () => {
+  // Com rascunho, o + de outra coluna só traz o cursor de volta; sem nada escrito, ele troca.
+  assert.equal(n.aoApertarOMais("todo", "done", true), "focar");
+  assert.equal(n.aoApertarOMais("todo", "done", false), "trocar");
+  // O + da mesma coluna nunca atrapalha, e o primeiro + abre o cartão.
+  assert.equal(n.aoApertarOMais("todo", "todo", true), "trocar");
+  assert.equal(n.aoApertarOMais(null, "done", true), "trocar");
+  // Conta como rascunho o que foi digitado e também só a imagem colada.
+  assert.equal(n.temConteudo("Arrumar o login", []), true);
+  assert.equal(n.temConteudo("   ", ["imagem-colada.png"]), true);
+  assert.equal(n.temConteudo("   ", []), false);
+});

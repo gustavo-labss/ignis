@@ -91,6 +91,11 @@
   display: none;
 }
 
+/* Um arquivo do quadro não deu para ler: é erro, não recado. */
+.kanban-aviso.erro {
+  color: var(--error);
+}
+
 /* Coluna mais estreita que isto não mostra nem o título de uma tarefa. É o mesmo mínimo da alça:
    com um menor, o primeiro passo dela alargava a coluna em vez de estreitá-la. */
 .kanban,

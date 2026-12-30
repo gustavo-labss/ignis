@@ -23,5 +23,14 @@ export const TOM: Record<Prioridade, "erro" | "destaque" | "neutro"> = { P1: "er
 export const SEM = "";
 export const OPCOES = [{ valor: SEM, rotulo: "Sem prioridade" }, ...PRIORIDADES.map((p) => ({ valor: p, rotulo: p }))];
 
+/**
+ * As opções do seletor para este cartão. Com a prioridade escrita no título, "Sem prioridade" não
+ * é verdade: o cartão continua com a etiqueta. O seletor diz de onde ela vem.
+ */
+export const opcoesPara = (card: Pick<Card, "title">) => {
+  const noTitulo = doTitulo(card.title);
+  return noTitulo ? [{ valor: SEM, rotulo: `${noTitulo} (do título)` }, ...OPCOES.slice(1)] : OPCOES;
+};
+
 /** O que entra no cartão ao escolher no seletor. Sem prioridade, o campo nem existe. */
 export const escolhida = (valor: string): Pick<Card, "prioridade"> => (ehPrioridade(valor) ? { prioridade: valor } : {});

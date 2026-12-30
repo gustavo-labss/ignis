@@ -11,7 +11,7 @@ import { naJanelaPrincipal } from "./janelas";
 import { juntando, participar } from "./sincronia";
 import { useColarESoltar } from "./AnexosNaTela";
 import { BotaoAnexarImagem, ImagensDaTarefa, chaveDoCard } from "./KanbanImagens";
-import { NovoCartao } from "./KanbanNovoCartao";
+import { NovoCartao, aoApertarOMais } from "./KanbanNovoCartao";
 import { colunasDaGrade, useLarguras } from "./larguras";
 import { guardarAnexos, mudarRascunho, useRascunhoDoBot } from "./rascunhos";
 
@@ -34,13 +34,25 @@ export function useKanban(projeto: string, version: number, onStatus: (msg: stri
   const gravando = useRef<Promise<unknown>>(Promise.resolve());
   // O que veio do arquivo de marcas, para regravá-lo sem perder campo que esta versão não conhece.
   const guardado = useRef<marcas.Marca[]>([]);
+  // A última versão do arquivo de marcas que chegou ao disco. É com ela que a próxima mudança se
+  // compara: se a gravação falhar, a mudança seguinte tenta de novo, qualquer que ela seja.
+  const noDisco = useRef("");
+  // Arquivo de marcas que não deu para ler nunca é regravado: o que está nele não se perde.
+  const [avisoDasMarcas, setAvisoDasMarcas] = useState<string | null>(null);
+  const podeGravarMarcas = useRef(true);
+  // Mexer no quadro nesta janela não pede atenção: quem moveu o cartão está olhando para a tela.
+  const mexiAqui = useRef(false);
   const ler = useCallback(async (vale: () => boolean) => {
     try {
-      const [bruto, bruteMarcas] = await Promise.all([readBoard(FILE), readBoard(marcas.ARQUIVO)]);
-      const guardadas = marcas.lerArquivo(bruteMarcas);
-      const lidos = marcas.aplicar(parseKanban(bruto), guardadas);
+      // O quadro não depende do arquivo de marcas: um problema nele vira aviso, não tela vazia.
+      const [bruto, doDisco] = await Promise.all([readBoard(FILE), marcas.lerDoDisco(readBoard)]);
+      const lidos = marcas.aplicar(parseKanban(bruto), doDisco.marcas);
       if (!vale()) return;
-      guardado.current = guardadas;
+      guardado.current = doDisco.marcas;
+      podeGravarMarcas.current = !doDisco.aviso;
+      noDisco.current = doDisco.aviso ? "" : marcas.montarArquivo(lidos, doDisco.marcas);
+      mexiAqui.current = false;
+      setAvisoDasMarcas(doDisco.aviso);
       cardsRef.current = lidos;
       setCards(lidos);
       setError(null);
@@ -81,13 +93,22 @@ export function useKanban(projeto: string, version: number, onStatus: (msg: stri
     const next = change(antes);
     if (next === antes) return true;
     edits.current += 1;
+    mexiAqui.current = true;
     cardsRef.current = next;
     setCards(next);
-    // Quem espera resposta vai num arquivo à parte, e só quando muda: ver src/duvidas.ts.
-    const marcar = marcas.mudou(antes, next) ? marcas.montarArquivo(next, guardado.current) : "";
-    if (marcar) guardado.current = marcas.lerArquivo(marcar);
+    // Quem espera resposta vai num arquivo à parte: ver src/duvidas.ts. Ele só é regravado quando
+    // o que está no disco ficou diferente — e nunca quando não deu para ler o que havia lá.
+    const marcar = podeGravarMarcas.current ? marcas.montarArquivo(next, guardado.current) : "";
+    const mudou = !!marcar && marcar !== noDisco.current;
     gravando.current = writeBoard(FILE, formatKanban(next))
-      .then(() => (marcar ? writeBoard(marcas.ARQUIVO, marcar) : undefined))
+      .then(() =>
+        mudou
+          ? writeBoard(marcas.ARQUIVO, marcar).then(() => {
+              noDisco.current = marcar;
+              guardado.current = marcas.lerArquivo(marcar);
+            })
+          : undefined,
+      )
       .catch((e) => onStatus(`Não consegui salvar o kanban: ${e}`));
     return true;
   };
@@ -100,24 +121,21 @@ export function useKanban(projeto: string, version: number, onStatus: (msg: stri
       const novos = list.map((c) => makeCard({ ...c, project: projeto }));
       return noTopo ? [...novos, ...prev] : [...prev, ...novos];
     });
-  const addRef = useRef(add);
-  addRef.current = add;
-
   // Dúvida pendente: número no ícone do aplicativo e um aviso na tela quando aparece uma nova.
+  // A primeira leitura só mostra o número: dúvida que já estava aqui antes de abrir não pede atenção,
+  // e mover um cartão para Dúvidas aqui também não — quem o moveu está olhando para a tela.
   const esperando = duvidas.quantasEsperam(cards);
-  const avisadas = useRef(0);
+  const avisadas = useRef<number | null>(null);
   useEffect(() => {
     if (!ready || !naJanelaPrincipal) return;
-    const subiu = esperando > avisadas.current;
+    const subiu = avisadas.current !== null && esperando > avisadas.current && !mexiAqui.current;
     avisadas.current = esperando;
+    mexiAqui.current = false;
     duvidas.avisarNoIcone(esperando, subiu);
     if (subiu) onStatus(duvidas.aviso(esperando));
   }, [esperando, ready, onStatus]);
 
-  // O que os bots mandam para a coluna Dúvidas vira cartão aqui.
-  useEffect(() => (naJanelaPrincipal ? duvidas.registrarQuadro((p) => addRef.current([{ title: p.titulo, description: p.texto, duvida: true }])) : undefined), []);
-
-  return { cards, error, ready, esperando, update, add, projeto };
+  return { cards, error, ready, esperando, avisoDasMarcas, update, add, projeto };
 }
 
 type Props = {
@@ -126,7 +144,7 @@ type Props = {
 };
 
 export function Kanban({ board, onNovaJanela }: Props) {
-  const { cards: todos, error, ready, esperando, update, add, projeto } = board;
+  const { cards: todos, error, ready, esperando, avisoDasMarcas, update, add, projeto } = board;
   const [soDeste, setSoDeste] = useState(() => localStorage.getItem(FILTRO_KEY) === "1");
   const cards = soDeste ? todos.filter((c) => c.project === projeto) : todos;
   const [dragging, setDragging] = useState<string | null>(null);
@@ -135,6 +153,13 @@ export function Kanban({ board, onNovaJanela }: Props) {
   const [showArchived, setShowArchived] = useState(false);
   // Em que coluna está o cartão em digitação. Um por vez.
   const [criando, setCriando] = useState<ColunaDoQuadro | null>(null);
+  // O + de outra coluna não joga fora o que já estava escrito: ele devolve o cursor ao cartão aberto.
+  const [rascunhoCheio, setRascunhoCheio] = useState(false);
+  const [pedirFoco, setPedirFoco] = useState(0);
+  const abrirNovo = (coluna: ColunaDoQuadro) => {
+    if (aoApertarOMais(criando, coluna, rascunhoCheio) === "focar") setPedirFoco((n) => n + 1);
+    else setCriando(coluna);
+  };
   const largura = useLarguras("kanban", IDS_DAS_COLUNAS, MIN_COLUNA, MAX_COLUNA);
 
   if (error) {
@@ -155,10 +180,9 @@ export function Kanban({ board, onNovaJanela }: Props) {
     setOver(null);
   };
 
+  // As setas andam pelas cinco colunas em ordem, nos dois sentidos, como arrastar faz.
   const step = (card: Card, delta: number) => {
     const agora = duvidas.colunaDe(card);
-    // Saindo de Dúvidas o cartão volta para a coluna de onde veio, não para a primeira.
-    if (agora === duvidas.DUVIDAS) return void (delta > 0 && update((prev) => moveCard(prev, card.id, duvidas.mudarPara(card.column))));
     const next = duvidas.COLUNAS_DO_QUADRO[duvidas.COLUNAS_DO_QUADRO.findIndex((c) => c.id === agora) + delta];
     if (next) update((prev) => moveCard(prev, card.id, duvidas.mudarPara(next.id)));
   };
@@ -200,6 +224,13 @@ export function Kanban({ board, onNovaJanela }: Props) {
         <BotaoNovaJanela onClick={onNovaJanela} />
       </div>
     </div>
+    {/* O arquivo das marcas não deu para ler: o quadro abre, mas as dúvidas e as prioridades não. */}
+    {avisoDasMarcas && (
+      <p className="kanban-aviso erro" role="status">
+        <Icone nome="aviso" />
+        {avisoDasMarcas}
+      </p>
+    )}
     {/* Aviso na tela enquanto alguma tarefa espera uma resposta sua. */}
     <p className={`kanban-aviso${esperando ? "" : " vazio"}`} role="status">
       {esperando > 0 && (
@@ -239,7 +270,7 @@ export function Kanban({ board, onNovaJanela }: Props) {
                 tamanho="p"
                 rotulo={`Nova tarefa em ${col.label}`}
                 icone={<Icone nome="mais" />}
-                onClick={() => setCriando(col.id)}
+                onClick={() => abrirNovo(col.id)}
               />
             </header>
             <div className="kb-cards">
@@ -247,6 +278,8 @@ export function Kanban({ board, onNovaJanela }: Props) {
                 <NovoCartao
                   coluna={col.id}
                   rotuloDaColuna={col.label}
+                  foco={pedirFoco}
+                  onConteudo={setRascunhoCheio}
                   onCriar={(title, anexos, qual) => {
                     add([{ title, anexos, ...qual, ...duvidas.mudarPara(col.id) }], true);
                     setCriando(null);
@@ -254,7 +287,9 @@ export function Kanban({ board, onNovaJanela }: Props) {
                   onFechar={() => setCriando(null)}
                 />
               )}
-              {col.id === duvidas.DUVIDAS && !mine.length && criando !== col.id && <p className="muted">Nada esperando você.</p>}
+              {col.id === duvidas.DUVIDAS && !mine.length && criando !== col.id && (
+                <p className="muted">{duvidas.nadaEsperando(esperando - duvidas.quantasEsperam(cards))}</p>
+              )}
               {mine.map((card) => (
                 <article
                   key={card.id}
@@ -322,18 +357,17 @@ export function Kanban({ board, onNovaJanela }: Props) {
                 </article>
               ))}
             </div>
-            {colIndex < duvidas.COLUNAS_DO_QUADRO.length - 1 && (
-              <Divisoria
-                rotulo={`Largura da coluna ${col.label}`}
-                largura={largura.larguras[col.id]}
-                min={MIN_COLUNA}
-                max={MAX_COLUNA}
-                mede="pai"
-                onMudar={(px) => largura.ajustar(col.id, px)}
-                onSoltar={(px) => largura.guardar(col.id, px)}
-                onAuto={() => largura.automatico(col.id)}
-              />
-            )}
+            {/* Todas as colunas têm alça, a última também: o quadro rola de lado quando precisa. */}
+            <Divisoria
+              rotulo={`Largura da coluna ${col.label}`}
+              largura={largura.larguras[col.id]}
+              min={MIN_COLUNA}
+              max={MAX_COLUNA}
+              mede="pai"
+              onMudar={(px) => largura.ajustar(col.id, px)}
+              onSoltar={(px) => largura.guardar(col.id, px)}
+              onAuto={() => largura.automatico(col.id)}
+            />
           </section>
         );
       })}
@@ -471,7 +505,7 @@ function CardEditor({
           />
           <Seletor
             rotulo="Prioridade"
-            opcoes={prioridade.OPCOES}
+            opcoes={prioridade.opcoesPara(draft)}
             value={draft.prioridade ?? prioridade.SEM}
             onChange={(e) => setDraft({ ...draft, prioridade: undefined, ...prioridade.escolhida(e.target.value) })}
           />
