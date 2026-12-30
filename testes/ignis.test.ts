@@ -174,6 +174,15 @@ test("todo bot recebe a regra de dar retorno ao usuário, em qualquer modo", asy
       assert.match(await robos.montarSistema(bot, modo, "/dados/bots"), regra, `${bot.config.nome} em ${modo}`);
 });
 
+test("a skill de terminar e manter o projeto em dia vai na conversa e não passa por cima do usuário", async () => {
+  const { SKILLS_DA_IGNIS } = (await vite.ssrLoadModule("/src/ignisSkills.ts")) as typeof import("../src/ignisSkills");
+  const skill = SKILLS_DA_IGNIS.find((s) => s.nome === "Terminar e deixar o projeto em dia");
+  assert.ok(skill, "a skill existe");
+  assert.match(skill.texto, /commit, push, juntar branches, apagar e gastar continuam esperando o ok dele/);
+  await robos.mandarMensagem("ignis", "oi");
+  assert.match(jobs[0].sistema, /# Skill: Terminar e deixar o projeto em dia/);
+});
+
 test("ela procura o Kanban na pasta deste computador, e no terminal não recebe as de passar tarefa", async () => {
   const sistema = await robos.montarSistema(doIgnis()[0], "terminal", "C:\\Users\\ana\\.config\\ignis\\bots");
   assert.match(sistema, /leia C:\/Users\/ana\/\.config\/ignis\/kanban\.json/);
