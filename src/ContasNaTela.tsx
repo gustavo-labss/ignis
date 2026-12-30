@@ -3,7 +3,8 @@
 // Quem troca de conta é o usuário, com um clique: o IGNIS nunca troca sozinho.
 import { useState } from "react";
 import { Botao, Seletor } from "./ui";
-import { contaDoBot, contaFixa, emUso, fixarContaDoBot, limiteDoPlano, nomeDaConta, proximaConta, usarConta, useContas, varias, type Contas } from "./contasClaude";
+import { contaDoBot, contaFixa, emUso, fixarContaDoBot, nomeDaConta, proximaConta, usarConta, useContas, varias, type Contas } from "./contasClaude";
+import { limiteDoPlano } from "./limiteDoPlano";
 
 /** De qual conta é o consumo que o painel mostra, e a troca rápida. Com uma conta só, não aparece. */
 export function ContaDoUso({ contas }: { contas: Contas }) {

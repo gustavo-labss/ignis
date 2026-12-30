@@ -1,5 +1,6 @@
 // Contas do Claude: o que as telas sabem das assinaturas e as regras que não dependem de tela.
 // As pastas, o login e o consumo de cada conta ficam em `src-tauri/src/contas`.
+// Saber se a parada foi o limite do plano é com `src/limiteDoPlano.ts`, que é a regra de todo o app.
 // Quem troca de conta é o usuário, com um clique: o IGNIS nunca troca sozinho para fugir do limite.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -60,16 +61,6 @@ export const proximaConta = (c: Contas, atual: string): Conta | null => {
   const i = c.contas.findIndex((x) => x.id === atual);
   return c.contas[(Math.max(i, 0) + 1) % c.contas.length] ?? null;
 };
-
-/**
- * O trabalho parou porque o plano acabou? O Claude Code responde em inglês, e a mensagem
- * muda com a versão: vale qualquer uma que fale de limite de uso, de cota ou de esperar a redefinição.
- */
-export function limiteDoPlano(erro: string): boolean {
-  const t = erro.toLowerCase();
-  if (/\b(rate[- ]?limit|usage limit|limit reached|quota|out of (usage|credit)|limite de uso|limite do plano)\b/.test(t)) return true;
-  return /\b(5-?hour|five[- ]?hour|weekly)\b/.test(t) && /\b(limit|reset)\b/.test(t);
-}
 
 // ---------- Estado, para todas as telas ----------
 

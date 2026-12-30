@@ -10,7 +10,6 @@ import {
   emUso,
   emailValido,
   itensDeConta,
-  limiteDoPlano,
   nomeDaConta,
   proximaConta,
   varias,
@@ -66,22 +65,6 @@ test("a conta oferecida quando o plano acaba é a seguinte, dando a volta", () =
   assert.equal(proximaConta(SO_A_PRINCIPAL, PRINCIPAL), null);
   // Conta que já não existe: oferece a primeira seguinte.
   assert.equal(proximaConta(duas(), "apagada")?.id, "c2");
-});
-
-test("reconhece o fim do plano e não confunde com outro erro", () => {
-  for (const erro of [
-    "Claude AI usage limit reached|1767000000",
-    "You have reached your 5-hour limit. Resets at 14:00",
-    "Rate limit exceeded",
-    "Your weekly limit will reset on Monday",
-    "Quota exhausted for this organization",
-    "Limite de uso do plano atingido",
-  ]) {
-    assert.equal(limiteDoPlano(erro), true, erro);
-  }
-  for (const erro of ["Parado por você", "Passou de 2 horas e foi interrompido", "O Claude Code não respondeu", "Erro de conexão: timeout"]) {
-    assert.equal(limiteDoPlano(erro), false, erro);
-  }
 });
 
 test("o email do login é opcional, mas quando vem precisa ser um email", () => {
