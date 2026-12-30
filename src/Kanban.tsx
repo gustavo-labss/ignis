@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
-import { Botao, BotaoNovaJanela, Campo, ItemLista, Lista, MenuSegmentado, Modal, Icone } from "./ui";
+import { Botao, BotaoIcone, BotaoNovaJanela, Campo, ItemLista, Lista, MenuSegmentado, Modal, Icone } from "./ui";
 import { KINDS, comImagens, formatKanban, gravarImagemDoCard, makeCard, moveCard, parseKanban, readBoard, writeBoard } from "./board";
 import type { Card, KindId, NewCard } from "./board";
 import * as duvidas from "./duvidas";
@@ -8,7 +8,8 @@ import type { ColunaDoQuadro } from "./duvidas";
 import { naJanelaPrincipal } from "./janelas";
 import { juntando, participar } from "./sincronia";
 import { useColarESoltar } from "./AnexosNaTela";
-import { BotaoAnexarImagem, ImagensDaTarefa, chaveDaNova, chaveDoCard } from "./KanbanImagens";
+import { BotaoAnexarImagem, ImagensDaTarefa, chaveDoCard } from "./KanbanImagens";
+import { NovoCartao } from "./KanbanNovoCartao";
 import { guardarAnexos, mudarRascunho, useRascunhoDoBot } from "./rascunhos";
 
 const FILE = "kanban.json";
@@ -86,7 +87,12 @@ export function useKanban(projeto: string, version: number, onStatus: (msg: stri
   const updateRef = useRef(update);
   updateRef.current = update;
 
-  const add = (list: NewCard[]) => update((prev) => [...prev, ...list.map((c) => makeCard({ ...c, project: projeto }))]);
+  // noTopo: a tarefa que você acabou de escrever aparece em cima, onde você estava olhando.
+  const add = (list: NewCard[], noTopo = false) =>
+    update((prev) => {
+      const novos = list.map((c) => makeCard({ ...c, project: projeto }));
+      return noTopo ? [...novos, ...prev] : [...prev, ...novos];
+    });
   const addRef = useRef(add);
   addRef.current = add;
 
@@ -120,6 +126,8 @@ export function Kanban({ board, onNovaJanela }: Props) {
   const [over, setOver] = useState<ColunaDoQuadro | null>(null);
   const [editing, setEditing] = useState<Card | null>(null);
   const [showArchived, setShowArchived] = useState(false);
+  // Em que coluna está o cartão em digitação. Um por vez.
+  const [criando, setCriando] = useState<ColunaDoQuadro | null>(null);
 
   if (error) {
     return (
@@ -215,9 +223,27 @@ export function Kanban({ board, onNovaJanela }: Props) {
             <header className="kb-head">
               <strong>{col.label}</strong>
               <span className={col.id === duvidas.DUVIDAS && mine.length ? "kb-espera" : "muted"}>{mine.length}</span>
+              <span className="espaco" />
+              <BotaoIcone
+                tamanho="p"
+                rotulo={`Nova tarefa em ${col.label}`}
+                icone={<Icone nome="mais" />}
+                onClick={() => setCriando(col.id)}
+              />
             </header>
             <div className="kb-cards">
-              {col.id === duvidas.DUVIDAS && !mine.length && <p className="muted">Nada esperando você.</p>}
+              {criando === col.id && (
+                <NovoCartao
+                  coluna={col.id}
+                  rotuloDaColuna={col.label}
+                  onCriar={(title, anexos) => {
+                    add([{ title, anexos, ...duvidas.mudarPara(col.id) }], true);
+                    setCriando(null);
+                  }}
+                  onFechar={() => setCriando(null)}
+                />
+              )}
+              {col.id === duvidas.DUVIDAS && !mine.length && criando !== col.id && <p className="muted">Nada esperando você.</p>}
               {mine.map((card) => (
                 <article
                   key={card.id}
@@ -284,7 +310,6 @@ export function Kanban({ board, onNovaJanela }: Props) {
                 </article>
               ))}
             </div>
-            <QuickAdd id={col.id} column={col.label} onAdd={(title, anexos) => add([{ title, anexos, ...duvidas.mudarPara(col.id) }])} />
           </section>
         );
       })}
@@ -325,47 +350,6 @@ export function Kanban({ board, onNovaJanela }: Props) {
       </Modal>
     </div>
     </div>
-  );
-}
-
-function QuickAdd({ id, column, onAdd }: { id: ColunaDoQuadro; column: string; onAdd: (title: string, anexos: string[]) => void }) {
-  const [title, setTitle] = useState("");
-  const chave = chaveDaNova(id);
-  const rascunho = useRascunhoDoBot(chave);
-  const { area, soltando } = useColarESoltar(chave, !rascunho.enviando);
-  const criar = async () => {
-    if (!title.trim()) {
-      if (rascunho.anexos.length) mudarRascunho(chave, { aviso: "Escreva o nome da tarefa e aperte Enter." });
-      return;
-    }
-    // Primeiro as imagens: se uma falhar, o texto e as miniaturas continuam aqui.
-    const anexos = await guardarAnexos(chave, gravarImagemDoCard);
-    if (!anexos) return;
-    onAdd(title, anexos);
-    setTitle("");
-  };
-  return (
-    <form
-      className={`kb-add${soltando ? " soltando" : ""}`}
-      {...area}
-      onSubmit={(e) => {
-        e.preventDefault();
-        void criar();
-      }}
-    >
-      <ImagensDaTarefa chave={chave} rascunho={rascunho} />
-      <div className="kb-add-linha">
-        <Campo
-          rotulo={`Nova tarefa em ${column}`}
-          rotuloOculto
-          value={title}
-          readOnly={rascunho.enviando}
-          onChange={(e) => setTitle(e.target.value)}
-          placeholder="Nova tarefa"
-        />
-        <BotaoAnexarImagem chave={chave} desativado={rascunho.enviando} />
-      </div>
-    </form>
   );
 }
 
