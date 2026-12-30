@@ -8,8 +8,8 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { BotaoIcone, Cartao, Dica, MenuSegmentado, Popover, type ItemMenu, Icone } from "./ui";
-import { emUso, historicoDaConta, usoDaConta, type Contas } from "./contasClaude";
-import { ContaDoUso, useContasVivas } from "./ContasNaTela";
+import { emUso, historicoDaConta, usoDaConta, useContas, type Contas } from "./contasClaude";
+import { ContaDoUso } from "./ContasNaTela";
 import "./UsagePanel.css";
 
 type RateWindow = { used_percentage?: number; resets_at?: number | string };
@@ -46,7 +46,7 @@ const W_INICIAL = 240;
 
 /** O uso é o da conta que estiver em uso: ao trocar de conta, o painel relê. */
 function useClaudeUsage() {
-  const contas = useContasVivas();
+  const contas = useContas();
   const conta = emUso(contas).id;
   const [usage, setUsage] = useState<ClaudeUsage | null>(null);
   const [loading, setLoading] = useState(false);

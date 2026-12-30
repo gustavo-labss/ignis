@@ -37,8 +37,7 @@ import { EFFORTS, MODELS } from "./claudeOptions";
 import { COLECOES, listarSkills, nomeLivre, nomeSeguro, type ArquivoMd } from "./colecoes";
 import { SKILLS_DA_IGNIS, trocadaPeloUsuario } from "./ignisSkills";
 import { Botao, BotaoIcone, BotaoNovaJanela, Campo, Dica, Engrenagem, MenuSegmentado, Icone, TextoCortavel } from "./ui";
-import { contaFixa, fixarContaDoBot, itensDeConta, varias } from "./contasClaude";
-import { useContasVivas } from "./ContasNaTela";
+import { contaFixa, fixarContaDoBot, itensDeConta, useContas, varias } from "./contasClaude";
 import { useTroca } from "./useTroca";
 import "./Bots.css";
 
@@ -461,7 +460,7 @@ type ConfigurarProps = {
 };
 
 function Configurar({ bot, onStatus, onFazer, onTerminal, onExportar, onExcluido }: ConfigurarProps) {
-  const contas = useContasVivas();
+  const contas = useContas();
   const [c, setC] = useRascunho(
     bot.config,
     (v) => salvarConfig(bot.id, { ...v, nome: v.nome.trim() || "Bot" }),
