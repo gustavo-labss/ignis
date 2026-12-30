@@ -5,7 +5,7 @@ import { LIMITE_DA_CADEIA, PAUSAS, type Item } from "./fila";
 import { Botao, BotaoIcone, Icone, TextoCortavel } from "./ui";
 import "./FilaNaTela.css";
 
-export function FilaNaTela({ bot, onStatus }: { bot: Bot; onStatus: (msg: string) => void }) {
+export function FilaNaTela({ bot, semPasta, onStatus }: { bot: Bot; semPasta?: boolean; onStatus: (msg: string) => void }) {
   const { fila = [], pausada } = bot.estado;
   if (!fila.length) return null;
   const falhou = (e: unknown) => onStatus(`Não mexi na fila: ${e}`);
@@ -20,6 +20,7 @@ export function FilaNaTela({ bot, onStatus }: { bot: Bot; onStatus: (msg: string
           <Linha
             key={i.id}
             item={i}
+            semPasta={semPasta}
             onAgora={inativo(bot) ? undefined : () => void enviarAgora(bot.id, i.id).catch(falhou)}
             onTirar={() => void tirarMensagem(bot.id, i.id).catch(falhou)}
           />
@@ -29,7 +30,7 @@ export function FilaNaTela({ bot, onStatus }: { bot: Bot; onStatus: (msg: string
   );
 }
 
-function Linha({ item, onAgora, onTirar }: { item: Item; onAgora?: () => void; onTirar: () => void }) {
+function Linha({ item, semPasta, onAgora, onTirar }: { item: Item; semPasta?: boolean; onAgora?: () => void; onTirar: () => void }) {
   const { texto, caminhos } = separarAnexos(item.texto);
   const imagens = caminhos.length === 1 ? "1 imagem" : `${caminhos.length} imagens`;
   const notas = [
@@ -45,7 +46,8 @@ function Linha({ item, onAgora, onTirar }: { item: Item; onAgora?: () => void; o
         {notas.length > 0 && <span className="fila-notas">{notas.join(" · ")}</span>}
       </span>
       {onAgora && (
-        <Botao tamanho="p" onClick={onAgora}>
+        // Sem pasta, a mensagem espera a pasta em vez de virar erro: o botão fica parado e explica.
+        <Botao tamanho="p" desativado={semPasta} dica={semPasta ? "Abra uma pasta para enviar" : undefined} onClick={onAgora}>
           Enviar agora
         </Botao>
       )}

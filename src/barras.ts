@@ -1,6 +1,8 @@
 // As três barras da janela e o que há em cada uma. O item do menu principal abre no meio; o das barras
-// laterais abre na coluna daquele lado. Um item está em uma barra só, ou em nenhuma (removido).
+// laterais também, com aba no dock, menos os painéis, que abrem na coluna daquele lado (abasDoCentro.ts).
+// Um item está em uma barra só, ou em nenhuma (removido).
 import { useSyncExternalStore } from "react";
+import { ehPainel } from "./abasDoCentro.ts";
 
 export const BARRAS = [
   { id: "principal", nome: "Menu principal" },
@@ -12,14 +14,15 @@ export type LadoId = Exclude<BarraId, "principal">;
 
 const PADRAO = {
   principal: ["editor", "terminals", "graph", "kanban", "notas", "bots", "quadros"],
-  esquerda: ["pasta", "arquivos"],
+  esquerda: ["arquivos"],
   direita: ["claude"],
 } as const satisfies Record<BarraId, readonly string[]>;
-/** Tudo o que pode ir para uma barra. "pasta" é uma ação (abrir pasta); o resto são telas. */
+/** Tudo o que pode ir para uma barra. Hoje são todas telas: Abrir pasta virou o "+" ao lado da pasta atual. */
 export type ItemId = (typeof PADRAO)[BarraId][number];
-export type VisaoId = Exclude<ItemId, "pasta">;
+export type VisaoId = ItemId;
 export const ITENS: ItemId[] = Object.values(PADRAO).flat();
-export const ehVisao = (id: ItemId): id is VisaoId => id !== "pasta";
+/** É um item que o app conhece? O que saiu numa versão nova deixa de ser. */
+export const ehVisao = (id: string): id is VisaoId => (ITENS as string[]).includes(id);
 
 type Estado = {
   itens: Record<BarraId, ItemId[]>;
@@ -43,11 +46,10 @@ export function arrumar(salvo: unknown): Estado {
     return (Array.isArray(l) ? l : []).filter((i): i is ItemId => ITENS.includes(i) && !vistos.has(i) && !!vistos.add(i));
   };
   const itens = { principal: lista("principal"), esquerda: lista("esquerda"), direita: lista("direita") };
-  // Até a 0.7.0, Abrir pasta ficava embaixo de Arquivos. Quem não mexeu na barra recebe a ordem nova.
-  if (itens.esquerda.join() === "arquivos,pasta") itens.esquerda.reverse();
   const conhecidos = Array.isArray(s.conhecidos) ? s.conhecidos : ITENS;
   for (const { id: b } of BARRAS) itens[b].push(...PADRAO[b].filter((i) => !vistos.has(i) && !conhecidos.includes(i)));
-  const aberta = (b: LadoId) => (itens[b].find((i) => i === s.aberta?.[b] && ehVisao(i)) as VisaoId | undefined) ?? null;
+  // Só painel fica na coluna: uma página gravada lá por uma versão anterior não reabre nela.
+  const aberta = (b: LadoId) => (itens[b].find((i) => i === s.aberta?.[b] && ehPainel(i)) as VisaoId | undefined) ?? null;
   return { itens, aberta: { esquerda: aberta("esquerda"), direita: aberta("direita") } };
 }
 
@@ -87,16 +89,16 @@ export const useBarras = () =>
 
 export const barraDe = (id: ItemId): BarraId | null => BARRAS.find((b) => atual.itens[b.id].includes(id))?.id ?? null;
 
-/** Põe o item no fim de uma barra, tirando da outra; `null` remove. Numa lateral, ele já abre ali. */
+/** Põe o item no fim de uma barra, tirando da outra; `null` remove. Numa lateral, o painel já abre ali. */
 export function porNaBarra(id: ItemId, barra: BarraId | null) {
   const sem = (l: ItemId[]) => l.filter((i) => i !== id);
   const itens = { principal: sem(atual.itens.principal), esquerda: sem(atual.itens.esquerda), direita: sem(atual.itens.direita) };
   const aberta = { ...atual.aberta };
   for (const lado of ["esquerda", "direita"] as const) {
-    if (aberta[lado] === id) aberta[lado] = itens[lado].find(ehVisao) ?? null;
+    if (aberta[lado] === id) aberta[lado] = itens[lado].find(ehPainel) ?? null;
   }
   if (barra) itens[barra] = [...itens[barra], id];
-  if (barra && barra !== "principal" && ehVisao(id)) aberta[barra] = id;
+  if (barra && barra !== "principal" && ehPainel(id)) aberta[barra] = id;
   guardar({ itens, aberta });
 }
 
