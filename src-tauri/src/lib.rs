@@ -316,7 +316,7 @@ fn gravar(root: &Path, p: &str, content: &str, expected: Option<&str>) -> Result
         Ok(bytes) => match texto::decode(&bytes) {
             // Grava na mesma codificação em que o arquivo já estava.
             Some((atual, codificacao)) if atual == expected => {
-                fs::write(&file, texto::encode(content, codificacao)?).map_err(|e| e.to_string())
+                substituir(&file, &texto::encode(content, codificacao)?)
             }
             // O disco já tem o que seria gravado (Cmd+S repetido): nada a perder.
             Some((atual, _)) if atual == content => Ok(()),
@@ -324,6 +324,47 @@ fn gravar(root: &Path, p: &str, content: &str, expected: Option<&str>) -> Result
         },
         Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => Err(CONFLITO_APAGADO.into()),
         Err(e) => Err(e.to_string()),
+    }
+}
+
+/// Troca o conteúdo por inteiro: grava ao lado e põe no lugar. Se faltar disco ou energia no meio, o arquivo de antes continua lá.
+fn substituir(file: &Path, bytes: &[u8]) -> Result<(), String> {
+    let nome = file.file_name().ok_or("Caminho inválido")?.to_string_lossy();
+    let tmp = file.with_file_name(format!(".{nome}.{}.ignis-tmp", std::process::id()));
+    let ao_lado = || -> std::io::Result<()> {
+        let antes = fs::metadata(file)?;
+        // Arquivo só para leitura: a troca passaria por cima disso, e a gravação direta falha com o aviso certo.
+        if antes.permissions().readonly() {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        let mut novo = fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        novo.write_all(bytes)?;
+        novo.set_permissions(antes.permissions())?;
+        novo.sync_all()?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            // Com outro dono ou outro nome para o mesmo arquivo, a troca desfaria essa ligação.
+            if antes.nlink() > 1 || antes.uid() != novo.metadata()?.uid() {
+                return Err(ErrorKind::Unsupported.into());
+            }
+        }
+        drop(novo);
+        fs::rename(&tmp, file)
+    };
+    match ao_lado() {
+        Ok(()) => Ok(()),
+        // Sem espaço, gravar por cima estragaria o que está lá.
+        Err(e) if matches!(e.kind(), ErrorKind::StorageFull | ErrorKind::QuotaExceeded) => {
+            let _ = fs::remove_file(&tmp);
+            Err(format!("Sem espaço no disco. O arquivo continua como estava: {e}"))
+        }
+        // Pasta sem permissão de criar, ou arquivo aberto por outro programa no Windows: grava direto, como antes.
+        Err(_) => {
+            let r = fs::write(file, bytes).map_err(|e| e.to_string());
+            let _ = fs::remove_file(&tmp);
+            r
+        }
     }
 }
 
@@ -457,8 +498,21 @@ fn git_select_repo(path: String, state: State<AppState>) -> Result<(), String> {
 
 #[tauri::command(async)]
 fn git_status(state: State<AppState>) -> Result<String, String> {
-    let root = repo_of(&state)?;
-    run_cmd(platform::background("git").arg("-C").arg(&root).args(["-c", "core.quotePath=false", "status", "--short", "--branch"]))
+    status_at(&repo_of(&state)?)
+}
+
+/// Acima disto, uma pasta nova aparece fechada: listar uma `node_modules` inteira travaria a tela.
+const MAX_ARQUIVOS_NOVOS: usize = 2000;
+
+/// O status com os arquivos de dentro das pastas novas: um `.env` ali precisa aparecer antes do commit.
+fn status_at(root: &Path) -> Result<String, String> {
+    let status = |extra: &[&str]| run_cmd(platform::background("git").arg("-C").arg(root).args(["-c", "core.quotePath=false", "status", "--short", "--branch"]).args(extra));
+    let curto = status(&[])?;
+    if !curto.lines().any(|l| l.starts_with("?? ") && l.trim_end_matches('"').ends_with('/')) {
+        return Ok(curto);
+    }
+    let inteiro = status(&["--untracked-files=all"])?;
+    Ok(if inteiro.lines().count() > MAX_ARQUIVOS_NOVOS { curto } else { inteiro })
 }
 
 #[tauri::command(async)]
@@ -809,6 +863,12 @@ fn git_worktree_add(branch: String, state: State<AppState>) -> Result<String, St
     Ok(platform::shown(&path))
 }
 
+/// Há marcas de conflito no texto? As duas pontas, para não confundir com um título sublinhado por "=======".
+fn tem_conflito(texto: &str) -> bool {
+    let linha = |marca: &str| texto.lines().any(|l| l.starts_with(marca));
+    linha("<<<<<<< ") && linha(">>>>>>> ")
+}
+
 /// Commit dos arquivos escolhidos. `all` indica que são todos os alterados.
 fn commit_at(repo: &Path, message: &str, paths: &[String], all: bool) -> Result<String, String> {
     if message.trim().is_empty() || paths.is_empty() {
@@ -820,7 +880,23 @@ fn commit_at(repo: &Path, message: &str, paths: &[String], all: bool) -> Result<
         cmd.arg("-C").arg(repo).arg("--literal-pathspecs");
         cmd
     };
-    run_cmd(git().args(["add", "-A", "--"]).args(paths))?;
+    // Só os que o Git diz estar em conflito: um arquivo que fala sobre essas marcas pode ir.
+    let em_conflito = run_cmd(git().args(["diff", "--name-only", "--diff-filter=U", "-z"]))?;
+    let aberto = em_conflito.split('\0').filter(|p| !p.is_empty()).find(|p| fs::read(repo.join(p)).is_ok_and(|b| tem_conflito(&String::from_utf8_lossy(&b))));
+    if let Some(p) = aberto {
+        return Err(format!("{p} ainda tem um conflito aberto. Escolha o que fica, tire as marcas <<<<<<< e >>>>>>> e tente de novo."));
+    }
+    let juntando = run_cmd(git().args(["rev-parse", "-q", "--verify", "MERGE_HEAD"])).is_ok();
+    if juntando && !all {
+        return Err("Há uma junção de branches em andamento. Ela precisa ir inteira: marque todos os arquivos.".into());
+    }
+    // O nome antigo de um arquivo renomeado já saiu da pasta e do índice: o `add` não o acha, mas o commit sim.
+    let no_indice = run_cmd(git().args(["ls-files", "-z", "--"]).args(paths))?;
+    let no_indice: HashSet<&str> = no_indice.split('\0').collect();
+    let preparar: Vec<&String> = paths.iter().filter(|p| no_indice.contains(p.as_str()) || repo.join(p).symlink_metadata().is_ok()).collect();
+    if !preparar.is_empty() {
+        run_cmd(git().args(["add", "-A", "--"]).args(preparar))?;
+    }
     let mut cmd = git();
     cmd.args(["commit", "-m", message.trim()]);
     // Sem isto, o que já estivesse preparado fora da escolha entraria junto.
@@ -1540,6 +1616,26 @@ mod tests {
     }
 
     #[test]
+    #[cfg(unix)]
+    fn gravar_mantem_permissoes_e_nao_deixa_sobra() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_, root, file) = arquivo_aberto("gravar-permissao");
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o755)).unwrap();
+        gravar(&root, &file, "novo", Some("fn main() {}")).unwrap();
+        assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o755);
+        assert_eq!(fs::read_dir(root.join("src")).unwrap().count(), 1);
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o444)).unwrap();
+        assert!(gravar(&root, &file, "x", Some("novo")).is_err());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "novo");
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+        // Dois nomes para o mesmo arquivo continuam sendo o mesmo.
+        fs::hard_link(&file, root.join("src/outro.rs")).unwrap();
+        gravar(&root, &file, "mais novo", Some("novo")).unwrap();
+        assert_eq!(fs::read_to_string(root.join("src/outro.rs")).unwrap(), "mais novo");
+        assert_eq!(fs::read_dir(root.join("src")).unwrap().count(), 2);
+    }
+
+    #[test]
     fn gravar_mantem_a_codificacao_do_arquivo() {
         use crate::texto::{decode, encode, Encoding};
         let (_, root, file) = arquivo_aberto("gravar-codificacao");
@@ -1989,6 +2085,65 @@ mod git_painel_tests {
         assert_eq!(git(&["rev-parse", "HEAD"]), git(&["rev-parse", "origin/main"]));
         let _ = fs::remove_dir_all(&repo);
         let _ = fs::remove_dir_all(&remoto);
+    }
+
+    fn repo_com_commit(nome: &str, arquivos: &[(&str, &str)]) -> PathBuf {
+        let repo = temp_repo(nome);
+        for (k, v) in [("user.name", "teste"), ("user.email", "teste@exemplo.invalid"), ("commit.gpgsign", "false")] {
+            git_ok(&repo, &["config", k, v]);
+        }
+        for (f, t) in arquivos {
+            fs::write(repo.join(f), t).unwrap();
+        }
+        git_ok(&repo, &["add", "."]);
+        git_ok(&repo, &["commit", "-q", "-m", "inicial"]);
+        repo
+    }
+
+    #[test]
+    fn commit_recusa_conflito_aberto_e_aceita_resolvido() {
+        let repo = repo_com_commit("conflito", &[("a.txt", "base\n"), ("b.txt", "b\n")]);
+        git_ok(&repo, &["switch", "-q", "-c", "outra"]);
+        fs::write(repo.join("a.txt"), "da outra\n").unwrap();
+        git_ok(&repo, &["commit", "-qam", "outra"]);
+        git_ok(&repo, &["switch", "-q", "-"]);
+        fs::write(repo.join("a.txt"), "daqui\n").unwrap();
+        git_ok(&repo, &["commit", "-qam", "daqui"]);
+        assert!(run_cmd(platform::background("git").arg("-C").arg(&repo).args(["merge", "outra"])).is_err());
+
+        let e = commit_at(&repo, "junta", &["a.txt".into()], true).unwrap_err();
+        assert!(e.contains("a.txt") && e.contains("conflito"), "{e}");
+        fs::write(repo.join("a.txt"), "os dois\n").unwrap();
+        fs::write(repo.join("b.txt"), "mudou\n").unwrap();
+        assert!(commit_at(&repo, "junta", &["a.txt".into()], false).unwrap_err().contains("todos"));
+        commit_at(&repo, "junta", &["a.txt".into(), "b.txt".into()], true).unwrap();
+        assert_eq!(status_at(&repo).unwrap().lines().count(), 1);
+        let _ = fs::remove_dir_all(&repo);
+    }
+
+    #[test]
+    fn commit_leva_um_renomeio_ja_preparado() {
+        for all in [true, false] {
+            let repo = repo_com_commit(&format!("renomeio-{all}"), &[("velho.txt", "um texto\n"), ("b.txt", "b\n")]);
+            git_ok(&repo, &["mv", "velho.txt", "novo nome.txt"]);
+            if !all {
+                fs::write(repo.join("b.txt"), "fica fora\n").unwrap();
+            }
+            commit_at(&repo, "renomeia", &["velho.txt".into(), "novo nome.txt".into()], all).unwrap();
+            let nomes = run_cmd(platform::background("git").arg("-C").arg(&repo).args(["ls-tree", "--name-only", "HEAD"])).unwrap();
+            assert_eq!(nomes.lines().collect::<Vec<_>>(), ["b.txt", "novo nome.txt"]);
+            assert_eq!(status_at(&repo).unwrap().contains("b.txt"), !all);
+            let _ = fs::remove_dir_all(&repo);
+        }
+    }
+
+    #[test]
+    fn status_mostra_o_que_ha_dentro_de_uma_pasta_nova() {
+        let repo = repo_com_commit("pasta-nova", &[("a.txt", "a")]);
+        fs::create_dir_all(repo.join("pasta nova")).unwrap();
+        fs::write(repo.join("pasta nova/.env"), "x").unwrap();
+        assert!(status_at(&repo).unwrap().contains("pasta nova/.env"));
+        let _ = fs::remove_dir_all(&repo);
     }
 
     #[test]

@@ -286,8 +286,8 @@ pub struct Resultado {
 pub fn sync_juntar(prefs: Prefs) -> Result<Resultado, String> {
     let base = status_dir()?;
     let c = conta(&base).ok_or(ENTRAR)?;
-    let (_, mut la) = memoria().nuvem.clone().ok_or(MUDOU)?;
-    let mut comum = comum(&base, &c.id);
+    let (raiz, mut la) = memoria().nuvem.clone().ok_or(MUDOU)?;
+    let mut comum = comum_com(raiz.existe(), comum(&base, &c.id));
     let retrato = aqui(&base, &prefs)?;
     let daqui = retrato.arquivos;
     // O que não dá para ler aqui fica como está nos dois lados.
@@ -332,6 +332,12 @@ pub fn sync_enviar() -> Result<(), String> {
         nuvem::enviar(&c.id, &token(&c.id)?, &raiz, &la, &depois, &platform::computador())?;
     }
     guardar(&arquivo_base(&base, &c.id), &serde_json::to_string(&depois).map_err(|e| e.to_string())?)
+}
+
+/// Nuvem sem nada desta conta não quer dizer que o usuário apagou tudo no outro computador: pode ser uma exclusão de
+/// conta que parou no meio. Sem a versão comum, o que está aqui fica e sobe de novo.
+fn comum_com(nuvem_existe: bool, comum: Arquivos) -> Arquivos {
+    if nuvem_existe { comum } else { Arquivos::new() }
 }
 
 /// Uma categoria inteira sumiu daqui (pasta apagada, disco com problema): em vez de apagar na nuvem, ela volta de lá.
@@ -391,6 +397,16 @@ mod tests {
             assert!(senha_serve(ruim).is_err(), "{ruim}");
         }
         assert!(senha_serve("senha com ação 1").is_ok());
+    }
+
+    #[test]
+    fn nuvem_apagada_nao_apaga_o_que_esta_aqui() {
+        let daqui: Arquivos = [("notas/1.md", "x"), ("kanban.json", "{}")].map(|(k, v)| (k.to_string(), v.to_string())).into();
+        let nada = Arquivos::new();
+        // Conta excluída pela metade: a nuvem sumiu, mas este computador ainda lembra da última sincronização.
+        assert_eq!(juntar::juntar(&comum_com(false, daqui.clone()), &daqui, &nada, "pc").arquivos, daqui);
+        // Com a nuvem no lugar, apagar no outro computador continua valendo.
+        assert!(juntar::juntar(&comum_com(true, daqui.clone()), &daqui, &nada, "pc").arquivos.is_empty());
     }
 
     #[test]

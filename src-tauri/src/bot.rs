@@ -2,11 +2,11 @@
 //! Uma execução usa o Claude Code em modo não interativo (`claude -p`), com o login e o plano do usuário.
 //! O que é um bot e quando ele roda fica em src/robos.ts; aqui é o disco e o processo.
 
-use crate::{anexos, inside_root, navegador, platform, root_of, safe_token, status_dir, valid_effort, AppState};
+use crate::{anexos, inside_root, navegador, platform, root_of, safe_token, status_dir, texto, valid_effort, AppState};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
-use std::io::Write;
+use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -43,19 +43,40 @@ pub struct BotFiles {
     estado: String,
 }
 
-fn list(base: &Path) -> Vec<BotFiles> {
-    let read = |dir: &Path, name: &str| fs::read_to_string(dir.join(name)).unwrap_or_default();
-    fs::read_dir(base)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .filter_map(|e| {
-            let id = e.file_name().to_str()?.to_string();
-            let dir = bot_dir(base, &id).ok()?;
-            let bot = fs::read_to_string(dir.join("bot.md")).ok()?;
-            Some(BotFiles { bot, memoria: read(&dir, "memoria.md"), historico: read(&dir, "historico.json"), estado: read(&dir, "estado.json"), id })
-        })
-        .collect()
+/// O texto de um arquivo de bot, em qualquer codificação. None se ele não existe.
+/// Falha de leitura é erro, nunca texto vazio: vazio seria gravado por cima do que está no disco.
+fn ler(path: &Path) -> Result<Option<String>, String> {
+    match fs::read(path) {
+        // O que não é texto aparece vazio, e `write` guarda o original antes de trocar.
+        Ok(bytes) => Ok(Some(texto::decode(&bytes).map(|(t, _)| t).unwrap_or_default())),
+        Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => Ok(None),
+        Err(e) => Err(format!("Não consegui ler {}: {e}. Feche o programa que está usando esse arquivo e tente de novo.", platform::shown(path))),
+    }
+}
+
+fn list(base: &Path) -> Result<Vec<BotFiles>, String> {
+    let mut bots = Vec::new();
+    for e in fs::read_dir(base).into_iter().flatten().flatten() {
+        let Some(id) = e.file_name().to_str().map(String::from) else { continue };
+        let Ok(dir) = bot_dir(base, &id) else { continue };
+        let Some(bot) = ler(&dir.join("bot.md"))? else { continue };
+        let read = |name: &str| ler(&dir.join(name)).map(Option::unwrap_or_default);
+        bots.push(BotFiles { bot, memoria: read("memoria.md")?, historico: read("historico.json")?, estado: read("estado.json")?, id });
+    }
+    Ok(bots)
+}
+
+/// O arquivo atual não dá para entender (não é texto, ou é um JSON quebrado): guarda uma cópia ao lado antes da troca.
+fn guardar_ilegivel(path: &Path) -> Result<(), String> {
+    let Ok(bytes) = fs::read(path) else { return Ok(()) };
+    let json = path.extension().is_some_and(|e| e == "json");
+    let legivel = texto::decode(&bytes).is_some_and(|(t, _)| !json || t.trim().is_empty() || serde_json::from_str::<serde_json::Value>(&t).is_ok());
+    if legivel {
+        return Ok(());
+    }
+    let agora = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+    let nome = path.file_name().unwrap_or_default().to_string_lossy();
+    fs::copy(path, path.with_file_name(format!("{nome}.ilegivel-{agora}"))).map(|_| ()).map_err(|e| e.to_string())
 }
 
 fn write(base: &Path, id: &str, file: &str, text: &str) -> Result<PathBuf, String> {
@@ -65,6 +86,7 @@ fn write(base: &Path, id: &str, file: &str, text: &str) -> Result<PathBuf, Strin
     let dir = bot_dir(base, id)?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join(file);
+    guardar_ilegivel(&path)?;
     let tmp = dir.join(format!("{file}.tmp"));
     fs::write(&tmp, text).map_err(|e| e.to_string())?;
     fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
@@ -75,7 +97,7 @@ fn write(base: &Path, id: &str, file: &str, text: &str) -> Result<PathBuf, Strin
 #[tauri::command]
 pub fn bots_list() -> Result<(String, Vec<BotFiles>), String> {
     let base = bots_dir()?;
-    Ok((platform::shown(&base), list(&base)))
+    Ok((platform::shown(&base), list(&base)?))
 }
 
 #[tauri::command]
@@ -487,13 +509,36 @@ mod tests {
             assert!(write(&base, id, file, "").is_err(), "{id} {file}");
         }
         write_locks(&base).unwrap();
-        let all = list(&base);
+        let all = list(&base).unwrap();
         assert_eq!((all.len(), all[0].bot.as_str(), all[0].memoria.as_str()), (1, "função", "x"));
         let lixo = base.join("lixo");
         move_bot(&base, &lixo, "b1").unwrap();
-        assert!(list(&base).is_empty() && move_bot(&base, &lixo, "..").is_err());
+        assert!(list(&base).unwrap().is_empty() && move_bot(&base, &lixo, "..").is_err());
         move_bot(&lixo, &base, "b1").unwrap();
-        assert_eq!(list(&base)[0].memoria, "x");
+        assert_eq!(list(&base).unwrap()[0].memoria, "x");
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn arquivo_ilegivel_nao_se_perde() {
+        let base = std::env::temp_dir().join(format!("ignis-bots-ilegivel-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        write(&base, "b1", "bot.md", "função").unwrap();
+        let dir = base.join("b1");
+        let copias = || fs::read_dir(&dir).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().contains(".ilegivel-")).map(|e| fs::read(e.path()).unwrap()).collect::<Vec<_>>();
+        // Memória em ANSI, como o Bloco de Notas antigo grava: é lida com os acentos.
+        fs::write(dir.join("memoria.md"), b"situa\xe7\xe3o").unwrap();
+        assert_eq!(list(&base).unwrap()[0].memoria, "situação");
+        write(&base, "b1", "memoria.md", "situação nova").unwrap();
+        assert!(copias().is_empty());
+        // Histórico cortado no meio: o original fica guardado antes de ser trocado.
+        fs::write(dir.join("historico.json"), "[{\"texto\":\"cort").unwrap();
+        write(&base, "b1", "historico.json", "[]").unwrap();
+        assert_eq!(copias(), [b"[{\"texto\":\"cort".to_vec()]);
+        // Não deu para ler: é erro, e não um bot sem memória.
+        fs::remove_file(dir.join("memoria.md")).unwrap();
+        fs::create_dir(dir.join("memoria.md")).unwrap();
+        assert!(list(&base).is_err());
         let _ = fs::remove_dir_all(&base);
     }
 

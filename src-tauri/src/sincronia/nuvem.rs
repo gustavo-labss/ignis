@@ -238,6 +238,13 @@ pub struct Raiz {
     versao: Option<String>,
 }
 
+impl Raiz {
+    /// Falso quando a conta não tem nada na nuvem: é nova, ou alguém apagou tudo de lá.
+    pub fn existe(&self) -> bool {
+        self.versao.is_some()
+    }
+}
+
 /// Marca do conteúdo, para saber o que mudou sem baixar.
 pub fn marca(t: &str) -> String {
     let h = t.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
@@ -358,6 +365,9 @@ pub fn enviar(conta: &str, token: &str, raiz: &Raiz, de: &Arquivos, para: &Arqui
 /// Apaga de vez tudo o que a conta tem na nuvem.
 pub fn apagar_tudo(conta: &str, token: &str) -> Result<(), String> {
     let b = Banco::novo(conta, token)?;
+    // O índice sai primeiro: se parar no meio, os computadores veem a nuvem vazia e enviam tudo de novo,
+    // em vez de um índice que aponta para arquivos que não existem mais.
+    b.gravar(&[json!({ "delete": b.raiz })])?;
     loop {
         let (_, r) = b.pedir(&format!("/contas/{}/arquivos?pageSize=300&mask.fieldPaths=nome", b.conta()), None)?;
         let docs: Vec<Value> = r["documents"].as_array().into_iter().flatten().filter_map(|d| Some(json!({ "delete": d["name"].as_str()? }))).collect();

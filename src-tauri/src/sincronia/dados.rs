@@ -169,7 +169,7 @@ pub fn aplicar(base: &Path, antes: &Arquivos, depois: &Arquivos) -> Result<Vec<S
             Some(texto) => trocar(&arquivo, texto)?,
             // O bot sai inteiro, mais abaixo.
             None if nome.starts_with("bots/") => {}
-            None => fs::remove_file(&arquivo).map_err(|e| e.to_string())?,
+            None => tirar_arquivo(base, nome, &arquivo)?,
         }
         if let (true, None, Some(id)) = (nome.ends_with("/bot.md"), depois.get(*nome), nome.split('/').nth(1)) {
             tirar_bot(base, id)?;
@@ -181,6 +181,13 @@ pub fn aplicar(base: &Path, antes: &Arquivos, depois: &Arquivos) -> Result<Vec<S
         }
     }
     Ok(mudou)
+}
+
+/// O que foi excluído no outro computador sai daqui, mas fica guardado em `excluidos`.
+fn tirar_arquivo(base: &Path, nome: &str, arquivo: &Path) -> Result<(), String> {
+    let destino = base.join(EXCLUIDOS).join(nome);
+    fs::create_dir_all(destino.parent().ok_or("Caminho inválido")?).map_err(|e| e.to_string())?;
+    fs::rename(arquivo, destino).map_err(|e| format!("Não consegui tirar {nome}, excluído no outro computador: {e}"))
 }
 
 /// Um bot excluído no outro computador vai para a pasta dos excluídos, com o navegador e o histórico dele.
@@ -215,7 +222,8 @@ fn arquivar(base: &Path, lista: &str) -> Result<bool, String> {
 
 // ---------- O que é de cada conta ----------
 
-const DA_CONTA: [&str; 11] = ["kanban.json", "anexos-kanban", "daily", "notas", "skills", "quadros", "quadros-excluidos", "bots", "bots-excluidos", "perfis.json", "importados.txt"];
+const EXCLUIDOS: &str = "excluidos";
+const DA_CONTA: [&str; 12] = [EXCLUIDOS, "kanban.json", "anexos-kanban", "daily", "notas", "skills", "quadros", "quadros-excluidos", "bots", "bots-excluidos", "perfis.json", "importados.txt"];
 /// Pasta do que foi feito sem entrar em conta nenhuma.
 pub const SEM_CONTA: &str = "sem-conta";
 
@@ -301,6 +309,7 @@ mod tests {
         assert!(bot.contains("nome: Chefe") && bot.contains("pasta: C:/Users/g/projetos/siscad-v1"), "{bot}");
         assert!(fs::read_to_string(d.join("bots/y/bot.md")).unwrap().contains("pasta:\n"));
         assert!(d.join("notas/arquivadas/a.md").is_file() && d.join("notas/b.md").is_file() && !d.join("skills/s.md").exists());
+        assert_eq!(fs::read_to_string(d.join("excluidos/skills/s.md")).unwrap(), "S");
         assert_eq!(retrato(&d).unwrap().arquivos, n);
 
         // Excluído no outro computador: sai da lista, mas fica guardado.
