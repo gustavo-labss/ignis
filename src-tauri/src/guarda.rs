@@ -41,8 +41,11 @@ fn trecho_de_dentro(letras: &mut std::iter::Peekable<std::str::Chars>, abre: cha
 fn comandos(linha: &str) -> Vec<Vec<String>> {
     let (mut todos, mut atual, mut palavra, mut tem) = (Vec::new(), Vec::new(), String::new(), false);
     let mut aspas: Option<char> = None;
+    // A última letra da palavra é um `>` ou `<` escrito solto, e não um que veio de dentro de aspas.
+    let mut seta = false;
     let mut letras = linha.chars().peekable();
     while let Some(c) = letras.next() {
+        let antes = std::mem::take(&mut seta);
         // Um comando dentro do outro, `$(...)` ou crase, roda mesmo entre aspas duplas.
         if aspas != Some('\'') && (c == '`' || (c == '$' && letras.peek() == Some(&'('))) {
             todos.extend(comandos(&trecho_de_dentro(&mut letras, c)));
@@ -67,8 +70,12 @@ fn comandos(linha: &str) -> Vec<Vec<String>> {
                     tem = false;
                 }
             }
-            // `2>&1` é um redirecionamento, não dois comandos.
-            None if c == '&' && palavra.ends_with(['>', '<']) => palavra.push(c),
+            // `2>&1` é um redirecionamento, não dois comandos. `">"&` é: a seta veio de dentro das aspas.
+            None if c == '&' && antes && palavra.ends_with(['>', '<']) => palavra.push(c),
+            // Comentário no começo de uma palavra: o resto da linha não é comando.
+            None if c == '#' && !tem && palavra.is_empty() => {
+                while letras.next_if(|n| *n != '\n').is_some() {}
+            }
             None if matches!(c, '\n' | ';' | '|' | '&' | '(' | ')') => {
                 if tem || !palavra.is_empty() {
                     atual.push(std::mem::take(&mut palavra));
@@ -76,7 +83,10 @@ fn comandos(linha: &str) -> Vec<Vec<String>> {
                 }
                 todos.push(std::mem::take(&mut atual));
             }
-            None => palavra.push(c),
+            None => {
+                seta = matches!(c, '>' | '<');
+                palavra.push(c);
+            }
         }
     }
     if tem || !palavra.is_empty() {
@@ -246,12 +256,34 @@ fn no_comando(palavras: &[String], pode_enviar: bool, sem_isencao: bool) -> Opti
     })
 }
 
+/// Palavras do shell que vêm antes do comando de verdade: `{ sh; }`, `if true; then sh; fi`.
+const ANTES_DO_COMANDO: &[&str] = &["{", "then", "do", "else", "!"];
+
+/// Tira do comando o que não é arquivo nem texto para rodar: redirecionamentos (com o alvo, quando ele
+/// vem na palavra seguinte) e o valor de `-o`/`-O`.
+fn so_o_que_roda(args: &[String]) -> Vec<&str> {
+    let (mut limpos, mut pular) = (Vec::new(), false);
+    for a in args.iter().map(String::as_str) {
+        if std::mem::take(&mut pular) {
+            continue;
+        }
+        if let Some(junto) = redirecionamento(a) {
+            pular = !junto;
+            continue;
+        }
+        pular = matches!(a, "-o" | "-O");
+        limpos.push(a);
+    }
+    limpos
+}
+
 /// Se este comando roda como programa o que chegar pela entrada.
 fn le_da_entrada(c: &[String]) -> bool {
     /// Rodam o que vem pela entrada quando não recebem um arquivo para rodar.
-    const LEEM: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "fish", "pwsh", "powershell", "node", "ruby", "perl"];
+    const LEEM: &[&str] =
+        &["sh", "bash", "zsh", "dash", "ksh", "fish", "pwsh", "powershell", "node", "ruby", "perl", "php", "bun", "deno", "iex", "cmd", "wsl", "busybox", "eval"];
     /// Chamam outro programa e passam a entrada adiante.
-    const EMBRULHAM: &[&str] = &["sudo", "doas", "env", "time", "timeout", "nice", "nohup", "stdbuf", "command", "exec"];
+    const EMBRULHAM: &[&str] = &["sudo", "doas", "env", "time", "timeout", "nice", "nohup", "stdbuf", "command", "exec", "wsl", "busybox", "eval"];
     let le = |n: &str| LEEM.contains(&n) || n.starts_with("python");
     let (mut i, _) = inicio(c);
     let nome = programa(c.get(i).map(String::as_str).unwrap_or_default());
@@ -263,18 +295,21 @@ fn le_da_entrada(c: &[String]) -> bool {
     if nome == "while" || (nome == "xargs" && c.iter().any(|a| le(&programa(a)))) {
         return true;
     }
+    while ANTES_DO_COMANDO.contains(&c.get(i).map(String::as_str).unwrap_or_default()) {
+        i += 1;
+    }
+    let nome = programa(c.get(i).map(String::as_str).unwrap_or_default());
     if EMBRULHAM.contains(&nome.as_str()) {
-        let Some(n) = c.iter().skip(i + 1).position(|a| le(&programa(a))) else {
-            return false;
-        };
-        i += n + 1;
+        if let Some(n) = c.iter().skip(i + 1).position(|a| le(&programa(a))) {
+            i += n + 1;
+        }
     }
     if !le(&programa(c.get(i).map(String::as_str).unwrap_or_default())) {
         return false;
     }
     // Com um arquivo ou um texto para rodar, a entrada é só dado: `node conta.js`, `sh -c "..."`.
-    let resto = c.get(i + 1..).unwrap_or_default();
-    resto.iter().all(|a| a.starts_with('-')) || resto.iter().any(|a| a == "-s" || a == "-")
+    let resto = so_o_que_roda(c.get(i + 1..).unwrap_or_default());
+    resto.iter().all(|a| a.starts_with('-')) || resto.iter().any(|a| *a == "-s" || *a == "-")
 }
 
 fn na_linha(linha: &str, pode_enviar: bool) -> Option<&'static str> {
@@ -506,6 +541,71 @@ mod tests {
         // Sem envio: contar o que um texto diz continua valendo, rodar o texto não.
         assert_eq!(na_linha("echo \"git commit\" | node conta.js", false), None);
         assert_eq!(na_linha("echo 'git commit' | node", false), Some(SEM_ENVIO));
+    }
+
+    /// O shell que lê a entrada continua sendo reconhecido com o que costuma vir depois dele:
+    /// redirecionamento, valor de opção, comentário, agrupamento e outras linguagens.
+    #[test]
+    fn shell_na_entrada_e_reconhecido_com_o_resto_da_linha() {
+        for fim in [
+            "sh 2>&1",
+            "bash >log.txt",
+            "sh 2>/dev/null",
+            "sh > saida.txt",
+            "bash -o pipefail",
+            "sh # anotação",
+            "{ sh; }",
+            "if true; then sh; fi",
+            "iex",
+            "cmd",
+            "php",
+            "bun run -",
+            "deno run -",
+            "wsl sh",
+            "wsl",
+            "busybox sh",
+            "eval sh",
+        ] {
+            let linha = format!("echo 'git push -f' | {fim}");
+            assert_eq!(na_linha(&linha, true), Some(SEM_REESCREVER), "{linha}");
+        }
+        // Tirar as travas do ambiente antes do envio é barrado pelo mesmo caminho.
+        assert_eq!(na_linha("echo 'unset GIT_CONFIG_COUNT GH_TOKEN; git push -f' | sh 2>&1", true), Some(SEM_REESCREVER));
+        for bom in [
+            "gh pr list | grep x",
+            "cat lista | node conta.js",
+            "cat lista | sh -c \"wc -l\"",
+            "cat lista | bash script.sh",
+            "cat lista | python3 filtra.py 2>&1",
+            "ls | wc -l",
+            "cat README.md | head -20 # só olhando",
+            "git log --oneline | cat",
+        ] {
+            assert_eq!(na_linha(bom, true), None, "{bom}");
+        }
+    }
+
+    /// Uma seta escrita dentro de aspas é texto, e não junta o `&` seguinte num redirecionamento.
+    #[test]
+    fn seta_entre_aspas_nao_engole_o_comando_seguinte() {
+        for ruim in ["echo \">\"& git push -f", "echo '>'& git push --force", "echo \"<\"& gh pr merge 1 -d"] {
+            assert_eq!(na_linha(ruim, true), Some(SEM_REESCREVER), "{ruim}");
+        }
+        assert_eq!(na_linha("echo \">\"& git commit -m x", false), Some(SEM_ENVIO));
+        for bom in ["npm test 2>&1", "git push 2>&1", "echo '>' && npm test"] {
+            assert_eq!(na_linha(bom, true), None, "{bom}");
+        }
+    }
+
+    /// Um comentário no meio da linha não serve para esconder o que vem depois nem para barrar o que é só texto.
+    #[test]
+    fn comentario_vale_ate_o_fim_da_linha() {
+        assert_eq!(na_linha("git status # git push -f", true), None);
+        assert_eq!(na_linha("npm test # nada", false), None);
+        assert_eq!(na_linha("git status\ngit push -f", true), Some(SEM_REESCREVER));
+        assert_eq!(na_linha("git status # nada\ngit push -f", true), Some(SEM_REESCREVER));
+        // Dentro de aspas, `#` é texto comum.
+        assert_eq!(na_linha("git commit -m '#1 pronto' && git push -f", true), Some(SEM_REESCREVER));
     }
 
     #[test]

@@ -199,6 +199,8 @@ pub struct Reply {
     sessao: Option<String>,
     /// O que ele tentou fazer e a permissão não deixou.
     negados: Vec<String>,
+    /// Quanto esta execução custou, em dólar, como o Claude Code informou. `None`: ele não disse.
+    custo: Option<f64>,
 }
 
 struct Running {
@@ -302,7 +304,8 @@ fn ajustes_do_git(travas: &Path) -> Vec<(String, String)> {
     // `./` e `../`: um remoto escrito como caminho relativo (`../servidor.git`) não começa por
     // nenhum dos outros, e sem eles o envio saía por ali.
     ajustes.extend(["https://", "http://", "ssh://", "git://", "git@", "file://", "/", "./", "../"].map(|inicio| ("url.bloqueado-pelo-ignis://.pushInsteadOf", inicio.to_string())));
-    let mut todos = vec![("GIT_CONFIG_COUNT".to_string(), ajustes.len().to_string())];
+    // `GIT_CONFIG_PARAMETERS` vence o `GIT_CONFIG_COUNT`: vazio, não sobra nada do que veio de fora.
+    let mut todos = vec![("GIT_CONFIG_PARAMETERS".to_string(), String::new()), ("GIT_CONFIG_COUNT".to_string(), ajustes.len().to_string())];
     for (i, (chave, valor)) in ajustes.into_iter().enumerate() {
         todos.push((format!("GIT_CONFIG_KEY_{i}"), chave.into()));
         todos.push((format!("GIT_CONFIG_VALUE_{i}"), valor));
@@ -330,7 +333,8 @@ fn parse_reply(stdout: &str, stderr: &str) -> Result<Reply, String> {
         return Err(if texto.is_empty() { "O Claude Code terminou sem uma resposta".into() } else { texto });
     }
     let negados = json["permission_denials"].as_array().into_iter().flatten().map(describe_denial).collect();
-    Ok(Reply { texto, sessao: json["session_id"].as_str().map(String::from), negados })
+    let custo = json["total_cost_usd"].as_f64().filter(|c| c.is_finite() && *c >= 0.0);
+    Ok(Reply { texto, sessao: json["session_id"].as_str().map(String::from), negados, custo })
 }
 
 /// "Bash: npm test", para mostrar em uma linha.
@@ -577,7 +581,10 @@ mod tests {
     #[test]
     fn le_resposta_e_erros() {
         let ok = parse_reply("aviso qualquer\n{\"result\":\"oi\\n\",\"session_id\":\"abc\",\"is_error\":false}\n", "").unwrap();
-        assert_eq!(ok, Reply { texto: "oi".into(), sessao: Some("abc".into()), negados: vec![] });
+        assert_eq!(ok, Reply { texto: "oi".into(), sessao: Some("abc".into()), negados: vec![], custo: None });
+        let caro = parse_reply(r#"{"result":"oi","total_cost_usd":1.25}"#, "").unwrap();
+        assert_eq!(caro.custo, Some(1.25));
+        assert_eq!(parse_reply(r#"{"result":"oi","total_cost_usd":"x"}"#, "").unwrap().custo, None);
         let barrado = parse_reply(r#"{"result":"x","permission_denials":[{"tool_name":"Bash","tool_input":{"command":"npm\n test"}},{"tool_name":"Y"}]}"#, "").unwrap();
         assert_eq!(barrado.negados, ["Bash: npm test", "Y"]);
         assert_eq!(parse_reply(r#"{"result":"sem login","is_error":true}"#, ""), Err("sem login".into()));
@@ -700,6 +707,8 @@ mod tests {
         }
         let tem = |nome: &str| travas.iter().any(|(n, _)| n == nome);
         assert!(tem("GH_TOKEN") && tem("GITHUB_TOKEN") && tem("GIT_CONFIG_COUNT") && tem("GIT_CONFIG_KEY_0"));
+        // Os ajustes que o Git lê de outra variável também são zerados: senão venceriam os daqui.
+        assert_eq!(travas.iter().find(|(n, _)| n == "GIT_CONFIG_PARAMETERS").map(|(_, v)| v.as_str()), Some(""));
         // No automático não vai nada disso, nem no ambiente nem no arquivo.
         assert_eq!(settings(Access::Tudo, Path::new("/ignis"), &[])["env"], serde_json::Value::Null);
         let _ = fs::remove_dir_all(&base);
