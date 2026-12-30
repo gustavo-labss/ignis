@@ -535,6 +535,23 @@ pub fn stop_all() {
         guard.as_ref().map(|r| r.values().map(|r| r.pid).collect()).unwrap_or_default()
     };
     platform::pedir_saida(&pids, false).forcar_em_ate(platform::ESPERA_PARA_SAIR);
+    // O arquivo de permissões sai com o fim de cada trabalho, mas quem o apaga é o fio do bot, e
+    // o app não espera por ele para fechar. Como o arquivo repete chave e token da pessoa, a
+    // saída passa por todos eles: o que sobrou de um trabalho que não teve tempo de limpar.
+    if let Ok(base) = bots_dir() {
+        limpar_permissoes(&base);
+    }
+}
+
+/// Apaga o `permissoes.json` de cada bot. Só na saída do app: durante o trabalho o arquivo é o
+/// `--settings` do Claude Code, e tirá-lo no meio tiraria as permissões dele.
+fn limpar_permissoes(base: &Path) {
+    let Ok(pastas) = fs::read_dir(base) else {
+        return;
+    };
+    for pasta in pastas.flatten() {
+        let _ = fs::remove_file(pasta.path().join("permissoes.json"));
+    }
 }
 
 /// Bot aberto num terminal: ali o Claude Code pede confirmação normalmente.
@@ -734,6 +751,27 @@ mod tests {
         assert!(erro.is_err());
         assert!(!arquivo.exists(), "o arquivo ficou para trás depois do trabalho");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Fechar o app leva junto o arquivo de permissões que tenha sobrado: ele repete chave e
+    /// token da pessoa, e no Cmd+Q o fio do bot pode não ter tempo de apagar o dele.
+    #[test]
+    fn fechar_o_app_nao_deixa_arquivo_de_permissoes_para_tras() {
+        let base = std::env::temp_dir().join(format!("ignis-permissoes-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        for bot in ["um", "dois"] {
+            fs::create_dir_all(base.join(bot)).unwrap();
+            fs::write(base.join(bot).join("permissoes.json"), r#"{"env":{"ANTHROPIC_API_KEY":"sk-falsa"}}"#).unwrap();
+            fs::write(base.join(bot).join("sistema.md"), "o bot continua").unwrap();
+        }
+
+        limpar_permissoes(&base);
+
+        for bot in ["um", "dois"] {
+            assert!(!base.join(bot).join("permissoes.json").exists(), "{bot}: o arquivo de permissões ficou no disco");
+            assert!(base.join(bot).join("sistema.md").exists(), "{bot}: a limpeza levou o que não era dela");
+        }
+        let _ = fs::remove_dir_all(&base);
     }
 
     /// A regra de permissão não usa o caminho do Windows como ele é escrito por lá: `C:\Users\ana`
