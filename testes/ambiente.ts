@@ -55,6 +55,8 @@ g.window = {
   addEventListener: alvo.addEventListener.bind(alvo),
   removeEventListener: alvo.removeEventListener.bind(alvo),
   dispatchEvent: alvo.dispatchEvent.bind(alvo),
+  setTimeout: (...a: Parameters<typeof setTimeout>) => setTimeout(...a),
+  clearTimeout: (...a: Parameters<typeof clearTimeout>) => clearTimeout(...a),
 };
 g.document = {
   documentElement: {

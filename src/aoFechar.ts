@@ -29,8 +29,21 @@ export function textoDeAtualizar(itens: Trabalhando[]): string {
 /** Espera no máximo isto pela parada: fechar nunca fica preso. */
 const LIMITE = 4_000;
 
-/** Para tudo e espera o registro da interrupção entrar no histórico. */
+/** De quanto em quanto tempo confere se o trabalho já saiu do ar. */
+const PASSO = 50;
+
+/**
+ * Para tudo e espera o registro da interrupção entrar no histórico. O pedido de parar volta antes
+ * do fim: o histórico só é gravado quando o bot ou a automação sai do ar. Sem esta espera, o IGNIS
+ * fecharia por cima da gravação. Passado o limite, fecha assim mesmo: fechar nunca fica preso.
+ */
 export async function pararTudo(itens: Trabalhando[]): Promise<void> {
-  const parando = itens.map((i) => (i.tipo === "bot" ? pararBot(i.id) : pararFluxo(i.id)).catch(() => {}));
-  await Promise.race([Promise.all(parando), new Promise((r) => window.setTimeout(r, LIMITE))]);
+  let parou = false;
+  const pedidos = itens.map((i) => (i.tipo === "bot" ? pararBot(i.id) : pararFluxo(i.id)).catch(() => {}));
+  void Promise.all(pedidos).then(() => {
+    parou = true;
+  });
+  const ate = Date.now() + LIMITE;
+  const falta = () => !parou || trabalhando().some((a) => itens.some((i) => i.id === a.id));
+  while (falta() && Date.now() < ate) await new Promise((r) => window.setTimeout(r, PASSO));
 }
