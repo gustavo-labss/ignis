@@ -277,7 +277,7 @@ impl Banco {
         match (codigo, erro(&r)) {
             (200 | 404, _) => Ok((codigo, r)),
             (401, _) => Err(ENTRAR.into()),
-            (403, _) => Err("A nuvem recusou o acesso. Confirme seu email ou confira as regras do Firestore.".into()),
+            (403, _) => Err("A nuvem não deu acesso a esta conta. Confirme o e-mail da conta pelo link que ela recebeu e entre de novo; se já confirmou, a conta não está liberada para guardar dados na nuvem.".into()),
             (409, _) | (_, ("FAILED_PRECONDITION" | "ABORTED" | "ALREADY_EXISTS", _)) => Err(MUDOU.into()),
             (429, _) => Err("A nuvem chegou ao limite de uso de hoje. Tento de novo mais tarde.".into()),
             (_, (_, m)) => Err(format!("A nuvem respondeu {codigo}: {m}")),
