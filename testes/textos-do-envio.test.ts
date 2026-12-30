@@ -1,0 +1,71 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { avisoDaBarra, emFalta, frasesDaSaida, nomeDoTipo, oQueParaAgora, situacaoDaConta, tituloDeQuemTrabalha, verbo } from "../src/textosDoEnvio.ts";
+
+const fora = (n: number) => Array.from({ length: n }, (_, i) => ({ tipo: "anotacao", nome: `Nota ${i}`, motivo: "grande" }) as never);
+const barra = (p: Partial<Parameters<typeof avisoDaBarra>[0]>) =>
+  avisoDaBarra({ temConta: true, pergunta: false, fase: "em-dia", mensagem: "", faltaEnviar: false, fora: [], ...p });
+const conta = (p: Partial<Parameters<typeof situacaoDaConta>[0]>) => situacaoDaConta({ pergunta: false, fase: "em-dia", mensagem: "", quando: "agora", fora: 0, ...p });
+
+test("a pergunta de saída diz o que cada botão faz", () => {
+  const muitos = frasesDaSaida(3);
+  assert.equal(muitos[0], "Eles não estão mais na sua conta.");
+  assert.equal(muitos[1], "Manter e reenviar: continuam neste computador e voltam para a conta.");
+  assert.equal(muitos[2], "Tirar daqui: somem do IGNIS deste computador. Fica uma cópia guardada no computador, mas ainda não há tela para trazê-los de volta.");
+  assert.equal(muitos[3], "Se não foi você que apagou no outro computador, mantenha.");
+});
+
+test("com um item só, a pergunta fica no singular", () => {
+  const um = frasesDaSaida(1);
+  assert.equal(um[0], "Ele não está mais na sua conta.");
+  assert.equal(um[1], "Manter e reenviar: continua neste computador e volta para a conta.");
+  assert.ok(um[2].startsWith("Tirar daqui: some do IGNIS"));
+  assert.ok(um[2].endsWith("para trazê-lo de volta."));
+});
+
+test("um tipo de projeto é uma lista, não um projeto", () => {
+  assert.equal(nomeDoTipo("tipos", 1), "lista de tipos de projeto");
+  assert.equal(nomeDoTipo("tipos", 2), "listas de tipos de projeto");
+  assert.equal(nomeDoTipo("anotacao", 1), "anotação");
+  assert.equal(nomeDoTipo("coisa-nova", 2), "itens");
+});
+
+test("quem está trabalhando aparece pelo nome certo", () => {
+  assert.equal(tituloDeQuemTrabalha(["quadro"]), "Há uma automação trabalhando");
+  assert.equal(tituloDeQuemTrabalha(["quadro", "quadro"]), "Há automações trabalhando");
+  assert.equal(tituloDeQuemTrabalha(["bot"]), "Há um bot trabalhando");
+  assert.equal(tituloDeQuemTrabalha(["bot", "bot"]), "Há bots trabalhando");
+  assert.equal(tituloDeQuemTrabalha(["quadro", "bot"]), "Há bots trabalhando");
+});
+
+test("o aviso de quem para diz o que o botão faz", () => {
+  assert.equal(oQueParaAgora(1, "fechar"), "Se fechar, ele para e fica registrado como interrompido.");
+  assert.equal(oQueParaAgora(2, "fechar"), "Se fechar, eles param e ficam registrados como interrompidos.");
+  assert.equal(oQueParaAgora(1, "atualizar"), "Se atualizar, ele para e fica registrado como interrompido.");
+  assert.equal(verbo("atualizar"), "Atualizar");
+  assert.equal(verbo("fechar"), "Fechar");
+});
+
+test("a barra de baixo mostra o problema enquanto ele existir", () => {
+  assert.equal(barra({ temConta: false, pergunta: true }), null);
+  assert.equal(barra({ pergunta: true }), "Falta responder");
+  assert.equal(barra({ fase: "erro", mensagem: "Sem internet." }), "Falta enviar: Sem internet.");
+  assert.equal(barra({ fase: "sincronizando", faltaEnviar: true }), "Enviando o que ficou da última vez…");
+  assert.equal(barra({ fase: "sincronizando" }), null);
+  assert.equal(barra({ fora: fora(1) }), '"Nota 0" não foi para a conta.');
+  assert.equal(barra({ fora: fora(2) }), "2 itens não foram para a conta.");
+  assert.equal(barra({}), null);
+  // A pergunta vem antes do que não viajou: ela trava o envio.
+  assert.equal(barra({ pergunta: true, fora: fora(2) }), "Falta responder");
+});
+
+test("a conta não diz 'tudo' com itens de fora logo abaixo", () => {
+  assert.equal(conta({}), "Tudo sincronizado agora.");
+  assert.equal(conta({ fora: 1 }), "Sincronizado agora, menos 1 item.");
+  assert.equal(conta({ fora: 2 }), "Sincronizado agora, menos 2 itens.");
+  assert.equal(conta({ quando: null, fora: 2 }), "Ainda não sincronizou.");
+  assert.equal(conta({ pergunta: true }), "Falta responder antes de enviar.");
+  assert.equal(conta({ fase: "sincronizando" }), "Sincronizando…");
+  assert.equal(conta({ fase: "erro", mensagem: "Sem internet." }), "Sem internet. Suas mudanças estão salvas neste computador.");
+  assert.equal(emFalta(fora(1)), '"Nota 0" não foi para a conta.');
+});

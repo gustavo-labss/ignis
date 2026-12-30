@@ -161,7 +161,7 @@ const EM_PALAVRAS: Record<string, string> = {
   // Só o motivo: quem mostra a mensagem é que diz que as mudanças estão salvas aqui.
   SEM_REDE: "Sem internet.",
   ENTRAR: "Sua sessão venceu.",
-  [MUDOU]: "Outro computador está gravando agora. Tento de novo em instantes.",
+  [MUDOU]: "Outro computador está gravando agora.",
 };
 
 let emCurso: Promise<boolean> | null = null;

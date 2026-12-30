@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { FormularioConta } from "./FormularioConta";
 import { configurarNuvem, excluirConta, lerConta, limparAvisos, sairDaConta, sincronizar, useSincronia, verSaida, type Fora } from "./sincronia";
 import { tempoRelativo } from "./tempo";
+import { situacaoDaConta } from "./textosDoEnvio";
 import { Botao, Campo, Cartao } from "./ui";
 
 const VAI =
@@ -64,15 +65,13 @@ function ContaAberta({ email, computador, deNovo }: { email: string; computador:
   }, []);
   const [saindo, setSaindo] = useState(false);
   const [erro, setErro] = useState("");
-  const situacao = pergunta
-    ? "Falta responder antes de enviar."
-    : fase === "sincronizando"
-      ? "Sincronizando…"
-      : fase === "erro"
-        ? `${mensagem} Suas mudanças estão salvas neste computador.`
-        : ultima
-          ? `Tudo sincronizado ${tempoRelativo(new Date(ultima).toISOString())}.`
-          : "Ainda não sincronizou.";
+  const situacao = situacaoDaConta({
+    pergunta: !!pergunta,
+    fase,
+    mensagem,
+    quando: ultima ? tempoRelativo(new Date(ultima).toISOString()) : null,
+    fora: fora.length,
+  });
 
   const sair = async () => {
     setSaindo(true);
