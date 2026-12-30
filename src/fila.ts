@@ -1,12 +1,18 @@
 // A fila de mensagens de um bot: o que o usuário e os outros bots mandaram e ele ainda não atendeu.
 // Regras sem tela e sem disco. Quem guarda (estado.json do bot) e quem roda é o robos.ts.
 
-/** Recados entre bots numa mesma cadeia. Passou disso, o usuário decide: é o freio de laço e de gasto. */
+/** Recados entre bots num bloco da mesma cadeia: passado o bloco, a fila segura o recado até soltar. */
 export const LIMITE_DA_CADEIA = 20;
-/** Quantas vezes o limite se solta sozinho por tarefa: mais um bloco de LIMITE_DA_CADEIA a cada uma. */
-export const MAX_SOLTURAS = 3;
-/** O teto de recados sem o usuário, numa tarefa. Para mudar, mexa nos dois números acima: tudo o que conta recados usa daqui. */
-export const TETO_DE_RECADOS = LIMITE_DA_CADEIA * (1 + MAX_SOLTURAS);
+/**
+ * O teto de recados sem o usuário, numa tarefa: é o freio de laço e de gasto. **Mude só aqui**: a fila
+ * automática (C12) e o vigia (C6) contam recados por este número.
+ */
+export const TETO_DE_RECADOS = 80;
+/** Quantas vezes o limite de um bloco se solta sozinho até chegar ao teto. Sai do teto: não mexa na mão. */
+export const MAX_SOLTURAS = Math.max(0, Math.ceil(TETO_DE_RECADOS / LIMITE_DA_CADEIA) - 1);
+/** Interrompida há mais tempo que isto só volta com o usuário mandando. */
+export const ANTIGA = 24 * 3_600_000;
+export const velha = (fila: Item[], agora: number) => fila.some((i) => i.interrompida && agora - i.em >= ANTIGA);
 /** Falhas iguais, e falhas ao todo (cada erro um texto diferente), até a mensagem parar de ser repetida. */
 export const MAX_FALHAS_IGUAIS = 3;
 export const MAX_FALHAS = 6;
@@ -29,9 +35,11 @@ export type Item = {
   /** Já começou a ser atendida e não terminou: o agente confere o que fez antes de repetir. */
   interrompida?: boolean;
   falhas?: Falhas;
+  /** Tarefa delegada retomada: o resultado volta para este bot. */
+  devolverA?: string;
 };
 /** Por que a fila não anda sozinha. */
-export type Pausa = "parado" | "erro" | "fechou";
+export type Pausa = "parado" | "erro" | "fechou" | "plano";
 export type EstadoDaFila = {
   fila?: Item[];
   pausada?: Pausa;
@@ -43,7 +51,11 @@ export const PAUSAS: Record<Pausa, string> = {
   parado: "Parada porque você parou o bot. Mande uma mensagem ou use “Enviar agora”.",
   erro: "A última execução falhou. Tento de novo sozinho.",
   fechou: "O IGNIS fechou no meio de uma mensagem. Retomo sozinho.",
+  plano: "A conta chegou ao limite do plano. Não insisto sozinho: troque de conta ou use “Enviar agora”.",
 };
+
+/** Sem internet: esperar não é falha, a mensagem só tenta de novo mais tarde. O limite do plano é outra coisa. */
+export const ehSemRede = (erro: string) => /ENOTFOUND|ECONNRE(FUSED|SET)|ETIMEDOUT|EAI_AGAIN|fetch failed|network|sem internet|overloaded|\b529\b/i.test(erro);
 
 /** Falhou vezes demais: só sai quando o usuário mandar. */
 export const desistida = ({ falhas }: Item) => !!falhas && (falhas.iguais >= MAX_FALHAS_IGUAIS || falhas.total >= MAX_FALHAS);
@@ -53,8 +65,9 @@ export const blocoDa = (n: number) => Math.max(0, Math.ceil(n / LIMITE_DA_CADEIA
 export const ultimaFalha = (fila: Item[]) => fila.reduce<Item | undefined>((a, i) => (i.falhas && i.falhas.em >= (a?.falhas?.em ?? 0) ? i : a), undefined);
 
 /** Por que a fila está parada e o que vai acontecer, para quem olha. */
-export function avisoDaFila({ fila = [], pausada }: EstadoDaFila): string {
+export function avisoDaFila({ fila = [], pausada }: EstadoDaFila, agora = Date.now()): string {
   if (!pausada) return "";
+  if (pausada === "fechou" && velha(fila, agora)) return "Parou há mais de um dia. Use “Enviar agora” para retomar.";
   const falhou = pausada === "erro" ? ultimaFalha(fila) : undefined;
   if (falhou && desistida(falhou)) return `Parei de tentar depois de ${falhou.falhas!.total} falhas. Mande uma mensagem ou use “Enviar agora”.`;
   return PAUSAS[pausada];

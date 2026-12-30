@@ -14,7 +14,11 @@ import { ID_DA_IGNIS, NOME_DA_IGNIS, SOBRE_A_IGNIS, acharIgnis, comoIgnis, ignis
 import { skillsDaIgnis } from "./ignisSkills";
 import { lerPedidos, type PedidoDeBot, type Recado } from "./equipe";
 import { comFalha, destravar } from "./filaAutomatica";
-import { AVISO_DE_TAREFA_DE_RECADO, LIMITE_DA_CADEIA, MAX_SOLTURAS, TETO_DE_RECADOS, blocoDa, aoAbrir, avisoNaEspera, avisoUrgente, liberar, paraOAgente, porNaFila, proxima, seguirCadeia, tirarDaFila, type EstadoDaFila, type Item, type Remetente } from "./fila";
+import { ehLimiteDoPlano } from "./limiteDoPlano";
+import { lerAjustes } from "./vigia/ajustes";
+import { REGRA_DA_PERGUNTA, separarPergunta } from "./vigia/pergunta";
+import { AVISO_DE_TRAVADO, TRAVOU, vigiar, type ContaDoVigia } from "./vigia/rodando";
+import { AVISO_DE_TAREFA_DE_RECADO, desistida, LIMITE_DA_CADEIA, MAX_FALHAS_IGUAIS, MAX_SOLTURAS, TETO_DE_RECADOS, blocoDa, aoAbrir, avisoNaEspera, avisoUrgente, liberar, paraOAgente, porNaFila, proxima, seguirCadeia, tirarDaFila, type EstadoDaFila, type Item, type Remetente } from "./fila";
 
 /** O primeiro é o padrão. */
 export const ACESSOS = [
@@ -90,6 +94,8 @@ export type Execucao = {
 };
 /** O que o IGNIS anota sobre o bot entre uma execução e outra. A fila mora aqui: é deste computador. */
 type Estado = EstadoDaFila & {
+  /** O que o bot perguntou e ainda não teve resposta sua. */
+  pergunta?: { texto: string; em: number };
   /** Última hora marcada já atendida, ou o começo da contagem do "a cada N horas". */
   ultimo?: number;
   head?: string;
@@ -357,7 +363,7 @@ export async function montarSistema(bot: Bot, modo: Modo, pastaDosBots: string):
   const memoria = bot.memoria.trim().slice(-MAX_MEMORIA);
   const regras = noTerminal
     ? [REGRAS_TERMINAL]
-    : [modo === "conversa" ? REGRAS_CONVERSA : REGRAS_SOZINHO, bot.config.acesso === "tudo" ? REGRAS_LIVRE : REGRAS_TRAVADO, ...((await comNavegador(bot.config)) ? [REGRAS_NAVEGADOR] : []), REGRAS_RESPOSTA];
+    : [modo === "conversa" ? REGRAS_CONVERSA : REGRAS_SOZINHO, bot.config.acesso === "tudo" ? REGRAS_LIVRE : REGRAS_TRAVADO, REGRA_DA_PERGUNTA, ...((await comNavegador(bot.config)) ? [REGRAS_NAVEGADOR] : []), REGRAS_RESPOSTA];
   return [
     bot.ide ? SOBRE_A_IGNIS : `Você é o bot "${nome}", criado pelo usuário no IGNIS.`,
     `# Função\n\n${funcao.trim() || "(ainda sem função: ajude no que o usuário pedir)"}`,
@@ -382,7 +388,7 @@ export function separarMemoria(texto: string): { texto: string; fatos: string[] 
 // ---------- Estado compartilhado pela tela e pelo relógio ----------
 
 /** Quem está rodando, desde quando e, se for coordenador, por quem espera. */
-type Rodando = { desde: number; pedido: string; gatilho: string; de?: Remetente; esperando?: string };
+type Rodando = { desde: number; pedido: string; gatilho: string; de?: Remetente; esperando?: string; aviso?: ContaDoVigia["aviso"]; retomadas?: number; passo?: string };
 type Loja = { bots: Bot[] | null; pasta: string; rodando: Record<string, Rodando> };
 let loja: Loja = { bots: null, pasta: "", rodando: {} };
 const ouvintes = new Set<() => void>();
@@ -616,6 +622,8 @@ function despachar(id: string, itemId?: string): Promise<Execucao | null> {
  * fila. Quem manda solta a fila parada. `null`: ele não pode receber.
  */
 export const mandarMensagem = naPrincipal("mandarMensagem", async function(id: string, texto: string, de?: Remetente): Promise<Execucao | "fila" | null> {
+  // Só mensagem sua responde à pergunta aberta (repetir o recado de um bot, não).
+  if (!de && achar(id)?.estado.pergunta) await gravarEstado(id, { pergunta: undefined });
   const bot = achar(id);
   if (!bot || inativo(bot)) return null;
   const parada = !!bot.estado.pausada;
@@ -638,7 +646,9 @@ export const mandarMensagem = naPrincipal("mandarMensagem", async function(id: s
 export const enviarAgora = naPrincipal("enviarAgora", async function(id: string, itemId: string) {
   const bot = achar(id);
   if (!bot?.estado.fila?.some((i) => i.id === itemId) || inativo(bot)) return;
-  const gravou = gravarEstado(id, { pausada: undefined, fila: liberar(bot.estado.fila, itemId, newId()) });
+  // Mandar uma mensagem sua é responder à pergunta aberta; soltar o recado de um bot, não.
+  const minha = !bot.estado.fila.find((i) => i.id === itemId)?.de;
+  const gravou = gravarEstado(id, { pausada: undefined, fila: liberar(bot.estado.fila, itemId, newId()), ...(minha && { pergunta: undefined }) });
   if (loja.rodando[id]) interromper(id, itemId);
   else void despachar(id, itemId);
   await gravou;
@@ -647,6 +657,45 @@ export const enviarAgora = naPrincipal("enviarAgora", async function(id: string,
 export const tirarMensagem = naPrincipal("tirarMensagem", async function(id: string, itemId: string) {
   const fila = achar(id)?.estado.fila;
   if (fila) await gravarEstado(id, { fila: tirarDaFila(fila, itemId) });
+});
+
+/** Tira (ou devolve) a pergunta aberta de um bot. */
+export const marcarPergunta = naPrincipal("marcarPergunta", async function(id: string, pergunta?: { texto: string; em: number }) {
+  await gravarEstado(id, { pergunta });
+});
+
+/** Desfaz um "Descartar" das pendências. */
+export const devolverNaFila = naPrincipal("devolverNaFila", async function(id: string, item: Item) {
+  if (!achar(id)?.estado.fila?.some((i) => i.id === item.id)) await entrarNaFila(id, item);
+});
+
+/** O usuário mandou, num aviso de comando longo ou sem sinal. */
+export const retomarTravado = naPrincipal("retomarTravado", async function(id: string) {
+  const ctl = controles.get(id);
+  if (!ctl?.chamando) return;
+  ctl.vigia.parar = "retomar";
+  await invoke("bot_stop", { id });
+});
+
+/**
+ * Tira a pausa dos bots que pararam por limite do plano e devolve os ids. Chame por
+ * `retomarFilasDoLimiteDoPlano` (src/limiteDoPlano.ts): é o que a troca de conta usa.
+ */
+export const soltarPausaDoPlano = naPrincipal("soltarPausaDoPlano", async function(): Promise<string[]> {
+  const voltaram: string[] = [];
+  for (const bot of loja.bots ?? []) {
+    if (bot.estado.pausada !== "plano" || inativo(bot)) continue;
+    // A espera pelo plano não foi falha do bot: a mensagem volta limpa, para sair na próxima volta do relógio.
+    const fila = (bot.estado.fila ?? []).map((i) => (i.falhas && ehLimiteDoPlano(i.falhas.erro) ? { ...i, falhas: undefined } : i));
+    await gravarEstado(bot.id, { pausada: undefined, fila });
+    voltaram.push(bot.id);
+  }
+  return voltaram;
+});
+
+/** "Parar tudo": para o que voltou a rodar sozinho (retomada ou repetição). */
+export const pararRetomados = naPrincipal("pararRetomados", async function() {
+  for (const [id, ctl] of [...controles]) if (ctl.retomada || ctl.vigia.retomadas) await pararBot(id);
 });
 
 /** O que cada cadeia já gastou em recados e em delegações. Vive enquanto o IGNIS está aberto. */
@@ -706,6 +755,9 @@ type Controle = {
   chamada: number;
   /** Tira da espera o coordenador enquanto a equipe trabalha. */
   acordar?: () => void;
+  vigia: ContaDoVigia;
+  /** Está refazendo o que tinha sido interrompido ou falhado. */
+  retomada: boolean;
 };
 const controles = new Map<string, Controle>();
 
@@ -736,6 +788,10 @@ async function ficarLivre(id: string) {
 
 const PARADO = "Parado por você";
 
+/** Quem cada coordenador está esperando (rodando ou na vez). */
+const esperas = new Map<string, string[]>();
+const dependeDe = (de: string, alvo: string): boolean => de === alvo || (esperas.get(de) ?? []).some((x) => dependeDe(x, alvo));
+
 type Opcoes = { pedido?: string; origem?: Origem; item?: string };
 
 function interromper(id: string, itemId: string) {
@@ -763,7 +819,7 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
   const primeiro = itemId ? bot.estado.fila?.find((i) => i.id === itemId) : undefined;
   if (itemId && !primeiro) return null;
   const { config: c } = bot;
-  const ctl: Controle = { chamando: false, chamada: 0 };
+  const ctl: Controle = { chamando: false, chamada: 0, vigia: { retomadas: 0 }, retomada: !!primeiro?.interrompida };
   parados.delete(id);
   controles.set(id, ctl);
   // Quem escreve na conversa (usuário ou bot) continua de onde parou; no horário marcado, só se estiver configurado.
@@ -809,6 +865,18 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
     await gravarEstado(id, { novos: (atual.estado.novos ?? 0) + novos, emAndamento: undefined }).catch(() => {});
     return exec;
   };
+  /** Conta ao coordenador o que aconteceu com a tarefa que ele passou. Vai como recado, nunca como ok do usuário. */
+  const avisarGerente = (oQue: string) => {
+    const gerente = chamadosPor.get(id);
+    if (!gerente || !achar(gerente)) return;
+    void entrarNaFila(gerente, novoItem(`Aviso do IGNIS sobre a tarefa que você passou a ${c.nome}: ${oQue}.`, { id: "", nome: "IGNIS" }));
+  };
+  /** Tarefa delegada que foi retomada pela fila: o resultado vai para a fila de quem passou. */
+  const devolver = (item: Item, ok: boolean, volta: string) => {
+    if (!item.devolverA) return;
+    const feitos = Promise.resolve([{ quem: c.nome, texto: item.texto, ok, volta }]);
+    void entregarDepois(item.devolverA, { feitos, cadeia: item.cadeia?.id ?? newId(), contada: item.cadeia?.n ?? 0 });
+  };
   /** Fecha a troca atual como interrompida e abre a da mensagem que chegou. null: o usuário tirou a mensagem. */
   const trocarPelaUrgente = async (ate: string, naEspera = false): Promise<string | null> => {
     const item = achar(id)?.estado.fila?.find((i) => i.id === ctl.urgente);
@@ -844,6 +912,7 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
       let r: { texto: string; sessao: string | null; negados: string[] };
       ctl.chamada++;
       ctl.chamando = true;
+      ctl.vigia.parar = undefined;
       try {
         const ida = invoke<typeof r>("bot_run", {
           job: { id, pasta: c.pasta, model: c.modelo, effort: c.esforco, acesso: c.acesso, navegador, sistema, pedido: envio, sessao: conversa.sessao, sessaoNova },
@@ -863,6 +932,16 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
           envio = (await trocarPelaUrgente("")) ?? "Continue a tarefa de onde parou.";
           continue;
         }
+        // Travado: o vigia parou o processo, e a mesma conversa continua daqui.
+        if (ctl.vigia.parar && String(e) === PARADO) {
+          conversa.sessao ??= sessaoNova;
+          if (ctl.vigia.parar === "desistir") throw TRAVOU;
+          trecho.passos.push({ quem: "Vigia", texto: "ficou sem avançar: parei e retomei de onde estava", ok: true });
+          avisarGerente(`travou em ${ctl.vigia.passo ?? "um passo que não sei dizer"} e foi retomado de onde parou`);
+          semResposta.push(envio);
+          envio = AVISO_DE_TRAVADO;
+          continue;
+        }
         // O Claude Code apaga conversas antigas (e uma parada logo no começo pode nem existir): começa outra.
         if (!conversa.sessao || !/no conversation found/i.test(String(e))) {
           // Quem repetir a mensagem continua desta conversa, se ela chegou a existir.
@@ -880,7 +959,9 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
       r.negados.forEach((n) => trecho.negados.add(n));
       const lido = separarMemoria(r.texto);
       await lembrar(id, lido.fatos);
-      const { pedidos, recados, texto: limpo } = lerPedidos(lido.texto);
+      const perguntado = separarPergunta(lido.texto);
+      if (perguntado.pergunta) await gravarEstado(id, { pergunta: { texto: perguntado.pergunta, em: Date.now() } }).catch(() => {});
+      const { pedidos, recados, texto: limpo } = lerPedidos(perguntado.texto);
       const comTarefa = c.coordena ? pedidos.filter((p) => p.tipo === "delegar").map((p) => naEquipe(bot, p.nome)) : [];
       const enviados = mandarRecados(achar(id) ?? bot, recados, cadeia, contada, comTarefa);
       trecho.passos.push(...enviados);
@@ -889,6 +970,14 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
   };
 
   abrir(gatilho, primeiro ? primeiro.texto : pedido.trim(), primeiro);
+  // Delegação, automação, horário e "rodar" não passam pela fila: ficam guardados para voltar se o IGNIS
+  // fechar no meio. Voltam como recado, nunca como ok do usuário.
+  if (!primeiro) {
+    const chefe = origem && achar(origem.caminho[origem.caminho.length - 1] ?? "");
+    const texto = pedido.trim() || "Faça agora o que está descrito na sua função.";
+    const de = { id: chefe?.id ?? "", nome: chefe?.config.nome ?? "IGNIS" };
+    void gravarEstado(id, { emAndamento: novoItem(texto, de, { cadeia: { id: cadeia, n: contada }, devolverA: chefe?.id }) }).catch(() => {});
+  }
   /** A equipe trabalhando para ele agora. Se ele deixar de esperar, o resultado vai para a fila dele. */
   let equipe: Leva[] = [];
   let desistiu = false;
@@ -927,7 +1016,7 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
       await fechar({ ok: true, texto: texto || padrao });
       texto = "";
       abrir(CONTINUACAO, "");
-      const aviso = novoItem(`O IGNIS fechou antes de ${esperandoDe} terminar. Veja o que ficou pronto antes de pedir de novo.`, { id: "", nome: "IGNIS" });
+      const aviso = novoItem(`O IGNIS fechou antes de ${esperandoDe} terminar. O que já tinha começado é retomado sozinho e o resultado chega aqui: não peça de novo o que começou.`, { id: "", nome: "IGNIS" });
       await gravarEstado(id, { sessao: conversa.sessao ?? undefined, pastaDaSessao: c.pasta, emAndamento: aviso }).catch(() => {});
     };
     /** As levas que terminaram, ou null se chegou mensagem antes. */
@@ -997,25 +1086,34 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
     for (const l of equipe) void entregarDepois(id, l);
     const seguem = [...chamadosPor].filter(([filho, pai]) => pai === id && loja.rodando[filho]).map(([filho]) => achar(filho)?.config.nome);
     const aviso = e === PARADO && seguem.length ? `. Continuam trabalhando: ${seguem.join(", ")}. O resultado entra na fila desta conversa.` : "";
+    // O que o usuário parou não volta sozinho, nem o que ele tinha passado à equipe.
+    if (e === PARADO && !parouDeFora) for (const [filho, pai] of chamadosPor) if (pai === id) void gravarEstado(filho, { emAndamento: undefined }).catch(() => {});
     // Parado no meio, a conversa continua valendo: a próxima mensagem retoma dela.
     if (e === PARADO && conversa.sessao) await gravarEstado(id, { sessao: conversa.sessao, pastaDaSessao: c.pasta }).catch(() => {});
     // Com erro, a fila espera: senão o mesmo erro (sem rede, sem limite) queimaria uma mensagem atrás da outra.
     // A que falhou volta para ela (numa só gravação, para não sumir nem dobrar). O que o usuário parou não volta.
     const fila = achar(id)?.estado.fila ?? [];
+    // No limite do plano a fila para e avisa: não insiste sozinha nem troca de conta. Só você (ou a troca de conta) solta.
+    const porPlano = e !== PARADO && ehLimiteDoPlano(String(e));
     if (atual && parouDeFora) {
       await gravarEstado(id, { fila: [{ ...atual, interrompida: true }, ...fila], pausada: "fechou", emAndamento: undefined }).catch(() => {});
     } else if (e !== PARADO && atual) {
-      const falhou = comFalha(atual, String(e), Date.now());
+      let falhou = comFalha(atual, String(e), Date.now());
+      // O vigia já tentou três vezes: a fila não insiste.
+      if (e === TRAVOU) falhou = { ...falhou, falhas: { ...falhou.falhas!, iguais: MAX_FALHAS_IGUAIS, total: MAX_FALHAS_IGUAIS } };
       // Com uma urgente esperando, ela sai já e a que falhou vem logo depois.
       const depois = ctl.urgente ? fila.findIndex((i) => !i.urgente) : 0;
       const onde = depois < 0 ? fila.length : depois;
-      await gravarEstado(id, { fila: [...fila.slice(0, onde), falhou, ...fila.slice(onde)], pausada: ctl.urgente ? undefined : "erro", emAndamento: undefined, ...(conversa.sessao && { sessao: conversa.sessao, pastaDaSessao: c.pasta }) }).catch(() => {});
-    } else if (e !== PARADO && !ctl.urgente && fila.length) await gravarEstado(id, { pausada: "erro" }).catch(() => {});
+      await gravarEstado(id, { fila: [...fila.slice(0, onde), falhou, ...fila.slice(onde)], pausada: ctl.urgente && !porPlano ? undefined : porPlano ? "plano" : "erro", emAndamento: undefined, ...(conversa.sessao && { sessao: conversa.sessao, pastaDaSessao: c.pasta }) }).catch(() => {});
+      // Desistida: quem passou a tarefa fica sabendo, para decidir o que fazer.
+      if (desistida(falhou)) devolver(falhou, false, String(e));
+    } else if (e !== PARADO && fila.length && (porPlano || !ctl.urgente)) await gravarEstado(id, { pausada: porPlano ? "plano" : "erro" }).catch(() => {});
     // Esperando a equipe quando o IGNIS encerrou: o aviso guardado fica, para a conversa contar isso ao abrir.
     const guardada = parouDeFora && !atual ? achar(id)?.estado.emAndamento : undefined;
     exec = await fechar({ ok: false, texto: `${e}${aviso}` });
     if (guardada) await gravarEstado(id, { emAndamento: guardada }).catch(() => {});
   }
+  if (primeiro && exec.ok) devolver(primeiro, true, exec.texto);
   controles.delete(id);
   const { [id]: _, ...rodando } = loja.rodando;
   mudar({ rodando });
@@ -1029,7 +1127,7 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
 const emTexto = (feitos: Feito[]) => feitos.map((f) => `[${f.ok ? "resultado" : "problema"}: ${f.quem}]\n${f.volta}`).join("\n\n");
 
 /** Quem delegou não está mais esperando: o que a equipe fizer entra na fila dele, em vez de se perder. */
-async function entregarDepois(id: string, { feitos: chegando, cadeia: cadeiaId, contada }: Leva) {
+async function entregarDepois(id: string, { feitos: chegando, cadeia: cadeiaId, contada }: Pick<Leva, "feitos" | "cadeia" | "contada">) {
   const feitos = await chegando.catch(() => []);
   if (!feitos.length || !achar(id)) return;
   const conta = contaDa(cadeiaId);
@@ -1089,17 +1187,27 @@ async function atender(chefe: Bot, pedidos: PedidoDeBot[], origem: Origem, desis
     if (gasto.chamadas >= MAX_CHAMADAS) return falhou(nome, p.texto, `Limite de ${MAX_CHAMADAS} tarefas por execução. Conclua com o que tem.`);
     gasto.chamadas++;
     if (inativo(alvo)) return falhou(nome, p.texto, `Está inativo neste computador. ${inativo(alvo)}`);
-    if (desistiu && loja.rodando[alvo.id]) {
-      await ficarLivre(alvo.id);
-      if (desistiu()) return falhou(nome, p.texto, "Não começou: o usuário parou você antes de chegar a vez.");
-      if (!achar(alvo.id)) return falhou(nome, p.texto, "Foi excluído antes de chegar a vez.");
+    // Quem espera por quem: um ocupado que depende de você nunca ficaria livre.
+    if (dependeDe(alvo.id, chefe.id)) return falhou(nome, p.texto, "Está ocupado com uma tarefa que depende de você.");
+    const espera = esperas.get(chefe.id) ?? [];
+    esperas.set(chefe.id, [...espera, alvo.id]);
+    let e: Execucao | null = null;
+    try {
+      do {
+        await ficarLivre(alvo.id);
+        if (desistiu?.() || parados.has(chefe.id)) return falhou(nome, p.texto, "Não começou: o usuário parou você antes de chegar a vez.");
+        if (!achar(alvo.id)) return falhou(nome, p.texto, "Foi excluído antes de chegar a vez.");
+        chamadosPor.set(alvo.id, chefe.id);
+        e = await rodarBot(alvo.id, `pedido de ${chefe.config.nome}`, {
+          pedido: `Tarefa passada pelo bot ${chefe.config.nome}, seu coordenador:${deBot ? `\n${AVISO_DE_TAREFA_DE_RECADO}` : ""}\n\n${p.texto}`,
+          origem,
+        });
+        // null com ele ocupado: outra tarefa pegou a vez.
+      } while (!e && loja.rodando[alvo.id]);
+    } finally {
+      const resto = esperas.get(chefe.id) ?? [];
+      resto.splice(resto.indexOf(alvo.id), 1);
     }
-    if (loja.rodando[alvo.id]) return falhou(nome, p.texto, "Está ocupado com outra tarefa agora.");
-    chamadosPor.set(alvo.id, chefe.id);
-    const e = await rodarBot(alvo.id, `pedido de ${chefe.config.nome}`, {
-      pedido: `Tarefa passada pelo bot ${chefe.config.nome}, seu coordenador:${deBot ? `\n${AVISO_DE_TAREFA_DE_RECADO}` : ""}\n\n${p.texto}`,
-      origem,
-    });
     chamadosPor.delete(alvo.id);
     // Encerrado sem ninguém pedir: o IGNIS está fechando, e quem delegou para junto em vez de chamar o agente de novo.
     if (e && !e.ok && e.texto.startsWith(PARADO) && !parados.has(alvo.id)) throw PARADO;
@@ -1117,11 +1225,23 @@ export async function conferirGatilhos(root: string | null, onFim: (b: Bot, e: E
   conferindo = true;
   try {
     const computador = await esteComputador();
+    // Quem espera a equipe não está em chamada: não é travado.
+    const emChamada = new Map([...controles].filter(([id, ctl]) => ctl.chamando && !parados.has(id)).map(([id, ctl]) => [id, ctl.vigia]));
+    await vigiar(emChamada).catch(() => {});
+    for (const [id, conta] of emChamada) {
+      const ctl = controles.get(id);
+      const vivo = loja.rodando[id];
+      // O que o vigia sabe desta execução aparece nas pendências: aviso, retomadas e último passo.
+      if (ctl?.vigia === conta && vivo && (vivo.aviso !== conta.aviso || vivo.retomadas !== conta.retomadas || vivo.passo !== conta.passo))
+        mudar({ rodando: { ...loja.rodando, [id]: { ...vivo, aviso: conta.aviso, retomadas: conta.retomadas, passo: conta.passo } } });
+      // Só a execução que foi conferida: ela pode ter acabado e outra começado.
+      if (conta.parar && ctl?.vigia === conta && ctl.chamando) void invoke("bot_stop", { id }).catch(() => {});
+    }
     for (const bot of loja.bots ?? []) {
       const { config: c, id } = bot;
       const pasta = c.pasta || root;
       // O que a fila faz sem o usuário: retomar, repetir o que falhou e soltar o que o limite reteve.
-      const passo = inativo(bot) ? null : destravar(achar(id)?.estado ?? bot.estado, Date.now());
+      const passo = inativo(bot) || lerAjustes().suspenso ? null : destravar(achar(id)?.estado ?? bot.estado, Date.now());
       if (passo) {
         for (const [cadeia, soltas] of passo.soltar) contaDa(cadeia).soltas = Math.max(contaDa(cadeia).soltas, soltas);
         await gravarEstado(id, passo.mudanca);

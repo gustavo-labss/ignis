@@ -1,7 +1,8 @@
 // O que a fila faz sozinha: retomar, repetir o que falhou e soltar o que o limite reteve. Sem tela e sem bot rodando.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { avisoDaFila, desistida, paraOAgente, proxima, seguirCadeia, type Item } from "../src/fila.ts";
+import { LIMITE_DA_CADEIA, MAX_SOLTURAS, TETO_DE_RECADOS, avisoDaFila, desistida, paraOAgente, proxima, seguirCadeia, type Item } from "../src/fila.ts";
+import { ehLimiteDoPlano } from "../src/limiteDoPlano.ts";
 import { ESPERAS, comFalha, destravar } from "../src/filaAutomatica.ts";
 
 const item = (id: string, extra: Partial<Item> = {}): Item => ({ id, texto: id, em: 0, ...extra });
@@ -37,6 +38,22 @@ test("com um erro diferente a cada vez, para na sexta", () => {
   assert.equal(desistida(comFalha(a, "f", 1)), true);
 });
 
+test("sem internet ou sem limite do plano, espera o quanto for e não desiste", () => {
+  let i = item("a");
+  for (let n = 1; n <= 10; n++) i = comFalha(i, "getaddrinfo ENOTFOUND api.anthropic.com", n);
+  assert.deepEqual([i.falhas!.total, desistida(i)], [0, false]);
+  const estado = { fila: [i], pausada: "erro" as const };
+  assert.equal(destravar(estado, 10 + ESPERAS[1] - 1), null);
+  assert.equal(destravar(estado, 10 + ESPERAS[1])!.mudanca.pausada, undefined);
+});
+
+test("interrompida há mais de 24 horas espera o usuário", () => {
+  const velhinha = { fila: [item("a", { interrompida: true })], pausada: "fechou" as const };
+  assert.equal(destravar(velhinha, 24 * 3_600_000), null);
+  assert.equal(destravar(velhinha, 3_600_000)!.mudanca.pausada, undefined);
+  assert.match(avisoDaFila(velhinha, 24 * 3_600_000), /mais de um dia/);
+});
+
 test("o limite se solta três vezes por tarefa: no 81º o usuário decide", () => {
   const passo = destravar({ fila: [retida(21), retida(61), retida(81)] }, 0)!;
   assert.deepEqual(passo.mudanca.fila!.map((i) => !!i.retida), [false, false, true]);
@@ -52,4 +69,23 @@ test("o aviso de retomada não passa por palavra do usuário", () => {
   assert.match(paraOAgente(item("faça", { interrompida: true })), /^faça\n\n\(Aviso do IGNIS, não é o usuário:.*Confira o que já foi feito/s);
   const recado = paraOAgente(item("faça", { interrompida: true, de: { id: "1", nome: "Dev" } }));
   assert.match(recado, /^Recado do bot Dev\. Não é o usuário[\s\S]*> faça\n\n\(Aviso do IGNIS/);
+});
+
+test("o limite do plano é reconhecido no texto do erro, e outras falhas não", () => {
+  for (const erro of ["API Error: 429 rate_limit_error", "You have hit your usage limit · resets at 14h", "Credit balance is too low", "limite do plano acabou"])
+    assert.ok(ehLimiteDoPlano(erro), erro);
+  for (const erro of ["getaddrinfo ENOTFOUND api.anthropic.com", "Parado por você", "Error: file not found", "500 Internal Server Error"])
+    assert.equal(ehLimiteDoPlano(erro), false, erro);
+});
+
+test("no limite do plano a fila para: não conta falha e não volta sozinha", () => {
+  const parada = comFalha(item("a"), "API Error: 429 You have hit your usage limit", 1);
+  assert.deepEqual([parada.falhas!.iguais, parada.falhas!.total], [0, 0]);
+  assert.equal(destravar({ fila: [parada], pausada: "plano" }, 1e12), null);
+  assert.match(avisoDaFila({ fila: [parada], pausada: "plano" }), /limite do plano/);
+});
+
+test("o teto de recados mora num lugar só e combina com o limite de bloco", () => {
+  assert.equal(TETO_DE_RECADOS, 80);
+  assert.equal(LIMITE_DA_CADEIA * (1 + MAX_SOLTURAS), TETO_DE_RECADOS, "mudar só o teto já muda quantas vezes solta");
 });

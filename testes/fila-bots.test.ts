@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { after, before, mock, test } from "node:test";
 import { createServer, type ViteDevServer } from "vite";
+import { avisoDaFila } from "../src/fila.ts";
 import "./ambiente.ts";
 
 type Job = { id: string; pedido: string; sistema: string; sessao: string | null; sessaoNova: string | null };
@@ -12,6 +13,7 @@ type Aberta = { job: Job; responder: (texto: string) => void; falhar: (e: string
 const abertas = new Map<string, Aberta>();
 const jobs: Job[] = [];
 const paradas: string[] = [];
+let sinais: Record<string, { semAvanco: number | null; passo?: string; comando?: number }> = {};
 const arquivos = new Map<string, string>();
 
 (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
@@ -34,6 +36,7 @@ const arquivos = new Map<string, string>();
       paradas.push(args.id);
       abertas.get(args.id)?.falhar("Parado por você");
     }
+    if (comando === "bot_sinais") return Promise.resolve(sinais);
     if (comando === "bot_write") arquivos.set(`${args.id}/${args.file}`, args.text);
     if (comando === "bots_list") {
       const ids = [...arquivos.keys()].filter((k) => k.endsWith("/bot.md")).map((k) => k.split("/")[0]);
@@ -232,6 +235,66 @@ test("o IGNIS encerrou o bot ao fechar: a mensagem volta e é retomada", async (
   assert.deepEqual(fila(dev), ["no meio"]);
   await relogio();
   assert.match(aberta(dev).job.pedido, /^no meio[\s\S]*foi interrompido/);
+  await responder(dev, "ok");
+});
+
+test("sem avançar por 10 minutos, o bot é parado e retomado na mesma conversa; na terceira vez, chega", async () => {
+  const [dev] = await equipe("Dev");
+  await mandar(dev, "compile");
+  const sessao = aberta(dev).job.sessaoNova;
+  await relogio();
+  sinais = { [dev]: { semAvanco: 9 * 60_000, passo: "Bash: npm run build" } };
+  await relogio(61_000);
+  assert.equal(aberta(dev).job.pedido, "compile", "nove minutos ainda não é travado");
+  sinais = { [dev]: { semAvanco: 11 * 60_000, passo: "Bash: npm run build" } };
+  for (const volta of [2, 3]) {
+    await relogio(volta * 61_000);
+    assert.match(aberta(dev).job.pedido, /sem avançar[\s\S]*não é um ok/);
+    assert.equal(aberta(dev).job.sessao, sessao, "continua a mesma conversa");
+  }
+  await relogio(4 * 61_000);
+  assert.equal(robos.botOcupado(dev), false);
+  assert.match(achar(dev).historico[0].texto, /travou 3 vezes/);
+  assert.equal(achar(dev).historico[0].passos!.filter((p) => p.quem === "Vigia").length, 2);
+  assert.deepEqual(fila(dev), ["compile"]);
+  sinais = {};
+  await relogio(3_600_000);
+  assert.equal(robos.botOcupado(dev), false, "a fila não insiste no que o vigia largou");
+  await limpar(dev);
+});
+
+test("ao travar, o gerente é avisado, e o aviso não vale como ok do usuário", async () => {
+  const [chefe, dev] = await equipe("Chefe", "Dev");
+  await mandar(chefe, "faça");
+  await responder(chefe, 'Passei.<delegar para="Dev">compile</delegar>');
+  await relogio();
+  sinais = { [dev]: { semAvanco: 11 * 60_000, passo: "Bash: npm run build" } };
+  await relogio(61_000);
+  assert.match(aberta(dev).job.pedido, /sem avançar/);
+  assert.match(fila(chefe).join("\n"), /Aviso do IGNIS sobre a tarefa que você passou a Dev: travou em Bash: npm run build/);
+  assert.equal(achar(chefe).estado.fila![0].de!.nome, "IGNIS", "vai como recado, não como palavra sua");
+  sinais = {};
+  await responder(dev, "compilado");
+  await responder(chefe, "Pronto.");
+  await limpar(chefe);
+});
+
+test("no limite do plano a fila para e avisa; não insiste nem troca de conta sozinha", async () => {
+  const limite = (await vite.ssrLoadModule("/src/limiteDoPlano.ts")) as typeof import("../src/limiteDoPlano");
+  const [dev] = await equipe("Dev");
+  await mandar(dev, "faça");
+  await falhar(dev, "API Error: 429 You have hit your usage limit");
+  assert.equal(achar(dev).estado.pausada, "plano");
+  assert.match(avisoDaFila(achar(dev).estado), /limite do plano/);
+  assert.equal(achar(dev).estado.fila![0].falhas!.iguais, 0, "o limite do plano não é falha do bot");
+  await relogio(3_600_000);
+  assert.equal(robos.botOcupado(dev), false, "não tenta de novo em laço");
+  // O que a troca de conta (C23) chama depois de entrar com outra conta.
+  assert.deepEqual(await limite.retomarFilasDoLimiteDoPlano(), [dev]);
+  assert.equal(achar(dev).estado.pausada, undefined);
+  assert.equal(achar(dev).estado.fila![0].falhas, undefined);
+  await relogio();
+  assert.match(aberta(dev).job.pedido, /^faça/);
   await responder(dev, "ok");
 });
 
@@ -477,9 +540,94 @@ test("tarefa nascida de recado avisa que não há autorização do usuário", as
   await responder(chefe, "ok");
 });
 
+test("delegação cortada pelo fechamento é retomada ao abrir e o resultado chega a quem pediu", async () => {
+  const [chefe, dev] = await equipe("Chefe", "Dev");
+  await mandar(chefe, "faça");
+  await responder(chefe, 'Passei.<delegar para="Dev">compile tudo</delegar>');
+  aberta(dev).falhar("Parado por você"); // o Rust encerra ao fechar
+  await passar();
+  assert.equal(achar(dev).estado.emAndamento!.devolverA, chefe);
+  // Abrir de novo: um módulo novo, sem nada na memória.
+  vite.moduleGraph.invalidateAll();
+  robos = (await vite.ssrLoadModule("/src/robos.ts")) as typeof robos;
+  await robos.carregarBots();
+  await relogio();
+  assert.match(aberta(dev).job.pedido, /^Recado do bot Chefe\. Não é o usuário[\s\S]*compile tudo[\s\S]*foi interrompido/);
+  await responder(dev, "compilado");
+  await responder(chefe, "Vou esperar."); // o aviso de que o IGNIS fechou
+  assert.match(aberta(chefe).job.pedido, /compilado/);
+  await responder(chefe, "Pronto.");
+  assert.equal(achar(dev).estado.emAndamento, undefined);
+});
+
+test("o que o usuário parou não fica guardado para voltar, nem o que foi passado à equipe", async () => {
+  const [chefe, dev] = await equipe("Chefe", "Dev");
+  await mandar(chefe, "faça");
+  await responder(chefe, 'Passei.<delegar para="Dev">tarefa</delegar>');
+  await robos.pararBot(chefe);
+  await passar();
+  assert.equal(achar(dev).estado.emAndamento, undefined);
+  await responder(dev, "feito");
+  await limpar(chefe);
+});
+
+test("Parar tudo para o que voltou sozinho, e nada mais retoma até religar", async () => {
+  const [dev] = await equipe("Dev");
+  await mandar(dev, "no meio");
+  await falhar(dev, "Parado por você"); // o IGNIS fechando
+  await relogio();
+  aberta(dev); // retomada
+  localStorage.setItem("ignis.vigia", JSON.stringify({ suspenso: true }));
+  await robos.pararRetomados();
+  await passar();
+  assert.equal(robos.botOcupado(dev), false);
+  assert.equal(achar(dev).estado.pausada, "parado");
+  await mandar(dev, "outro");
+  await falhar(dev, "sem conexão");
+  await relogio(3_600_000);
+  assert.equal(robos.botOcupado(dev), false, "suspenso: nada volta sozinho");
+  localStorage.removeItem("ignis.vigia");
+  await relogio(3_600_000);
+  assert.match(aberta(dev).job.pedido, /^outro/);
+  await responder(dev, "ok");
+  await limpar(dev);
+});
+
+test("a pergunta do agente vira pendência, e só uma mensagem sua a responde", async () => {
+  const [dev, outro] = await equipe("Dev", "Outro");
+  await mandar(dev, "arrume");
+  assert.match(aberta(dev).job.sistema, /<pergunta>/);
+  await responder(dev, "Arrumei. <pergunta>Posso fazer o push?</pergunta>");
+  assert.equal(achar(dev).estado.pergunta!.texto, "Posso fazer o push?");
+  assert.equal(achar(dev).historico[0].texto, "Arrumei. Posso fazer o push?");
+  await mandar(outro, "avise o Dev");
+  await responder(outro, '<mensagem para="Dev">pode sim</mensagem>');
+  assert.ok(achar(dev).estado.pergunta, "recado de bot não responde");
+  await responder(dev, "Ok, anotado.");
+  assert.ok(achar(dev).estado.pergunta);
+  await mandar(dev, "pode");
+  assert.equal(achar(dev).estado.pergunta, undefined);
+  await responder(dev, "feito");
+});
+
+test("comando longo vira aviso, sem parar nada; o usuário manda parar e retomar", async () => {
+  const [dev] = await equipe("Dev");
+  await mandar(dev, "compile");
+  await relogio(); // primeira volta
+  sinais = { [dev]: { semAvanco: 0, comando: 31 * 60_000 } };
+  await relogio(61_000);
+  assert.equal(robos.botOcupado(dev), true);
+  assert.equal(aberta(dev).job.pedido, "compile");
+  sinais = {};
+  await robos.retomarTravado(dev);
+  await passar();
+  assert.match(aberta(dev).job.pedido, /sem avançar/);
+  await responder(dev, "ok");
+});
+
 test("o IGNIS fechou no meio: ao abrir, a mensagem volta para a fila parada", async () => {
   arquivos.set("velho/bot.md", robos.formatarBot({ ...robos.configNova("Velho"), pasta: "/projeto" }));
-  arquivos.set("velho/estado.json", JSON.stringify({ emAndamento: { id: "m1", texto: "no meio", em: 1 }, fila: [{ id: "m2", texto: "esperando", em: 2 }] }));
+  arquivos.set("velho/estado.json", JSON.stringify({ emAndamento: { id: "m1", texto: "no meio", em: Date.now() }, fila: [{ id: "m2", texto: "esperando", em: 2 }] }));
   await robos.carregarBots();
   assert.deepEqual(fila("velho"), ["no meio", "esperando"]);
   assert.equal(achar("velho").estado.pausada, "fechou");

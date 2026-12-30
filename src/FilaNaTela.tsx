@@ -20,7 +20,7 @@ export function FilaNaTela({ bot, onStatus }: { bot: Bot; onStatus: (msg: string
           <Linha
             key={i.id}
             item={i}
-            parada={pausada === "parado"}
+            parada={pausada === "parado" || pausada === "plano"}
             onAgora={inativo(bot) ? undefined : () => void enviarAgora(bot.id, i.id).catch(falhou)}
             onTirar={() => void tirarMensagem(bot.id, i.id).catch(falhou)}
           />
