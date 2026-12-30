@@ -8,10 +8,16 @@
 //! O que mudou foi só onde essa pasta fica no disco (`~/.config/minicode` → `~/.config/ignis`),
 //! e disso cuida `crate::migracao`.
 //!
+//! O último teste é a versão anterior, a 0.11, na mesma conta: ela não conhece os pedaços das
+//! imagens nem a pasta portátil dos anexos. Ela também é SIMULADA, do jeito que ela mexe na conta:
+//! só enxerga os arquivos de `conhecido`, guarda o texto exatamente como recebeu e, ao enviar,
+//! regrava apenas as chaves que conhece — é isso que `nuvem::enviar` faz com `de` e `para`.
+//!
 //! O que NÃO está provado aqui: que a 0.7.0 de verdade, instalada, lê o que o IGNIS enviou.
 //! Isso só uma instalação lado a lado prova.
 
-use super::dados::{aplicar, retrato};
+use super::dados::{aplicar, conhecido, retrato};
+use super::ida_e_volta::{cartao, imagem, quadro, Nuvem, Pc, PNG};
 use super::juntar::{juntar, Arquivos, ARQUIVADAS};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -146,4 +152,54 @@ fn os_dois_mexeram_na_mesma_coisa_e_nada_se_perde() {
     assert!(copia.1.contains("no IGNIS") && copia.1.contains("(versão de Mac do Gustavo)"), "{}", copia.1);
     assert!(junto.avisos.iter().any(|a| a.contains("Ficaram as duas versões")), "{:?}", junto.avisos);
     let _ = fs::remove_dir_all(&d);
+}
+
+/// Um cartão guardado por uma versão antiga: o caminho completo do Mac dela, que não existe aqui.
+const CARTAO_ANTIGO: &str = r#"{"id":"velho","title":"De antes","column":"todo","archived":false,"anexos":["/Users/pessoa/.config/ignis/anexos-kanban/9-0-antiga.png"]}"#;
+
+/// O cartão com imagem depois do título que a 0.11 trocou.
+fn revisado(base: &Path) -> String {
+    cartao(base, "a", true).replace("Tarefa a", "Tarefa a, revisada")
+}
+
+#[test]
+fn a_011_mexe_no_cartao_com_imagem_e_a_imagem_volta_inteira() {
+    let (mut mac, mut win, mut nuvem) = (Pc::novo("mac-011"), Pc::novo("win-011"), Nuvem::default());
+    // Grande o bastante para ir em mais de um pedaço.
+    let png: Vec<u8> = (0..1_500_000u32).map(|i| (i % 251) as u8).collect();
+    imagem(&mac.base, PNG, &png);
+    mac.poe("kanban.json", &quadro(&[cartao(&mac.base, "a", true)]));
+    assert_eq!(mac.sincronizar(&mut nuvem, None), None);
+    let pedacos: Vec<String> = nuvem.0.keys().filter(|k| k.starts_with(PNG)).cloned().collect();
+    assert_eq!(pedacos.len(), 3, "{:?}", nuvem.0.keys());
+
+    // O computador na 0.11 abre a conta. Dos pedaços da imagem ele nem fica sabendo.
+    let velha: Arquivos = nuvem.0.iter().filter(|(k, _)| conhecido(k)).map(|(k, v)| (k.clone(), v.clone())).collect();
+    assert_eq!(velha.keys().collect::<Vec<_>>(), ["kanban.json"]);
+    assert!(velha["kanban.json"].contains(&format!(r#""anexos":["{PNG}"]"#)), "{}", velha["kanban.json"]);
+
+    // Ela mexe no cartão, acrescenta um cartão dela e regrava o arquivo inteiro. O caminho da imagem
+    // ela não entende, então copia o texto como recebeu.
+    let mexido = format!("{},{CARTAO_ANTIGO}]}}", velha["kanban.json"].replace("Tarefa a", "Tarefa a, revisada").strip_suffix("]}").unwrap());
+    nuvem.0.insert("kanban.json".into(), mexido);
+    assert!(pedacos.iter().all(|p| nuvem.0.contains_key(p)), "a 0.11 só regrava o que conhece: os pedaços ficam");
+
+    // O outro computador, no IGNIS: a imagem chega inteira e o caminho é o da pasta daqui.
+    assert_eq!(win.sincronizar(&mut nuvem, None), None);
+    assert_eq!(fs::read(win.base.join(PNG)).unwrap(), png);
+    let aqui = win.le("kanban.json");
+    assert_eq!(aqui, quadro(&[revisado(&win.base), CARTAO_ANTIGO.to_string()]));
+    // Repare no cartão da versão antiga: ele continua apontando para o Mac dela, letra por letra.
+
+    // De volta ao primeiro computador: a mudança da 0.11 chega e a imagem continua a mesma.
+    assert_eq!(mac.sincronizar(&mut nuvem, None), None);
+    assert_eq!(mac.le("kanban.json"), quadro(&[revisado(&mac.base), CARTAO_ANTIGO.to_string()]));
+    assert_eq!(fs::read(mac.base.join(PNG)).unwrap(), png);
+
+    // E nada fica subindo e descendo à toa por causa do caminho de lá.
+    let antes = nuvem.0.clone();
+    assert_eq!(mac.sincronizar(&mut nuvem, None), None);
+    assert_eq!(win.sincronizar(&mut nuvem, None), None);
+    assert_eq!(nuvem.0, antes);
+    assert_eq!(win.le("kanban.json"), aqui);
 }

@@ -12,7 +12,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 #[derive(Default)]
-struct Nuvem(Arquivos);
+pub(super) struct Nuvem(pub(super) Arquivos);
 
 impl Nuvem {
     fn indice(&self) -> nuvem::Indice {
@@ -20,14 +20,14 @@ impl Nuvem {
     }
 }
 
-struct Pc {
-    base: PathBuf,
+pub(super) struct Pc {
+    pub(super) base: PathBuf,
     /// A versão comum da última sincronização.
     comum: Arquivos,
 }
 
 impl Pc {
-    fn novo(nome: &str) -> Pc {
+    pub(super) fn novo(nome: &str) -> Pc {
         // Espaço e acento no caminho, como no computador de verdade.
         let base = std::env::temp_dir().join(format!("ignis ida e volta {nome} é {}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
@@ -35,13 +35,13 @@ impl Pc {
         Pc { base, comum: Arquivos::new() }
     }
 
-    fn poe(&self, nome: &str, texto: &str) {
+    pub(super) fn poe(&self, nome: &str, texto: &str) {
         let arquivo = self.base.join(nome);
         fs::create_dir_all(arquivo.parent().unwrap()).unwrap();
         fs::write(arquivo, texto).unwrap();
     }
 
-    fn le(&self, nome: &str) -> String {
+    pub(super) fn le(&self, nome: &str) -> String {
         fs::read_to_string(self.base.join(nome)).unwrap_or_default()
     }
 
@@ -83,20 +83,20 @@ impl Pc {
         None
     }
 
-    fn sincronizar(&mut self, nuvem: &mut Nuvem, resposta: Option<Resposta>) -> Option<Pergunta> {
+    pub(super) fn sincronizar(&mut self, nuvem: &mut Nuvem, resposta: Option<Resposta>) -> Option<Pergunta> {
         self.passos(nuvem, resposta, None)
     }
 }
 
-const PNG: &str = "anexos-kanban/1-0-print.png";
+pub(super) const PNG: &str = "anexos-kanban/1-0-print.png";
 const ANEXO: &str = "bots/b1/anexos/1-1-tela.png";
 
-fn cartao(base: &Path, id: &str, anexo: bool) -> String {
+pub(super) fn cartao(base: &Path, id: &str, anexo: bool) -> String {
     let anexos = if anexo { format!(r#","anexos":["{}"]"#, crate::platform::shown(&base.join(PNG))) } else { String::new() };
     format!(r#"{{"id":"{id}","title":"Tarefa {id}","column":"todo","archived":false{anexos}}}"#)
 }
 
-fn quadro(cartoes: &[String]) -> String {
+pub(super) fn quadro(cartoes: &[String]) -> String {
     format!(r#"{{"version":1,"cards":[{}]}}"#, cartoes.join(","))
 }
 
@@ -106,7 +106,7 @@ fn conversa(base: &Path) -> String {
     format!(r#"[{{"pedido":"olhe\nImagens:\n{}\n","resposta":"vi"}}]"#, caminho.replace('\\', r"\\"))
 }
 
-fn imagem(base: &Path, nome: &str, bytes: &[u8]) {
+pub(super) fn imagem(base: &Path, nome: &str, bytes: &[u8]) {
     let arquivo = base.join(nome);
     fs::create_dir_all(arquivo.parent().unwrap()).unwrap();
     fs::write(arquivo, bytes).unwrap();

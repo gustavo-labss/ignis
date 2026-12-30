@@ -69,6 +69,12 @@ fn escapado(texto: &str) -> String {
     json[1..json.len() - 1].to_string()
 }
 
+/// A pasta aparece no meio de um caminho maior (`/Users/outra pessoa/.../anexos-kanban/`, gravado por
+/// outro computador ou por uma versão antiga): não é a pasta daqui, e esse caminho fica como está.
+fn dentro_de_caminho(antes: &str) -> bool {
+    antes.ends_with('/') || antes.ends_with('\\')
+}
+
 /// Troca o começo do caminho de cada imagem citada. O resto do arquivo fica como está.
 fn trocar(texto: &str, de: &str, para: &str) -> String {
     if de == para || !texto.contains(de) {
@@ -79,7 +85,7 @@ fn trocar(texto: &str, de: &str, para: &str) -> String {
     while let Some(i) = resto.find(de) {
         out.push_str(&resto[..i]);
         resto = &resto[i + de.len()..];
-        out.push_str(if nome_em(resto).is_some() { para } else { de });
+        out.push_str(if !dentro_de_caminho(&out) && nome_em(resto).is_some() { para } else { de });
     }
     out.push_str(resto);
     out
@@ -112,10 +118,11 @@ pub fn citadas(arquivos: &Arquivos) -> BTreeSet<String> {
     for (arquivo, texto) in arquivos {
         let Some(pasta) = pasta_de(arquivo).filter(|p| pasta_serve(p)) else { continue };
         let marca = format!("{pasta}/");
-        let mut resto = texto.as_str();
-        while let Some(i) = resto.find(&marca) {
-            resto = &resto[i + marca.len()..];
-            if let Some(n) = nome_em(resto) {
+        for (i, _) in texto.match_indices(marca.as_str()) {
+            if dentro_de_caminho(&texto[..i]) {
+                continue;
+            }
+            if let Some(n) = nome_em(&texto[i + marca.len()..]) {
                 out.insert(format!("{marca}{n}"));
             }
         }
@@ -232,6 +239,18 @@ mod tests {
         // O nome acaba na extensão da imagem; o resto do texto continua.
         assert!(fora.contains(r#""d":"anexos-kanban/1-0-a.png.tmp""#), "{fora}");
         assert_eq!(citadas(&arqs(&[("kanban.json", &fora)])).into_iter().collect::<Vec<_>>(), ["anexos-kanban/1-0-a.png"]);
+    }
+
+    #[test]
+    fn caminho_de_outro_computador_fica_como_esta() {
+        let base = Path::new("/casa");
+        // Um cartão antigo, gravado por outro computador, com o caminho completo de lá.
+        let de_la = "/Users/pessoa/.config/ignis/anexos-kanban/9-0-antiga.png";
+        let quadro = format!(r#"{{"cards":[{{"id":"velho","anexos":["{de_la}"]}}]}}"#);
+        assert_eq!(local(base, "kanban.json", &quadro), quadro);
+        assert_eq!(portatil(base, "kanban.json", &quadro), quadro);
+        // E nem entra na conta como imagem daqui: a pasta não é a deste computador.
+        assert!(citadas(&arqs(&[("kanban.json", &quadro)])).is_empty());
     }
 
     #[test]
