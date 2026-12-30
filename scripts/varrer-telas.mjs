@@ -182,6 +182,8 @@ function instalarSimulacao() {
       { tipo: "bot", nomes: ["DBA projeto-de-demonstracao", "QA projeto-de-demonstracao"] },
     ] };
   // ?cenario=conta-disco: o disco recusa o que o usuário escreve, e fechar precisa avisar antes.
+  // ?cenario=conta-falha-disco: os dois ao mesmo tempo, o envio e o disco, para a tela do envio não
+  // dizer que está tudo salvo aqui quando não está.
   if (cenario === "conta-disco") respostas.sync_pendente = false;
   // ?cenario=conta-atualizar: há versão nova, e o envio ao atualizar fala em atualizar, não em fechar.
   if (cenario === "conta-atualizar") {
@@ -224,9 +226,9 @@ function instalarSimulacao() {
       if (cmd === "bot_run" && (cenario === "fila" || cenario === "conta-bots")) return new Promise((_, falhar) => (parar = () => falhar("Parado por você")));
       // O envio que não termina, o que falha por falta de internet e o que pede para entrar de novo.
       if (cmd === "sync_buscar" && (cenario === "conta-enviando" || cenario === "conta-atualizar")) return new Promise(() => {});
-      if (cmd === "sync_buscar" && cenario === "conta-falha") throw "SEM_REDE";
+      if (cmd === "sync_buscar" && (cenario === "conta-falha" || cenario === "conta-falha-disco")) throw "SEM_REDE";
       if (cmd === "sync_buscar" && cenario === "conta-sessao") throw "ENTRAR";
-      if (cmd === "note_save" && cenario === "conta-disco") throw "não há espaço no disco";
+      if (cmd === "note_save" && (cenario === "conta-disco" || cenario === "conta-falha-disco")) throw "não há espaço no disco";
       if (cmd === "bot_stop") parar();
       return cmd in respostas ? respostas[cmd] : cmd.startsWith("plugin:event") ? 1 : null;
     },
@@ -567,6 +569,15 @@ try {
       await sleep(900);
       await fechar();
     }, "conta-disco"],
+    // O envio falhou e o disco também: a Conta não pode dizer que está tudo salvo neste computador.
+    ["conta-nao-salvo-na-conta", async () => {
+      await listaDeNotas();
+      await clicar(".nota-item", "Ideias");
+      await rodar(`document.querySelector(".nota textarea")?.focus()`);
+      await enviar("Input.insertText", { text: " e mais uma linha escrita agora." });
+      await sleep(900);
+      await ajustes("Conta")();
+    }, "conta-falha-disco"],
     // Tela 3: o aviso fixo na barra de baixo, sem nenhum modal aberto.
     ["conta-barra-falta-enviar", async () => sleep(900), "conta-falha"],
     // O aviso da sincronização: na barra fica a contagem, e o texto inteiro espera na Conta.

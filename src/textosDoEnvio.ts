@@ -93,11 +93,29 @@ export function nuvemDaBarra(e: { temConta: boolean; pergunta: boolean; fase: st
   return { estado, icone: estado === "erro" || estado === "sem-conta" ? "nuvem-fora" : "nuvem" };
 }
 
+/**
+ * O que é verdade sobre o disco deste computador quando o envio para a conta falha. A frase de
+ * sempre só vale quando tudo foi gravado aqui: com texto que o disco recusou, ela seria mentira.
+ */
+export const salvasAqui = (naoSalvos: number) =>
+  naoSalvos
+    ? `${naoSalvos === 1 ? "1 texto seu ainda não foi salvo" : `${naoSalvos} textos seus ainda não foram salvos`} neste computador.`
+    : "Suas mudanças estão salvas neste computador.";
+
 /** A linha de situação em Configurações > Conta. `quando` já vem em palavras ("agora"). */
-export function situacaoDaConta(e: { pergunta: boolean; fase: string; mensagem: string; quando: string | null; fora: number; avisos?: number }): string {
+export function situacaoDaConta(e: {
+  pergunta: boolean;
+  fase: string;
+  mensagem: string;
+  quando: string | null;
+  fora: number;
+  avisos?: number;
+  /** Quantos arquivos o disco recusou e continuam esperando. */
+  naoSalvos?: number;
+}): string {
   if (e.pergunta) return "Falta responder antes de enviar.";
   if (e.fase === "sincronizando") return "Sincronizando…";
-  if (e.fase === "erro") return `${e.mensagem} Suas mudanças estão salvas neste computador.`;
+  if (e.fase === "erro") return `${e.mensagem} ${salvasAqui(e.naoSalvos ?? 0)}`;
   if (!e.quando) return "Ainda não sincronizou.";
   // O que não viajou precisa aparecer aqui: senão a linha diz "tudo" com itens de fora logo abaixo.
   if (e.fora) return `Sincronizado ${e.quando}, menos ${e.fora} ${e.fora === 1 ? "item" : "itens"}.`;

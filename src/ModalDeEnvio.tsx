@@ -3,9 +3,10 @@
 // O mesmo fluxo vale para atualizar (RF-5); aí os botões falam em atualizar, que é o que acontece.
 import { useRef, useState } from "react";
 import { pararTudo, trabalhando, type Trabalhando } from "./aoFechar";
+import { usePendencias } from "./pendencias";
 import { enviarAteAcabar } from "./fluxoDeEnvio";
 import { adiarSaida, antesDeFechar, oQueNaoGravou, planoDeFechar, responderSaida, useSincronia, verSaida, type Pergunta } from "./sincronia";
-import { frasesDaSaida, nomeDoTipo, oQueParaAgora, seVerbo, tituloDeQuemTrabalha, verbo, type Motivo } from "./textosDoEnvio";
+import { frasesDaSaida, nomeDoTipo, oQueParaAgora, salvasAqui, seVerbo, tituloDeQuemTrabalha, verbo, type Motivo } from "./textosDoEnvio";
 import { Botao, ItemLista, Lista, Modal } from "./ui";
 
 const MOSTRAR = 4;
@@ -83,6 +84,7 @@ type Situacao =
  */
 export function useModalDeEnvio({ onConta }: { onConta: () => void }) {
   const { pergunta, adiada } = useSincronia();
+  const naoSalvos = usePendencias();
   const [situacao, setSituacao] = useState<Situacao | null>(null);
   const [motivo, setMotivo] = useState<Motivo>("fechar");
   const decidir = useRef<((fechar: boolean) => void) | null>(null);
@@ -261,7 +263,8 @@ export function useModalDeEnvio({ onConta }: { onConta: () => void }) {
         }
       >
         <p role="alert">{mensagem}</p>
-        <p>Suas mudanças estão salvas neste computador.</p>
+        {/* Só diz que está tudo salvo aqui quando for verdade: pode haver texto que o disco recusou. */}
+        <p>{salvasAqui(naoSalvos)}</p>
       </Modal>
     );
   } else if (situacao?.tela === "disco") {

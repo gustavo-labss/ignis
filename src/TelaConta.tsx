@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { FormularioConta } from "./FormularioConta";
+import { usePendencias } from "./pendencias";
 import { configurarNuvem, excluirConta, lerConta, limparAvisos, sairDaConta, sincronizar, useSincronia, verSaida, type Fora } from "./sincronia";
 import { tempoRelativo } from "./tempo";
 import { situacaoDaConta } from "./textosDoEnvio";
@@ -61,6 +62,8 @@ function NaoViajou({ fora }: { fora: Fora[] }) {
 
 function ContaAberta({ email, computador, deNovo }: { email: string; computador: string; deNovo: boolean }) {
   const { fase, mensagem, ultima, avisos, pergunta, fora } = useSincronia();
+  // "Suas mudanças estão salvas neste computador" só pode aparecer quando for verdade.
+  const naoSalvos = usePendencias();
   const [, setAgora] = useState(0);
   useEffect(() => {
     const t = window.setInterval(() => setAgora((n) => n + 1), 30_000);
@@ -75,6 +78,7 @@ function ContaAberta({ email, computador, deNovo }: { email: string; computador:
     quando: ultima ? tempoRelativo(new Date(ultima).toISOString()) : null,
     fora: fora.length,
     avisos: avisos.length,
+    naoSalvos,
   });
 
   const sair = async () => {

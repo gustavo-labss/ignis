@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { avisoDaBarra, emFalta, frasesDaSaida, nomeDoTipo, nuvemDaBarra, oQueParaAgora, situacaoDaConta, tituloDeQuemTrabalha, verbo } from "../src/textosDoEnvio.ts";
+import { avisoDaBarra, emFalta, frasesDaSaida, nomeDoTipo, nuvemDaBarra, oQueParaAgora, salvasAqui, situacaoDaConta, tituloDeQuemTrabalha, verbo } from "../src/textosDoEnvio.ts";
 
 const fora = (n: number) => Array.from({ length: n }, (_, i) => ({ tipo: "anotacao", nome: `Nota ${i}`, motivo: "grande" }) as never);
 const barra = (p: Partial<Parameters<typeof avisoDaBarra>[0]>) =>
@@ -101,4 +101,14 @@ test("a pergunta aberta pede atenção, sem deixar a nuvem com cara de erro", ()
   assert.equal(nuvemDaBarra({ temConta: true, pergunta: false, fase: "erro" }).icone, "nuvem-fora");
   assert.deepEqual(nuvemDaBarra({ temConta: false, pergunta: false, fase: "em-dia" }), { estado: "sem-conta", icone: "nuvem-fora" });
   assert.deepEqual(nuvemDaBarra({ temConta: true, pergunta: false, fase: "sincronizando" }), { estado: "sincronizando", icone: "nuvem" });
+});
+
+test('"Suas mudanças estão salvas neste computador" só aparece quando é verdade', () => {
+  // Trava Q1 do QA: com texto que o disco recusou, a frase de sempre seria mentira.
+  assert.equal(salvasAqui(0), "Suas mudanças estão salvas neste computador.");
+  assert.equal(salvasAqui(1), "1 texto seu ainda não foi salvo neste computador.");
+  assert.equal(salvasAqui(2), "2 textos seus ainda não foram salvos neste computador.");
+  // A Conta diz o mesmo quando o envio falha.
+  assert.equal(conta({ fase: "erro", mensagem: "Sem internet." }), "Sem internet. Suas mudanças estão salvas neste computador.");
+  assert.equal(conta({ fase: "erro", mensagem: "Sem internet.", naoSalvos: 1 }), "Sem internet. 1 texto seu ainda não foi salvo neste computador.");
 });
