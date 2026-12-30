@@ -19,6 +19,7 @@ mod arquivos_md;
 mod board;
 mod bot;
 mod chrome;
+mod contas;
 mod git;
 mod guarda;
 mod janelas;
@@ -1584,6 +1585,13 @@ pub fn run() {
             board::note_save,
             board::note_archive,
             board::daily_delete,
+            contas::contas_claude_listar,
+            contas::contas_claude_usar,
+            contas::contas_claude_do_bot,
+            contas::contas_claude_entrar,
+            contas::contas_claude_codigo,
+            contas::contas_claude_cancelar,
+            contas::contas_claude_remover,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
