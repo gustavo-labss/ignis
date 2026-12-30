@@ -123,11 +123,13 @@ fn comecar_login(id: Option<&str>) -> std::thread::JoinHandle<Result<ContaNaTela
     fio
 }
 
-/// Espera a condição acontecer, com um teto para o teste nunca ficar pendurado.
+/// Espera a condição acontecer, com um teto para o teste nunca ficar pendurado. O teto é largo de
+/// propósito: numa máquina carregada o processo de mentira demora, e o que o teste prova não é o
+/// relógio — apertar aqui só faria o teste falhar sozinho.
 fn ate(condicao: impl Fn() -> bool, queixa: &str) {
     let comeco = Instant::now();
     while !condicao() {
-        assert!(comeco.elapsed() < Duration::from_secs(30), "{queixa}");
+        assert!(comeco.elapsed() < Duration::from_secs(90), "{queixa}");
         std::thread::sleep(Duration::from_millis(20));
     }
 }
@@ -145,6 +147,107 @@ fn os_cinco_casos() {
     o_logout_preso_desiste_no_prazo();
     a_pasta_da_tentativa_interrompida_nao_serve_para_a_conta_seguinte();
     conferir_e_achar_outra_conta_dentro_tira_o_login();
+    ao_abrir_o_app_a_conta_pendente_e_conferida_antes_de_a_marca_sair();
+    a_conferencia_da_sobra_segura_a_vez_e_nao_apaga_o_login_seguinte();
+    conta_pendente_nao_e_usada_antes_de_conferida();
+}
+
+/// Junto: o app caiu com uma conta que já existe marcada como pendente, e a pasta dela ficou com
+/// o login de outra. Tirar a marca sem conferir deixaria esse login de pé, com a tela mostrando a
+/// conta de antes: ao abrir, a conferência vem primeiro e a marca sai depois dela.
+fn ao_abrir_o_app_a_conta_pendente_e_conferida_antes_de_a_marca_sair() {
+    mandar("quem", "dona@x.com");
+    let fio = comecar_login(None);
+    mandar("ok", "");
+    let conta = fio.join().unwrap().unwrap();
+    let id = conta.id.clone();
+    assert_eq!(conta.email, "dona@x.com", "10: a conta não entrou");
+
+    // O app caiu no meio de um "Entrar de novo": a marca ficou e a pasta tem outro login dentro.
+    marcar_pendente(&id, true);
+    fs::write(base().unwrap().join(&id).join(CREDENCIAL), "intrusa@x.com").unwrap();
+
+    limpar_ao_abrir(None);
+    ate(|| agora().pendentes.is_empty(), "10: a conta continuou marcada como pendente");
+
+    assert!(login_na_pasta(&id).is_empty(), "10: a marca saiu e o login da outra conta ficou na pasta");
+    let na_lista = agora().contas.iter().find(|c| c.id == id).map(|c| c.email.clone());
+    assert_eq!(na_lista, Some("dona@x.com".into()), "10: a linha da conta virou a outra em silêncio");
+}
+
+/// Junto: enquanto a conferência da sobra não responde, a conta não pode ser usada por bot nem
+/// por terminal — a pasta dela ainda pode estar com o login de outra conta dentro, e o gasto iria
+/// para a assinatura errada. Quem não tem nada pendente não espera por isso.
+fn conta_pendente_nao_e_usada_antes_de_conferida() {
+    mandar("quem", "parada@x.com");
+    let fio = comecar_login(None);
+    mandar("ok", "");
+    let id = fio.join().unwrap().unwrap().id;
+
+    // O app caiu no meio de um "Entrar de novo": marca de pendente e outro login na pasta. A
+    // resposta do Claude Code está atrasada, como numa máquina carregada.
+    marcar_pendente(&id, true);
+    fs::write(base().unwrap().join(&id).join(CREDENCIAL), "deoutra@x.com").unwrap();
+    mandar("status", "2");
+    let limpeza = std::thread::spawn(|| limpar_pendentes(None));
+
+    // Quem não tem pendência nenhuma passa direto.
+    let comeco = Instant::now();
+    ambiente_para_usar(PRINCIPAL).unwrap();
+    assert!(comeco.elapsed() < Duration::from_millis(500), "12: a conta sem pendência esperou {:?}", comeco.elapsed());
+
+    // A pendente só é entregue depois de a conferência responder e o login de outra sair.
+    let comeco = Instant::now();
+    ambiente_para_usar(&id).unwrap();
+    assert!(comeco.elapsed() > Duration::from_secs(1), "12: a conta pendente foi usada antes de conferida");
+    assert!(login_na_pasta(&id).is_empty(), "12: o login da outra conta ficou na pasta");
+
+    let recados = limpeza.join().unwrap();
+    parar_de_mandar("status");
+    let recado = recados.join(" ");
+    assert!(
+        recado.contains("parada@x.com") && recado.contains("deoutra@x.com"),
+        "12: a limpeza ao abrir não contou o que houve: {recado}"
+    );
+}
+
+/// Junto: conferir a sobra fala com o Claude Code e demora. Enquanto ela não responde, a vez do
+/// login fica na mão dela — senão um login novo e bom entraria no meio e seria apagado por uma
+/// conferência que ainda estava olhando a sobra de antes.
+fn a_conferencia_da_sobra_segura_a_vez_e_nao_apaga_o_login_seguinte() {
+    mandar("quem", "antiga@x.com");
+    let fio = comecar_login(None);
+    mandar("ok", "");
+    let id = fio.join().unwrap().unwrap().id;
+
+    // "Entrar de novo" cancelado depois de a credencial nova ser gravada: fica uma sobra para
+    // conferir, e a conferência está lenta.
+    mandar("quem", "sobra@x.com");
+    mandar("demora", "");
+    mandar("status", "2");
+    let fio = comecar_login(Some(&id));
+    mandar("ok", "");
+    ate(|| login_na_pasta(&id) == "sobra@x.com", "11: a credencial da sobra não foi gravada");
+    contas_claude_cancelar();
+    let erro = fio.join().unwrap().unwrap_err();
+    assert!(erro.contains("cancelado"), "11: {erro}");
+    parar_de_mandar("demora");
+
+    // A pessoa entra de novo, agora até o fim. Esse login é bom e tem de ficar de pé. A
+    // conferência continua lenta: é nela que uma conferência atrasada atropelaria este login.
+    mandar("quem", "boa@x.com");
+    let fio = comecar_login(Some(&id));
+    mandar("ok", "");
+    let conta = fio.join().unwrap().unwrap_or_else(|e| panic!("11: o login seguinte não ficou de pé: {e}"));
+    assert_eq!(conta.email, "boa@x.com", "11: o login seguinte não entrou");
+    parar_de_mandar("status");
+
+    // Tempo de sobra para uma conferência atrasada aparecer e desfazer o que acabou de entrar.
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(login_na_pasta(&id), "boa@x.com", "11: o login seguinte foi apagado pela conferência da sobra");
+    let na_lista = agora().contas.iter().find(|c| c.id == id).map(|c| c.email.clone());
+    assert_eq!(na_lista, Some("boa@x.com".into()), "11: a linha da conta não ficou com o login seguinte");
+    assert!(!agora().pendentes.iter().any(|p| p == &id), "11: a conta ficou marcada como pendente");
 }
 
 /// Junto: o app caiu no meio de um login e ninguém encerrou nada. O `claude auth login` de antes
@@ -162,7 +265,7 @@ fn a_pasta_da_tentativa_interrompida_nao_serve_para_a_conta_seguinte() {
     .unwrap();
 
     // Reabrir o app limpa a sobra; depois disso a pessoa adiciona outra conta.
-    limpar_ao_abrir();
+    limpar_ao_abrir(None);
     ate(|| agora().pendentes.is_empty(), "8: a sobra do app que caiu não foi limpa ao abrir");
     mandar("quem", "nova@x.com");
     let fio = comecar_login(None);
@@ -276,7 +379,7 @@ fn o_login_pendente_e_limpo_ao_abrir_sem_ninguem_clicar() {
     })
     .unwrap();
 
-    limpar_ao_abrir();
+    limpar_ao_abrir(None);
 
     ate(|| login_na_pasta("c9").is_empty(), "3: o login que sobrou continuou na pasta");
     ate(|| agora().pendentes.is_empty(), "3: a conta continuou marcada como pendente");

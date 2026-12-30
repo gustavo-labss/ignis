@@ -37,8 +37,9 @@ export type Contas = {
   avisosDoAmbiente?: string[];
   /**
    * Recado de uma vez só sobre o que acabou de acontecer (um login que sobrou de uma tentativa
-   * interrompida, um logout que a Anthropic não confirmou). Chega só a quem pediu a mudança e
-   * nunca fica guardado: quem só acompanha as contas não tem o que fazer com ele.
+   * interrompida, um logout que a Anthropic não confirmou). Quando volta de um pedido, é de quem
+   * pediu. Quando chega no aviso a todas as janelas, é coisa que o app fez sozinho — a limpeza ao
+   * abrir, ou um login cancelado que deixou outra conta na pasta — e fica guardado até alguém ler.
    */
   recado?: string;
 };
@@ -186,8 +187,34 @@ export const conferirUmaVezNaSessao = async (): Promise<void> => {
   await conferindo;
 };
 
+/**
+ * O que o app contou sem ninguém pedir: a limpeza ao abrir, ou um login cancelado que deixou
+ * outra conta na pasta. Fica guardado até alguém ler, porque a seção das contas pode nem estar
+ * aberta na hora — e quem cancelou um login não recebe resposta nenhuma do comando.
+ */
+let recadoSolto = "";
+const deOlhoNoRecado = new Set<() => void>();
+const guardarRecadoSolto = (texto: string) => {
+  recadoSolto = texto;
+  for (const f of [...deOlhoNoRecado]) f();
+};
+const assinarRecado = (f: () => void) => {
+  deOlhoNoRecado.add(f);
+  return () => void deOlhoNoRecado.delete(f);
+};
+export const recadoSoltoAgora = (): string => recadoSolto;
+export const useRecadoSolto = (): string => useSyncExternalStore(assinarRecado, recadoSoltoAgora);
+/** Tira da tela o recado que o app deu sozinho. */
+export const esquecerORecadoSolto = () => {
+  if (recadoSolto) guardarRecadoSolto("");
+};
+
 /** Uma mudança feita em qualquer janela chega a todas. */
-export const ouvirContas = () => ouvir<Contas>("contas-claude", guardar);
+export const ouvirContas = () =>
+  ouvir<Contas>("contas-claude", (c) => {
+    if (c.recado) guardarRecadoSolto(c.recado);
+    return guardar(c);
+  });
 
 /**
  * Toda janela acompanha as contas desde o começo: a conta em uso é uma só, e trocar numa
@@ -290,6 +317,9 @@ const fimDoCancelamento = (minha: number) => {
  */
 export async function entrarEAcompanhar(id: string, email: string): Promise<void> {
   const minha = ++vezDoLogin;
+  // Com que conta a linha estava antes: um "Entrar de novo" pode terminar noutra, e aí a linha
+  // troca de dono sem sair do lugar.
+  const antes = id ? achar(contasAgora(), id)?.email || "" : "";
   mudarEntrada({ conta: id, endereco: "", recado: "", erro: "", cancelando: false });
   try {
     const conta = await entrarNaConta(id, email);
@@ -298,7 +328,13 @@ export async function entrarEAcompanhar(id: string, email: string): Promise<void
     // confunde quem acabou de entrar de novo nela.
     const jaEmUso = emUso(contasAgora()).id === conta.id;
     const comoUsar = jaEmUso ? "" : ' Escolha "Usar" para o IGNIS passar a trabalhar com ela.';
-    mudarEntrada({ conta: null, endereco: "", recado: `Pronto: ${nomeDaConta(conta)} entrou.${comoUsar}` });
+    // Trocou de conta na mesma linha: quem estava fixado nela passa a gastar na nova, então o
+    // recado diz as duas.
+    const trocou = antes && antes.toLowerCase() !== conta.email.toLowerCase();
+    const entrou = trocou
+      ? `Pronto: ${nomeDaConta(conta)} entrou no lugar de ${antes}. Os bots fixados nessa conta passam a gastar em ${nomeDaConta(conta)}.`
+      : `Pronto: ${nomeDaConta(conta)} entrou.`;
+    mudarEntrada({ conta: null, endereco: "", recado: `${entrou}${comoUsar}` });
     await carregarContas().catch(() => {});
   } catch (e) {
     if (minha !== vezDoLogin) return fimDoCancelamento(minha);

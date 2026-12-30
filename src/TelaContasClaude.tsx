@@ -8,12 +8,14 @@ import {
   entradaAgora,
   entrarEAcompanhar,
   esquecerOLogin,
+  esquecerORecadoSolto,
   mandarCodigo,
   nomeDaConta,
   removerConta,
   usarConta,
   useContas,
   useEntrada,
+  useRecadoSolto,
   type Conta,
 } from "./contasClaude";
 import { Botao, BotaoIcone, Campo, Cartao, Chip, Icone, ItemLista, Lista, useConfirmacao, type NomeDeIcone } from "./ui";
@@ -36,6 +38,9 @@ export function TelaContasClaude() {
   const entrada = useEntrada();
   const [erro, setErro] = useState("");
   const [recado, setRecado] = useState("");
+  // O que o app contou sozinho (a limpeza ao abrir, um login cancelado que deixou outra conta na
+  // pasta): fica na tela até a pessoa fazer outra coisa aqui.
+  const recadoSolto = useRecadoSolto();
   const [conferindo, setConferindo] = useState(false);
   const [ocupada, setOcupada] = useState("");
   const [email, setEmail] = useState("");
@@ -100,6 +105,7 @@ export function TelaContasClaude() {
   const limpar = () => {
     setErro("");
     setRecado("");
+    esquecerORecadoSolto();
     setDoCartao({ recado: "", erro: "" });
     esquecerOLogin();
   };
@@ -233,9 +239,9 @@ export function TelaContasClaude() {
           {erro}
         </p>
       )}
-      {recado && (
+      {(recado || recadoSolto) && (
         <p className="ui-nota" role="status">
-          {recado}
+          {recado || recadoSolto}
         </p>
       )}
       <Cartao className="contas-cartao">

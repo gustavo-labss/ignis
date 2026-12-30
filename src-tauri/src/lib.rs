@@ -1187,7 +1187,7 @@ fn abrir_terminal(app: &AppHandle, state: &AppState, abertura: Abertura) -> Resu
 
     // O terminal nasce na conta escolhida e fica nela: trocar de conta depois não mexe no que já
     // está aberto. O terminal simples é do usuário, não do Claude Code: ele herda o ambiente como está.
-    let ambiente = if is_shell { None } else { Some(contas::ambiente(&conta)?) };
+    let ambiente = if is_shell { None } else { Some(contas::ambiente_para_usar(&conta)?) };
 
     let mut cmd = if is_shell {
         // Shell de login: carrega o PATH do usuário, como um terminal normal.
@@ -1500,7 +1500,7 @@ pub fn run() {
         .setup(|app| {
             start_usage_sampler();
             agentes::iniciar(app.handle().clone());
-            contas::limpar_ao_abrir();
+            contas::limpar_ao_abrir(Some(app.handle().clone()));
             Ok(())
         })
         // Fechar a janela principal encerra o app, mesmo com a de terminais aberta.

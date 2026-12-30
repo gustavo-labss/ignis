@@ -289,7 +289,37 @@ pub fn ambiente(id: &str) -> Result<Ambiente, String> {
 
 /// O ambiente da conta de um bot.
 pub fn ambiente_do_bot(bot: &str) -> Result<Ambiente, String> {
-    ambiente(&do_bot(bot))
+    ambiente_para_usar(&do_bot(bot))
+}
+
+/// Quanto esperar por uma conta que ainda está sendo conferida. A conferência tem prazo próprio,
+/// e a limpeza que segura a vez do login termina dentro dele; passou disso, a conta não é usada.
+const LIMITE_DA_ESPERA: std::time::Duration = std::time::Duration::from_secs(25);
+
+/// O ambiente de quem vai gastar o plano: bot ou terminal do Claude Code. Conta com login pela
+/// metade não entra em uso antes de conferida — a pasta dela pode estar com o login de outra
+/// conta dentro, e o gasto iria para a assinatura errada, com a tela mostrando a de antes.
+/// Quem não tem pendência nenhuma passa direto.
+pub fn ambiente_para_usar(id: &str) -> Result<Ambiente, String> {
+    esperar_a_conferencia(id)?;
+    ambiente(id)
+}
+
+/// Espera a marca de pendente sair. Ela sai quando a conferência responde — e, se não responder,
+/// fica: então há um teto, e no teto a conta não é usada.
+fn esperar_a_conferencia(id: &str) -> Result<(), String> {
+    let comeco = std::time::Instant::now();
+    while agora().pendentes.iter().any(|p| p == id) {
+        if comeco.elapsed() >= LIMITE_DA_ESPERA {
+            let r = agora();
+            let nome = r.contas.iter().find(|c| c.id == id).map(|c| c.email.clone()).filter(|e| !e.is_empty()).unwrap_or_else(|| id.to_string());
+            return Err(format!(
+                "A conta {nome} está com um login pela metade, e ainda não dá para saber qual login está dentro dela. Espere o login terminar, ou entre nela de novo na seção Contas do Claude, e tente outra vez."
+            ));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    Ok(())
 }
 
 impl Ambiente {
@@ -404,7 +434,10 @@ fn guardar_o_conferido(r: &mut Registro, achados: Vec<(String, Achado)>) -> Vec<
             conhecidas.insert(id, conectada);
             continue;
         };
-        let outra = conectada && id != PRINCIPAL && !conta.email.is_empty() && !email.is_empty() && email != conta.email;
+        // Maiúscula no endereço não faz outra conta — e aqui o engano tiraria o login da pessoa.
+        // É a mesma regra de `mesma_de_outra`.
+        let outra =
+            conectada && id != PRINCIPAL && !conta.email.is_empty() && !email.is_empty() && !email.eq_ignore_ascii_case(&conta.email);
         if outra {
             trocadas.push((id.clone(), conta.email.clone(), email));
             conhecidas.insert(id, false);
@@ -431,16 +464,14 @@ fn listar(conferir: bool, app: Option<&AppHandle>) -> Result<Estado, String> {
         return Ok(estado(&agora()));
     }
     // Abrir a tela é a hora de limpar o login que sobrou de uma tentativa interrompida.
-    let mut recados: Vec<String> = limpar_pendentes().into_iter().collect();
+    let mut recados: Vec<String> = limpar_pendentes(app);
     // Perguntar ao Claude Code demora, então acontece aqui fora, sem a trava das contas na mão.
     let achados = conferir_todas(&ids());
     let (trocadas, mut estado) = mudar(|_, r| Ok(guardar_o_conferido(r, achados)))?;
     // Conta com outro login dentro: ele sai, a linha fica "Desconectada" e a pessoa fica sabendo.
     for (id, registrado, achado) in trocadas {
         recados.extend(limpar_login_que_sobrou(&id));
-        recados.push(format!(
-            "A conta {registrado} estava com o login de {achado} no Claude Code. Tirei esse login: ela ficou desconectada, entre nela de novo."
-        ));
+        recados.push(com_outro_login(&registrado, &achado));
         estado = estado_sem_login(&id);
     }
     avisar(app, &estado);
@@ -581,11 +612,12 @@ fn entrar_na_conta(id: Option<String>, email: Option<String>, app: Option<&AppHa
     let feito = entrar_de_fato(app, &id, email.as_deref(), &vez, &mut trocou_o_login);
     let Err(erro) = feito else { return feito };
     match o_que_fazer_com_a_sobra(&id, nova, trocou_o_login) {
-        Sobra::Conferir => {
-            marcar_pendente(&id, false);
-            conferir_a_sobra(app, &id);
-            Err(erro)
-        }
+        // A vez do login continua na mão até o fim desta função: a conferência acontece antes de
+        // qualquer outra tentativa começar.
+        Sobra::Conferir => Err(match conferir_a_sobra(app, &id) {
+            Some(r) => format!("{erro} {r}"),
+            None => erro,
+        }),
         Sobra::DeixarComoEsta => Err(erro),
         Sobra::Tirar => {
             let recado = limpar_login_que_sobrou(&id);
@@ -624,28 +656,44 @@ fn o_que_fazer_com_a_sobra(id: &str, nova: bool, trocou_o_login: bool) -> Sobra 
     if nova || trocou_o_login { Sobra::Tirar } else { Sobra::Conferir }
 }
 
-/// "Entrar de novo" que não terminou bem: a credencial nova pode ter sido gravada antes de o
-/// processo sair. Se o login que ficou na pasta é de outra conta, ele sai — senão o consumo iria
-/// para a conta errada, com a tela mostrando a de antes.
+/// Login que não terminou bem numa conta que já existe: a credencial nova pode ter sido gravada
+/// antes de o processo sair. Se o login que ficou na pasta é de outra conta, ele sai — senão o
+/// consumo iria para a conta errada, com a tela mostrando a de antes.
 ///
-/// Perguntar ao Claude Code demora, e cancelar tem de voltar na hora: isso acontece aqui fora,
-/// depois da resposta. Sem e-mail cadastrado não há com o que comparar, e a lista confere depois.
-fn conferir_a_sobra(app: Option<&AppHandle>, id: &str) {
-    let (app, id) = (app.cloned(), id.to_string());
-    std::thread::spawn(move || {
-        let registrado = agora().contas.iter().find(|c| c.id == id).map(|c| c.email.clone()).unwrap_or_default();
-        if registrado.is_empty() {
-            return;
-        }
-        let Some((conectada, email, ..)) = conferir_uma(&id) else {
-            return;
-        };
-        if !conectada || email.is_empty() || email == registrado {
-            return;
-        }
-        limpar_login_que_sobrou(&id);
-        avisar_sem_login(app.as_ref(), &id);
-    });
+/// Roda com a vez do login na mão, do começo ao fim: enquanto ela não responde, nenhuma outra
+/// tentativa começa, e assim a conferência nunca apaga um login novo e bom que entrou no meio.
+/// A marca de pendente só sai depois da resposta: sem resposta ela fica, e a próxima abertura
+/// confere de novo. Sem e-mail cadastrado não há com o que comparar, e a lista confere depois.
+fn conferir_a_sobra(app: Option<&AppHandle>, id: &str) -> Option<String> {
+    let registrado = agora().contas.iter().find(|c| c.id == id).map(|c| c.email.clone()).unwrap_or_default();
+    if id == PRINCIPAL || registrado.is_empty() {
+        marcar_pendente(id, false);
+        return None;
+    }
+    let Some((conectada, email, ..)) = conferir_uma(id) else {
+        return None;
+    };
+    if !conectada || email.is_empty() || email.eq_ignore_ascii_case(&registrado) {
+        marcar_pendente(id, false);
+        return None;
+    }
+    // Daqui em diante a marca é de `limpar_login_que_sobrou`: ela fica se o logout não der certo.
+    let aviso = com_outro_login(&registrado, &email);
+    let aviso = match limpar_login_que_sobrou(id) {
+        Some(r) => format!("{aviso} {r}"),
+        None => aviso,
+    };
+    // O recado vai junto com a lista nova: quem cancelou o login não recebe a resposta do comando,
+    // e a conta não pode ficar "Desconectada" na tela sem ninguém dizer por quê.
+    let mut estado = estado_sem_login(id);
+    estado.recado = Some(aviso.clone());
+    avisar(app, &estado);
+    Some(aviso)
+}
+
+/// O recado de quando a pasta de uma conta aparece com o login de outra dentro.
+fn com_outro_login(registrado: &str, achado: &str) -> String {
+    format!("A conta {registrado} estava com o login de {achado} no Claude Code. Tirei esse login: ela ficou desconectada, entre nela de novo.")
 }
 
 /// O que dizer quando o login terminou mas a conferência não respondeu. Só na principal o login
@@ -775,35 +823,40 @@ fn aposentar(id: &str, limpou: bool) {
 ///
 /// Com login em andamento ela não faz nada: a conta que está entrando ainda está marcada como
 /// pendente, e limpar ali desfaria o login que está acontecendo. Na próxima vez ela roda.
-fn limpar_pendentes() -> Option<String> {
+fn limpar_pendentes(app: Option<&AppHandle>) -> Vec<String> {
     let Ok(_vez) = entrar::reservar() else {
-        return None;
+        return Vec::new();
     };
     let r = agora();
     let (sobrou, cadastrada): (Vec<String>, Vec<String>) = r.pendentes.into_iter().partition(|p| !r.contas.iter().any(|c| &c.id == p));
-    // Id que já virou conta não é pendência: a marca sai sem mexer no login dele.
-    for id in cadastrada {
-        marcar_pendente(&id, false);
-    }
-    let recados: Vec<String> = sobrou
-        .iter()
-        .filter_map(|id| {
-            let recado = limpar_login_que_sobrou(id);
-            // Continuar pendente quer dizer que o logout não deu certo.
-            aposentar(id, !agora().pendentes.iter().any(|p| p == id));
-            recado
-        })
-        .collect();
-    (!recados.is_empty()).then(|| recados.join(" "))
+    // Id que já virou conta pode ter ficado com o login de outra dentro: a marca sai depois de
+    // conferir o que está na pasta, não antes.
+    let mut recados: Vec<String> = cadastrada.iter().filter_map(|id| conferir_a_sobra(app, id)).collect();
+    recados.extend(sobrou.iter().filter_map(|id| {
+        let recado = limpar_login_que_sobrou(id);
+        // Continuar pendente quer dizer que o logout não deu certo.
+        aposentar(id, !agora().pendentes.iter().any(|p| p == id));
+        recado
+    }));
+    recados
 }
 
 /// Ao abrir o app: a sobra de uma tentativa interrompida sai sem ninguém precisar clicar em nada.
 /// Fora do fio principal, porque fala com o Claude Code e a janela não pode esperar por isso.
-pub fn limpar_ao_abrir() {
-    std::thread::spawn(|| {
-        if let Some(recado) = limpar_pendentes() {
-            eprintln!("{recado}");
+///
+/// O que ela achou vai para a tela: uma conta pode ter ficado desconectada sem ninguém pedir, e a
+/// pessoa precisa ver isso e saber por quê. `None` nos testes, que rodam sem app montado.
+pub fn limpar_ao_abrir(app: Option<AppHandle>) {
+    std::thread::spawn(move || {
+        let recados = limpar_pendentes(app.as_ref());
+        if recados.is_empty() {
+            return;
         }
+        let recado = recados.join(" ");
+        eprintln!("{recado}");
+        let mut estado = estado(&agora());
+        estado.recado = Some(recado);
+        avisar(app.as_ref(), &estado);
     });
 }
 

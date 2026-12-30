@@ -5,7 +5,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import "./ambiente.ts";
-import { PRINCIPAL, acompanharContas, cancelarLogin, entrarEAcompanhar, entradaAgora, type Conta, type Contas } from "../src/contasClaude.ts";
+import {
+  PRINCIPAL,
+  acompanharContas,
+  cancelarLogin,
+  entradaAgora,
+  entrarEAcompanhar,
+  esquecerORecadoSolto,
+  recadoSoltoAgora,
+  type Conta,
+  type Contas,
+} from "../src/contasClaude.ts";
 
 const NADA: Contas = { emUso: PRINCIPAL, contas: [{ id: PRINCIPAL, email: "eu@exemplo", plano: "Max", conectada: true }], bots: {} };
 
@@ -169,6 +179,51 @@ test('"Entrar de novo" na conta em uso não manda escolher um botão que ela nã
   entrando.at(-1)!.ok({ id: "c2", email: "outra@exemplo", plano: "Pro", conectada: true });
   await passar();
   assert.equal(entradaAgora().recado, 'Pronto: outra@exemplo entrou. Escolha "Usar" para o IGNIS passar a trabalhar com ela.');
+
+  parar();
+  await passar();
+});
+
+// Cancelar "Entrar de novo" depois de o navegador ter gravado outra conta: o Rust tira esse login
+// e a conta fica "Desconectada". Quem cancelou não recebe resposta do comando — o aviso chega no
+// mesmo recado que vai para todas as janelas, e fica guardado até a tela mostrar.
+test("o login cancelado que deixou outra conta na pasta avisa na tela", async () => {
+  const parar = acompanharContas();
+  await passar();
+  esquecerORecadoSolto();
+
+  const antes = entrando.length;
+  void entrarEAcompanhar("c2", "");
+  await cancelarLogin();
+
+  // O Rust tirou o login que sobrou, avisou todas as janelas e só então respondeu à tentativa.
+  const aviso = "A conta b@exemplo estava com o login de x@exemplo no Claude Code. Tirei esse login: ela ficou desconectada, entre nela de novo.";
+  avisar("contas-claude", { ...NADA, recado: aviso });
+  entrando[antes]!.falhar(`Login cancelado. ${aviso}`);
+  await passar();
+
+  assert.equal(recadoSoltoAgora(), aviso, "o aviso do login tirado não chegou à tela");
+  assert.equal(entradaAgora().erro, "", "o cancelamento em si não vira erro escrito");
+
+  esquecerORecadoSolto();
+  assert.equal(recadoSoltoAgora(), "", "o aviso não sai da tela quando a pessoa faz outra coisa");
+  parar();
+  await passar();
+});
+
+// "Entrar de novo" que termina noutra conta continua valendo: a linha é a mesma e os bots fixados
+// nela passam a gastar na conta nova. O recado precisa dizer as duas.
+test('"Entrar de novo" que termina noutra conta diz de quem a linha era', async () => {
+  const parar = acompanharContas();
+  await passar();
+
+  void entrarEAcompanhar(PRINCIPAL, "");
+  entrando.at(-1)!.ok({ id: PRINCIPAL, email: "outra@exemplo", plano: "Max", conectada: true });
+  await passar();
+  assert.equal(
+    entradaAgora().recado,
+    "Pronto: outra@exemplo entrou no lugar de eu@exemplo. Os bots fixados nessa conta passam a gastar em outra@exemplo.",
+  );
 
   parar();
   await passar();
