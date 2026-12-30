@@ -94,9 +94,12 @@ fn base() -> Result<PathBuf, String> {
     Ok(status_dir()?.join(PASTA))
 }
 
-/// A pasta onde ficam as contas. Ela guarda login: ninguém além do IGNIS tem o que ler aí.
-pub fn pasta_das_contas() -> Result<PathBuf, String> {
-    base()
+/// As pastas que guardam conta: a das contas em uso e a das removidas, cuja pasta fica guardada
+/// por um tempo. Nenhuma das duas é assunto de bot: ninguém além do IGNIS tem o que ler aí.
+pub fn pastas_das_contas() -> Result<[PathBuf; 2], String> {
+    let base = base()?;
+    let excluidas = base.with_file_name(EXCLUIDAS);
+    Ok([base, excluidas])
 }
 
 /// A pasta de uma conta. `None` na principal, que usa a pasta de sempre do Claude Code.
@@ -474,8 +477,7 @@ pub fn contas_claude_cancelar() {
     entrar::cancelar();
 }
 
-/// Nome do arquivo em que o Claude Code guarda o login no Windows e no Linux.
-const CREDENCIAL: &str = ".credentials.json";
+use pasta::CREDENCIAL;
 
 /// Tira o arquivo de login de dentro da pasta da conta.
 fn apagar_credencial(pasta: &Path) -> Result<(), String> {
@@ -525,8 +527,8 @@ pub fn contas_claude_remover(id: String, app: AppHandle) -> Result<Estado, Strin
         }
         if let Some(pasta) = pasta_da_conta(base, &id)? {
             if pasta.is_dir() {
-                // A pasta guardada não leva login nenhum dentro.
-                apagar_credencial(&pasta)?;
+                // A pasta guardada não leva login nem segredo dentro: só o que der para olhar depois.
+                pasta::esvaziar(&pasta)?;
                 let quando = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
                 let guardada = base.with_file_name(EXCLUIDAS).join(format!("{id}-{quando}"));
                 fs::create_dir_all(guardada.parent().unwrap_or(base)).map_err(|e| e.to_string())?;

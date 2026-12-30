@@ -222,11 +222,31 @@ fn tools(access: Access) -> Option<&'static str> {
 /// nem as pastas das outras contas, que guardam login e servidores MCP com segredo dentro.
 fn longe_do_login() -> Vec<String> {
     let mut regras = vec!["Read(~/.claude/.credentials.json)".to_string(), "Read(~/.claude/.credentials.json.*)".to_string()];
-    if let Ok(pasta) = crate::contas::pasta_das_contas() {
-        let caminho = platform::plain(&pasta).display().to_string().replace('\\', "/");
-        regras.push(format!("Read(//{}/**)", caminho.trim_start_matches('/')));
+    if let Ok(pastas) = crate::contas::pastas_das_contas() {
+        // Só o que leva login e segredo, e não a pasta inteira: o Claude Code lê, na pasta da conta
+        // em uso, as suas habilidades, a sua memória e os resultados grandes que ele mesmo guardou.
+        for pasta in pastas {
+            let caminho = caminho_da_regra(&platform::plain(&pasta));
+            regras.extend(SO_DO_IGNIS.iter().map(|fim| format!("Read({caminho}/{fim})")));
+        }
     }
     regras
+}
+
+/// O que, dentro das pastas das contas, leva login, segredo ou a lista das contas.
+const SO_DO_IGNIS: [&str; 4] = ["contas.*", "**/.credentials.json*", "**/.claude.json*", "**/backups/**"];
+
+/// O caminho como as regras de permissão o escrevem: barras para a frente e, no Windows,
+/// `C:\Users\alice` virando `/c/Users/alice` — a regra então começa com `//c/`.
+fn caminho_da_regra(pasta: &Path) -> String {
+    let texto = pasta.display().to_string().replace('\\', "/");
+    let unix = match texto.split_once(':') {
+        Some((letra, resto)) if letra.len() == 1 && letra.starts_with(|c: char| c.is_ascii_alphabetic()) => {
+            format!("/{}{resto}", letra.to_ascii_lowercase())
+        }
+        _ => texto,
+    };
+    format!("//{}", unix.trim_start_matches('/'))
 }
 
 fn settings(access: Access, ignis: &Path) -> serde_json::Value {
@@ -641,11 +661,26 @@ mod tests {
         for a in [Access::Tudo, Access::Leitura, Access::Editar, Access::Comandos] {
             let deny = settings(a, Path::new("/ignis"))["permissions"]["deny"].to_string();
             assert!(deny.contains(".credentials.json"), "{a:?}");
-            assert!(deny.contains("contas-claude/**"), "{a:?}: {deny}");
+            assert!(deny.contains("contas-claude/**/.claude.json*"), "{a:?}: {deny}");
+            // A pasta da conta removida fica guardada um tempo: ela também não é assunto de bot.
+            assert!(deny.contains("contas-claude-excluidas/**/.credentials.json*"), "{a:?}: {deny}");
         }
         // A guarda vale nos dois, cada um com o seu limite.
         assert_eq!(auto["hooks"]["PreToolUse"][0]["hooks"][0]["args"], serde_json::json!(["guarda", "tudo"]));
         assert_eq!(settings(Access::Comandos, Path::new("/ignis"))["hooks"]["PreToolUse"][0]["hooks"][0]["args"][1], "travado");
+    }
+
+    /// A regra de permissão não usa o caminho do Windows como ele é escrito por lá: `C:\Users\ana`
+    /// vale como `/c/Users/ana`, e a regra começa com duas barras. Sem isso, no Windows a regra
+    /// não casa com nada e a pasta das contas fica aberta ao bot.
+    #[test]
+    fn a_regra_escreve_o_caminho_do_windows_do_jeito_do_claude() {
+        assert_eq!(caminho_da_regra(Path::new(r"C:\Users\ana\AppData\Roaming\ignis\contas-claude")), "//c/Users/ana/AppData/Roaming/ignis/contas-claude");
+        assert_eq!(caminho_da_regra(Path::new(r"d:\dados")), "//d/dados");
+        // Fora do Windows o caminho só ganha a segunda barra, espaço e tudo.
+        assert_eq!(caminho_da_regra(Path::new("/Users/ana/Library/Application Support/ignis")), "//Users/ana/Library/Application Support/ignis");
+        // Dois-pontos no meio do nome de uma pasta não é letra de unidade.
+        assert_eq!(caminho_da_regra(Path::new("/dados/ab:cd/ignis")), "//dados/ab:cd/ignis");
     }
 
     /// O arquivo do `--settings` leva as permissões do bot e, junto, a conta em que ele roda:

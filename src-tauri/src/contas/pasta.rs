@@ -280,6 +280,46 @@ fn tirar_sobra(link: &Path, pasta: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Tira o que estiver neste caminho sem nunca seguir ligação: a ligação sai, o alvo dela fica.
+fn tirar_do_disco(caminho: &Path) -> Result<(), String> {
+    let Ok(meta) = fs::symlink_metadata(caminho) else {
+        return Ok(());
+    };
+    let erro = |e: std::io::Error| format!("Não consegui tirar {}: {e}", platform::shown(caminho));
+    if meta.file_type().is_symlink() {
+        // Junção do Windows sai por remove_dir; ligação do Unix, por remove_file.
+        return fs::remove_file(caminho).or_else(|_| fs::remove_dir(caminho)).map_err(erro);
+    }
+    if meta.is_dir() { fs::remove_dir_all(caminho) } else { fs::remove_file(caminho) }.map_err(erro)
+}
+
+/// Deixa a pasta da conta sem nada que sirva para entrar em lugar nenhum: o arquivo de login,
+/// os ajustes com os servidores MCP, as cópias de segurança deles e o que estava ligado a
+/// `~/.claude`. Roda antes de a pasta de uma conta removida ser guardada ao lado.
+/// Nada do outro lado das ligações é tocado: o que é de todas as contas continua inteiro.
+pub fn esvaziar(pasta: &Path) -> Result<(), String> {
+    for (nome, eh_pasta) in LIGADOS {
+        tirar_sobra(&pasta.join(nome), eh_pasta)?;
+    }
+    tirar_do_disco(&pasta.join("backups"))?;
+    let Ok(dentro) = fs::read_dir(pasta) else {
+        return Ok(());
+    };
+    for item in dentro.flatten() {
+        let nome = item.file_name();
+        let nome = nome.to_string_lossy();
+        if nome.starts_with(CREDENCIAL) || nome.starts_with(AJUSTES) {
+            tirar_do_disco(&item.path())?;
+        }
+    }
+    Ok(())
+}
+
+/// Nome do arquivo em que o Claude Code guarda o login no Windows e no Linux.
+pub const CREDENCIAL: &str = ".credentials.json";
+/// Os ajustes da conta: levam os servidores MCP, que podem ter segredo dentro.
+const AJUSTES: &str = ".claude.json";
+
 /// Cria a pasta só para o dono. No Windows vale a ACL do perfil, que já é só dele.
 pub fn criar_pasta_do_dono(dir: &Path) -> Result<(), String> {
     let erro = |e: std::io::Error| format!("Não consegui criar {}: {e}", platform::shown(dir));
@@ -430,6 +470,41 @@ mod tests {
         fs::write(destino.join(".claude.json"), "{\"meu\":1}").unwrap();
         preparar(&destino, &origem).unwrap();
         assert_eq!(fs::read_to_string(destino.join(".claude.json")).unwrap(), "{\"meu\":1}");
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// A pasta da conta removida fica guardada ao lado por um tempo. O que sai dela antes disso é
+    /// tudo que serve para entrar em algum lugar; o que é de todas as contas, do outro lado das
+    /// ligações, continua inteiro.
+    #[test]
+    fn a_pasta_guardada_nao_leva_login_nem_segredo() {
+        let base = rascunho("esvaziar");
+        let (origem, destino) = (base.join("claude"), base.join("contas-claude/c2"));
+        fs::create_dir_all(origem.join("skills")).unwrap();
+        fs::write(origem.join("CLAUDE.md"), "regras").unwrap();
+        fs::write(base.join(".claude.json"), r#"{"mcpServers":{"x":{"command":"segredo"}}}"#).unwrap();
+        preparar(&destino, &origem).unwrap();
+        fs::write(destino.join(CREDENCIAL), "login").unwrap();
+        fs::write(destino.join(".credentials.json.lock"), "").unwrap();
+        fs::write(destino.join(".claude.json.tmp"), "segredo").unwrap();
+        fs::create_dir_all(destino.join("backups")).unwrap();
+        fs::write(destino.join("backups/.claude.json.backup.1"), "segredo velho").unwrap();
+        fs::create_dir_all(destino.join("statsig")).unwrap();
+        fs::write(destino.join("statsig/x"), "sem segredo").unwrap();
+
+        esvaziar(&destino).unwrap();
+
+        for sumiu in [CREDENCIAL, ".credentials.json.lock", ".claude.json", ".claude.json.tmp", "backups", "projects", "skills", "CLAUDE.md"] {
+            assert!(fs::symlink_metadata(destino.join(sumiu)).is_err(), "{sumiu} ficou na pasta guardada");
+        }
+        // O que é de todas as contas fica: as ligações saíram, o outro lado não.
+        assert!(origem.join("projects").is_dir() && origem.join("skills").is_dir());
+        assert_eq!(fs::read_to_string(origem.join("CLAUDE.md")).unwrap(), "regras");
+        // E o resto da pasta continua lá, para a pessoa olhar depois.
+        assert_eq!(fs::read_to_string(destino.join("statsig/x")).unwrap(), "sem segredo");
+        // Rodar de novo, ou numa pasta que não existe, não é erro.
+        esvaziar(&destino).unwrap();
+        esvaziar(&base.join("nao-existe")).unwrap();
         let _ = fs::remove_dir_all(&base);
     }
 
