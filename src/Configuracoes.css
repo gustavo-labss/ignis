@@ -7,7 +7,9 @@
 .config {
   display: grid;
   flex: 1;
-  grid-template-columns: 200px minmax(0, 1fr);
+  /* O menu sem largura escolhida. Quem escolhe a sua recebe o valor em px pela própria tela. */
+  --config-menu: 200px;
+  grid-template-columns: var(--config-menu) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
@@ -208,7 +210,8 @@
     overflow-y: auto;
   }
 
-  .config::before {
+  .config::before,
+  .config > .ui-divisoria {
     display: none;
   }
 

@@ -381,9 +381,13 @@ try {
     if (!(await rodar(`(() => { const e = document.querySelector(${JSON.stringify(seletor)}); e?.scrollIntoView({ block: "center" }); return !!e; })()`))) erros.push(`não achei: ${seletor}`);
     await sleep(200);
   };
-  // Arrasta uma divisória (0 = esquerda, 1 = direita) até a posição x, com o ponteiro de verdade.
-  const arrastar = async (qual, x) => {
-    const p = await rodar(`(() => { const r = document.querySelectorAll(".col-split")[${qual}].getBoundingClientRect(); return [r.left + r.width / 2, r.top + 200]; })()`);
+  // Arrasta a alça `qual` dentre as de `seletor` até a posição x, com o ponteiro de verdade.
+  const arrastarAlca = async (seletor, qual, x) => {
+    const p = await rodar(`(() => { const r = document.querySelectorAll(${JSON.stringify(seletor)})[${qual}]?.getBoundingClientRect(); return r && [r.left + r.width / 2, r.top + 200]; })()`);
+    if (!p) {
+      erros.push(`não achei: ${seletor} [${qual}]`);
+      return;
+    }
     const mouse = (type, px, buttons) => enviar("Input.dispatchMouseEvent", { type, x: px, y: p[1], button: "left", buttons, clickCount: 1 });
     await mouse("mousePressed", p[0], 1);
     await mouse("mouseMoved", (p[0] + x) / 2, 1);
@@ -391,6 +395,8 @@ try {
     await mouse("mouseReleased", x, 0);
     await sleep(350);
   };
+  // As divisórias das três colunas da janela: 0 = esquerda, 1 = direita.
+  const arrastar = (qual, x) => arrastarAlca(".col-split", qual, x);
   let janela = 0;
 
   // Solta na conversa três imagens desenhadas na hora e um arquivo que não entra, para aparecer o aviso.
@@ -468,6 +474,8 @@ try {
     ["kanban-nova", async () => { await aba("^Kanban"); await clicar(".kb-head button", "^Nova tarefa em Fazendo$"); }],
     ["kanban-nova-com-anexo", async () => { await aba("^Kanban"); await clicar(".kb-head button", "^Nova tarefa em A fazer$"); await anexarImagens(".kb-novo"); }],
     ["kanban-editar-com-anexo", async () => { await aba("^Kanban"); await clicar(".kb-open", "Corrigir"); await anexarImagens(".kb-form"); }],
+    // A primeira coluna puxada para a direita: larga, e as outras dividindo o que sobrou.
+    ["kanban-coluna-larga", async () => { await aba("^Kanban"); await arrastarAlca(".kanban .ui-divisoria", 0, 760); }],
     ["anotacoes", async () => { await listaDeNotas(); await clicar(".nota-item", "Ideias"); }],
     ["daily", async () => { await listaDeNotas(); await clicar(".nota-item", "Daily"); }],
     ["bots-ignis", async () => { await aba("^Bots"); await clicar(".bots-fixado", "^Ignis"); }],
@@ -475,6 +483,8 @@ try {
     ["bots-ignis-skills", async () => { await aba("^Bots"); await clicar(".bots-fixado", "^Ignis"); await aba("^Configurar"); await rolarAte(".bots-prontas"); }],
     ["bots", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); }],
     ["bots-com-anexo", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await anexarImagens(); }],
+    // A lista de bots alargada pela alça, com o bot aberto no que sobrou.
+    ["bots-lista-larga", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await arrastarAlca(".bots > .ui-divisoria", 0, 760); }],
     ["bots-rodando-com-fila", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await mandar("Quando acabar, atualize o README."); }, "fila"],
     ["bots-equipe-trabalhando", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await mandar("Corrija a agência que some ao salvar."); }, "equipe"],
     ["bots-fila-parada", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await clicar(".compositor button", "^Parar$"); }, "fila"],

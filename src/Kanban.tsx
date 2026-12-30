@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
-import { Botao, BotaoIcone, BotaoNovaJanela, Campo, Chip, ItemLista, Lista, MenuSegmentado, Modal, Icone, Seletor } from "./ui";
+import { Botao, BotaoIcone, BotaoNovaJanela, Campo, Chip, Divisoria, ItemLista, Lista, MenuSegmentado, Modal, Icone, Seletor } from "./ui";
 import { KINDS, comImagens, formatKanban, gravarImagemDoCard, makeCard, moveCard, parseKanban, readBoard, writeBoard } from "./board";
 import type { Card, KindId, NewCard } from "./board";
 import * as duvidas from "./duvidas";
@@ -12,10 +12,15 @@ import { juntando, participar } from "./sincronia";
 import { useColarESoltar } from "./AnexosNaTela";
 import { BotaoAnexarImagem, ImagensDaTarefa, chaveDoCard } from "./KanbanImagens";
 import { NovoCartao } from "./KanbanNovoCartao";
+import { colunasDaGrade, useLarguras } from "./larguras";
 import { guardarAnexos, mudarRascunho, useRascunhoDoBot } from "./rascunhos";
 
 const FILE = "kanban.json";
 const FILTRO_KEY = "ignis.kanbanDoProjeto";
+/** Limites da largura de cada coluna, em px. */
+const MIN_COLUNA = 160;
+const MAX_COLUNA = 480;
+const IDS_DAS_COLUNAS = duvidas.COLUNAS_DO_QUADRO.map((c) => c.id);
 
 /** Quadro único, igual em qualquer projeto. Tarefas novas levam o nome do projeto aberto. */
 export function useKanban(projeto: string, version: number, onStatus: (msg: string) => void) {
@@ -130,6 +135,7 @@ export function Kanban({ board, onNovaJanela }: Props) {
   const [showArchived, setShowArchived] = useState(false);
   // Em que coluna está o cartão em digitação. Um por vez.
   const [criando, setCriando] = useState<ColunaDoQuadro | null>(null);
+  const largura = useLarguras("kanban", IDS_DAS_COLUNAS, MIN_COLUNA, MAX_COLUNA);
 
   if (error) {
     return (
@@ -203,7 +209,10 @@ export function Kanban({ board, onNovaJanela }: Props) {
         </>
       )}
     </p>
-    <div className="kanban">
+    <div
+      className="kanban"
+      style={{ gridTemplateColumns: colunasDaGrade(IDS_DAS_COLUNAS, largura.larguras, "var(--kb-coluna-automatica)") }}
+    >
       {duvidas.COLUNAS_DO_QUADRO.map((col, colIndex) => {
         const mine = cards.filter((c) => duvidas.colunaDe(c) === col.id && !c.archived);
         return (
@@ -313,6 +322,18 @@ export function Kanban({ board, onNovaJanela }: Props) {
                 </article>
               ))}
             </div>
+            {colIndex < duvidas.COLUNAS_DO_QUADRO.length - 1 && (
+              <Divisoria
+                rotulo={`Largura da coluna ${col.label}`}
+                largura={largura.larguras[col.id]}
+                min={MIN_COLUNA}
+                max={MAX_COLUNA}
+                mede="pai"
+                onMudar={(px) => largura.ajustar(col.id, px)}
+                onSoltar={(px) => largura.guardar(col.id, px)}
+                onAuto={() => largura.automatico(col.id)}
+              />
+            )}
           </section>
         );
       })}

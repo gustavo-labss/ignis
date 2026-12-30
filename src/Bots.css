@@ -4,7 +4,9 @@
   container: bots / inline-size;
   display: grid;
   flex: 1;
-  grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
+  /* A lista sem largura escolhida. Quem escolhe a sua recebe o valor em px pela própria tela. */
+  --bots-lista: minmax(220px, 300px);
+  grid-template-columns: var(--bots-lista) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
 }
@@ -166,7 +168,8 @@
 
 /* Sem largura para os dois, mostra a lista ou o bot aberto. */
 @container bots (max-width: 560px) {
-  .bots::before {
+  .bots::before,
+  .bots > .ui-divisoria {
     display: none;
   }
 

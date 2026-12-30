@@ -92,10 +92,13 @@
 }
 
 .kanban {
+  /* A coluna sem largura escolhida: divide o espaço com as outras. Quem escolheu a largura
+     recebe o valor em px pela própria tela, coluna a coluna. */
+  --kb-coluna-automatica: minmax(150px, 1fr);
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: repeat(5, minmax(150px, 1fr));
+  grid-template-columns: repeat(5, var(--kb-coluna-automatica));
   gap: var(--esp-itens);
   padding: var(--esp-cartao);
   overflow-x: auto;
@@ -109,6 +112,8 @@
   flex-direction: column;
   min-height: 0;
   border-radius: var(--neo-r-card);
+  /* Âncora da alça de largura, que fica em cima da divisa com a coluna seguinte. */
+  position: relative;
 }
 
 .kb-column.over {
@@ -139,9 +144,9 @@
 }
 
 /* As colunas se separam por uma linha; só o cartão tem fundo. */
+/* A divisa entre colunas agora é a própria alça de largura, que desenha a linha. */
 .kb-column + .kb-column {
   border-radius: 0;
-  border-left: 1px solid var(--linha);
 }
 
 .kb-card {
@@ -328,7 +333,9 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
+  /* A lista sem largura escolhida. Quem escolhe a sua recebe o valor em px pela própria tela. */
+  --notas-lista: 220px;
+  grid-template-columns: var(--notas-lista) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
 }
 
@@ -434,6 +441,7 @@
 /* Sem largura para as duas partes, mostra a lista ou o que está aberto, como nos bots. */
 @container notas (max-width: 560px) {
   .notas::before,
+  .notas > .ui-divisoria,
   .notas:not(.na-lista) > .notas-lista,
   .notas.na-lista > :not(.notas-lista) {
     display: none;
