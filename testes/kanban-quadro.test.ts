@@ -123,6 +123,20 @@ test("trava 2: arquivo de marcas quebrado e cheio de chaves dentro de chaves nã
   assert.ok(levou < 2000, `a leitura levou ${levou} ms`);
 });
 
+test("R2: arquivo de marcas vazio, ou só com espaços, conta como quebrado e avisa", async () => {
+  // Quem esvaziou o arquivo foi alguém de fora do IGNIS: ele grava por arquivo temporário e troca.
+  // As marcas que havia nele continuam nos outros computadores, então a tela não pode regravá-lo
+  // calada — é o `podeGravarMarcas` de src/Kanban.tsx, que se desliga quando vem um aviso.
+  for (const vazio of ["", "   ", "\n\t \r\n"]) {
+    const lido = await m.lerDoDisco(async () => vazio);
+    assert.deepEqual(lido.marcas, [], JSON.stringify(vazio));
+    assert.match(lido.aviso ?? "", /kanban-marcas\.json/, JSON.stringify(vazio));
+    assert.match(lido.aviso ?? "", /não ficam salvas/, JSON.stringify(vazio));
+  }
+  // O arquivo que ainda não existe continua abrindo calado: é o caso aceito de apagá-lo à mão.
+  assert.deepEqual(await m.lerDoDisco(async () => null), { marcas: [], aviso: null });
+});
+
 test("trava 3: sem permissão ou em outra codificação, o quadro abre e o aviso acusa o arquivo certo", async () => {
   const semPermissao = await m.lerDoDisco(() => Promise.reject(new Error("Permissão negada (os error 13)")));
   assert.deepEqual(semPermissao.marcas, []);

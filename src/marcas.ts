@@ -53,7 +53,11 @@ export const lerArquivo = (raw: string | null): Marca[] => lerTexto(raw).marcas;
  * que dá para ler e devolve o aviso. Quem recebe um aviso não pode regravar o arquivo por cima.
  */
 export function lerTexto(raw: string | null): Lidas {
-  if (raw === null || !raw.trim()) return { marcas: [], aviso: null };
+  // Só o arquivo que não existe abre calado. O que existe e está vazio, ou só com espaços, conta
+  // como quebrado: alguém de fora o esvaziou e as marcas que havia nele ainda estão nos outros
+  // computadores. Sem aviso, a primeira mudança daqui regravaria o arquivo e apagaria todas elas.
+  if (raw === null) return { marcas: [], aviso: null };
+  if (!raw.trim()) return { marcas: [], aviso: `O ${ARQUIVO} está vazio. ${NAO_SALVA}` };
   if (raw.length > LIMITE) return { marcas: [], aviso: `O ${ARQUIVO} está grande demais para ser lido. ${NAO_SALVA}` };
   const inteiro = tentar(raw);
   if (inteiro && Array.isArray(inteiro.cards)) {
