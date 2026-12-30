@@ -10,8 +10,17 @@ const fonte = (nome: string) => readFileSync(new URL(`../src/${nome}`, import.me
 test("a pasta de um arquivo é o que vem antes do nome, no Mac e no Windows", () => {
   assert.equal(pastaDoArquivo("/Users/alguem/projeto/src/App.tsx"), "/Users/alguem/projeto/src");
   assert.equal(pastaDoArquivo("C:\\projeto\\src\\App.tsx"), "C:\\projeto\\src");
-  assert.equal(pastaDoArquivo("/App.tsx"), "/App.tsx");
   assert.equal(pastaDoArquivo("App.tsx"), "App.tsx");
+});
+
+// Item 6: arquivo na raiz do disco. "D:" sozinho, no Windows, é "a pasta atual do disco D".
+test("arquivo na raiz abre a raiz, com a barra: nem a pasta atual do disco, nem o próprio arquivo", () => {
+  assert.equal(pastaDoArquivo("/App.tsx"), "/");
+  assert.equal(pastaDoArquivo("D:/notas.txt"), "D:/");
+  assert.equal(pastaDoArquivo("D:\\notas.txt"), "D:\\");
+  assert.equal(pastaDoArquivo("//servidor/pasta/notas.txt"), "//servidor/pasta/");
+  // Dentro da raiz, o corte continua sendo o da última barra.
+  assert.equal(pastaDoArquivo("D:/projeto/notas.txt"), "D:/projeto");
 });
 
 test("arquivo da pasta aberta não troca a pasta; arquivo de fora troca", () => {
@@ -53,7 +62,7 @@ test("o ícone de abrir pasta saiu da barra lateral", () => {
 test("abrir um arquivo de fora abre antes a pasta dele; se não der, não abre o arquivo", () => {
   assert.match(
     fonte("App.tsx"),
-    /if \(!dentroDaPasta\(root, picked\) && !\(await openPath\(pastaDoArquivo\(picked\)\)\)\) return;\s*\n\s*openFile\(picked\);/,
+    /if \(!\(await openPath\(pasta\)\)\) return;\s*\n\s*\}\s*\n\s*openFile\(picked\);/,
   );
   assert.match(fonte("App.tsx"), /const openPath = async \(picked: string\): Promise<boolean> => \{\s*\n\s*if \(!\(await liberar\("trocar"\)\)\) return false;/);
 });

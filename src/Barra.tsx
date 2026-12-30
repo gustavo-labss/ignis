@@ -1,4 +1,4 @@
-import { Fragment, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { Onda, type Borda } from "./Onda";
 import { abasQueCabem, dobrarAbas } from "./abasDoCentro";
 import type { BarraId } from "./barras";
@@ -30,6 +30,12 @@ type Props = {
   /** Fecha todas as páginas de uma vez; aparece no menu do "+N". */
   onFecharPaginas?: () => void;
 };
+
+/** Nome do item na dica e no leitor de tela; a página com alteração não salva avisa junto. */
+const nomeDoItem = (i: ItemDaBarra) => (i.naoSalvo ? `${i.rotulo} · alteração não salva` : i.rotulo);
+
+/** "Mais 1 página aberta" / "Mais 2 páginas abertas": o texto do "+N", na dica e no leitor de tela. */
+export const textoDoMaisN = (n: number) => `Mais ${n} ${n === 1 ? "página aberta" : "páginas abertas"}`;
 
 /** Tamanho de um elemento no sentido da barra, com as margens dele. */
 const tamanhoCom = (el: Element | null, deitada: boolean) => {
@@ -107,13 +113,31 @@ export function Barra({ id, nome, borda, itens, valor, onAbrir, onMenu, onFechar
 
   const telas = mostrados.filter((i) => !i.acao);
   const focavel = aberto?.id ?? telas[0]?.id;
+
+  // Fechou pelo teclado: quando a aba sair da barra, o foco vai para a que ficou no lugar dela.
+  const focoDepois = useRef<{ id: string; vizinho: string | undefined } | null>(null);
+  useEffect(() => {
+    const pedido = focoDepois.current;
+    // Ainda na barra: a pergunta de fechar está aberta, ou foi recusada.
+    if (!pedido || chave.split("|").includes(pedido.id)) return;
+    focoDepois.current = null;
+    const caixaAgora = caixa.current;
+    const item = (alvo: string | undefined) =>
+      alvo ? caixaAgora?.querySelector<HTMLElement>(`[data-item="${CSS.escape(alvo)}"]`) : null;
+    // A que ficou aberta nesta barra; se a tela saiu dela, a vizinha da que fechou.
+    (item(valor ?? undefined) ?? item(pedido.vizinho) ?? caixaAgora?.querySelector<HTMLElement>('[role="tab"]'))?.focus();
+  }, [chave, valor]);
+
   const teclas = (e: KeyboardEvent) => {
     if ((e.target as HTMLElement).getAttribute("role") !== "tab") return;
     // Delete ou Backspace fecha a aba com o foco.
     if (["Delete", "Backspace"].includes(e.key)) {
-      const fechar = itens.find((i) => i.id === (e.target as HTMLElement).dataset.item)?.onFechar;
-      if (fechar) {
+      const alvo = (e.target as HTMLElement).dataset.item;
+      const fechar = itens.find((i) => i.id === alvo)?.onFechar;
+      if (fechar && alvo) {
         e.preventDefault();
+        const n = telas.findIndex((i) => i.id === alvo);
+        focoDepois.current = { id: alvo, vizinho: (telas[n + 1] ?? telas[n - 1])?.id };
         fechar();
       }
       return;
@@ -149,44 +173,47 @@ export function Barra({ id, nome, borda, itens, valor, onAbrir, onMenu, onFechar
           return (
             <Fragment key={i.id}>
               {n === primeiraAba && risco}
-              <Dica texto={i.naoSalvo ? `${i.rotulo} · alteração não salva` : i.rotulo} className={classe}>
-              <button
-                type="button"
-                role={tela ? "tab" : undefined}
-                aria-selected={tela ? i.id === valor : undefined}
-                aria-label={i.rotulo}
-                data-item={i.id}
-                tabIndex={!tela || i.id === focavel ? 0 : -1}
-                className={`barra-item${i.id === valor ? " ativo" : ""}`}
-                onClick={() => onAbrir(i.id)}
-                onAuxClick={(e) => e.button === 1 && i.onFechar?.()}
-                onContextMenu={(e) => onMenu(e, id, i.id)}
-              >
-                {i.icone}
-              </button>
-              {i.naoSalvo && <span className="barra-ponto" aria-hidden="true" />}
-              {i.onFechar && (
-                <BotaoIcone
-                  className="barra-fechar"
-                  rotulo={`Fechar ${i.rotulo}`}
-                  tamanho="p"
-                  tabIndex={-1}
-                  icone={<Icone nome="fechar" />}
-                  onClick={i.onFechar}
-                />
-              )}
-              </Dica>
+              {/* A dica fica só no ícone: no × vale a dica dele, sem as duas uma sobre a outra. */}
+              <span className={classe}>
+                <Dica texto={nomeDoItem(i)}>
+                  <button
+                    type="button"
+                    role={tela ? "tab" : undefined}
+                    aria-selected={tela ? i.id === valor : undefined}
+                    aria-label={nomeDoItem(i)}
+                    data-item={i.id}
+                    tabIndex={!tela || i.id === focavel ? 0 : -1}
+                    className={`barra-item${i.id === valor ? " ativo" : ""}`}
+                    onClick={() => onAbrir(i.id)}
+                    onAuxClick={(e) => e.button === 1 && i.onFechar?.()}
+                    onContextMenu={(e) => onMenu(e, id, i.id)}
+                  >
+                    {i.icone}
+                  </button>
+                </Dica>
+                {i.naoSalvo && <span className="barra-ponto" aria-hidden="true" />}
+                {i.onFechar && (
+                  <BotaoIcone
+                    className="barra-fechar"
+                    rotulo={`Fechar ${i.rotulo}`}
+                    tamanho="p"
+                    tabIndex={-1}
+                    icone={<Icone nome="fechar" />}
+                    onClick={i.onFechar}
+                  />
+                )}
+              </span>
             </Fragment>
           );
         })}
         {guardadas.length > 0 && (
           <Fragment key="mais">
             {primeiraAba < 0 && risco}
-            <Dica texto={`${guardadas.length} ${guardadas.length === 1 ? "página aberta" : "páginas abertas"} que não cabem na barra`} className="barra-vaga">
+            <Dica texto={textoDoMaisN(guardadas.length)} className="barra-vaga">
               <Botao
                 variante="fantasma"
                 tamanho="p"
-                aria-label={`Mais ${guardadas.length} páginas abertas`}
+                aria-label={textoDoMaisN(guardadas.length)}
                 aria-haspopup="menu"
                 aria-expanded={!!maisN}
                 className="barra-item barra-mais"
@@ -209,7 +236,7 @@ export function Barra({ id, nome, borda, itens, valor, onAbrir, onMenu, onFechar
           rotulo="Páginas abertas"
           opcoes={[
             ...guardadas.map((i) => ({
-              texto: i.naoSalvo ? `${i.rotulo} · alteração não salva` : i.rotulo,
+              texto: nomeDoItem(i),
               onEscolher: () => onAbrir(i.id),
             })),
             ...(onFecharPaginas ? [{ tipo: "linha" } as const, { texto: "Fechar todas as páginas", onEscolher: onFecharPaginas }] : []),

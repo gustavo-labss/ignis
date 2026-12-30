@@ -13,12 +13,21 @@ export const comAba = (abas: Abas, id: string): Abas => (abas.includes(id) ? aba
 export const semAba = (abas: Abas, id: string): Abas => (abas.includes(id) ? abas.filter((a) => a !== id) : abas);
 
 /**
- * O que acontece ao abrir uma tela pelo item da barra em que ela está: toda página de uma barra lateral
- * vai para o centro, com aba própria no dock, e a coluna daquele lado fecha. A do menu principal já está
- * no centro e não ganha aba: o ícone dela é a aba.
+ * Painéis: telas que moram na coluna de uma barra lateral e nunca viram aba. Com a coluna fechada,
+ * clicar no ícone abre a coluna com o painel; o meio e a aba da frente ficam como estavam.
  */
-export const aoAbrirDaBarra = (barra: BarraId | null): { aba: boolean; recolher: LadoId | null } =>
-  barra === "esquerda" || barra === "direita" ? { aba: true, recolher: barra } : { aba: false, recolher: null };
+export const PAINEIS: readonly string[] = ["arquivos", "claude"];
+
+/** É um painel da coluna (Arquivos, Claude) e não uma página do centro? */
+export const ehPainel = (id: string): boolean => PAINEIS.includes(id);
+
+/**
+ * O que acontece ao abrir uma tela pelo item da barra em que ela está: a página de uma barra lateral
+ * vai para o centro, com aba própria no dock, e a coluna daquele lado fecha. A do menu principal já está
+ * no centro e não ganha aba: o ícone dela é a aba. Painel nenhum ganha aba: ele abre na coluna.
+ */
+export const aoAbrirDaBarra = (barra: BarraId | null, id: string): { aba: boolean; recolher: LadoId | null } =>
+  (barra === "esquerda" || barra === "direita") && !ehPainel(id) ? { aba: true, recolher: barra } : { aba: false, recolher: null };
 
 /** Onde a tela aparece agora: no centro (item do menu principal ou aba) ou na coluna da barra dela. */
 export const ondeAparece = (barra: BarraId | null, emAba: boolean): BarraId => (emAba || !barra ? "principal" : barra);

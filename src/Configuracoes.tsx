@@ -7,6 +7,7 @@ import { restaurarBarras } from "./barras";
 import { FONTES, LIMITES, LINHAS, POSICOES, mudarPreferencias, usePreferencias, type PosicaoDoMenu } from "./preferencias";
 import { descrever } from "./TerminalChooser";
 import { alternarFavorito, esquecerRecente, lerRecentes } from "./recentes";
+import { escreverRascunho, lerRascunho, limparRascunho, porSalvar } from "./rascunhoDosProjetos";
 import { TelaConta } from "./TelaConta";
 import { TelaSkills } from "./TelaSkills";
 import { TelaTroca } from "./TelaTroca";
@@ -36,7 +37,8 @@ export const ehSecao = (id: string): id is Secao => SECOES.some((s) => s.id === 
 type Props = {
   secao: Secao;
   onSecao: (s: Secao) => void;
-  onFechar: () => void;
+  /** Sai das Configurações e volta para a tela de antes, sem fechar a aba. */
+  onVoltar: () => void;
   root: string | null;
   /** Muda quando a pasta é relida. */
   version: number;
@@ -49,7 +51,9 @@ type Props = {
 };
 
 /** Página de configurações, no lugar do editor. */
-export function Configuracoes({ secao, onSecao, onFechar, root, version, onPerfis, onImportou, onNaoSalvo }: Props) {
+export function Configuracoes({ secao, onSecao, onVoltar, root, version, onPerfis, onImportou, onNaoSalvo }: Props) {
+  // A página inteira fechou (o × da aba, o Delete, "Fechar todas as páginas"): o rascunho vai junto.
+  useEffect(() => () => limparRascunho(), []);
   const TELAS: Record<Secao, () => ReactNode> = {
     conta: () => <TelaConta />,
     temas: () => <Temas />,
@@ -71,7 +75,7 @@ export function Configuracoes({ secao, onSecao, onFechar, root, version, onPerfi
             <ItemLista key={s.id} titulo={s.nome} selecionado={s.id === secao} onClick={() => onSecao(s.id)} />
           ))}
         </Lista>
-        <Botao bloco className="config-voltar" onClick={onFechar}>
+        <Botao bloco className="config-voltar" onClick={onVoltar}>
           Voltar
         </Botao>
       </nav>
@@ -245,7 +249,12 @@ const EXEMPLO = `[
 function TelaProjetos({ root, version, onPerfis, onNaoSalvo }: Pick<Props, "root" | "version" | "onPerfis" | "onNaoSalvo">) {
   const [projetos, setProjetos] = useState<Projeto[] | null>(null);
   const [perfis, setPerfis] = useState<Perfis | null>(null);
-  const [texto, setTexto] = useState("");
+  // O que está escrito mora fora da seção: trocar de seção desmonta esta tela e nada pode sumir.
+  const [texto, setTextoAqui] = useState(() => lerRascunho() ?? "");
+  const setTexto = (novo: string) => {
+    setTextoAqui(novo);
+    escreverRascunho(novo);
+  };
   const [aviso, setAviso] = useState<{ erro: boolean; texto: string } | null>(null);
   const [verPadrao, setVerPadrao] = useState(false);
 
@@ -257,24 +266,26 @@ function TelaProjetos({ root, version, onPerfis, onNaoSalvo }: Pick<Props, "root
     invoke<Perfis>("profiles_read")
       .then((p) => {
         setPerfis(p);
-        setTexto(p.usuario);
+        // Sem rascunho guardado, parte do que está no arquivo.
+        if (lerRascunho() === null) setTextoAqui(p.usuario);
       })
       .catch((e) => setAviso({ erro: true, texto: String(e) }));
   }, []);
 
   // Com o JSON mudado e não salvo, a aba das Configurações mostra o ponto e fechar pergunta antes.
+  // O aviso não sai ao trocar de seção: só ao salvar, ao desfazer ou ao fechar a página.
   const avisar = useRef(onNaoSalvo);
   avisar.current = onNaoSalvo;
-  const porSalvar = !!perfis && texto !== perfis.usuario;
+  const mudado = porSalvar(perfis?.usuario ?? null, texto);
   useEffect(() => {
-    avisar.current?.(porSalvar);
-    return () => avisar.current?.(false);
-  }, [porSalvar]);
+    avisar.current?.(mudado);
+  }, [mudado]);
 
   const salvar = async () => {
     try {
       await invoke("profiles_save", { text: texto });
       setPerfis((p) => p && { ...p, usuario: texto });
+      limparRascunho();
       setAviso({ erro: false, texto: "Salvo. Já vale para a pasta aberta." });
       onPerfis();
     } catch (e) {

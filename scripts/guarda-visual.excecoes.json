@@ -21,7 +21,7 @@
     "src/Logo.tsx::controle-cru": 1,
     "src/Marcado.css::medida-fora-da-escala": 3,
     "src/NavegadorDoBot.css::cor-na-mao": 2,
-    "src/NavegadorDoBot.css::medida-fora-da-escala": 4,
+    "src/NavegadorDoBot.css::medida-fora-da-escala": 3,
     "src/NavegadorDoBot.tsx::controle-cru": 1,
     "src/PaineisLaterais.tsx::controle-cru": 2,
     "src/PainelDireito.css::medida-fora-da-escala": 3,

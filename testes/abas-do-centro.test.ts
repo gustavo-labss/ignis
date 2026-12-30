@@ -43,7 +43,7 @@ test("a aba do dock tem um x para fechar", () => {
 
 test("quem já está em janela separada volta para a janela dela, sem virar aba repetida", () => {
   const app = fonte("App.tsx");
-  const abrir = app.slice(app.indexOf("const abrirVisao"), app.indexOf("const abrirVisao") + 400);
+  const abrir = app.slice(app.indexOf("const abrirVisao"), app.indexOf("const abrirVisao") + 900);
   assert.match(abrir, /foraRef\.current\(id\)\) return mostrarFora\.current\(id\)/);
   assert.ok(abrir.indexOf("foraRef") < abrir.indexOf("comAba"), "a janela separada é vista antes de abrir a aba");
 });
@@ -158,17 +158,25 @@ test("fechar uma página não salva pergunta antes, com o botão vermelho", () =
 
 test("a aba com coisa não salva mostra o ponto, e o +N mostra o ponto da que está escondida", () => {
   const barra = fonte("Barra.tsx");
-  assert.match(barra, /texto=\{i\.naoSalvo \? `\$\{i\.rotulo\} · alteração não salva` : i\.rotulo\}/);
+  // O aviso vale para a dica e para o leitor de tela: os dois usam o mesmo nome.
+  assert.match(barra, /nomeDoItem = \(i: ItemDaBarra\) => \(i\.naoSalvo \? `\$\{i\.rotulo\} · alteração não salva` : i\.rotulo\)/);
+  assert.match(barra, /<Dica texto=\{nomeDoItem\(i\)\}>/);
+  assert.match(barra, /aria-label=\{nomeDoItem\(i\)\}/);
   assert.match(barra, /\{i\.naoSalvo && <span className="barra-ponto"/);
   assert.match(barra, /\{guardadas\.some\(\(i\) => i\.naoSalvo\) && <span className="barra-ponto"/);
   const css = fonte("Barra.css");
   assert.match(css, /\.barra-ponto \{[^}]*top: 0;[^}]*left: 0;[^}]*width: var\(--ig-alt-ponto\);[^}]*background: var\(--accent\);/s);
 });
 
-test("as Configurações avisam enquanto o JSON dos tipos de projeto não foi salvo", () => {
+test("as Configurações avisam enquanto o JSON dos tipos de projeto não foi salvo", async () => {
+  const { porSalvar } = await import("../src/rascunhoDosProjetos.ts");
+  // Antes de ler o arquivo não há com o que comparar: nada de aviso.
+  assert.equal(porSalvar(null, "{}"), false);
+  assert.equal(porSalvar("{}", "{}"), false);
+  assert.equal(porSalvar("{}", "{ }"), true);
   const config = fonte("Configuracoes.tsx");
-  assert.match(config, /const porSalvar = !!perfis && texto !== perfis\.usuario;/);
-  assert.match(config, /avisar\.current\?\.\(porSalvar\);\s*\n\s*return \(\) => avisar\.current\?\.\(false\);/);
+  assert.match(config, /const mudado = porSalvar\(perfis\?\.usuario \?\? null, texto\);/);
+  assert.match(config, /avisar\.current\?\.\(mudado\);/);
   assert.match(fonte("registroDeTelas.tsx"), /onNaoSalvo=\{c\.onNaoSalvo\}/);
 });
 

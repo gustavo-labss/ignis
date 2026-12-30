@@ -16,8 +16,10 @@ export type ContextoDaTela = {
   parte: string;
   onParte: (parte: string) => void;
   onStatus: (msg: string) => void;
-  /** Fecha a aba desta tela. */
+  /** Fecha a aba desta tela: o × , o Delete e o "Fechar" do menu. */
   onFechar: () => void;
+  /** Sai desta tela e volta para a de antes, mantendo a aba aberta (o botão "Voltar"). */
+  onVoltar: () => void;
   /**
    * A tela avisa que tem (ou deixou de ter) alteração que se perde ao fechar: a aba ganha o ponto e
    * fechar passa a perguntar. Mande a frase do que se perde, `true` para a frase padrão, `false` quando salvar.
@@ -45,7 +47,7 @@ const TELAS = [
       <Configuracoes
         secao={ehSecao(c.parte) ? c.parte : "temas"}
         onSecao={c.onParte}
-        onFechar={c.onFechar}
+        onVoltar={c.onVoltar}
         root={c.root}
         version={c.versao}
         onPerfis={c.recarregar}

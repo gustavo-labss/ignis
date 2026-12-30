@@ -36,6 +36,25 @@
   gap: 8px;
 }
 
+/* Janela baixa: a coluna aperta para a barra em pé não passar por cima do rodapé.
+   O "+N" já mede o gap, então o conto de quantas abas cabem se ajusta sozinho. */
+@media (max-height: 640px) {
+  .barra-esquerda,
+  .barra-direita {
+    padding: 0;
+  }
+
+  .barra-esquerda .barra-itens,
+  .barra-direita .barra-itens {
+    gap: 4px;
+  }
+
+  .barra-esquerda .barra-risco,
+  .barra-direita .barra-risco {
+    width: var(--ig-esp-5);
+  }
+}
+
 .barra-vaga {
   position: relative;
   display: inline-flex;
@@ -75,6 +94,15 @@
   color: var(--neo-texto-2);
   opacity: 0;
   transition: opacity 0.18s;
+}
+
+/* Na barra em pé o disco da onda entra na página: na aba aberta o × vai junto, no canto direito dele. */
+.barra-esquerda .barra-vaga-ativa .barra-fechar.ui-botao {
+  translate: 15px 0;
+}
+
+.barra-direita .barra-vaga-ativa .barra-fechar.ui-botao {
+  translate: calc(15px * -1) 0;
 }
 
 .barra-fechar svg {

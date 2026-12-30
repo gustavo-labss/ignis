@@ -33,6 +33,11 @@
   /* Lado de todo ícone do aplicativo. Para mudar o tamanho deles, é só aqui (ui/Icone.tsx). */
   --icone: 15px;
 
+  /* Janela baixa: daqui para baixo as barras em pé e a faixa do lado apertam, para o último ícone
+     não cobrir a barra de baixo. O @media não lê variável, então o valor se repete em App.css e
+     Barra.css; esta linha é a medida de onde eles saem. */
+  --janela-baixa: 640px;
+
   /* Lado da miniatura de uma imagem anexada a uma mensagem. */
   --anexo-miniatura: 64px;
 

@@ -4,6 +4,8 @@ import type { Remetente } from "./fila";
 import { FilaNaTela } from "./FilaNaTela";
 import { rostoDoBot } from "./rosto";
 import { BotInativo } from "./BotInativo";
+import { BotSemPasta } from "./BotSemPasta";
+import { semPastaParaTrabalhar } from "./semPasta";
 import { Marcado } from "./Marcado";
 import { tempoRelativo } from "./tempo";
 import { separarAnexos, TIPOS_ACEITOS } from "./anexos";
@@ -25,12 +27,17 @@ type Props = {
   /** Manda a mensagem (ocupado, vai para a fila); vazia faz a função dele. Resolve em `null` quando o bot não a aceitou. */
   onEnviar: (texto: string, de?: Remetente) => Promise<unknown>;
   onStatus: (msg: string) => void;
+  /** Abre uma pasta no IGNIS. Ausente na janela separada dos bots. */
+  onAbrirPasta?: () => void;
 };
 
 /** A conversa com um bot: as mensagens no meio, da mais antiga para a mais nova, e o campo embaixo. */
-export function ConversaBot({ bot, root, rodando, onEnviar, onStatus }: Props) {
+export function ConversaBot({ bot, root, rodando, onEnviar, onStatus, onAbrirPasta }: Props) {
   const { historico, config } = bot;
   const parado = inativo(bot) !== "";
+  // Sem pasta nenhuma ele não tem onde trabalhar: o campo escreve e guarda, o envio espera a pasta.
+  const semPasta = semPastaParaTrabalhar(root, config.pasta, parado);
+  const avisoId = `bot-sem-pasta-${bot.id}`;
   const rolagem = useRef<HTMLDivElement>(null);
   const ultima = historico[0];
   const { area, soltando } = useColarESoltar(bot.id, !parado);
@@ -71,7 +78,7 @@ export function ConversaBot({ bot, root, rodando, onEnviar, onStatus }: Props) {
             <div className="conversa-vazia">
               <Engrenagem {...rostoDoBot(config)} estado="dormindo" tamanho={56} />
               <p className="muted">{config.papel ? `${config.nome}, ${config.papel.toLowerCase()}.` : config.nome} O que você precisa?</p>
-              {!bot.ide && config.funcao.trim() && !parado && <Botao onClick={() => void onEnviar("")}>Fazer a função dele agora</Botao>}
+              {!bot.ide && config.funcao.trim() && !parado && !semPasta && <Botao onClick={() => void onEnviar("")}>Fazer a função dele agora</Botao>}
             </div>
           )}
           {[...historico].reverse().map((e, i) => (
@@ -80,8 +87,8 @@ export function ConversaBot({ bot, root, rodando, onEnviar, onStatus }: Props) {
               bot={bot}
               e={e}
               separar={!!e.nova && i > 0}
-              onTentar={e === ultima && !e.ok && !rodando && !parado ? () => tentar(e) : undefined}
-              onLiberar={e === ultima && !rodando && !parado && config.acesso !== ACESSOS[0].id ? () => void liberar(e) : undefined}
+              onTentar={e === ultima && !e.ok && !rodando && !parado && !semPasta ? () => tentar(e) : undefined}
+              onLiberar={e === ultima && !rodando && !parado && !semPasta && config.acesso !== ACESSOS[0].id ? () => void liberar(e) : undefined}
               onStatus={onStatus}
             />
           ))}
@@ -95,8 +102,15 @@ export function ConversaBot({ bot, root, rodando, onEnviar, onStatus }: Props) {
           )}
         </div>
       </div>
-      <FilaNaTela bot={bot} onStatus={onStatus} />
-      {parado ? <BotInativo bot={bot} root={root} onStatus={onStatus} /> : <Compositor bot={bot} rodando={rodando} onEnviar={onEnviar} onStatus={onStatus} />}
+      <FilaNaTela bot={bot} semPasta={semPasta} onStatus={onStatus} />
+      {parado ? (
+        <BotInativo bot={bot} root={root} onStatus={onStatus} />
+      ) : (
+        <>
+          {semPasta && <BotSemPasta bot={bot} id={avisoId} onAbrirPasta={onAbrirPasta} onStatus={onStatus} />}
+          <Compositor bot={bot} rodando={rodando} semPasta={semPasta} descricao={semPasta ? avisoId : undefined} onEnviar={onEnviar} onStatus={onStatus} />
+        </>
+      )}
     </div>
   );
 }
@@ -199,7 +213,14 @@ function Andamento({ rodando }: { rodando: NonNullable<Rodando> }) {
   );
 }
 
-function Compositor({ bot, rodando, onEnviar, onStatus }: Omit<Props, "root">) {
+type CompositorProps = Omit<Props, "root" | "onAbrirPasta"> & {
+  /** Sem pasta para trabalhar: dá para escrever e anexar, mas não para enviar. */
+  semPasta?: boolean;
+  /** Id do aviso que explica por que o envio está parado. */
+  descricao?: string;
+};
+
+function Compositor({ bot, rodando, semPasta, descricao, onEnviar, onStatus }: CompositorProps) {
   const rascunho = useRascunhoDoBot(bot.id);
   const { texto, anexos, aviso, enviando } = rascunho;
   const campo = useRef<HTMLTextAreaElement>(null);
@@ -211,7 +232,7 @@ function Compositor({ bot, rodando, onEnviar, onStatus }: Omit<Props, "root">) {
   }, [texto]);
   useEffect(() => campo.current?.focus(), []);
 
-  const podeEnviar = podeSair(rascunho);
+  const podeEnviar = podeSair(rascunho) && !semPasta;
   const enviar = () => {
     if (!podeEnviar) return;
     void enviarRascunho(bot.id, {
@@ -232,13 +253,16 @@ function Compositor({ bot, rodando, onEnviar, onStatus }: Omit<Props, "root">) {
         ref={campo}
         rows={1}
         aria-label={`Mensagem para ${bot.config.nome}`}
+        aria-describedby={descricao}
         placeholder={`Mensagem para ${bot.config.nome}`}
         value={texto}
         readOnly={enviando}
         onChange={(e) => mudarRascunho(bot.id, { texto: e.target.value })}
         onKeyDown={(e) => {
           if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+          // Sem pasta, o Enter não envia, não quebra a linha e não apaga nada: o texto fica esperando.
           e.preventDefault();
+          if (semPasta) return;
           enviar();
         }}
       />
@@ -258,7 +282,14 @@ function Compositor({ bot, rodando, onEnviar, onStatus }: Omit<Props, "root">) {
         </select>
         <span className="espaco" />
         {rodando && <BotaoIcone className="compositor-enviar" rotulo="Parar" icone={<Icone nome="parar" className="compositor-parar" />} onClick={() => void pararBot(bot.id)} />}
-        <BotaoIcone className="compositor-enviar" rotulo={rodando && !rodando.esperando ? "Pôr na fila" : "Enviar"} desativado={!podeEnviar} icone={<Icone nome="enviar" />} onClick={enviar} />
+        <BotaoIcone
+          className="compositor-enviar"
+          rotulo={rodando && !rodando.esperando ? "Pôr na fila" : "Enviar"}
+          desativado={!podeEnviar}
+          dica={semPasta ? "Abra uma pasta para enviar" : undefined}
+          icone={<Icone nome="enviar" />}
+          onClick={enviar}
+        />
       </div>
     </div>
   );

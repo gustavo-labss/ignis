@@ -10,3 +10,13 @@ export const TELA_INICIAL: VisaoId = "bots";
  */
 export const telaInicial = (telasDoMenu: readonly VisaoId[]): VisaoId | null =>
   telasDoMenu.includes(TELA_INICIAL) ? TELA_INICIAL : (telasDoMenu[0] ?? null);
+
+/**
+ * A tela precisa de uma pasta aberta para servir para alguma coisa? Sem pasta, o IGNIS fica nos bots:
+ * dá para conversar com a Ignis e criar bots antes de escolher um projeto (`_equipe/design/4b-bots-sem-pasta.md`).
+ */
+export const precisaDePasta = (id: string): boolean => id !== TELA_INICIAL;
+
+/** Sem pasta: os bots, quando estão no menu principal e nesta janela; senão, as boas-vindas. */
+export const telaSemPasta = (menuPrincipal: readonly string[], foraDaqui: (id: string) => boolean): "bots" | "boas-vindas" =>
+  menuPrincipal.includes(TELA_INICIAL) && !foraDaqui(TELA_INICIAL) ? "bots" : "boas-vindas";
