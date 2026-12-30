@@ -158,8 +158,9 @@ async function umaVez(): Promise<Resultado> {
 }
 
 const EM_PALAVRAS: Record<string, string> = {
-  SEM_REDE: "Sem internet. Suas mudanças estão salvas aqui e vão quando ela voltar.",
-  ENTRAR: "Entre de novo para continuar sincronizando.",
+  // Só o motivo: quem mostra a mensagem é que diz que as mudanças estão salvas aqui.
+  SEM_REDE: "Sem internet.",
+  ENTRAR: "Sua sessão venceu.",
   [MUDOU]: "Outro computador está gravando agora. Tento de novo em instantes.",
 };
 

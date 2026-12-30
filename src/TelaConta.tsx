@@ -69,7 +69,7 @@ function ContaAberta({ email, computador, deNovo }: { email: string; computador:
     : fase === "sincronizando"
       ? "Sincronizando…"
       : fase === "erro"
-        ? mensagem
+        ? `${mensagem} Suas mudanças estão salvas neste computador.`
         : ultima
           ? `Tudo sincronizado ${tempoRelativo(new Date(ultima).toISOString())}.`
           : "Ainda não sincronizou.";
