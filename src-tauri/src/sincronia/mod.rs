@@ -17,6 +17,9 @@ mod provas_cto_kanban;
 /// As provas da segunda revisão do CTO.
 #[cfg(test)]
 mod provas_cto_kanban_2;
+/// As provas da terceira revisão do CTO: falha no meio da troca do arquivo de marcas quebrado.
+#[cfg(test)]
+mod provas_cto_kanban_3;
 /// As três sequências que travaram o segundo teste do QA.
 #[cfg(test)]
 mod provas_qa_kanban_2;

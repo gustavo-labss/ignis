@@ -204,7 +204,7 @@ fn guardar_quebrado(base: &Path, arquivo: &Path) -> Result<String, String> {
     let nome = format!("kanban-marcas-quebrado-{agora}.json");
     let destino = base.join(EXCLUIDOS).join(&nome);
     fs::create_dir_all(destino.parent().ok_or("Caminho inválido")?).map_err(|e| e.to_string())?;
-    fs::rename(arquivo, &destino).map_err(|e| format!("Não consegui guardar o {MARCAS} que não deu para ler: {e}"))?;
+    fs::copy(arquivo, &destino).map(|_| ()).map_err(|e| format!("Não consegui guardar o {MARCAS} que não deu para ler: {e}"))?;
     Ok(format!("Não consegui ler o {MARCAS} e pus no lugar dele a última versão boa. O arquivo de antes ficou em {EXCLUIDOS}/{nome}."))
 }
 

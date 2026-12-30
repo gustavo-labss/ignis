@@ -98,23 +98,17 @@ export function useKanban(projeto: string, version: number, onStatus: (msg: stri
     setCards(next);
     // Quem espera resposta vai num arquivo à parte: ver src/duvidas.ts. Ele só é regravado quando
     // o que está no disco ficou diferente — e nunca quando não deu para ler o que havia lá.
-    const marcar = podeGravarMarcas.current ? marcas.montarArquivo(next, guardado.current) : "";
-    const mudou = !!marcar && marcar !== noDisco.current;
-    // Já conta como gravado: a mudança seguinte pode vir antes de o disco responder.
-    if (mudou) noDisco.current = marcar;
-    gravando.current = writeBoard(FILE, formatKanban(next))
-      .then(() =>
-        mudou
-          ? writeBoard(marcas.ARQUIVO, marcar).then(() => {
-              guardado.current = marcas.lerArquivo(marcar);
-            })
-          : undefined,
-      )
-      .catch((e) => {
-        // Falhou: a próxima mudança, qualquer que seja, tenta de novo.
-        if (mudou) noDisco.current = "";
-        onStatus(`Não consegui salvar o kanban: ${e}`);
-      });
+    // Uma gravação de cada vez, e a comparação só na vez dela: a anterior já deu certo ou já falhou.
+    gravando.current = gravando.current
+      .then(async () => {
+        await writeBoard(FILE, formatKanban(next));
+        const marcar = podeGravarMarcas.current ? marcas.montarArquivo(next, guardado.current) : "";
+        if (!marcar || marcar === noDisco.current) return;
+        await writeBoard(marcas.ARQUIVO, marcar);
+        noDisco.current = marcar;
+        guardado.current = marcas.lerArquivo(marcar);
+      })
+      .catch((e) => onStatus(`Não consegui salvar o kanban: ${e}`));
     return true;
   };
   const updateRef = useRef(update);
