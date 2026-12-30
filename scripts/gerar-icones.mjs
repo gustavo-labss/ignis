@@ -1,17 +1,18 @@
 #!/usr/bin/env node
-// Gera os ícones do aplicativo (src-tauri/icons): a engrenagem calma, parada, sobre uma placa escura.
+// Gera os ícones do aplicativo (src-tauri/icons): a engrenagem do IGNIS acordada e parada, sem placa
+// nem fundo.
 //
-// A figura é a do próprio componente (src/ui/ignis-engrenagem.js), desenhada no Chrome ou no Edge
-// já instalado. Nada é redesenhado aqui. Até 32 px usa o desenho de ícone pequeno, com a cara maior.
+// A figura é a do próprio componente (src/ui/ignis-engrenagem.js), fotografada no Chrome ou no Edge
+// já instalado, com o movimento desligado e o fundo transparente. Nada é redesenhado aqui.
 //
-// Margem: a placa não encosta na borda do arquivo. Ela ocupa a mesma área visível da 0.7.0,
+// Margem: a engrenagem não encosta na borda do arquivo. Ela ocupa a mesma área visível da 0.7.0,
 // medida ponto a ponto: 414 de 512 (margem de 9,6 % de cada lado), e o mesmo no 1024 e nos
-// tamanhos do Windows. Fora da placa, tudo transparente. No macOS isso importa: o sistema
-// desenha sombra em volta do ícone e corta quem vai até a borda.
+// tamanhos do Windows. Fora dela, tudo transparente. No macOS isso importa: o sistema desenha
+// sombra em volta do ícone e corta quem vai até a borda.
 //
-// Fora do Mac saem os PNG e o .ico; o .icns precisa do iconutil.
+// Os PNG, o .ico e o .icns saem em qualquer sistema.
 // Uso: node scripts/gerar-icones.mjs [--conferir]
-//   --conferir  só mostra o que mudaria e grava a tira de conferência em /tmp.
+//   --conferir  não grava os ícones: só a tira de conferência, na pasta temporária.
 
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -19,75 +20,61 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { acharChrome } from "./lib/chrome.mjs";
-import { compor, gravarIco, gravarPng, lerPng, novo, redimensionar } from "./lib/imagem.mjs";
+import { compor, gravarIcns, gravarIco, gravarPng, lerPng, novo, recortar, redimensionar } from "./lib/imagem.mjs";
 
 const RAIZ = dirname(dirname(fileURLToPath(import.meta.url)));
 const DESTINO = join(RAIZ, "src-tauri", "icons");
 const conferir = process.argv.includes("--conferir");
 
-const FUNDO = [5, 7, 13]; // #05070D, o fundo mais profundo do tema
-const PEQUENO = 32; // até aqui, a cara maior
-const FRACAO_PLACA = 414 / 512; // área visível da 0.7.0, medida ponto a ponto
-const CANTO = 0.2237; // raio do canto, em fração do lado da placa
+const FRACAO = 414 / 512; // área visível da 0.7.0, medida ponto a ponto
+const FOTO = 1024;
 
-/** A engrenagem parada, em dois desenhos: o grande (1024 px) e o de ícone pequeno (56 px). */
+/** A engrenagem parada, fotografada em FOTO x FOTO. */
 function desenhar() {
   const tmp = mkdtempSync(join(tmpdir(), "ignis-icone-"));
   const componente = readFileSync(join(RAIZ, "src", "ui", "ignis-engrenagem.js"), "utf8").replace(/^export /gm, "");
   const pagina = join(tmp, "icone.html");
+  const foto = join(tmp, "foto.png");
   writeFileSync(
     pagina,
-    `<meta charset="utf-8"><body><pre id="saida"></pre><script>${componente}
-if (document.createElement("canvas").getContext("webgl")) {
-  document.getElementById("saida").textContent = [512, 28].map((largura) => {
-    const e = document.createElement("ignis-engrenagem");
-    e.setAttribute("estado", "parado");
-    e.setAttribute("sem-sombra", "");
-    e.style.width = largura + "px";
-    document.body.append(e);
-    e._draw(true);
-    return e.shadowRoot.querySelector("canvas").toDataURL();
-  }).join(" ");
-}
-</script>`,
+    `<meta charset="utf-8"><style>html,body{margin:0;background:transparent}ignis-engrenagem{display:block;width:${FOTO}px}</style>
+<ignis-engrenagem tipo="calma" estado="esperando" sem-sombra></ignis-engrenagem><script>${componente}</script>`,
   );
-  const dom = execFileSync(
+  execFileSync(
     acharChrome(),
-    ["--headless=new", `--user-data-dir=${join(tmp, "perfil")}`, "--force-device-scale-factor=2", "--dump-dom", pathToFileURL(pagina).href],
-    { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: 60000, stdio: ["ignore", "pipe", "ignore"] },
+    [
+      "--headless=new", `--user-data-dir=${join(tmp, "perfil")}`, "--force-device-scale-factor=1", "--force-prefers-reduced-motion",
+      "--default-background-color=00000000", "--hide-scrollbars", `--window-size=${FOTO},${FOTO}`, `--screenshot=${foto}`, pathToFileURL(pagina).href,
+    ],
+    { timeout: 60000, stdio: "ignore" },
   );
-  const figuras = [...dom.matchAll(/data:image\/png;base64,([A-Za-z0-9+/=]+)/g)].slice(-2);
-  if (figuras.length !== 2) throw new Error("O navegador não desenhou a engrenagem (precisa de WebGL).");
-  const imagens = figuras.map(([, dados], i) => {
-    const arquivo = join(tmp, `figura-${i}.png`);
-    writeFileSync(arquivo, Buffer.from(dados, "base64"));
-    return lerPng(arquivo);
-  });
+  const imagem = lerPng(foto);
   rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-  return { grande: imagens[0], pequena: imagens[1] };
+  if (imagem.px[3] !== 0) throw new Error("A foto saiu com fundo: o navegador não respeitou a transparência.");
+  return imagem;
 }
 
-/** Quadrado de cantos redondos, com a borda suavizada. */
-function placa(lado) {
-  const img = novo(lado, lado);
-  const r = lado * CANTO;
-  for (let y = 0; y < lado; y++) {
-    for (let x = 0; x < lado; x++) {
-      const dx = Math.max(r - x - 0.5, x + 0.5 - (lado - r), 0);
-      const dy = Math.max(r - y - 0.5, y + 0.5 - (lado - r), 0);
-      const alfa = Math.max(0, Math.min(1, r - Math.hypot(dx, dy) + 0.5));
-      img.px.set([...FUNDO, Math.round(alfa * 255)], (y * lado + x) * 4);
+/** O quadrado justo em volta do que foi desenhado, com a figura no meio. */
+function aparar(img) {
+  let x0 = img.w, y0 = img.h, x1 = 0, y1 = 0;
+  for (let y = 0; y < img.h; y++) {
+    for (let x = 0; x < img.w; x++) {
+      if (img.px[(y * img.w + x) * 4 + 3] <= 8) continue;
+      x0 = Math.min(x0, x);
+      y0 = Math.min(y0, y);
+      x1 = Math.max(x1, x + 1);
+      y1 = Math.max(y1, y + 1);
     }
   }
-  return img;
+  const lado = Math.max(x1 - x0, y1 - y0);
+  return recortar(img, Math.round((x0 + x1 - lado) / 2), Math.round((y0 + y1 - lado) / 2), lado, lado);
 }
 
-/** Ícone no tamanho de arquivo pedido: placa centrada, com a margem transparente. */
-function iconeEm(caixa, figuras) {
-  const lado = Math.round(caixa * FRACAO_PLACA);
+/** Ícone no tamanho de arquivo pedido: a engrenagem centrada, com a margem transparente. */
+function iconeEm(caixa, figura) {
+  const lado = Math.round(caixa * FRACAO);
   const canto = Math.round((caixa - lado) / 2);
-  const figura = redimensionar(caixa <= PEQUENO ? figuras.pequena : figuras.grande, lado);
-  return compor(novo(caixa, caixa), compor(placa(lado), figura, 0, 0), canto, canto);
+  return compor(novo(caixa, caixa), redimensionar(figura, lado), canto, canto);
 }
 
 const PNGS = {
@@ -106,28 +93,29 @@ const PNGS = {
   "Square284x284Logo.png": 284,
   "Square310x310Logo.png": 310,
 };
-const ICNS = [16, 32, 32, 64, 128, 256, 256, 512, 512, 1024];
-const ICNS_NOMES = [
-  "icon_16x16.png", "icon_16x16@2x.png", "icon_32x32.png", "icon_32x32@2x.png",
-  "icon_128x128.png", "icon_128x128@2x.png", "icon_256x256.png", "icon_256x256@2x.png",
-  "icon_512x512.png", "icon_512x512@2x.png",
-];
+/** Cada entrada do .icns e o lado dela, em pontos da tela (os "@2x" repetem o dobro). */
+const ICNS = {
+  ic04: 16, ic11: 32, ic05: 32, ic12: 64, ic07: 128,
+  ic13: 256, ic08: 256, ic14: 512, ic09: 512, ic10: 1024,
+};
 const ICO = [16, 24, 32, 48, 64, 128, 256];
 
 function principal() {
-  const figuras = desenhar();
+  const figura = aparar(desenhar());
   const feitos = new Map();
   const pegar = (n) => {
-    if (!feitos.has(n)) feitos.set(n, iconeEm(n, figuras));
+    if (!feitos.has(n)) feitos.set(n, iconeEm(n, figura));
     return feitos.get(n);
   };
 
   if (conferir) {
-    const tira = novo(760, 180, [11, 18, 36, 255]);
+    // A mesma fila em fundo escuro e em claro: sem placa, a engrenagem tem que aparecer nos dois.
+    const tira = novo(760, 360, [11, 18, 36, 255]);
+    compor(tira, novo(760, 180, [243, 243, 243, 255]), 0, 180);
     let x = 24;
     for (const n of [16, 32, 128, 512]) {
       const img = n > 128 ? redimensionar(pegar(n), 128) : pegar(n);
-      compor(tira, img, x, 90 - Math.round(img.h / 2));
+      for (const y of [90, 270]) compor(tira, img, x, y - Math.round(img.h / 2));
       x += img.w + 24;
     }
     const saida = join(tmpdir(), "ignis-icones-16-32-128-512.png");
@@ -139,18 +127,8 @@ function principal() {
 
   mkdirSync(DESTINO, { recursive: true });
   for (const [nome, lado] of Object.entries(PNGS)) gravarPng(join(DESTINO, nome), pegar(lado));
-
   gravarIco(join(DESTINO, "icon.ico"), ICO.map(pegar));
-  if (process.platform !== "darwin") return console.log("PNG e .ico gravados. O icon.icns só sai num Mac: rode lá também.");
-
-  // .icns pelo iconutil do macOS, a partir de uma pasta .iconset.
-  const tmp = mkdtempSync(join(tmpdir(), "ignis-iconset-"));
-  const pasta = join(tmp, "icon.iconset");
-  mkdirSync(pasta);
-  ICNS.forEach((lado, i) => gravarPng(join(pasta, ICNS_NOMES[i]), pegar(lado)));
-  execFileSync("/usr/bin/iconutil", ["-c", "icns", pasta, "-o", join(DESTINO, "icon.icns")]);
-  rmSync(tmp, { recursive: true, force: true });
-
+  gravarIcns(join(DESTINO, "icon.icns"), Object.entries(ICNS).map(([tipo, lado]) => [tipo, pegar(lado)]));
   console.log(`Ícones gravados em ${DESTINO}.`);
 }
 

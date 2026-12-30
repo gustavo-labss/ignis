@@ -73,7 +73,7 @@ export function Logo({ projeto, recarregando, onRecarregar }: InfoDoProjeto) {
     >
       <button type="button" className="topo-logo" aria-label="Sobre o IGNIS" aria-expanded={aberto} onClick={() => mudar(true, 0)}>
         {/* Gira enquanto o cartão está aberto. */}
-        <Engrenagem estado={aberto ? "trabalhando" : "parado"} tamanho={22} />
+        <Engrenagem estado={aberto ? "trabalhando" : "esperando"} tamanho={22} />
       </button>
       {/* Fora do rodapé, que corta o que passa da altura dele. */}
       {aberto &&

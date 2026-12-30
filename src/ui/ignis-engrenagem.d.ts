@@ -1,15 +1,12 @@
 /** Tipos do web component `<ignis-engrenagem>`, que é JavaScript puro. */
 import type { EstadoDaEngrenagem, Tipo } from "../rosto";
 
-/** `rosto`: 0 oval, 1 olhos grandes, 2 sorridente. */
-export declare const TIPOS: Record<Tipo, { cor: string; brilho: string; dentes: number; rosto: 0 | 1 | 2 }>;
+/** A pequena que só espera ou dorme não se mexe. */
+export declare function ficaParada(estado: EstadoDaEngrenagem, largura: number): boolean;
 
 export declare class IgnisEngrenagem extends HTMLElement {
-  estado: EstadoDaEngrenagem;
-  tipo: Tipo;
-  /** Hexadecimal. `null` volta à cor do tipo. */
-  get cor(): string;
-  set cor(valor: string | null | undefined);
+  get estado(): EstadoDaEngrenagem;
+  set estado(valor: EstadoDaEngrenagem);
 }
 
 declare global {

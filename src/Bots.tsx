@@ -25,7 +25,8 @@ import {
   type Bot,
   type Config,
 } from "./robos";
-import { CORES, TIPOS, formaDoTipo, rostoDoBot, tipoDaForma } from "./rosto";
+import { CORES, TIPOS, formaDoTipo, tipoDaForma } from "./rosto";
+import { RostoDoBot } from "./RostoDoBot";
 import type { Remetente } from "./fila";
 import { esteComputador } from "./computador";
 import { participar } from "./sincronia";
@@ -175,7 +176,7 @@ export function Bots({ root, semPasta, onAbrirPasta, onAbrirArquivo, onTerminal,
               <Dica key={b.id} texto={nomeEPapel(b.config)} soCortado bloco>
                 <button className={`bots-fixado${b.id === aberto ? " ativo" : ""}${inativo(b) ? " inativo" : ""}`} aria-current={b.id === aberto} onClick={() => abrir(b.id)}>
                   <span className="bots-rosto">
-                    <Engrenagem {...rostoDoBot(b.config)} estado={rodando[b.id] ? "trabalhando" : "dormindo"} tamanho={44} />
+                    <RostoDoBot bot={b} rodando={rodando[b.id]} tamanho={44} />
                     <Contador n={b.estado.novos} />
                   </span>
                   <span className="ui-corte">{b.config.nome}</span>
@@ -293,7 +294,7 @@ function ItemBot({ bot, ativo, rodando, onAbrir }: { bot: Bot; ativo: boolean; r
     <Dica texto={nomeEPapel(c)} soCortado bloco>
       <button className={`bots-item${ativo ? " ativo" : ""}${inativo(bot) ? " inativo" : ""}`} aria-current={ativo} onClick={onAbrir}>
         <span className="bots-rosto">
-          <Engrenagem {...rostoDoBot(c)} estado={rodando ? "trabalhando" : "dormindo"} tamanho={34} />
+          <RostoDoBot bot={bot} rodando={rodando} tamanho={34} />
           <Contador n={estado.novos} />
         </span>
         <span className="bots-item-texto">
@@ -362,7 +363,7 @@ function Detalhe({ bot, aba, onAba, rodando, root, onAbrirPasta, onTerminal, onS
         <Botao className="bots-voltar" tamanho="p" variante="fantasma" onClick={onExcluido}>
           ‹ Bots
         </Botao>
-        <Engrenagem {...rostoDoBot(config)} estado={rodando ? "trabalhando" : "dormindo"} tamanho={30} />
+        <RostoDoBot bot={bot} rodando={rodando} tamanho={30} />
         <h2 className="ui-titulo">
           <TextoCortavel texto={config.nome} />
         </h2>
