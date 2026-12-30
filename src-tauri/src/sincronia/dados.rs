@@ -1,7 +1,7 @@
 //! O que é do usuário na pasta do IGNIS, no formato em que vai para a nuvem, e a volta.
 //! Também guarda separado o que é de cada conta usada neste computador.
 
-use super::juntar::{montar_bot, partes_do_bot, Arquivos, ARQUIVADAS};
+use super::juntar::{marcas_servem, montar_bot, partes_do_bot, Arquivos, ARQUIVADAS};
 use crate::{arquivos_md::safe_name, board::is_date, board::MARCAS, bot::bot_dir, safe_token, texto};
 use std::collections::BTreeSet;
 use std::fs;
@@ -103,6 +103,9 @@ pub fn retrato(base: &Path) -> Result<Retrato, String> {
                 let texto = if nome.ends_with("/bot.md") { sem_pasta(&texto) } else { texto };
                 out.arquivos.insert(nome, texto);
             }
+            // O arquivo de marcas tem regra própria, a de `aplicar`: ele não entra em `de_fora`,
+            // que deixaria a versão da nuvem virar a comum e apagar o que o outro computador marcou.
+            Some(Err(())) if nome == MARCAS => {}
             Some(Err(())) => {
                 out.de_fora.insert(nome);
             }
@@ -151,17 +154,28 @@ fn trocar(arquivo: &Path, texto: &str) -> Result<(), String> {
     fs::rename(&tmp, arquivo).map_err(erro)
 }
 
-/// Grava neste computador o que mudou de `antes` para `depois`. Devolve o que mudou.
+/// Grava neste computador o que mudou de `antes` para `depois`. Devolve o que mudou e os avisos ao usuário.
 /// Se um arquivo já não é o de `antes` (alguém escreveu nesse meio-tempo), para com `MUDOU` e nada dele se perde.
-pub fn aplicar(base: &Path, antes: &Arquivos, depois: &Arquivos) -> Result<Vec<String>, String> {
+pub fn aplicar(base: &Path, antes: &Arquivos, depois: &Arquivos) -> Result<(Vec<String>, Vec<String>), String> {
     let nomes: BTreeSet<&String> = antes.keys().chain(depois.keys()).filter(|n| antes.get(*n) != depois.get(*n)).collect();
-    let mut mudou = Vec::new();
+    let (mut mudou, mut avisos) = (Vec::new(), Vec::new());
     for nome in &nomes {
         let Some(arquivo) = caminho(base, nome) else { continue };
-        let atual = ler(&arquivo)?.and_then(Result::ok);
+        let lido = ler(&arquivo)?;
+        let existe = lido.is_some();
+        let atual = lido.and_then(Result::ok);
         let comparavel = atual.as_deref().map(|t| if nome.ends_with("/bot.md") { sem_pasta(t) } else { t.to_string() });
         if comparavel.as_ref() != antes.get(*nome) {
             return Err(super::MUDOU.into());
+        }
+        // Uma regra só para o arquivo de marcas que não dá para ler (ver `marcas_servem`): havendo
+        // versão boa para pôr no lugar, ele vai antes para `excluidos` e o usuário fica sabendo onde;
+        // sem ela, fica exatamente onde está, com o aviso da tela.
+        if *nome == MARCAS && existe && !marcas_servem(atual.as_deref()) {
+            match depois.get(*nome) {
+                Some(_) => avisos.push(guardar_quebrado(base, &arquivo)?),
+                None => continue,
+            }
         }
         mudou.push((*nome).clone());
         match depois.get(*nome) {
@@ -180,7 +194,18 @@ pub fn aplicar(base: &Path, antes: &Arquivos, depois: &Arquivos) -> Result<Vec<S
             mudou.push(ARQUIVADAS.into());
         }
     }
-    Ok(mudou)
+    Ok((mudou, avisos))
+}
+
+/// Leva o arquivo de marcas que não dá para ler inteiro para `excluidos`, antes de a versão boa
+/// entrar no lugar dele. Devolve o aviso que diz o que houve e onde ele ficou.
+fn guardar_quebrado(base: &Path, arquivo: &Path) -> Result<String, String> {
+    let agora = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+    let nome = format!("kanban-marcas-quebrado-{agora}.json");
+    let destino = base.join(EXCLUIDOS).join(&nome);
+    fs::create_dir_all(destino.parent().ok_or("Caminho inválido")?).map_err(|e| e.to_string())?;
+    fs::rename(arquivo, &destino).map_err(|e| format!("Não consegui guardar o {MARCAS} que não deu para ler: {e}"))?;
+    Ok(format!("Não consegui ler o {MARCAS} e pus no lugar dele a última versão boa. O arquivo de antes ficou em {EXCLUIDOS}/{nome}."))
 }
 
 /// O que foi excluído no outro computador sai daqui, mas fica guardado em `excluidos`.
@@ -304,7 +329,7 @@ mod tests {
         n.insert("bots/y/bot.md".into(), "---\nnome: Y\npasta:\norigem: outro\n---\n\ny\n".into());
         n.insert(ARQUIVADAS.into(), "a\n".into());
         n.remove("skills/s.md");
-        assert!(!aplicar(&d, &r, &n).unwrap().is_empty());
+        assert!(!aplicar(&d, &r, &n).unwrap().0.is_empty());
         let bot = fs::read_to_string(d.join("bots/x/bot.md")).unwrap();
         assert!(bot.contains("nome: Chefe") && bot.contains("pasta: C:/Users/g/projetos/siscad-v1"), "{bot}");
         assert!(fs::read_to_string(d.join("bots/y/bot.md")).unwrap().contains("pasta:\n"));

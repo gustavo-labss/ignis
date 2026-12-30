@@ -306,7 +306,9 @@ pub fn sync_juntar(prefs: Prefs) -> Result<Resultado, String> {
     if junto.arquivos != daqui {
         copia_do_dia(&base, &daqui)?;
     }
-    let mudou = dados::aplicar(&base, &daqui, &junto.arquivos)?;
+    let (mudou, do_disco) = dados::aplicar(&base, &daqui, &junto.arquivos)?;
+    let mut avisos = junto.avisos;
+    avisos.extend(do_disco);
     let novas = |k: &String, v: &String| k.starts_with("preferencias/") && daqui.get(k) != Some(v);
     let prefs = junto.arquivos.iter().filter(|(k, v)| novas(k, v)).map(|(k, v)| (k["preferencias/".len()..].trim_end_matches(".json").to_string(), v.clone())).collect();
     let mut depois = junto.arquivos;
@@ -318,7 +320,7 @@ pub fn sync_juntar(prefs: Prefs) -> Result<Resultado, String> {
         n.1 = la;
     }
     m.envio = Some(depois);
-    Ok(Resultado { mudou, enviar, prefs, avisos: junto.avisos })
+    Ok(Resultado { mudou, enviar, prefs, avisos })
 }
 
 /// Terceiro passo: envia o que falta na nuvem. `MUDOU`: o outro computador gravou nesse meio-tempo, e é preciso recomeçar.

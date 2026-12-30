@@ -51,12 +51,22 @@ pub fn juntar(base: &Arquivos, aqui: &Arquivos, la: &Arquivos, computador: &str)
     out
 }
 
-/// O lado que não é JSON válido não conta: vale a última versão boa, a da base.
+/// O lado que não dá para ler não conta: vale a última versão boa, a da base.
 fn legivel<'a>(lado: Option<&'a String>, base: Option<&'a String>) -> Option<&'a String> {
     match lado {
-        Some(t) if serde_json::from_str::<Value>(t).is_err() => base,
+        Some(t) if !marcas_servem(Some(t)) => base,
         outro => outro,
     }
+}
+
+/// O texto é mesmo o arquivo de marcas do quadro? É a mesma regra da tela (`src/marcas.ts`):
+/// um objeto JSON com a lista `cards`. Cortado, com marcas de conflito, fora de UTF-8, grande
+/// demais (aí nem texto chega aqui, e vem `None`) ou com outro formato, ele não conta — e o que
+/// não conta nunca sobe para a nuvem nem passa por cima do outro computador.
+///
+/// Esta é a regra inteira, num lugar só: quem precisa dela, em qualquer caminho, chama aqui.
+pub fn marcas_servem(texto: Option<&str>) -> bool {
+    texto.is_some_and(|t| serde_json::from_str::<Value>(t).is_ok_and(|v| v["cards"].is_array()))
 }
 
 fn conflito(nome: &str, t: Tres, computador: &str, out: &mut Juntado) -> String {
