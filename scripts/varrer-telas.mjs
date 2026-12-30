@@ -9,7 +9,7 @@
 // vírgula), a janela escolhe qual das janelas do IGNIS, e os tamanhos limitam a quais fotos ela entra.
 // Usa o Chrome ou o Edge já instalado (ou o de CHROME=/caminho); não instala nada.
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
@@ -156,6 +156,12 @@ function instalarSimulacao() {
   localStorage.clear();
   localStorage.setItem("ignis.semConta", "1");
   localStorage.setItem("ignis.quadros.resultados", JSON.stringify({ q1: { g: { ok: true, texto: "", em: 1 }, a: { ok: true, texto: "Já existe um card em andamento, então não comecei outro.\n\niniciou: não\ncard: 14161 em andamento", em: 1 }, c: { ok: true, texto: "", porta: "nao", em: 1 } } }));
+  // ?tema=claro: o tema de papel da vitrine, para ver as telas fora do escuro de todos os embutidos.
+  if (new URLSearchParams(location.search).get("tema") === "claro" && window.__TEMA_CLARO) {
+    const claro = { id: "claro-de-teste", name: window.__TEMA_CLARO.name, builtin: false, colors: window.__TEMA_CLARO.colors };
+    localStorage.setItem("ignis.temas.v1", JSON.stringify({ active: claro.id, custom: [claro], padrao: 4 }));
+    localStorage.setItem("ignis.temaPadrao", "1");
+  }
   // Uma tela na janela dela: ?janela=tela-kanban.
   const janela = new URLSearchParams(location.search).get("janela") ?? "main";
   if (janela === "tela-editor") {
@@ -270,6 +276,40 @@ function instalarSimulacao() {
     // O sinal que o Rust daria: o CTO está há 12 minutos sem avançar, no mesmo passo.
     respostas.bot_sinais = { b0: { semAvanco: 12 * 60000, passo: "Bash: npm run build" } };
   }
+  // ?cenario=conta-*: com a conta aberta, para as telas de envio ao fechar (spec 002).
+  if ([...escolhidos].some((c) => c.startsWith("conta-"))) {
+    respostas.conta_estado = { computador: "PC-DE-EXEMPLO", conta: { id: "u1", email: "pessoa@exemplo.com" }, nuvem: true, embutida: true, email: "pessoa@exemplo.com" };
+    respostas.sync_pendente = true;
+    respostas.sync_juntar = { mudou: [], enviar: true, prefs: {}, avisos: [], tirar: null, fora: [] };
+  }
+  if (cenario("conta-pergunta"))
+    respostas.sync_juntar.tirar = { chave: "k1", total: 12, grupos: [
+      { tipo: "anotacao", nomes: ["Ideias para a próxima versão, com um título bem comprido", "Lista de pedidos da agência", "Assuntos da próxima reunião", "Rascunho do contrato", "Contas do mês", "Telefones úteis", "Senhas antigas"] },
+      { tipo: "tarefa", nomes: ["Corrigir a agência que some ao salvar", "Gerar o relatório", "Página de login"] },
+      { tipo: "bot", nomes: ["DBA projeto-de-demonstracao", "QA projeto-de-demonstracao"] },
+    ] };
+  // ?cenario=conta-disco: o disco recusa o que o usuário escreve, e fechar precisa avisar antes.
+  // ?cenario=conta-falha-disco: os dois ao mesmo tempo, o envio e o disco, para a tela do envio não
+  // dizer que está tudo salvo aqui quando não está.
+  if (cenario("conta-disco")) respostas.sync_pendente = false;
+  // ?cenario=conta-atualizar: há versão nova, e o envio ao atualizar fala em atualizar, não em fechar.
+  if (cenario("conta-atualizar")) {
+    respostas.atualizacao_ver = 13;
+    respostas.atualizacao_baixar = 13;
+    respostas["plugin:dialog|message"] = "Yes"; // o "sim" da confirmação do atualizar
+  }
+  if (cenario("conta-fora"))
+    respostas.sync_juntar.fora = [
+      { tipo: "imagem", nome: "gravacao-da-tela-de-cadastro-da-agencia.png", motivo: "grande" },
+      { tipo: "anotacao", nome: "notas-antigas-da-reuniao.md", motivo: "ilegivel" },
+    ];
+  // ?cenario=conta-avisos: o envio terminou, mas duas imagens ficaram pelo caminho: o aviso fica ao lado
+  // da nuvem até o "Entendi" da Conta, com o texto inteiro lá dentro.
+  if (cenario("conta-avisos"))
+    respostas.sync_enviar = [
+      "não consegui ler a imagem gravacao-da-tela-de-cadastro-da-agencia.png: Permission denied (os error 13)",
+      "A nuvem não aceitou a imagem anexos-kanban/3-1-relatorio-do-mes.png: A nuvem respondeu 400: a imagem é grande demais. Ela continua neste computador e vai de novo na próxima sincronização.",
+    ];
   let parar = () => {};
   const semGit = (cmd) => cenario("sem-git") && /^git_/.test(cmd);
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
@@ -301,7 +341,12 @@ function instalarSimulacao() {
         if (args.job.id !== "b0") return new Promise(() => {});
         return { texto: `Passei a correção ao Dev.\n\n<delegar para="Dev projeto-de-demonstracao">Corrija a agência que some ao salvar.</delegar>`, sessao: "s1", negados: [] };
       }
-      if (cmd === "bot_run" && (cenario("fila") || ["vigia", "vigia-parado", "vigia-vazio"].some(cenario))) return new Promise((_, falhar) => (parar = () => falhar("Parado por você")));
+      if (cmd === "bot_run" && (cenario("fila") || cenario("conta-bots") || ["vigia", "vigia-parado", "vigia-vazio"].some(cenario))) return new Promise((_, falhar) => (parar = () => falhar("Parado por você")));
+      // O envio que não termina, o que falha por falta de internet e o que pede para entrar de novo.
+      if (cmd === "sync_buscar" && (cenario("conta-enviando") || cenario("conta-atualizar"))) return new Promise(() => {});
+      if (cmd === "sync_buscar" && (cenario("conta-falha") || cenario("conta-falha-disco"))) throw "SEM_REDE";
+      if (cmd === "sync_buscar" && cenario("conta-sessao")) throw "ENTRAR";
+      if (cmd === "note_save" && (cenario("conta-disco") || cenario("conta-falha-disco"))) throw "não há espaço no disco";
       if (cmd === "bot_stop") parar();
       return cmd in respostas ? respostas[cmd] : cmd.startsWith("plugin:event") ? 1 : null;
     },
@@ -512,7 +557,9 @@ try {
   };
   await enviar("Runtime.enable");
   await enviar("Page.enable");
-  await enviar("Page.addScriptToEvaluateOnNewDocument", { source: `(${instalarSimulacao})()` });
+  // O tema claro é lido aqui e entregue à página: dentro dela não há acesso a arquivo.
+  const temaClaro = readFileSync(join(RAIZ, "vitrine", "tema-claro.json"), "utf8");
+  await enviar("Page.addScriptToEvaluateOnNewDocument", { source: `window.__TEMA_CLARO = ${temaClaro};\n(${instalarSimulacao})()` });
 
   /**
    * Repete até a página dizer que sim. A lista de bots, os quadros e o Kanban chegam do disco depois
@@ -595,6 +642,16 @@ try {
       : `document.querySelector(${JSON.stringify(seletor)})`;
     if (!(await ate(`(() => { const e = ${achar}; e?.scrollIntoView({ block: "center" }); return !!e; })()`))) erros.push(`não achei: ${seletor} ${texto ?? ""}`);
     await sleep(200);
+  };
+  // Espera um elemento aparecer (um modal que só vem depois de uma conversa com o Rust, por exemplo).
+  const esperarPor = async (seletor) => {
+    if (!(await ate(`!!document.querySelector(${JSON.stringify(seletor)})`, 6000))) erros.push(`não apareceu: ${seletor}`);
+    await sleep(300);
+  };
+  // O pedido de fechar a janela, como o botão do sistema faria.
+  const fechar = async () => {
+    await rodar(`__emitir("tauri://close-requested", null)`);
+    await sleep(900);
   };
   // Arrasta a alça `qual` dentre as de `seletor` até a posição x, com o ponteiro de verdade.
   const arrastarAlca = async (seletor, qual, x) => {
@@ -869,6 +926,46 @@ try {
     ["abrir-pasta-mais", async () => sobre(".sidebar-top button", "^Abrir pasta ou arquivo$")],
     ["abrir-pasta-menu", async () => clicar(".sidebar-top button", "^Abrir pasta ou arquivo$")],
     ["conta", ajustes("Conta")],
+    ["conta-aberta", ajustes("Conta"), "conta-ok"],
+    ["conta-nao-viajou", ajustes("Conta"), "conta-fora"],
+    ["conta-pergunta-de-saida", async () => sleep(600), "conta-pergunta"],
+    ["conta-fechar-enviando", fechar, "conta-enviando"],
+    ["conta-fechar-sem-internet", fechar, "conta-falha"],
+    ["conta-fechar-entrar-de-novo", fechar, "conta-sessao"],
+    // Tela 4 ao fechar: com a pergunta adiada (Esc), fechar avisa que ela continua lá.
+    ["conta-fechar-com-pergunta", async () => { await esc(); await fechar(); }, "conta-pergunta"],
+    // Tela 7: o mesmo envio, pedido pelo botão Atualizar; os botões falam em atualizar.
+    // A pergunta às outras janelas espera 1,5 s por quem não responde, e só então vem o modal.
+    // A barra do Git também põe um "Atualizar" aqui: o botão da versão nova é o primário.
+    ["conta-atualizar-enviando", async () => { await clicar(".statusbar-fim .ui-botao-primario", "^Atualizar$"); await esperarPor(".envio-andamento, .ui-modal"); }, "conta-atualizar"],
+    // O disco recusou a anotação: fechar mostra o motivo, com voltar ou fechar mesmo assim.
+    ["conta-fechar-sem-disco", async () => {
+      await listaDeNotas();
+      await clicar(".nota-item", "Ideias");
+      await rodar(`document.querySelector(".nota textarea")?.focus()`);
+      await enviar("Input.insertText", { text: " e mais uma linha escrita agora." });
+      await sleep(900);
+      await fechar();
+    }, "conta-disco"],
+    // O envio falhou e o disco também: a Conta não pode dizer que está tudo salvo neste computador.
+    ["conta-nao-salvo-na-conta", async () => {
+      await listaDeNotas();
+      await clicar(".nota-item", "Ideias");
+      await rodar(`document.querySelector(".nota textarea")?.focus()`);
+      await enviar("Input.insertText", { text: " e mais uma linha escrita agora." });
+      await sleep(900);
+      await ajustes("Conta")();
+    }, "conta-falha-disco"],
+    // Tela 3: o aviso fixo na barra de baixo, sem nenhum modal aberto.
+    ["conta-barra-falta-enviar", async () => sleep(900), "conta-falha"],
+    // O aviso da sincronização: na barra fica a contagem, e o texto inteiro espera na Conta.
+    ["conta-barra-com-avisos", async () => sleep(900), "conta-avisos"],
+    ["conta-avisos-na-conta", async () => { await sleep(900); await ajustes("Conta")(); }, "conta-avisos"],
+    // As mesmas telas num tema claro: todos os embutidos são escuros, e o contraste muda tudo.
+    ["conta-aberta-clara", ajustes("Conta"), "conta-ok", "", "", "claro"],
+    ["conta-pergunta-de-saida-clara", async () => sleep(600), "conta-pergunta", "", "", "claro"],
+    ["conta-fechar-sem-internet-clara", fechar, "conta-falha", "", "", "claro"],
+    ["conta-fechar-com-bots", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await mandar("Corrija a agência que some ao salvar."); await fechar(); }, "conta-bots"],
     ["temas", ajustes("Temas")],
     ["layout", ajustes("Layout")],
     ["vigia", ajustes("Vigia")],
@@ -981,12 +1078,12 @@ try {
   for (const [largura, altura] of TAMANHOS) {
     await enviar("Emulation.setDeviceMetricsOverride", { width: largura, height: altura, deviceScaleFactor: 1, mobile: false });
     janela = largura;
-    for (const [nome, abrir, cenario, qual, so] of telas) {
+    for (const [nome, abrir, cenario, qual, so, tema] of telas) {
       // Há tela que só existe num tamanho de janela (o "+N" aparece quando a barra enche).
       if (so && !so.split(" ").includes(`${largura}x${altura}`)) continue;
       erros.length = 0;
       notas.length = 0;
-      await enviar("Page.navigate", { url: `http://127.0.0.1:${PORTA_APP}/?${new URLSearchParams({ ...(cenario && { cenario }), ...(qual && { janela: qual }) })}` });
+      await enviar("Page.navigate", { url: `http://127.0.0.1:${PORTA_APP}/?${new URLSearchParams({ ...(cenario && { cenario }), ...(qual && { janela: qual }), ...(tema && { tema }) })}` });
       await sleep(900);
       await abrir();
       await sleep(500);

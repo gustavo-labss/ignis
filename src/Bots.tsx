@@ -573,7 +573,10 @@ function Configurar({ bot, onStatus, onFazer, semPasta, onTerminal, onExportar, 
     c.gatilho === "manual"
       ? undefined
       : noutro
-        ? `Roda sozinho no computador ${c.computador}.`
+        ? // "outro": chegou pela conta sem dizer de qual computador é, e aqui ele não dispara sozinho.
+          c.computador === "outro"
+          ? "Roda sozinho em outro computador."
+          : `Roda sozinho no computador ${c.computador}.`
         : "Só neste computador e com o IGNIS aberto. Um horário perdido ainda roda em até 4 horas.";
   const mudar = (parte: Partial<Config>) => setC({ ...c, ...parte });
 

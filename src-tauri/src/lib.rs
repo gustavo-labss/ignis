@@ -1350,6 +1350,13 @@ fn fechar_todos(state: &AppState) {
 /// Fechar o app não pode demorar: dez terminais esperam este tempo juntos, não cada um o seu.
 const FECHAR_APP: std::time::Duration = std::time::Duration::from_secs(1);
 
+/// Tudo o que tem de acabar junto com o IGNIS: os bots e os terminais.
+/// Pode ser chamado mais de uma vez; na segunda não sobra nada para encerrar.
+fn ao_sair(app: &AppHandle) {
+    bot::stop_all();
+    fechar_todos(&app.state::<AppState>());
+}
+
 const TERM_WINDOW: &str = "terminais";
 
 /// Manda um recado para a janela só de terminais, criando a janela se preciso.
@@ -1478,8 +1485,7 @@ pub fn run() {
                 return;
             }
             if window.label() == "main" {
-                bot::stop_all();
-                fechar_todos(&window.app_handle().state::<AppState>());
+                ao_sair(window.app_handle());
                 window.app_handle().exit(0);
             } else if window.label() == TERM_WINDOW {
                 // O item Terminais volta para o menu da principal.
@@ -1564,6 +1570,7 @@ pub fn run() {
             sincronia::sync_pendente,
             sincronia::sync_buscar,
             sincronia::sync_juntar,
+            sincronia::sync_avisos,
             sincronia::sync_enviar,
             bot::bot_head,
             bot::bot_run,
@@ -1597,8 +1604,16 @@ pub fn run() {
             board::daily_delete,
             board::duvidas_no_icone,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|app, evento| {
+            // Nem toda saída passa pelo fechamento da janela principal: o Encerrar do Dock, o
+            // instalador da atualização e o Cmd+Q com a janela já fechada saem direto. Sem isto,
+            // os bots e os terminais continuariam rodando depois de o app sumir da tela.
+            if matches!(evento, tauri::RunEvent::Exit) {
+                ao_sair(app);
+            }
+        });
 }
 
 #[cfg(test)]

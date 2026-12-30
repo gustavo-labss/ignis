@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { ask } from "@tauri-apps/plugin-dialog";
+import { textoDeAtualizar, trabalhando } from "./aoFechar";
 import { Botao } from "./ui";
 
 const INTERVALO_MS = 30 * 60 * 1000;
@@ -20,7 +21,7 @@ export function BotaoAtualizar({ antes, onStatus }: { antes: () => Promise<boole
   if (!nova) return null;
 
   const atualizar = async () => {
-    const sim = await ask("Atualizar o IGNIS? Ele fecha para instalar, e os terminais abertos são encerrados.", { title: "IGNIS", kind: "warning" });
+    const sim = await ask(textoDeAtualizar(trabalhando()), { title: "IGNIS", kind: "warning" });
     if (!sim) return;
     setOcupado(true);
     try {

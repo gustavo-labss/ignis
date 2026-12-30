@@ -547,6 +547,22 @@ pub fn stop_all() {
     platform::pedir_saida(&pids, false).forcar_em_ate(platform::ESPERA_PARA_SAIR);
 }
 
+/// Põe um processo na lista dos que estão rodando, como se um bot o tivesse aberto.
+#[cfg(test)]
+fn marcar_rodando(id: &str, pid: u32) {
+    let mut guard = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+    let running = guard.get_or_insert_with(HashMap::new);
+    running.insert(id.to_string(), Running { pid, stopped: Arc::new(AtomicBool::new(false)), avanco: Arc::new(Mutex::new(Avanco::novo(Instant::now()))) });
+}
+
+/// Tira da lista o que o teste pôs.
+#[cfg(test)]
+fn esquecer(id: &str) {
+    if let Some(running) = RUNNING.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        running.remove(id);
+    }
+}
+
 /// Bot aberto num terminal: ali o Claude Code pede confirmação normalmente.
 #[derive(Deserialize)]
 pub struct BotTerm {
@@ -579,6 +595,40 @@ pub fn terminal(bot: &BotTerm, cwd: Option<&str>, state: &State<AppState>) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Sair do IGNIS tem de levar junto o Claude Code do bot, mesmo o que não atende ao pedido
+    /// de sair. Sem isto ele continuaria rodando depois de o app sumir da tela.
+    #[cfg(unix)]
+    #[test]
+    fn a_saida_encerra_o_bot_que_esta_rodando() {
+        // Surdo ao pedido de sair, como um bot no meio de um comando: só o SIGKILL resolve.
+        let mut claude = platform::background("/bin/sh")
+            .arg("-c")
+            .arg(r#"trap "" TERM; while :; do sleep 0.2; done"#)
+            .spawn()
+            .expect("o shell deve existir");
+        let pid = claude.id();
+        marcar_rodando("bot-de-teste", pid);
+
+        stop_all();
+
+        // Recolher o processo é o que tira o número da lista do sistema; enquanto ninguém o
+        // recolhe, ele ainda apareceria de pé. Com prazo, para o teste falhar em vez de prender.
+        let fim = Instant::now() + Duration::from_secs(5);
+        let mut saiu = false;
+        while !saiu && Instant::now() < fim {
+            saiu = matches!(claude.try_wait(), Ok(Some(_)) | Err(_));
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let vivo = !saiu || platform::vivo(pid);
+        esquecer("bot-de-teste");
+        if vivo {
+            // Não deixar o processo do teste rodando por aí.
+            platform::kill_tree(pid);
+            let _ = claude.wait();
+        }
+        assert!(!vivo, "o bot tinha de ser encerrado na saída do IGNIS");
+    }
 
     #[test]
     fn le_resposta_e_erros() {

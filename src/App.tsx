@@ -25,7 +25,8 @@ import { AVISO_BOAS_VINDAS, AVISO_PRECISA_DE_PASTA, AVISO_SEM_PASTA } from "./se
 import { precisaDePasta, telaInicial, telaSemPasta } from "./telaInicial";
 import { Logo } from "./Logo";
 import { Nuvem } from "./Nuvem";
-import { acompanharJanelas, gravarPendencias, participar, sincronizarAoFechar, sincronizarSozinho } from "./sincronia";
+import { acompanharJanelas, gravarPendencias, participar, sincronizarSozinho } from "./sincronia";
+import { useModalDeEnvio } from "./ModalDeEnvio";
 import { Vista } from "./Vista";
 import { esquecerLeituras } from "./useLeitura";
 import { Welcome } from "./Welcome";
@@ -347,13 +348,17 @@ export default function App() {
     openFile(picked);
   };
 
-  // Fechar a janela (botão vermelho, Cmd+W ou Cmd+Q) com edição pendente pergunta antes.
+  // Fechar a janela (botão vermelho, Cmd+W ou Cmd+Q) com edição pendente, bot trabalhando ou envio
+  // pendente pergunta antes. A ordem é a do spec 002.
   const liberarRef = useRef(liberar);
   liberarRef.current = liberar;
+  const envio = useModalDeEnvio({ onConta: () => abrirConfig("conta") });
+  const aoFecharRef = useRef(envio.aoFechar);
+  aoFecharRef.current = envio.aoFechar;
   useEffect(() => {
     const unlisten = getCurrentWindow().onCloseRequested(async (event) => {
       if (!(await liberarRef.current("janela"))) return event.preventDefault();
-      await sincronizarAoFechar(() => setStatus("Sincronizando antes de fechar…")).catch(() => {});
+      if (!(await aoFecharRef.current().catch(() => true))) return event.preventDefault();
     });
     return () => {
       unlisten.then((fn) => fn());
@@ -1019,6 +1024,7 @@ export default function App() {
       {palette && <CommandPalette onRun={runCommand} onClose={() => setPalette(false)} />}
       {dialogo}
       {editor.modal}
+      {envio.modal}
 
       <Modal
         aberto={avisoDaMigracao !== null}
@@ -1047,8 +1053,9 @@ export default function App() {
         <div className="statusbar-lado statusbar-fim">
           {visivel("editor") && editor.problemas}
           <Pendencias onStatus={setStatus} onAbrirBot={mostrarBot} />
-          <Nuvem onAbrir={() => abrirConfig("conta")} onStatus={setStatus} />
-          <BotaoAtualizar antes={() => liberarRef.current("janela")} onStatus={setStatus} />
+          <Nuvem onAbrir={() => abrirConfig("conta")} />
+          {/* Atualizar segue as mesmas regras do fechar: o que mudou vai para a conta antes (RF-5). */}
+          <BotaoAtualizar antes={async () => (await liberarRef.current("janela")) && (await aoFecharRef.current("atualizar").catch(() => true))} onStatus={setStatus} />
           <UsageRing />
         </div>
       </footer>
