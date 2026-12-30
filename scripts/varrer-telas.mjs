@@ -138,8 +138,12 @@ function instalarSimulacao() {
     // Um quadrado de uma cor, no lugar da imagem guardada.
     kanban_anexo_ler: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Crect width='8' height='8' fill='teal'/%3E%3C/svg%3E",
     claude_version: "2.1.0 (Claude Code)",
-    claude_usage: JSON.stringify({ five_hour: { used_percentage: 38, resets_at: usoEm(0.1) }, seven_day: { used_percentage: 71, resets_at: usoEm(3) }, updated_at: usoEm(0) }),
-    claude_usage_history: JSON.stringify([0, 1, 2, 3, 4, 5].map((i) => ({ at: usoEm(i - 6), five_hour: 10 + i * 9, seven_day: 20 + i * 8 }))),
+    // Como o IGNIS grava: o uso num JSON com rate_limits, e o histórico em JSONL, uma amostra por linha.
+    claude_usage: JSON.stringify({ rate_limits: { five_hour: { used_percentage: 38, resets_at: usoEm(0.1) }, seven_day: { used_percentage: 71, resets_at: usoEm(3) } }, updated_at: usoEm(0) }),
+    claude_usage_history: Array.from({ length: 84 }, (_, i) => {
+      const t = Math.floor(Date.now() / 1000) - (83 - i) * 2 * 3600;
+      return JSON.stringify({ t, five_hour: 20 + ((i * 7) % 60), seven_day: Math.min(95, 20 + i) });
+    }).join("\n"),
     contas_claude_listar: contas,
     contas_claude_usar: contas,
     contas_claude_do_bot: contas,
@@ -203,6 +207,8 @@ function instalarSimulacao() {
         return { texto: `Passei a correção ao Dev.\n\n<delegar para="Dev projeto-de-demonstracao">Corrija a agência que some ao salvar.</delegar>`, sessao: "s1", negados: [] };
       }
       if (cmd === "bot_run" && cenario === "fila") return new Promise((_, falhar) => (parar = () => falhar("Parado por você")));
+      // ?cenario=limite: o plano da conta em uso acabou no meio do trabalho.
+      if (cmd === "bot_run" && cenario === "limite") throw "Claude AI usage limit reached|1767000000";
       if (cmd === "bot_stop") parar();
       // O login de uma conta do Claude só termina no navegador: aqui ele fica esperando, como de verdade.
       if (cmd === "contas_claude_entrar") {
@@ -499,6 +505,11 @@ try {
     ["bots-equipe-trabalhando", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await mandar("Corrija a agência que some ao salvar."); }, "equipe"],
     ["bots-fila-parada", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await clicar(".compositor button", "^Parar$"); }, "fila"],
     ["bots-configurar", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Configurar"); }],
+    // O Dev está fixado na segunda conta do Claude.
+    ["bots-configurar-contas", async () => { await aba("^Bots"); await clicar(".bots-item", "^Dev"); await aba("^Configurar"); await rolarAte('select[aria-label="Conta do Claude"]'); }],
+    // Com uma conta só, a escolha de conta nem aparece.
+    ["bots-configurar-contas-uma", async () => { await aba("^Bots"); await clicar(".bots-item", "^Dev"); await aba("^Configurar"); await rolarAte(".bots-rostos"); }, "uma-conta"],
+    ["bots-contas-limite", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await mandar("Revise os commits de hoje."); }, "limite"],
     ["bots-rosto", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Configurar"); await rodar(`document.querySelector(".bots-rostos").scrollIntoView({ block: "center" })`); }],
     ["bots-memoria", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Memória"); }],
     ["quadros-todas", async () => aba("^Quadros")],
@@ -507,6 +518,10 @@ try {
     ["quadros-desenho", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^Rascunho"); await clicar("button", "^Lápis"); }],
     ["quadros-lista", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); }],
     ["claude", async () => aba("^Claude")],
+    // De qual conta é o uso, e a troca rápida: no cartão da aba e no anel do rodapé.
+    ["uso-contas", async () => aba("^Claude")],
+    ["uso-contas-historico", async () => { await aba("^Claude"); await clicar(".usage-actions button", "^Mostrar histórico$"); }],
+    ["uso-contas-anel", async () => clicar(".usage-ring", "^Uso do Claude$")],
     ["conta", ajustes("Conta")],
     ["temas", ajustes("Temas")],
     ["layout", ajustes("Layout")],
