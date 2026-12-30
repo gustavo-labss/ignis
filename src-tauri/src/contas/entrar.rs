@@ -34,19 +34,22 @@ fn guardadas() -> std::sync::MutexGuard<'static, Option<Entrando>> {
 }
 
 /// Pega a vez numa trava só: conferir e marcar em dois passos deixaria dois cliques seguidos
-/// abrirem dois logins ao mesmo tempo.
-fn reservar() -> Result<Arc<AtomicBool>, String> {
+/// abrirem dois logins ao mesmo tempo. É reservada antes de escolher o id da conta, porque dois
+/// logins começando juntos escolheriam o mesmo id e um limparia a pasta do outro.
+pub fn reservar() -> Result<Vez, String> {
     let mut guarda = guardadas();
     if guarda.is_some() {
         return Err("Já há um login em andamento. Termine ou cancele antes.".into());
     }
     let cancelado = Arc::new(AtomicBool::new(false));
     *guarda = Some(Entrando { pid: None, entrada: None, cancelado: cancelado.clone() });
-    Ok(cancelado)
+    Ok(Vez { cancelado })
 }
 
-/// Devolve a vez ao sair, por qualquer caminho, inclusive erro no meio.
-struct Vez;
+/// A vez de quem está entrando. Devolvida ao sair, por qualquer caminho, inclusive erro no meio.
+pub struct Vez {
+    cancelado: Arc<AtomicBool>,
+}
 impl Drop for Vez {
     fn drop(&mut self) {
         *guardadas() = None;
@@ -78,7 +81,9 @@ pub fn cancelar() {
     }
 }
 
-pub fn em_andamento() -> bool {
+
+#[cfg(test)]
+fn em_andamento() -> bool {
     guardadas().is_some()
 }
 
@@ -123,6 +128,12 @@ fn do_claude(endereco: &str) -> bool {
         return false;
     }
     let host = autoridade.split(':').next().unwrap_or_default().trim_end_matches('.').to_ascii_lowercase();
+    // O navegador acaba o host em sinais que este código não separa (a barra invertida, por
+    // exemplo): um host com qualquer coisa fora de letra, número, ponto e traço não é o que ele
+    // vai abrir, e aqui ele não passa.
+    if !host.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-') {
+        return false;
+    }
     SITES.iter().any(|site| host == *site || host.ends_with(&format!(".{site}")))
 }
 
@@ -153,10 +164,8 @@ fn explicar(saida: &str, erro: &str) -> String {
 }
 
 /// Abre o login e espera o navegador. Devolve quando a conta está conectada.
-pub fn entrar(app: &AppHandle, ambiente: &Ambiente, email: Option<&str>) -> Result<(), String> {
-    // A vez é reservada antes de qualquer outra coisa, e devolvida na saída pelo Drop.
-    let cancelado = reservar()?;
-    let _vez = Vez;
+pub fn entrar(app: &AppHandle, ambiente: &Ambiente, email: Option<&str>, vez: &Vez) -> Result<(), String> {
+    let cancelado = vez.cancelado.clone();
     let linha = platform::claude_command();
     let mut cmd = platform::background(&linha[0]);
     cmd.args(&linha[1..]).args(["auth", "login", "--claudeai"]);
@@ -192,6 +201,9 @@ pub fn entrar(app: &AppHandle, ambiente: &Ambiente, email: Option<&str>) -> Resu
             Ok(None) => {}
         }
         if cancelado.load(Ordering::Relaxed) {
+            // Quem cancelou pode ter clicado antes de este processo existir: ele não foi
+            // encerrado por lá, e esperar por ele seria esperar o navegador que ninguém vai abrir.
+            platform::kill_tree(pid);
             break Err("Login cancelado.".into());
         }
         if comeco.elapsed() > LIMITE {
@@ -254,6 +266,10 @@ mod tests {
             "https://claude.ai@outro.com/x",
             "http://claude.ai/x",
             "https://anthropic.com.br/x",
+            // O navegador abre `evil.example`: para ele a barra invertida acaba o host.
+            r"https://evil.example\.claude.ai/x",
+            "https://evil.example%2F.claude.ai/x",
+            "https://evil.example?.claude.ai",
         ] {
             assert!(!do_claude(ruim), "{ruim}");
         }
@@ -269,8 +285,7 @@ mod tests {
         assert!(codigo("123").is_err());
         cancelar();
 
-        let _cancelado = reservar().unwrap();
-        let vez = Vez;
+        let vez = reservar().unwrap();
         assert!(em_andamento(), "a vez vale desde a reserva, antes mesmo de o processo abrir");
         assert!(reservar().is_err());
         // Ainda sem processo: o código não tem para onde ir, mas não derruba nada.

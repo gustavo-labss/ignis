@@ -425,6 +425,9 @@ pub fn contas_claude_entrar(id: Option<String>, email: Option<String>, app: AppH
             return Err("Esse endereço de e-mail não parece certo.".into());
         }
     }
+    // A vez do login vem antes do id: dois cliques seguidos escolheriam o mesmo id, e o segundo
+    // acabaria limpando a pasta que o primeiro está usando. Ela é devolvida ao sair daqui.
+    let vez = entrar::reservar()?;
     // Conta nova: escolhe o id e já deixa a pasta pronta, sem cadastrar nada ainda.
     let (id, nova) = match id.filter(|i| !i.is_empty()) {
         Some(id) => {
@@ -441,7 +444,7 @@ pub fn contas_claude_entrar(id: Option<String>, email: Option<String>, app: AppH
         marcar_pendente(&id, true);
     }
     let mut trocou_o_login = false;
-    let feito = entrar_de_fato(&app, &id, email.as_deref(), &mut trocou_o_login);
+    let feito = entrar_de_fato(&app, &id, email.as_deref(), &vez, &mut trocou_o_login);
     let Err(erro) = feito else { return feito };
     match o_que_fazer_com_a_sobra(&id, nova, trocou_o_login) {
         Sobra::Nada => {
@@ -493,9 +496,9 @@ fn avisar_sem_login(app: &AppHandle, id: &str) {
 /// O login em si, da pasta pronta até a conta cadastrada.
 /// `trocou_o_login` sai verdadeiro quando o `claude auth login` chegou ao fim: daí em diante a
 /// pasta tem um login novo dentro, mesmo que a conta não possa ser cadastrada.
-fn entrar_de_fato(app: &AppHandle, id: &str, email: Option<&str>, trocou_o_login: &mut bool) -> Result<ContaNaTela, String> {
+fn entrar_de_fato(app: &AppHandle, id: &str, email: Option<&str>, vez: &entrar::Vez, trocou_o_login: &mut bool) -> Result<ContaNaTela, String> {
     let ambiente = ambiente(id)?;
-    entrar::entrar(app, &ambiente, email)?;
+    entrar::entrar(app, &ambiente, email, vez)?;
     *trocou_o_login = true;
 
     let Some((conectada, email, plano, org)) = conferir_uma(id) else {
