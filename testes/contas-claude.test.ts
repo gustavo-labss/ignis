@@ -7,11 +7,13 @@ import {
   SO_A_PRINCIPAL,
   contaDoBot,
   contaFixa,
+  dicaDoContinuar,
   emUso,
   emailValido,
   itensDeConta,
   nomeDaConta,
   proximaConta,
+  trocaDoContinuar,
   varias,
   type Conta,
   type Contas,
@@ -118,4 +120,21 @@ test("o seletor de conta do bot começa pela opção de seguir a conta em uso", 
     { id: "", nome: "A que estiver em uso" },
     { id: PRINCIPAL, nome: "Conta principal" },
   ]);
+});
+
+test('"Continuar com" troca a conta do bot preso e a conta em uso do bot solto', () => {
+  const c = duas({ emUso: PRINCIPAL, bots: { preso: PRINCIPAL } });
+  // Bot preso: trocar a conta em uso não teria efeito nele, e ainda levaria os outros junto.
+  assert.equal(trocaDoContinuar(c, "preso"), "bot");
+  // Bot sem conta fixa: a conta dele é a que estiver em uso.
+  assert.equal(trocaDoContinuar(c, "solto"), "emUso");
+  // Conta fixada que foi removida não prende mais o bot.
+  assert.equal(trocaDoContinuar(duas({ bots: { b: "apagada" } }), "b"), "emUso");
+
+  const outra = conta("c2", "segunda@exemplo.com");
+  assert.equal(dicaDoContinuar(c, "preso", outra), "Continuar com segunda@exemplo.com");
+  assert.equal(
+    dicaDoContinuar(c, "solto", outra),
+    "Continuar com segunda@exemplo.com. Os outros bots sem conta fixa também passam a usar esta.",
+  );
 });

@@ -67,6 +67,20 @@ export const contaFixa = (c: Contas, bot: string): string => {
 export const contaDoBot = (c: Contas, bot: string): Conta => achar(c, contaFixa(c, bot)) ?? emUso(c);
 
 /**
+ * O que o botão "Continuar com" troca quando o plano da conta do bot acaba.
+ * Num bot preso a uma conta, mudar a conta em uso não teria efeito nenhum sobre ele e ainda
+ * levaria junto todos os outros bots sem conta fixa: muda só a conta dele.
+ * Sem conta fixa, a conta do bot é a que estiver em uso, e é ela que muda.
+ */
+export const trocaDoContinuar = (c: Contas, bot: string): "bot" | "emUso" => (contaFixa(c, bot) ? "bot" : "emUso");
+
+/** A dica do botão: o nome inteiro da conta e, quando a troca vale para mais gente, o aviso. */
+export const dicaDoContinuar = (c: Contas, bot: string, outra: Conta): string =>
+  trocaDoContinuar(c, bot) === "bot"
+    ? `Continuar com ${nomeDaConta(outra)}`
+    : `Continuar com ${nomeDaConta(outra)}. Os outros bots sem conta fixa também passam a usar esta.`;
+
+/**
  * A próxima conta a oferecer quando o plano acabou: a seguinte da lista, dando a volta.
  * Conta sem login fica de fora, porque oferecer ela seria oferecer outra parada.
  * `conectada` em `null` ainda vale: o login não foi conferido nesta sessão, e não se sabe que está fora.

@@ -3,7 +3,19 @@
 // Quem troca de conta é o usuário, com um clique: o IGNIS nunca troca sozinho.
 import { useState } from "react";
 import { Botao, Seletor } from "./ui";
-import { contaDoBot, contaFixa, emUso, fixarContaDoBot, nomeDaConta, proximaConta, usarConta, useContas, varias, type Contas } from "./contasClaude";
+import {
+  contaDoBot,
+  dicaDoContinuar,
+  emUso,
+  fixarContaDoBot,
+  nomeDaConta,
+  proximaConta,
+  trocaDoContinuar,
+  usarConta,
+  useContas,
+  varias,
+  type Contas,
+} from "./contasClaude";
 import { limiteDoPlano } from "./limiteDoPlano";
 
 /** De qual conta é o consumo que o painel mostra, e a troca rápida. Com uma conta só, não aparece. */
@@ -35,16 +47,17 @@ export function ContinuarEmOutraConta({ bot, erro, onTentar, onStatus }: { bot: 
   if (!outra) return null;
   const trocar = async () => {
     try {
-      await usarConta(outra.id);
-      // Preso a uma conta, o bot continuaria na que acabou: a escolha dele passa a ser a nova.
-      if (contaFixa(contas, bot)) await fixarContaDoBot(bot, outra.id);
+      // Preso a uma conta, o bot continuaria na que acabou: só a conta dele muda, e as dos
+      // outros ficam como estão. Sem conta fixa, a conta do bot é a que estiver em uso.
+      if (trocaDoContinuar(contas, bot) === "bot") await fixarContaDoBot(bot, outra.id);
+      else await usarConta(outra.id);
       onTentar();
     } catch (e) {
       onStatus(`Não troquei de conta: ${e}`);
     }
   };
   return (
-    <Botao tamanho="p" onClick={() => void trocar()}>
+    <Botao tamanho="p" dica={dicaDoContinuar(contas, bot, outra)} onClick={() => void trocar()}>
       <span className="ui-corte">Continuar com {nomeDaConta(outra)}</span>
     </Botao>
   );
