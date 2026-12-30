@@ -2,11 +2,12 @@
 //! Uma execução usa o Claude Code em modo não interativo (`claude -p`), com o login e o plano do usuário.
 //! O que é um bot e quando ele roda fica em src/robos.ts; aqui é o disco e o processo.
 
+use crate::avanco::{Avanco, Sinal};
 use crate::{anexos, guarda, inside_root, navegador, platform, root_of, safe_token, status_dir, texto, valid_effort, AppState};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
-use std::io::{ErrorKind, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -203,6 +204,7 @@ pub struct Reply {
 struct Running {
     pid: u32,
     stopped: Arc<AtomicBool>,
+    avanco: Arc<Mutex<Avanco>>,
 }
 static RUNNING: Mutex<Option<HashMap<String, Running>>> = Mutex::new(None);
 
@@ -315,9 +317,11 @@ fn parse_reply(stdout: &str, stderr: &str) -> Result<Reply, String> {
 
 /// "Bash: npm test", para mostrar em uma linha.
 fn describe_denial(denial: &serde_json::Value) -> String {
-    let input = &denial["tool_input"];
+    texto_da_acao(denial["tool_name"].as_str().unwrap_or("Ação"), &denial["tool_input"])
+}
+
+pub(crate) fn texto_da_acao(tool: &str, input: &serde_json::Value) -> String {
     let target = ["command", "file_path", "url", "pattern", "query"].iter().find_map(|k| input[k].as_str()).unwrap_or_default();
-    let tool = denial["tool_name"].as_str().unwrap_or("Ação");
     let line: String = target.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(160).collect();
     if line.is_empty() { tool.to_string() } else { format!("{tool}: {line}") }
 }
@@ -331,7 +335,8 @@ fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
     let line = platform::claude_command();
     let mut cmd = platform::background(&line[0]);
     cmd.args(&line[1..])
-        .args(["-p", "--output-format", "json", "--model", &job.model, "--effort", &job.effort])
+        // Um evento por linha, enquanto trabalha: é o sinal de avanço (avanco.rs). Com `-p`, pede `--verbose`.
+        .args(["-p", "--output-format", "stream-json", "--verbose", "--model", &job.model, "--effort", &job.effort])
         .args(args_dos_anexos(&bot_dir(base, &job.id)?))
         .arg("--settings")
         .arg(&config)
@@ -361,6 +366,7 @@ fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
         .stderr(Stdio::piped());
 
     let stopped = Arc::new(AtomicBool::new(false));
+    let avanco = Arc::new(Mutex::new(Avanco::novo(Instant::now())));
     let mut child = {
         let mut guard = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
         let running = guard.get_or_insert_with(HashMap::new);
@@ -368,7 +374,7 @@ fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
             return Err("Este bot já está rodando".into());
         }
         let child = cmd.spawn().map_err(|e| format!("Não consegui abrir o Claude Code. Ele está instalado? ({e})"))?;
-        running.insert(job.id.clone(), Running { pid: child.id(), stopped: stopped.clone() });
+        running.insert(job.id.clone(), Running { pid: child.id(), stopped: stopped.clone(), avanco: avanco.clone() });
         child
     };
     // O pedido vai pela entrada padrão: sem limite de tamanho e sem problema com aspas.
@@ -394,7 +400,26 @@ fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
             std::thread::sleep(Duration::from_millis(500));
         }
     });
-    let out = child.wait_with_output();
+    // Os erros são lidos à parte, para nenhum dos dois canos encher e travar o processo.
+    let erros = child.stderr.take().map(|mut e| {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            let _ = e.read_to_end(&mut bytes);
+            String::from_utf8_lossy(&bytes).into_owned()
+        })
+    });
+    let mut saida = String::new();
+    if let Some(stdout) = child.stdout.take() {
+        for bytes in BufReader::new(stdout).split(b'\n').map_while(Result::ok) {
+            let linha = String::from_utf8_lossy(&bytes);
+            if avanco.lock().unwrap_or_else(|e| e.into_inner()).linha(&linha, Instant::now()) {
+                saida.push_str(&linha);
+                saida.push('\n');
+            }
+        }
+    }
+    let fim = child.wait();
+    let erros = erros.and_then(|t| t.join().ok()).unwrap_or_default();
     done.store(true, Ordering::Relaxed);
     if let Some(running) = RUNNING.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         running.remove(&job.id);
@@ -405,8 +430,31 @@ fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
     if late.load(Ordering::Relaxed) {
         return Err("Passou de 2 horas e foi interrompido".into());
     }
-    let out = out.map_err(|e| e.to_string())?;
-    parse_reply(&String::from_utf8_lossy(&out.stdout), &String::from_utf8_lossy(&out.stderr))
+    fim.map_err(|e| e.to_string())?;
+    parse_reply(&saida, &erros)
+}
+
+/// Como anda cada bot que está rodando, pelo id dele.
+#[tauri::command(async)]
+pub fn bot_sinais() -> HashMap<String, Sinal> {
+    // Medir o processador demora: fica fora da trava.
+    let rodando: Vec<_> = {
+        let guard = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+        guard.iter().flatten().map(|(id, r)| (id.clone(), r.pid, r.avanco.clone())).collect()
+    };
+    rodando
+        .into_iter()
+        .map(|(id, pid, avanco)| {
+            let medir = avanco.lock().unwrap_or_else(|e| e.into_inner()).com_comando();
+            let cpu = medir.then(|| platform::cpu_dos_filhos(pid)).flatten();
+            let mut a = avanco.lock().unwrap_or_else(|e| e.into_inner());
+            let agora = Instant::now();
+            if medir {
+                a.processador(cpu, agora);
+            }
+            (id, a.sinal(agora))
+        })
+        .collect()
 }
 
 /// Pasta de trabalho: a do bot, que pode ser de outro projeto, ou a que está aberta.

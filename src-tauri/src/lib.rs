@@ -16,6 +16,7 @@ mod agentes;
 mod ambientes;
 mod anexos;
 mod arquivos_md;
+mod avanco;
 mod board;
 mod bot;
 mod chrome;
@@ -1558,6 +1559,7 @@ pub fn run() {
             bot::bot_head,
             bot::bot_run,
             bot::bot_stop,
+            bot::bot_sinais,
             arquivos_md::skills_list,
             arquivos_md::skill_save,
             arquivos_md::skill_rename,
