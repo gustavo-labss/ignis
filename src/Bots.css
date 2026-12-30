@@ -376,6 +376,23 @@
   gap: var(--esp-dentro) var(--esp-cartao);
 }
 
+.bots-prontas {
+  display: grid;
+  gap: var(--esp-dentro);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.config-linha:has(> .bots-prontas) {
+  align-items: flex-start;
+}
+
+.bots-prontas small {
+  display: block;
+  color: var(--text-muted);
+}
+
 .bots-skills label {
   display: flex;
   align-items: center;

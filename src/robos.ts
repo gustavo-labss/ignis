@@ -12,6 +12,7 @@ import { participar } from "./sincronia";
 import { listarSkills, nomeLivre } from "./colecoes";
 import { CORES, corDe, formaDe, type Forma } from "./BotAvatar";
 import { ID_DA_IGNIS, NOME_DA_IGNIS, SOBRE_A_IGNIS, acharIgnis, comoIgnis, ignisNova, xarasDaIgnis } from "./ignis";
+import { skillsDaIgnis } from "./ignisSkills";
 import { lerPedidos, type PedidoDeBot, type Recado } from "./equipe";
 import { AVISO_DE_TAREFA_DE_RECADO, LIMITE_DA_CADEIA, aoAbrir, avisoUrgente, liberar, paraOAgente, porNaFila, proxima, seguirCadeia, tirarDaFila, type EstadoDaFila, type Item, type Remetente } from "./fila";
 
@@ -345,8 +346,9 @@ Para mandar um recado a alguém da equipe, escreva na resposta:
 export async function montarSistema(bot: Bot, modo: Modo, pastaDosBots: string): Promise<string> {
   const noTerminal = modo === "terminal";
   const { nome, funcao, skills } = bot.config;
-  const todas = skills.length ? (await listarSkills())[1] : [];
-  const usadas = todas.filter((s) => skills.includes(s.nome));
+  const todas = skills.length || bot.ide ? (await listarSkills())[1] : [];
+  const prontas = bot.ide ? skillsDaIgnis(todas, noTerminal, pastaDosBots) : [];
+  const usadas = [...prontas, ...todas.filter((s) => skills.includes(s.nome) && !prontas.some((p) => p.nome === s.nome))];
   const memoria = bot.memoria.trim().slice(-MAX_MEMORIA);
   const regras = noTerminal
     ? [REGRAS_TERMINAL]

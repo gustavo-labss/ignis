@@ -376,6 +376,10 @@ try {
     await sleep(350);
   };
   const aba = (texto) => clicar("[role=tab]", texto);
+  const rolarAte = async (seletor) => {
+    if (!(await rodar(`(() => { const e = document.querySelector(${JSON.stringify(seletor)}); e?.scrollIntoView({ block: "center" }); return !!e; })()`))) erros.push(`não achei: ${seletor}`);
+    await sleep(200);
+  };
   // Arrasta uma divisória (0 = esquerda, 1 = direita) até a posição x, com o ponteiro de verdade.
   const arrastar = async (qual, x) => {
     const p = await rodar(`(() => { const r = document.querySelectorAll(".col-split")[${qual}].getBoundingClientRect(); return [r.left + r.width / 2, r.top + 200]; })()`);
@@ -453,6 +457,7 @@ try {
     ["daily", async () => { await listaDeNotas(); await clicar(".nota-item", "Daily"); }],
     ["bots-ignis", async () => { await aba("^Bots"); await clicar(".bots-fixado", "^Ignis"); }],
     ["bots-ignis-configurar", async () => { await aba("^Bots"); await clicar(".bots-fixado", "^Ignis"); await aba("^Configurar"); }],
+    ["bots-ignis-skills", async () => { await aba("^Bots"); await clicar(".bots-fixado", "^Ignis"); await aba("^Configurar"); await rolarAte(".bots-prontas"); }],
     ["bots", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); }],
     ["bots-com-anexo", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await anexarImagens(); }],
     ["bots-rodando-com-fila", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await mandar("Quando acabar, atualize o README."); }, "fila"],

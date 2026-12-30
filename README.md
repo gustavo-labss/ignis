@@ -111,6 +111,7 @@ Kanban, daily e anotações são os mesmos em qualquer projeto aberto. Cada tare
 - O que ele aprende fica na memória, que você lê e edita. Dá para continuar a conversa num terminal, com confirmação a cada ação.
 - Um bot marcado como coordenador passa tarefas para os outros do mesmo projeto, recebe os resultados e continua até concluir. Também pode criar bots, com as permissões dele, e excluir; a exclusão pode ser desfeita na conversa. Há limites de idas e voltas, de tarefas e de bots criados por execução. Parar um bot para só ele: quem ele chamou continua até terminar.
 - A **Ignis** é a assistente que vem com o IGNIS: fica sempre no alto da lista e comanda os bots de todos os projetos. Você muda a função, o rosto e as permissões dela, mas ela não é excluída. Se você já tinha um bot chamado Ignis, ele passa a ser ela, com a memória e as conversas.
+- Ela já vem com oito skills de quem coordena bem: dividir o trabalho, levar até o fim, conferir antes de dizer pronto, achar a causa, planejar trabalho grande, tirar dúvidas, situação do dia e cuidar do contexto. Para mudar uma, crie a sua com o mesmo nome em Configurações, Skills.
 - "Criar equipe" monta um CTO que coordena, um Dev, um DBA e um QA para o projeto aberto.
 - Cada bot é uma pasta em `~/.config/ignis/bots`, com memória só dele. Dá para exportar um bot, só a memória dele ou todos (uma pasta por projeto), em `.md`, e importar de volta.
 
@@ -221,6 +222,10 @@ No Windows, o instalador passa a ver IGNIS e Icarus como dois programas diferent
 o que fazer está em [docs/windows-troca-de-nome.md](docs/windows-troca-de-nome.md).
 
 O GitHub Actions também gera os dois instaladores a cada push na `main` e em cada pull request. Uma tag como `v0.2.0` os publica em Releases.
+
+## Créditos
+
+As skills da Ignis ([`src/ignisSkills.ts`](src/ignisSkills.ts)) foram escritas para o IGNIS com ideias de duas coleções públicas, ambas com licença MIT: [obra/superpowers](https://github.com/obra/superpowers) (Copyright (c) 2025 Jesse Vincent) e [mattpocock/skills](https://github.com/mattpocock/skills) (Copyright (c) 2026 Matt Pocock).
 
 ## Lançar uma versão
 

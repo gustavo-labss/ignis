@@ -36,6 +36,7 @@ import { FORMAS } from "./Mascote";
 import { EQUIPE } from "./equipe";
 import { EFFORTS, MODELS } from "./claudeOptions";
 import { COLECOES, listarSkills, nomeLivre, nomeSeguro, type ArquivoMd } from "./colecoes";
+import { SKILLS_DA_IGNIS, trocadaPeloUsuario } from "./ignisSkills";
 import { Botao, BotaoIcone, BotaoNovaJanela, Campo, Dica, MenuSegmentado, Icone, TextoCortavel } from "./ui";
 import { useTroca } from "./useTroca";
 import "./Bots.css";
@@ -470,6 +471,8 @@ function Configurar({ bot, onStatus, onFazer, onTerminal, onExportar, onExcluido
       .then(([, l]) => setSkills(l.map((s) => s.nome)))
       .catch(() => {});
   }, []);
+  // Uma skill dele no lugar de uma da Ignis já está ligada: não é de escolher.
+  const escolhiveis = bot.ide ? skills.filter((s) => !trocadaPeloUsuario(s, SKILLS_DA_IGNIS)) : skills;
   const [navegador, setNavegador] = useState({ nome: "", falta: "" });
   useEffect(() => void estadoDoNavegador().then(setNavegador), []);
   const entrarNosSites = () =>
@@ -642,10 +645,22 @@ function Configurar({ bot, onStatus, onFazer, onTerminal, onExportar, onExcluido
             onChange={(e) => mudar({ retomar: e.target.checked })}
           />
         </Linha>
-        {skills.length > 0 && (
-          <Linha nome="Skills">
+        {bot.ide && (
+          <Linha nome="Skills que vêm com ela" nota="Sempre ligadas. Para mudar uma, crie a sua com o mesmo nome em Configurações > Skills.">
+            <ul className="bots-prontas">
+              {SKILLS_DA_IGNIS.map((s) => (
+                <li key={s.nome}>
+                  {s.nome}
+                  <small>{trocadaPeloUsuario(s.nome, skills.map((nome) => ({ nome }))) ? "Trocada pela sua." : s.resumo}</small>
+                </li>
+              ))}
+            </ul>
+          </Linha>
+        )}
+        {escolhiveis.length > 0 && (
+          <Linha nome={bot.ide ? "Suas skills" : "Skills"}>
             <span className="bots-skills">
-              {skills.map((s) => (
+              {escolhiveis.map((s) => (
                 <label key={s}>
                   <input
                     type="checkbox"

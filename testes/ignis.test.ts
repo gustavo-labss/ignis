@@ -10,6 +10,7 @@ const arquivos = new Map<string, string>();
 const jobs: Job[] = [];
 let respostas: string[] = [];
 let semPastas = false;
+let skills: { nome: string; texto: string }[] = [];
 
 (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
   metadata: { currentWindow: { label: "main" }, currentWebview: { windowLabel: "main", label: "main" } },
@@ -25,6 +26,7 @@ let semPastas = false;
       const ler = (id: string, f: string) => arquivos.get(`${id}/${f}`) ?? "";
       return ["/bots", ids.map((id) => ({ id, bot: ler(id, "bot.md"), memoria: ler(id, "memoria.md"), historico: ler(id, "historico.json"), estado: ler(id, "estado.json") }))];
     }
+    if (comando === "skills_list") return ["/skills", skills];
     if (comando === "pastas_existem") return args.pastas.map(() => !semPastas);
     if (comando === "conta_estado") return { computador: "PC", conta: null, nuvem: false, email: "" };
   },
@@ -49,6 +51,7 @@ beforeEach(async () => {
   jobs.length = 0;
   respostas = [];
   semPastas = false;
+  skills = [];
   await robos.carregarBots();
 });
 
@@ -134,4 +137,35 @@ test("um arquivo importado com o nome dela não toma o lugar dela", async () => 
   await robos.carregarBots();
   assert.equal(doIgnis()[0].id, "ignis");
   assert.ok(robos.botsAgora().some((b) => b.config.nome === "Ignis (2)" && !b.config.coordena));
+});
+
+const nomesNoTexto = (sistema: string) => [...sistema.matchAll(/^# Skill: (.+)$/gm)].map((m) => m[1]);
+
+test("as skills dela vão em toda conversa, e nenhum outro bot as recebe", async () => {
+  noDisco("dev", { nome: "Dev" });
+  await robos.carregarBots();
+  await robos.mandarMensagem("ignis", "oi");
+  await robos.mandarMensagem("dev", "oi");
+  const { SKILLS_DA_IGNIS } = (await vite.ssrLoadModule("/src/ignisSkills.ts")) as typeof import("../src/ignisSkills");
+  assert.deepEqual(nomesNoTexto(jobs[0].sistema), SKILLS_DA_IGNIS.map((s) => s.nome));
+  assert.deepEqual(nomesNoTexto(jobs[1].sistema), []);
+  // Cada palavra delas gasta do plano em toda conversa.
+  const palavras = SKILLS_DA_IGNIS.reduce((n, s) => n + s.texto.split(/\s+/).length, 0);
+  assert.ok(palavras < 700, `${palavras} palavras`);
+});
+
+test("uma skill do usuário com o mesmo nome vale no lugar da pronta, sem ir duas vezes", async () => {
+  skills = [{ nome: "tirar dúvidas", texto: "Pergunte tudo." }, { nome: "minha", texto: "Só minha." }, { nome: "outra", texto: "Não escolhida." }];
+  await robos.salvarConfig("ignis", { ...doIgnis()[0].config, skills: ["minha", "tirar dúvidas"] });
+  await robos.mandarMensagem("ignis", "oi");
+  const nomes = nomesNoTexto(jobs[0].sistema);
+  assert.equal(nomes.filter((n) => n.toLowerCase() === "tirar dúvidas").length, 1);
+  assert.match(jobs[0].sistema, /Pergunte tudo\./);
+  assert.ok(nomes.includes("minha") && !nomes.includes("outra"));
+});
+
+test("ela procura o Kanban na pasta deste computador, e no terminal não recebe as de passar tarefa", async () => {
+  const sistema = await robos.montarSistema(doIgnis()[0], "terminal", "C:\\Users\\ana\\.config\\ignis\\bots");
+  assert.match(sistema, /leia C:\/Users\/ana\/\.config\/ignis\/kanban\.json/);
+  assert.doesNotMatch(sistema, /\{dados\}|# Skill: Dividir o trabalho|# Skill: Levar até o fim/);
 });
