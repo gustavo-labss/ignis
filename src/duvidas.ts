@@ -22,7 +22,7 @@ export const colunaDe = (c: Card): ColunaDoQuadro => (c.duvida ? DUVIDAS : c.col
 
 /**
  * O que muda num cartão ao cair nesta coluna. Entrar em Dúvidas não mexe na coluna guardada:
- * sair de lá sem escolher destino devolve o cartão ao lugar de onde veio.
+ * é ela que uma versão antiga do IGNIS mostra, e é para lá que o cartão volta se a marca sumir.
  */
 export const mudarPara = (coluna: ColunaDoQuadro): Partial<Card> =>
   coluna === DUVIDAS ? { duvida: true } : { duvida: false, column: coluna };
@@ -30,50 +30,17 @@ export const mudarPara = (coluna: ColunaDoQuadro): Partial<Card> =>
 /** Quantas esperam resposta agora, em qualquer projeto. Tarefa arquivada não conta. */
 export const quantasEsperam = (cards: Card[]) => cards.filter((c) => c.duvida && !c.archived).length;
 
+/** O que a coluna Dúvidas vazia diz. Com o filtro ligado, conta as que ficaram fora dele. */
+export const nadaEsperando = (emOutrosProjetos: number) =>
+  emOutrosProjetos === 0
+    ? "Nada esperando você."
+    : emOutrosProjetos === 1
+      ? "Nada esperando você neste projeto. 1 dúvida espera em outro projeto."
+      : `Nada esperando você neste projeto. ${emOutrosProjetos} dúvidas esperam em outros projetos.`;
+
 export const aviso = (quantas: number) =>
   quantas === 1 ? "1 dúvida espera a sua resposta no Kanban." : `${quantas} dúvidas esperam a sua resposta no Kanban.`;
 
 /** Número no ícone do aplicativo. Zero tira o aviso; `subiu` pede atenção para a janela. */
 export const avisarNoIcone = (quantas: number, subiu: boolean) =>
   void invoke("duvidas_no_icone", { quantas, subiu }).catch(() => {});
-
-// ---------- O que os bots mandam para cá ----------
-
-/** O que o bot escreve na resposta quando precisa de uma resposta do usuário para seguir. */
-export const REGRA_DOS_BOTS =
-  '- Se faltar uma resposta do usuário para seguir, mande a pergunta para a coluna Dúvidas do Kanban: <duvida titulo="a pergunta em poucas palavras">o que você precisa saber, com as opções e a sua recomendação</duvida>. Uma por assunto, e siga com o que não depende dela.';
-
-/** Uma passada só: o que estiver dentro de trecho de código é texto dele, não pedido. */
-const BLOCO = /(```[\s\S]*?```|`[^`\n]*`)|<duvida\s*([^>]*)>([\s\S]*?)<\/duvida>/g;
-const atributo = (s: string, nome: string) => s.match(new RegExp(`(?:^|\\s)${nome}\\s*=\\s*"([^"]*)"`))?.[1].trim() ?? "";
-
-export type Pergunta = { titulo: string; texto: string };
-
-/**
- * Tira as dúvidas do texto e entrega cada uma a `abrir`. O bloco que não virou cartão (quadro
- * ainda fechado, arquivo quebrado) continua escrito na resposta, para o usuário ler mesmo assim.
- * Sem título, a primeira linha vira o título.
- */
-export function separarPerguntas(resposta: string, abrir: (p: Pergunta) => boolean): string {
-  return resposta
-    .replace(BLOCO, (tudo, codigo: string | undefined, attrs: string, corpo: string) => {
-      if (codigo) return tudo;
-      const dentro = corpo.trim();
-      if (!dentro) return tudo;
-      const titulo = atributo(attrs, "titulo") || dentro.split("\n")[0].slice(0, 120);
-      return abrir({ titulo, texto: dentro }) ? "" : tudo;
-    })
-    .trim();
-}
-
-/** Quem cria o cartão: o quadro da janela principal se registra aqui ao abrir. Devolve se conseguiu. */
-let criar: ((p: Pergunta) => boolean) | null = null;
-export function registrarQuadro(f: (p: Pergunta) => boolean) {
-  criar = f;
-  return () => {
-    if (criar === f) criar = null;
-  };
-}
-
-/** Tira as dúvidas da resposta do bot e abre um cartão para cada uma. Sem quadro, o texto fica como está. */
-export const separarDaResposta = (resposta: string): string => (criar ? separarPerguntas(resposta, criar) : resposta);

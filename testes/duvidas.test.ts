@@ -123,35 +123,17 @@ test("a conta do ícone e o aviso na tela: arquivada não espera resposta", () =
   assert.deepEqual(m.lerArquivo(m.montarArquivo(cards, [])).map((x) => x.id), [esperando.id, arquivada.id]);
   assert.equal(d.quantasEsperam([]), 0);
   // Arquivar ou desarquivar não regrava o arquivo de marcas: só entrar e sair de Dúvidas.
-  assert.equal(m.mudou(cards, [esperando, { ...arquivada, archived: false }, cards[2]]), false);
-  assert.equal(m.mudou(cards, [{ ...esperando, duvida: false }, arquivada, cards[2]]), true);
+  const antes = m.montarArquivo(cards, []);
+  assert.equal(m.montarArquivo([esperando, { ...arquivada, archived: false }, cards[2]], []), antes);
+  assert.notEqual(m.montarArquivo([{ ...esperando, duvida: false }, arquivada, cards[2]], []), antes);
 });
 
-test("a pergunta do bot vira cartão e sai do texto da resposta", () => {
-  const abertas: { titulo: string; texto: string }[] = [];
-  const texto = d.separarPerguntas(
-    'Comecei pelo que dava.\n<duvida titulo="Qual banco?">Postgres ou SQLite? Eu recomendo SQLite.</duvida>\nSegui com o resto.',
-    (p) => (abertas.push(p), true),
-  );
-  assert.deepEqual(abertas, [{ titulo: "Qual banco?", texto: "Postgres ou SQLite? Eu recomendo SQLite." }]);
-  assert.equal(texto, "Comecei pelo que dava.\n\nSegui com o resto.");
-
-  // Sem título, a primeira linha vira o título.
-  abertas.length = 0;
-  d.separarPerguntas("<duvida>Posso apagar a pasta?\nEla tem 2 GB.</duvida>", (p) => (abertas.push(p), true));
-  assert.deepEqual(abertas, [{ titulo: "Posso apagar a pasta?", texto: "Posso apagar a pasta?\nEla tem 2 GB." }]);
-
-  // Quadro fechado: nada se perde, o bloco continua escrito na resposta.
-  const inteiro = "Veja:\n<duvida>Posso apagar?</duvida>";
-  assert.equal(d.separarPerguntas(inteiro, () => false), inteiro);
-
-  // Dentro de trecho de código é texto do bot, não pedido.
-  const codigo = "Escreva assim:\n```\n<duvida>exemplo</duvida>\n```\ne um `<duvida>x</duvida>` na linha.";
-  assert.equal(d.separarPerguntas(codigo, () => assert.fail("não era para abrir cartão")), codigo);
+test("a coluna Dúvidas vazia conta o que o filtro deixou de fora", () => {
+  assert.equal(d.nadaEsperando(0), "Nada esperando você.");
+  assert.match(d.nadaEsperando(1), /1 dúvida espera em outro projeto/);
+  assert.match(d.nadaEsperando(4), /4 dúvidas esperam em outros projetos/);
 });
 
-test("os bots recebem a regra da coluna, e ela fala o que a tela mostra", () => {
-  assert.match(d.REGRA_DOS_BOTS, /coluna Dúvidas/);
-  assert.match(d.REGRA_DOS_BOTS, /<duvida titulo="[^"]+">/);
+test("a coluna Dúvidas é a do meio das cinco", () => {
   assert.deepEqual(d.COLUNAS_DO_QUADRO.map((c) => c.label), ["A fazer", "Fazendo", "Dúvidas", "Em revisão", "Concluído"]);
 });
