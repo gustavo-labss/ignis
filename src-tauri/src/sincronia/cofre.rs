@@ -10,7 +10,7 @@ const SERVICO: &str = "IGNIS";
 const SERVICO_ANTIGO: &str = "Icarus";
 
 #[cfg(any(windows, target_os = "macos"))]
-mod sistema {
+pub(crate) mod sistema {
     use keyring::{Entry, Error};
 
     fn entrada(servico: &str, conta: &str) -> Result<Entry, String> {
@@ -34,7 +34,7 @@ mod sistema {
 
 /// No Linux, usado só no desenvolvimento, um arquivo que só o dono lê.
 #[cfg(not(any(windows, target_os = "macos")))]
-mod sistema {
+pub(crate) mod sistema {
     use std::fs;
     use std::io::Write;
     use std::os::unix::fs::OpenOptionsExt;

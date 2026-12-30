@@ -4,7 +4,7 @@
 //! Uma sincronização tem três passos, chamados por src/sincronia.ts: buscar (rede), juntar (rápido, no disco) e enviar (rede).
 //! Entre eles a interface grava o que falta e relê o que mudou.
 
-mod cofre;
+pub(crate) mod cofre;
 mod copias;
 mod dados;
 /// Ida e volta com a versão 0.7.0, que ainda se chama Icarus.

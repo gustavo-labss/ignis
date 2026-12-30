@@ -150,6 +150,7 @@ function instalarSimulacao() {
       { name: "package.json", path: `${raiz}/package.json`, is_dir: false },
       { name: "README.md", path: `${raiz}/README.md`, is_dir: false },
     ],
+    senhas_listar: ["API_DE_EXEMPLO", "BANCO_DE_EXEMPLO"],
     profiles_read: { usuario: "", padrao: '[\n  { "id": "node", "nome": "Node" }\n]\n', caminho: `${raiz}/.ignis/perfis.json` },
     read_file: 'const http = require("http");\n\nconst porta = process.env.PORT || 3000;\nhttp.createServer((req, res) => res.end("ok")).listen(porta);\n',
   };
@@ -242,6 +243,7 @@ function instalarSimulacao() {
   });
   // ?cenario=marcas-quebradas: o arquivo de marcas acabou no meio. O quadro abre, com aviso.
   if (cenario("marcas-quebradas")) respostas.duvidas_read = respostas.duvidas_read.slice(0, 60);
+  if (cenario("sem-senhas")) respostas.senhas_listar = [];
   // ?cenario=duvida-de-outro-projeto: a única dúvida esperando é de outro projeto.
   if (cenario("duvida-de-outro-projeto")) {
     const quadro = JSON.parse(respostas.board_read);
@@ -971,6 +973,8 @@ try {
     ["vigia", ajustes("Vigia")],
     ["skills", ajustes("Skills")],
     ["skills-lista-larga", async () => { await ajustes("Skills")(); await clicar(".skills-lista button", "^revisar"); await arrastarAlca(".skills > .ui-divisoria", 0, janela - 420); }, "", "", "1440x900"],
+    ["senhas", ajustes("Senhas")],
+    ["senhas-vazio", ajustes("Senhas"), "sem-senhas"],
     ["exportar", ajustes("Exportar")],
     ["atalhos", ajustes("Atalhos")],
     ["coluna-esquerda-maxima", async () => { await abrirGit(); await arrastar(0, janela - 5); }],

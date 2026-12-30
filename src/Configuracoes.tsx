@@ -9,6 +9,7 @@ import { descrever } from "./TerminalChooser";
 import { alternarFavorito, esquecerRecente, lerRecentes } from "./recentes";
 import { escreverRascunho, lerRascunho, limparRascunho, porSalvar } from "./rascunhoDosProjetos";
 import { TelaConta } from "./TelaConta";
+import { TelaSenhas } from "./TelaSenhas";
 import { TelaSkills } from "./TelaSkills";
 import { TelaTroca } from "./TelaTroca";
 import { gravarAjustes, lerAjustes } from "./vigia/ajustes";
@@ -18,7 +19,7 @@ import { Botao, BotaoIcone, Campo, Cartao, ItemLista, Lista, Icone } from "./ui"
 import { useLarguraDaLista } from "./LarguraDaLista";
 import "./Configuracoes.css";
 
-export type Secao = "conta" | "temas" | "layout" | "editor" | "terminal" | "vigia" | "skills" | "troca" | "projetos" | "atalhos" | "sobre";
+export type Secao = "conta" | "temas" | "layout" | "editor" | "terminal" | "vigia" | "skills" | "senhas" | "troca" | "projetos" | "atalhos" | "sobre";
 
 /** Acrescentar uma seção é acrescentar um item aqui e a tela dela em `TELAS`. */
 export const SECOES: { id: Secao; nome: string }[] = [
@@ -29,6 +30,7 @@ export const SECOES: { id: Secao; nome: string }[] = [
   { id: "terminal", nome: "Terminal" },
   { id: "vigia", nome: "Vigia" },
   { id: "skills", nome: "Skills" },
+  { id: "senhas", nome: "Senhas" },
   { id: "troca", nome: "Exportar e importar" },
   { id: "projetos", nome: "Tipos de projeto" },
   { id: "atalhos", nome: "Atalhos" },
@@ -67,6 +69,7 @@ export function Configuracoes({ secao, onSecao, onVoltar, root, version, onPerfi
     terminal: () => <TelaTerminal />,
     vigia: () => <TelaVigia />,
     skills: () => <TelaSkills />,
+    senhas: () => <TelaSenhas />,
     troca: () => <TelaTroca onMudou={onImportou} />,
     projetos: () => <TelaProjetos root={root} version={version} onPerfis={onPerfis} onNaoSalvo={onNaoSalvo} />,
     atalhos: () => <TelaAtalhos />,

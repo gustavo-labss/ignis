@@ -63,6 +63,18 @@
   padding: 0 var(--esp-cartao);
 }
 
+/* Cofre de senhas: os dois campos lado a lado, e o botão alinhado com eles. */
+.config-senha {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--esp-itens);
+}
+
+.config-senha > .ui-campo-caixa {
+  flex: 1;
+}
+
 .config-linha {
   display: flex;
   align-items: center;

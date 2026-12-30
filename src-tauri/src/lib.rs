@@ -29,6 +29,7 @@ mod perfis;
 mod platform;
 mod pr;
 mod quadros;
+mod senhas;
 mod simbolos;
 mod sincronia;
 mod texto;
@@ -1557,6 +1558,9 @@ pub fn run() {
             bot::bot_screen,
             navegador::navegador_estado,
             bot::pastas_existem,
+            senhas::senhas_listar,
+            senhas::senha_guardar,
+            senhas::senha_apagar,
             sincronia::conta_estado,
             sincronia::conta_configurar,
             sincronia::conta_criar,
