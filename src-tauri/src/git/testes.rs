@@ -220,9 +220,7 @@ fn pasta_sem_repositorio_da_erro() {
     assert!(historico::ler(&dir, 0, 10, None).is_err());
 }
 
-/// O repositório aberto escolhe programas que o git roda no meio das leituras: `core.fsmonitor`
-/// acompanha cada status e o `diff.<nome>.command`/`.textconv` que o `.gitattributes` liga a um
-/// arquivo entra em cada diff. Abrir uma pasta e ver o diff não é pedir para rodar nada.
+/// Abrir uma pasta e ver o diff não roda nada que o repositório tenha escolhido.
 #[cfg(unix)]
 #[test]
 fn leitura_nao_roda_o_programa_escolhido_pelo_repositorio() {
