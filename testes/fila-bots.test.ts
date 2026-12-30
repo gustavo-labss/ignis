@@ -2,7 +2,7 @@
 // Quem carrega o módulo é o Vite, com o Rust trocado por um de mentira que só responde quando o teste manda.
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
-import { after, before, mock, test } from "node:test";
+import { after, afterEach, before, mock, test } from "node:test";
 import { createServer, type ViteDevServer } from "vite";
 import { avisoDaFila } from "../src/fila.ts";
 import "./ambiente.ts";
@@ -86,6 +86,11 @@ const mandar = async (id: string, texto: string) => {
   void robos.mandarMensagem(id, texto);
   await passar();
 };
+
+/** Nenhum teste deixa execução no ar para o seguinte: as três ao mesmo tempo da fila valem para o app inteiro. */
+afterEach(async () => {
+  for (let volta = 0; volta < 8 && abertas.size; volta++) for (const id of [...abertas.keys()]) await responder(id, "fim");
+});
 
 test("com o bot ocupado a mensagem espera na fila, fica gravada e sai sozinha depois", async () => {
   const [dev] = await equipe("Dev");
@@ -174,6 +179,7 @@ const falhar = async (id: string, erro: string) => {
   aberta(id).falhar(erro);
   await passar();
 };
+/** Fecha o que ficou no ar: o teto de três ao mesmo tempo é do app inteiro, e o teste seguinte usa as vagas. */
 const limpar = async (id: string) => {
   for (const i of [...(achar(id).estado.fila ?? [])]) await robos.tirarMensagem(id, i.id);
 };

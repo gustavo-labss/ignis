@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MAX_CARTOES, avisosDoVigia, idDoAviso } from "../src/vigia/avisos.ts";
-import { LIMITE_DO_PLANO, pendencias } from "../src/vigia/pendencias.ts";
+import { GASTO_ESTIMADO, LIMITE_DO_PLANO, pendencias } from "../src/vigia/pendencias.ts";
 import { ANTIGA, NOME_DO_TETO, PADRAO, TETOS, conferir, falhou, type Sinal, type Tarefa } from "../src/vigia/regras.ts";
 
 const MIN = 60_000;
@@ -229,9 +229,9 @@ test("o cartão do teto diz qual foi, e o da filha parada não oferece retomar s
     bot("Caro", {}, { desde: 1, pedido: "subir", aviso: "teto", teto: "gasto" }),
     bot("Filha", {}, { desde: 2, pedido: "testar", aviso: "parada" }),
   ]);
-  assert.equal(lista[0].falta, `Sua decisão: cheguei ao limite ${NOME_DO_TETO.gasto} nesta tarefa.`);
+  assert.equal(lista[0].falta, `Sua decisão: cheguei ao limite ${NOME_DO_TETO.gasto}. ${GASTO_ESTIMADO}`, "o teto de gasto diz que o valor é estimativa");
   assert.deepEqual(avisosDoVigia(lista, 10 * MIN).map((a) => [a.titulo, a.texto, a.acoes]), [
-    ["Caro", `Cheguei ao limite ${NOME_DO_TETO.gasto} nesta tarefa.`, ["continuar", "parar-aqui"]],
+    ["Caro", `Cheguei ao limite ${NOME_DO_TETO.gasto}.`, ["continuar", "parar-aqui"]],
     ["Filha", "Saiu de uma tarefa que você parou e travou. Não retomo sozinho.", ["parar", "retomar"]],
   ]);
   // Sem o vigia dizer qual, a retomada continua sendo o teto da execução de agora.

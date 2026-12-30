@@ -44,11 +44,15 @@ export const PADRAO: Ajustes = { ligado: true, intervaloMin: 1, travadoMin: 10, 
 
 export const TETOS = { retomadas: 3, execucoes: 30, gasto: 10 };
 export type Teto = keyof typeof TETOS;
-/** Como cada teto aparece para quem lê. */
+/**
+ * Como cada teto aparece para quem lê, já dizendo até onde ele vale. O de retomadas é de cada tarefa; os de
+ * execuções e de gasto somam a equipe toda do mesmo pedido. O gasto é estimativa: vem do que cada execução
+ * informa ao terminar, então execução parada no meio entra como zero, e só é conferido na hora de retomar.
+ */
 export const NOME_DO_TETO: Record<Teto, string> = {
-  retomadas: `de ${TETOS.retomadas} retomadas`,
-  execucoes: `de ${TETOS.execucoes} execuções`,
-  gasto: `de US$ ${TETOS.gasto}`,
+  retomadas: `de ${TETOS.retomadas} retomadas nesta tarefa`,
+  execucoes: `de ${TETOS.execucoes} execuções neste pedido`,
+  gasto: `de US$ ${TETOS.gasto} estimados neste pedido`,
 };
 export const COMANDO_LONGO = 30 * 60_000;
 export { ANTIGA };

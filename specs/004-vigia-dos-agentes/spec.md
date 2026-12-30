@@ -57,7 +57,8 @@ Lida na `origin/main` (`75becf2`, 0.11.0), só pelo código.
 
 ### Recados e tetos
 - **RF-21** O limite de 20 recados por cadeia continua. Com tarefa em aberto e dentro dos tetos, o vigia libera o bloco seguinte de 20; no teto, pergunta. *(tetos no lugar de tirar o limite: recomendação do Ignis; valores em D2)*
-- **RF-22** Cada pedido original tem teto de retomadas por tarefa, de recados, de execuções iniciadas pelo vigia e de gasto estimado, somando a equipe toda. Atingido um teto, o vigia pergunta antes de continuar.
+- **RF-22** Cada pedido original tem teto de retomadas por tarefa, de recados, de execuções iniciadas pelo vigia e de gasto estimado, somando a equipe toda — inclusive o que os ajudantes já concluídos ou falhados gastaram, e o que ficou de antes de o app fechar. Atingido um teto, o vigia pergunta antes de continuar; cada "Continuar" dá um teto novo inteiro ao pedido.
+  - O teto de gasto é um freio das retomadas automáticas, não um limite de gasto: o valor é uma estimativa somada da equipe, execução parada no meio entra como zero (o custo só chega na resposta) e a conta só é conferida na hora de retomar uma travada, nunca interrompendo execução em andamento.
 - **RF-23** Os limites de cada execução do coordenador continuam valendo.
 
 ### Quando para

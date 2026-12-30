@@ -54,7 +54,7 @@ function cartao(p: Pendencia, agora: number): Pick<AvisoDoVigia, "texto" | "acoe
       return { texto: `Precisa de você: ${p.pergunta?.texto ?? p.item.texto}`, acoes: ["responder"] };
     case "teto":
       // Na fila parada pelo limite do plano não há execução para parar: o cartão diz como voltar.
-      return p.rodando ? { texto: `Cheguei ao limite ${p.teto ?? "do plano"} nesta tarefa.`, acoes: ["continuar", "parar-aqui"] } : { texto: LIMITE_DO_PLANO, acoes: ["enviar-agora"] };
+      return p.rodando ? { texto: `Cheguei ao limite ${p.teto ?? "do plano"}.`, acoes: ["continuar", "parar-aqui"] } : { texto: LIMITE_DO_PLANO, acoes: ["enviar-agora"] };
     case "parada":
       return { texto: "Saiu de uma tarefa que você parou e travou. Não retomo sozinho.", acoes: ["parar", "retomar"] };
     case "desistida":

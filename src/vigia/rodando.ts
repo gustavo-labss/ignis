@@ -33,7 +33,7 @@ export type ContaDoVigia = Pick<Tarefa, "retomadas" | "falhas" | "passo" | "pelo
 
 export const TRAVOU = "Parei de tentar: travou 3 vezes no mesmo passo.";
 /** Por que a execução parou quando um teto foi atingido. Diz qual teto foi. */
-export const noTeto = (teto: Teto) => `Parei: cheguei ao limite ${NOME_DO_TETO[teto]} nesta tarefa.`;
+export const noTeto = (teto: Teto) => `Parei: cheguei ao limite ${NOME_DO_TETO[teto]}.`;
 export const AVISO_DE_TRAVADO =
   "(Aviso do IGNIS, não é o usuário: você ficou muito tempo sem avançar e foi interrompido. Confira o que já foi feito antes de repetir qualquer ação. Isto não é um ok para nada. Continue a tarefa de onde parou.)";
 

@@ -43,6 +43,10 @@ export type Item = {
   vigia?: { retomadas?: number; gasto?: number };
   /** Tarefa que um coordenador passou e espera a vez deste bot. Enquanto ele está aberto, quem chama é o coordenador. */
   naEspera?: boolean;
+  /** O usuário mandou parar enquanto ela rodava: ela não volta sozinha nem depois de fechar e abrir. */
+  parada?: boolean;
+  /** Parou num teto e espera você: qual foi. Gravado, para que reabrir não a solte. */
+  teto?: string;
 };
 /** Por que a fila não anda sozinha. */
 export type Pausa = "parado" | "erro" | "fechou" | "plano";
@@ -92,7 +96,8 @@ export const tirarDaFila = (fila: Item[], id: string) => fila.filter((i) => i.id
 export function liberar(fila: Item[], id: string, cadeia: string): Item[] {
   const item = fila.find((i) => i.id === id);
   if (!item) return fila;
-  const { retida, falhas: _, ...solta } = item;
+  // Mandada por você agora: recomeça limpa, sem a parada, o teto nem a conta do vigia de antes.
+  const { retida, falhas: _, teto: _t, vigia: _v, parada: _p, ...solta } = item;
   return [{ ...solta, urgente: true, cadeia: retida ? { id: cadeia, n: 0 } : solta.cadeia }, ...tirarDaFila(fila, id)];
 }
 
@@ -100,11 +105,11 @@ export function liberar(fila: Item[], id: string, cadeia: string): Item[] {
  * A tarefa de um coordenador que ficou pela metade quando o IGNIS fechou. Ela volta mesmo com a fila parada:
  * a sua pausa é da conversa dele com você, e essa tarefa já estava rodando quando o app morreu.
  */
-const daEquipe = (i: Item) => !!i.interrompida && !!i.devolverA;
+const daEquipe = (i: Item) => !!i.interrompida && !!i.devolverA && !i.parada && !i.falhas;
 
 /** A que sai sozinha agora, se alguma. */
 export const proxima = ({ fila, pausada }: EstadoDaFila): Item | undefined =>
-  fila?.find((i) => !i.retida && !i.naEspera && !desistida(i) && (!pausada || (pausada === "parado" && daEquipe(i))));
+  fila?.find((i) => !i.retida && !i.naEspera && !i.teto && !desistida(i) && (!pausada || (pausada === "parado" && daEquipe(i))));
 
 /**
  * A pausa que vale depois de uma gravação. O que **você** parou, e o limite do plano, só saem por você:

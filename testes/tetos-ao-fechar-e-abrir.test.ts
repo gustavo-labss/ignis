@@ -15,6 +15,8 @@ let abertas = new Map<string, Aberta>();
 let sinais: Record<string, { semAvanco: number | null; passo?: string } | undefined> = {};
 /** Sobe a cada abertura: o que ficou pendente da anterior não responde mais. */
 let geracao = 0;
+/** O que a próxima execução que responder vai dizer que custou. */
+let custoDaIda = 0;
 
 (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {
   metadata: { currentWindow: { label: "main" }, currentWebview: { windowLabel: "main", label: "main" } },
@@ -27,7 +29,7 @@ let geracao = 0;
         const fim = () => abertas.delete(job.id);
         abertas.set(job.id, {
           job,
-          responder: (texto) => (fim(), desta === geracao && ok({ texto, sessao: job.sessao ?? job.sessaoNova, negados: [], custo: 0 })),
+          responder: (texto) => (fim(), desta === geracao && ok({ texto, sessao: job.sessao ?? job.sessaoNova, negados: [], custo: custoDaIda })),
           falhar: (e) => (fim(), desta === geracao && erro(e)),
         });
       });
@@ -81,6 +83,7 @@ async function zerar() {
   arquivos = new Map();
   sinais = {};
   adiante = 0;
+  custoDaIda = 0;
   guardado.clear();
   await abrir();
 }
@@ -182,6 +185,41 @@ test("o teto de execuções soma o pedido inteiro, e fechar o IGNIS no meio não
   assert.ok(recados.length >= 1, "e o coordenador fica sabendo por que a parte dele parou");
 });
 
+test("o teto de gasto conta o que os ajudantes já concluídos gastaram, e não zera ao fechar o IGNIS", async () => {
+  await zerar();
+  const chefe = await criar("Chefe", true);
+  const ajudantes: string[] = [];
+  for (let n = 1; n <= 4; n++) ajudantes.push(await criar(`Ajudante ${n}`));
+  const nome = (id: string) => achar(id).config.nome;
+
+  await mandar(chefe, "tarefa cara");
+  await responder(chefe, ajudantes.slice(0, 3).map((d) => `<delegar para="${nome(d)}">parte de ${nome(d)}</delegar>`).join("\n"));
+  // Três ajudantes gastam US$ 50 cada e terminam bem: a conta de cada um sai de cena, mas o pedido guarda o gasto.
+  for (const d of ajudantes.slice(0, 3)) {
+    custoDaIda = 50;
+    await responder(d, "minha parte está feita");
+    custoDaIda = 0;
+    assert.equal(achar(d).estado.vigia, undefined, `${nome(d)}: terminou bem, a conta dele não fica pendurada no bot`);
+  }
+  const cadeia = achar(chefe).estado.emAndamento?.cadeia?.id;
+  assert.ok(cadeia, "o pedido do usuário guarda a cadeia dele");
+
+  // O IGNIS fecha com US$ 150 gastos pela equipe e abre de novo: a soma do pedido continua no disco.
+  await abrir();
+  await relogio();
+  aberta(chefe);
+  await responder(chefe, `<delegar para="${nome(ajudantes[3])}">parte de ${nome(ajudantes[3])}</delegar>`);
+
+  // O quarto trava: antes de retomar, a soma da equipe já passou de US$ 10 e o teto fecha nele.
+  const ultimo = ajudantes[3];
+  sinais = { [ultimo]: travado(PASSOS[0]) };
+  await relogio();
+  assert.equal(robos.rodandoAgora()[ultimo]?.teto, "gasto", "o teto que fecha é o de gasto, somado do pedido inteiro");
+  assert.equal(abertas.get(ultimo), undefined, "o agente foi parado");
+  assert.equal(robos.botOcupado(ultimo), true, "e a tarefa fica esperando você");
+  assert.equal(achar(ultimo).estado.vigia?.retomadas ?? 0, 0, "ninguém foi retomado depois do teto");
+});
+
 test("a conversa é gravada antes de a execução começar: quem volta depois de fechar entra na mesma", async () => {
   await zerar();
   const dev = await criar("Dev");
@@ -196,7 +234,7 @@ test("a conversa é gravada antes de a execução começar: quem volta depois de
   assert.equal(aberta(dev).job.sessao, sessaoNova, "a retomada entra na conversa que já existia");
 });
 
-test("ao abrir, no máximo três voltam de uma vez; o resto espera a volta seguinte", async () => {
+test("ao abrir, no máximo três ficam no ar de uma vez; o resto espera uma vaga, não a volta seguinte", async () => {
   await zerar();
   const bots: string[] = [];
   for (let n = 1; n <= 5; n++) bots.push(await criar(`Bot ${n}`));
@@ -207,7 +245,19 @@ test("ao abrir, no máximo três voltam de uma vez; o resto espera a volta segui
   await relogio();
   assert.equal(abertas.size, 3, "na primeira volta voltam três, não os cinco");
   await relogio();
-  assert.equal(abertas.size, 5, "os outros dois voltam na volta seguinte");
+  await relogio();
+  assert.equal(abertas.size, 3, "enquanto as três seguem no ar, nenhuma outra entra: o teto é de simultâneas");
+
+  // Duas terminam: as duas que faltavam ocupam as vagas na volta seguinte.
+  const noAr = [...abertas.keys()].slice(0, 2);
+  for (const id of noAr) await responder(id, "feito");
+  await relogio();
+  assert.equal(abertas.size, 3, "as vagas abertas são ocupadas pelas que esperavam");
+  assert.equal(
+    new Set([...abertas.keys(), ...noAr]).size,
+    5,
+    "e no fim todos os cinco tiveram a vez deles",
+  );
 });
 
 test("o teto de recados entre bots não volta ao zero a cada vez que o IGNIS reabre", async () => {

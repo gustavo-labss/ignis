@@ -83,6 +83,9 @@ const minutos = (ms: number) => Math.max(1, Math.round(ms / 60_000));
 /** A fila parada pelo limite do plano: o caminho de volta não é um botão do IGNIS. */
 export const LIMITE_DO_PLANO = "O limite do seu plano acabou. Espere renovar ou troque de conta e depois clique em Enviar agora.";
 
+/** O teto de gasto não é a conta do plano: é soma de estimativas, e só é conferida antes de retomar. */
+export const GASTO_ESTIMADO = "O valor é uma estimativa somada da equipe: execução parada no meio entra como zero, e a conta só é conferida antes de retomar.";
+
 function faltaDe(m: Motivo, d: { semAvanco: number; comando: number; retomadas: number; teto: string; agora: boolean; pergunta?: string }): string {
   switch (m) {
     case "travada":
@@ -96,7 +99,7 @@ function faltaDe(m: Motivo, d: { semAvanco: number; comando: number; retomadas: 
     case "voce":
       return `Sua resposta: ${d.pergunta ?? "ele parou para perguntar."}`;
     case "teto":
-      return d.agora ? `Sua decisão: cheguei ao limite ${d.teto} nesta tarefa.` : LIMITE_DO_PLANO;
+      return d.agora ? `Sua decisão: cheguei ao limite ${d.teto}.${d.teto.includes("estimados") ? ` ${GASTO_ESTIMADO}` : ""}` : LIMITE_DO_PLANO;
     case "desistida":
       return "Parei de tentar. Clique em Retomar ou Descartar.";
     case "parada":

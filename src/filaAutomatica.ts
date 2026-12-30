@@ -33,7 +33,8 @@ export function destravar({ fila = [], pausada }: EstadoDaFila, agora: number): 
     const { retida: _, ...livre } = i;
     return { ...livre, cadeia: { ...i.cadeia, soltas: bloco } };
   });
-  let segue = pausada === "fechou" && !velha(solta, agora);
+  // A que parou num teto espera você: reabrir o IGNIS não a solta.
+  let segue = pausada === "fechou" && !velha(solta, agora) && !solta.some((i) => i.teto);
   if (pausada === "erro") {
     const falhou = ultimaFalha(solta);
     const f = falhou?.falhas;
