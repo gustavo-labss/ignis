@@ -378,6 +378,11 @@ pub fn esvaziar(pasta: &Path) -> Result<(), String> {
         tirar_do_disco(&pasta.join(format!("{nome}{DE_ANTES}")))?;
     }
     tirar_do_disco(&pasta.join("backups"))?;
+    // O que a conta digitou e o que os comandos dela devolveram: fica fora do que é guardado.
+    // `projects`, que é de todas as contas, está em LIGADOS e sai como ligação, inteiro do outro lado.
+    for sobra in O_QUE_ELA_FEZ {
+        tirar_do_disco(&pasta.join(sobra))?;
+    }
     let Ok(dentro) = fs::read_dir(pasta) else {
         return Ok(());
     };
@@ -390,6 +395,9 @@ pub fn esvaziar(pasta: &Path) -> Result<(), String> {
     }
     Ok(())
 }
+
+/// O que a conta digitou e o que os comandos dela devolveram, guardado pelo próprio Claude Code.
+const O_QUE_ELA_FEZ: [&str; 2] = ["history.jsonl", "shell-snapshots"];
 
 /// Nome do arquivo em que o Claude Code guarda o login no Windows e no Linux.
 pub const CREDENCIAL: &str = ".credentials.json";
@@ -592,10 +600,14 @@ mod tests {
         fs::write(destino.join("statsig/x"), "sem segredo").unwrap();
         // A cópia do settings guardada ao lado traz o mesmo que o settings traz, chave inclusive.
         fs::write(destino.join(format!("settings.json{DE_ANTES}")), r#"{"env":{"ANTHROPIC_API_KEY":"segredo"}}"#).unwrap();
+        // O que a conta digitou e o que os comandos dela devolveram.
+        fs::write(destino.join("history.jsonl"), r#"{"display":"export CHAVE=segredo"}"#).unwrap();
+        fs::create_dir_all(destino.join("shell-snapshots")).unwrap();
+        fs::write(destino.join("shell-snapshots/snapshot-zsh-1.sh"), "export CHAVE=segredo").unwrap();
 
         esvaziar(&destino).unwrap();
 
-        for sumiu in [CREDENCIAL, ".credentials.json.lock", ".claude.json", ".claude.json.tmp", "backups", "projects", "skills", "CLAUDE.md", "settings.json.de-antes"] {
+        for sumiu in [CREDENCIAL, ".credentials.json.lock", ".claude.json", ".claude.json.tmp", "backups", "projects", "skills", "CLAUDE.md", "settings.json.de-antes", "history.jsonl", "shell-snapshots"] {
             assert!(fs::symlink_metadata(destino.join(sumiu)).is_err(), "{sumiu} ficou na pasta guardada");
         }
         // O que é de todas as contas fica: as ligações saíram, o outro lado não.

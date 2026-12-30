@@ -243,7 +243,8 @@ fn longe_do_login() -> Vec<String> {
 const SO_DOS_AJUSTES: [&str; 2] = ["bots/*/permissoes.json*", "claude-settings-*.json"];
 
 /// O que, dentro das pastas das contas, leva login, segredo ou a lista das contas.
-const SO_DO_IGNIS: [&str; 4] = ["contas.*", "**/.credentials.json*", "**/.claude.json*", "**/backups/**"];
+const SO_DO_IGNIS: [&str; 5] =
+    ["contas.*", "**/.credentials.json*", "**/.claude.json*", "**/backups/**", "**/*.de-antes"];
 
 /// O caminho como as regras de permissão o escrevem: barras para a frente e, no Windows,
 /// `C:\Users\alice` virando `/c/Users/alice` — a regra então começa com `//c/`.
@@ -685,6 +686,8 @@ mod tests {
             assert!(deny.contains("contas-claude/**/.claude.json*"), "{a:?}: {deny}");
             // A pasta da conta removida fica guardada um tempo: ela também não é assunto de bot.
             assert!(deny.contains("contas-claude-excluidas/**/.credentials.json*"), "{a:?}: {deny}");
+            // A cópia guardada ao lado traz o mesmo que o arquivo trazia, chave inclusive.
+            assert!(deny.contains("contas-claude/**/*.de-antes"), "{a:?}: {deny}");
         }
         // A guarda vale nos dois, cada um com o seu limite.
         assert_eq!(auto["hooks"]["PreToolUse"][0]["hooks"][0]["args"], serde_json::json!(["guarda", "tudo"]));
