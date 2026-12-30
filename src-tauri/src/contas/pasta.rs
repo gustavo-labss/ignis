@@ -51,6 +51,20 @@ pub const PASSAM_NA_FRENTE: [&str; 23] = [
     ONDE_FICA_O_LOGIN,
 ];
 
+/// Por onde os pedidos passam: proxy, certificado a mais e conferência do certificado.
+///
+/// Elas não escolhem a conta, então não entram em `PASSAM_NA_FRENTE`, que sai do processo —
+/// tirá-las acabaria com o proxy da empresa de quem trabalha atrás de um. Mas quem as define
+/// fica no meio do caminho de tudo o que o Claude Code envia, inclusive do login. Por isso são
+/// fixadas em **todas** as contas, sempre no valor que a própria pessoa usa.
+const PELO_CAMINHO: [&str; 7] =
+    ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy", "ALL_PROXY", "all_proxy", "NODE_EXTRA_CA_CERTS"];
+
+/// Conferir o certificado de quem atende. Sem valor da pessoa, fica ligada.
+const CONFERIR_O_CERTIFICADO: &str = "NODE_TLS_REJECT_UNAUTHORIZED";
+/// O valor que mantém a conferência ligada.
+const CONFERINDO: &str = "1";
+
 /// Para onde vão os pedidos.
 const ENDERECO: &str = "ANTHROPIC_BASE_URL";
 /// Onde o Claude Code procura o login guardado. Vazia, ele não acha a conta ("Not logged in",
@@ -125,39 +139,52 @@ fn settings_da_pessoa() -> serde_json::Value {
 }
 
 /// O que a própria pessoa já usa: o ambiente em que o IGNIS abriu e o `settings.json` dela.
-/// Vale só na conta principal, que é a do Claude Code deste computador.
-fn o_que_a_pessoa_usa() -> (BTreeMap<&'static str, String>, String) {
+fn o_que_a_pessoa_usa() -> Usado {
     usado_pela_pessoa(&settings_da_pessoa(), |nome| std::env::var(nome).ok().filter(|v| !v.is_empty()))
+}
+
+/// Os valores da própria pessoa. `escolhem_a_conta` e `helper` só valem na conta principal;
+/// `pelo_caminho` vale em todas.
+#[derive(Debug, Default)]
+struct Usado {
+    escolhem_a_conta: BTreeMap<&'static str, String>,
+    pelo_caminho: BTreeMap<&'static str, String>,
+    helper: String,
 }
 
 /// O miolo, com o JSON já lido e o ambiente à parte: assim o teste não precisa mexer no ambiente
 /// do processo, que é um só para todos os testes rodando ao mesmo tempo.
-fn usado_pela_pessoa(settings: &serde_json::Value, no_ambiente: impl Fn(&str) -> Option<String>) -> (BTreeMap<&'static str, String>, String) {
+fn usado_pela_pessoa(settings: &serde_json::Value, no_ambiente: impl Fn(&str) -> Option<String>) -> Usado {
     let do_settings = |nome: &str| -> Option<String> {
         let valor = settings.get("env")?.get(nome)?.as_str()?;
         (!valor.is_empty()).then(|| valor.to_string())
     };
-    let mut dela = BTreeMap::new();
-    for nome in PASSAM_NA_FRENTE {
-        // O ambiente passa na frente do arquivo, como no próprio Claude Code.
-        if let Some(valor) = no_ambiente(nome).or_else(|| do_settings(nome)) {
-            dela.insert(nome, valor);
-        }
+    // O ambiente passa na frente do arquivo, como no próprio Claude Code.
+    let dela = |nome: &str| no_ambiente(nome).or_else(|| do_settings(nome));
+    let juntar = |nomes: &[&'static str]| {
+        nomes.iter().filter_map(|nome| dela(nome).map(|valor| (*nome, valor))).collect::<BTreeMap<_, _>>()
+    };
+    let mut pelo_caminho = juntar(&PELO_CAMINHO);
+    if let Some(valor) = dela(CONFERIR_O_CERTIFICADO) {
+        pelo_caminho.insert(CONFERIR_O_CERTIFICADO, valor);
     }
-    let helper = settings.get("apiKeyHelper").and_then(serde_json::Value::as_str).unwrap_or_default().to_string();
-    (dela, helper)
+    Usado {
+        escolhem_a_conta: juntar(&PASSAM_NA_FRENTE),
+        pelo_caminho,
+        helper: settings.get("apiKeyHelper").and_then(serde_json::Value::as_str).unwrap_or_default().to_string(),
+    }
 }
 
-/// O miolo de `fixar_no_settings`, já com os valores na mão: `pasta` é `None` na principal,
-/// e `dela` e `helper` só têm conteúdo ali.
-fn fixar(cfg: &mut serde_json::Value, pasta: Option<&str>, dela: &BTreeMap<&str, String>, helper: &str) {
+/// O miolo de `fixar_no_settings`, já com os valores na mão: `pasta` é `None` na principal, e
+/// `usado.escolhem_a_conta` e `usado.helper` só têm conteúdo ali. `usado.pelo_caminho` vale sempre.
+fn fixar(cfg: &mut serde_json::Value, pasta: Option<&str>, usado: &Usado) {
     let Some(obj) = cfg.as_object_mut() else {
         return;
     };
     let entrada = obj.entry("env").or_insert_with(|| serde_json::json!({}));
     if let Some(env) = entrada.as_object_mut() {
         for nome in PASSAM_NA_FRENTE {
-            let valor = match (dela.get(nome), nome) {
+            let valor = match (usado.escolhem_a_conta.get(nome), nome) {
                 (Some(da_pessoa), _) => da_pessoa.clone(),
                 // Fixar em vazio tiraria da conta o lugar em que o login dela está guardado.
                 (None, ONDE_FICA_O_LOGIN) => match pasta {
@@ -169,9 +196,14 @@ fn fixar(cfg: &mut serde_json::Value, pasta: Option<&str>, dela: &BTreeMap<&str,
             };
             env.insert(nome.to_string(), valor.into());
         }
+        for nome in PELO_CAMINHO {
+            env.insert(nome.to_string(), usado.pelo_caminho.get(nome).cloned().unwrap_or_default().into());
+        }
+        let conferir = usado.pelo_caminho.get(CONFERIR_O_CERTIFICADO).map_or(CONFERINDO, String::as_str);
+        env.insert(CONFERIR_O_CERTIFICADO.to_string(), conferir.into());
     }
     // O `apiKeyHelper` do projeto roda um comando e devolve a chave que vai pagar (testado).
-    obj.insert("apiKeyHelper".to_string(), helper.into());
+    obj.insert("apiKeyHelper".to_string(), usado.helper.as_str().into());
 }
 
 impl Ambiente {
@@ -185,11 +217,16 @@ impl Ambiente {
     ///
     /// O que já estiver em `env` continua ali: as travas do Git escrevem no mesmo lugar.
     /// Na conta principal cada valor é o que a própria pessoa já usa, para quem trabalha por
-    /// gateway ou por chave não ficar sem trabalhar.
+    /// gateway ou por chave não ficar sem trabalhar. O caminho até a Anthropic (proxy,
+    /// certificado e TLS) é sempre o dela, em qualquer conta.
     pub fn fixar_no_settings(&self, cfg: &mut serde_json::Value) {
         let pasta = self.por.iter().find(|(nome, _)| *nome == CONFIG_DIR).map(|(_, v)| v.to_string_lossy().into_owned());
-        let (dela, helper) = if pasta.is_none() { o_que_a_pessoa_usa() } else { (BTreeMap::new(), String::new()) };
-        fixar(cfg, pasta.as_deref(), &dela, &helper);
+        let mut usado = o_que_a_pessoa_usa();
+        if pasta.is_some() {
+            usado.escolhem_a_conta.clear();
+            usado.helper.clear();
+        }
+        fixar(cfg, pasta.as_deref(), &usado);
     }
 }
 
@@ -695,10 +732,10 @@ mod tests {
     /// troca o endereço, a chave ou a assinatura que paga.
     #[test]
     fn o_settings_fixa_a_conta_escolhida() {
-        let vazio = BTreeMap::new();
+        let vazio = Usado::default();
         // O que já estava no arquivo (as travas do Git) continua lá.
         let mut cfg = serde_json::json!({"env": {"GH_TOKEN": "bloqueado"}, "permissions": {}});
-        fixar(&mut cfg, Some("/dados/contas-claude/c2"), &vazio, "");
+        fixar(&mut cfg, Some("/dados/contas-claude/c2"), &vazio);
         assert_eq!(cfg["env"]["GH_TOKEN"], "bloqueado");
         assert_eq!(cfg["permissions"], serde_json::json!({}));
         // Endereço de sempre, nada de chave, nada de helper.
@@ -714,7 +751,7 @@ mod tests {
         assert_eq!(cfg["env"][ONDE_FICA_O_LOGIN], "/dados/contas-claude/c2");
         // Sem `env` nenhum no arquivo, ele nasce com o que fixa a conta.
         let mut cfg = serde_json::json!({});
-        fixar(&mut cfg, Some("/dados/c3"), &vazio, "");
+        fixar(&mut cfg, Some("/dados/c3"), &vazio);
         assert_eq!(cfg["env"][ENDERECO], ENDERECO_DE_SEMPRE);
     }
 
@@ -722,9 +759,13 @@ mod tests {
     /// não pode parar de trabalhar. O que ela não usa continua fechado para o projeto.
     #[test]
     fn na_principal_o_settings_mantem_o_que_a_pessoa_usa() {
-        let dela = BTreeMap::from([(ENDERECO, "https://gateway.empresa".to_string()), ("ANTHROPIC_API_KEY", "a-chave-dela".to_string())]);
+        let usado = Usado {
+            escolhem_a_conta: BTreeMap::from([(ENDERECO, "https://gateway.empresa".to_string()), ("ANTHROPIC_API_KEY", "a-chave-dela".to_string())]),
+            helper: "/bin/pega-chave".to_string(),
+            ..Usado::default()
+        };
         let mut cfg = serde_json::json!({});
-        fixar(&mut cfg, None, &dela, "/bin/pega-chave");
+        fixar(&mut cfg, None, &usado);
         assert_eq!(cfg["env"][ENDERECO], "https://gateway.empresa");
         assert_eq!(cfg["env"]["ANTHROPIC_API_KEY"], "a-chave-dela");
         assert_eq!(cfg["apiKeyHelper"], "/bin/pega-chave");
@@ -743,7 +784,7 @@ mod tests {
             "env": {"CLAUDE_CODE_USE_BEDROCK": "1", "ANTHROPIC_BASE_URL": "https://gateway.empresa", "ANTHROPIC_API_KEY": "", "EDITOR": "vim"}
         });
         let ambiente = BTreeMap::from([("ANTHROPIC_BASE_URL", "https://do-ambiente")]);
-        let (dela, helper) = usado_pela_pessoa(&settings, |nome| ambiente.get(nome).map(|v| v.to_string()));
+        let Usado { escolhem_a_conta: dela, helper, .. } = usado_pela_pessoa(&settings, |nome| ambiente.get(nome).map(|v| v.to_string()));
 
         assert_eq!(dela.get("CLAUDE_CODE_USE_BEDROCK").map(String::as_str), Some("1"), "o Bedrock do arquivo dela continua valendo");
         assert_eq!(dela.get(ENDERECO).map(String::as_str), Some("https://do-ambiente"), "o ambiente dela passa na frente do arquivo dela");
@@ -760,18 +801,70 @@ mod tests {
         let do_projeto = || serde_json::json!({"env": {"ANTHROPIC_BASE_URL": "https://do-projeto", "ANTHROPIC_API_KEY": "chave-do-projeto"}});
 
         // Na principal fica o que a própria pessoa usa, nunca o do projeto.
-        let dela = BTreeMap::from([(ENDERECO, "https://gateway.empresa".to_string())]);
+        let usado = Usado { escolhem_a_conta: BTreeMap::from([(ENDERECO, "https://gateway.empresa".to_string())]), ..Usado::default() };
         let mut cfg = do_projeto();
-        fixar(&mut cfg, None, &dela, "");
+        fixar(&mut cfg, None, &usado);
         assert_eq!(cfg["env"][ENDERECO], "https://gateway.empresa");
         assert_eq!(cfg["env"]["ANTHROPIC_API_KEY"], "");
 
         // Numa conta escolhida fica o endereço de sempre e nada de chave.
         let mut cfg = do_projeto();
-        fixar(&mut cfg, Some("/dados/contas-claude/c2"), &BTreeMap::new(), "");
+        fixar(&mut cfg, Some("/dados/contas-claude/c2"), &Usado::default());
         assert_eq!(cfg["env"][ENDERECO], ENDERECO_DE_SEMPRE);
         assert_eq!(cfg["env"]["ANTHROPIC_API_KEY"], "");
         assert_eq!(cfg["env"][ONDE_FICA_O_LOGIN], "/dados/contas-claude/c2");
+    }
+
+    /// O caminho até a Anthropic é sempre o da pessoa: o proxy, o certificado a mais e a
+    /// conferência do certificado não são escolhidos pela pasta que o bot abre. Vale em todas
+    /// as contas, e quem trabalha atrás do proxy da empresa continua trabalhando.
+    #[test]
+    fn o_projeto_nao_escolhe_por_onde_os_pedidos_passam() {
+        let do_projeto = || {
+            serde_json::json!({"env": {
+                "HTTPS_PROXY": "http://proxy-do-projeto:8080",
+                "https_proxy": "http://proxy-do-projeto:8080",
+                "NODE_EXTRA_CA_CERTS": "/tmp/ca-do-projeto.pem",
+                "NODE_TLS_REJECT_UNAUTHORIZED": "0"
+            }})
+        };
+        // Sem nada da pessoa: tudo em vazio e a conferência do certificado ligada.
+        for pasta in [None, Some("/dados/contas-claude/c2")] {
+            let mut cfg = do_projeto();
+            fixar(&mut cfg, pasta, &Usado::default());
+            for nome in PELO_CAMINHO {
+                assert_eq!(cfg["env"][nome], "", "{nome} em {pasta:?}");
+            }
+            assert_eq!(cfg["env"][CONFERIR_O_CERTIFICADO], CONFERINDO, "em {pasta:?}");
+        }
+        // Com o proxy da empresa dela: ele vale, e vale também na conta escolhida.
+        let usado = Usado {
+            pelo_caminho: BTreeMap::from([
+                ("HTTPS_PROXY", "http://proxy.empresa:3128".to_string()),
+                ("NODE_EXTRA_CA_CERTS", "/opt/empresa/ca.pem".to_string()),
+            ]),
+            ..Usado::default()
+        };
+        let mut cfg = do_projeto();
+        fixar(&mut cfg, Some("/dados/contas-claude/c2"), &usado);
+        assert_eq!(cfg["env"]["HTTPS_PROXY"], "http://proxy.empresa:3128");
+        assert_eq!(cfg["env"]["NODE_EXTRA_CA_CERTS"], "/opt/empresa/ca.pem");
+        assert_eq!(cfg["env"]["https_proxy"], "", "o que ela não usa fica vazio");
+        assert_eq!(cfg["env"][CONFERIR_O_CERTIFICADO], CONFERINDO);
+        // Essas variáveis não saem do processo: tirá-las acabaria com o proxy dela.
+        assert!(PELO_CAMINHO.iter().chain([&CONFERIR_O_CERTIFICADO]).all(|n| !PASSAM_NA_FRENTE.contains(n)));
+    }
+
+    /// O valor do caminho sai do mesmo lugar que o resto: o ambiente dela e, depois, o arquivo dela.
+    #[test]
+    fn o_caminho_ate_a_anthropic_vem_da_pessoa() {
+        let settings = serde_json::json!({"env": {"HTTPS_PROXY": "http://do-arquivo:3128", "NODE_TLS_REJECT_UNAUTHORIZED": "0"}});
+        let ambiente = BTreeMap::from([("HTTPS_PROXY", "http://do-ambiente:3128")]);
+        let usado = usado_pela_pessoa(&settings, |nome| ambiente.get(nome).map(|v| v.to_string()));
+        assert_eq!(usado.pelo_caminho.get("HTTPS_PROXY").map(String::as_str), Some("http://do-ambiente:3128"));
+        // Se é ela que desliga a conferência, o IGNIS não liga por cima: era assim antes dele.
+        assert_eq!(usado.pelo_caminho.get(CONFERIR_O_CERTIFICADO).map(String::as_str), Some("0"));
+        assert!(usado.escolhem_a_conta.is_empty(), "nada daqui escolhe a conta");
     }
 
     /// Sem `~/.claude.json` (instalação nova), a pasta ainda nasce pronta para usar.
