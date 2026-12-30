@@ -1,5 +1,6 @@
 // O envio de quando o app está fechando, sem tela nenhuma: ele repete enquanto o usuário escreve durante
 // o próprio envio. Quem mostra as janelas é ModalDeEnvio; aqui fica só a decisão, para poder ser provada.
+import { liberarJanelas } from "./entreJanelas";
 import { antesDeFechar, oQueNaoGravou, sincronia, sincronizar } from "./sincronia";
 
 /** Quantas vezes o envio recomeça por causa do que foi escrito durante o próprio envio. */
@@ -25,12 +26,13 @@ export async function enviarAteAcabar(ativo: () => boolean, vez = 1): Promise<Pa
     const { mensagem, entrar, pergunta } = sincronia();
     return pergunta ? { tela: "pergunta" } : { tela: "falha", mensagem: mensagem || "Não consegui enviar.", entrar };
   }
-  // No limite para de insistir: o resto vai na próxima abertura, com o aviso na barra de baixo.
-  if (vez >= VEZES) return { tela: "fechar" };
+  // As janelas separadas também gravam o que falta: `antesDeFechar` só conhece as telas desta janela.
+  await liberarJanelas("gravar");
   const plano = await antesDeFechar();
   if (!ativo()) return null;
   if (plano === "disco") return { tela: "disco", motivos: oQueNaoGravou() };
   if (plano === "pergunta") return { tela: "pergunta" };
-  if (plano === "enviar") return enviarAteAcabar(ativo, vez + 1);
+  // No limite para de insistir na conta: o resto já está gravado aqui e vai na próxima abertura.
+  if (plano === "enviar" && vez < VEZES) return enviarAteAcabar(ativo, vez + 1);
   return { tela: "fechar" };
 }
