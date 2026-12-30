@@ -163,6 +163,14 @@ function instalarSimulacao() {
     ] });
     respostas.bot_anexo_gravar = `${raiz}/anexos/1767000000000-0-tela.png`;
   }
+  // ?cenario=fila-erro e fila-desistida: a que falhou, antes e depois de o IGNIS parar de tentar.
+  if (cenario === "fila-erro" || cenario === "fila-desistida") {
+    const vezes = cenario === "fila-erro" ? 1 : 3;
+    respostas.bots_list[1][0].estado = JSON.stringify({ pausada: "erro", fila: [
+      { id: "f0", em: 1, texto: "Corrija a agência que some ao salvar", interrompida: true, falhas: { erro: "sem rede", iguais: vezes, total: vezes, em: Date.now() } },
+      ...(vezes === 3 ? [{ id: "f3", em: 4, texto: "Revisão pronta.", retida: true, cadeia: { id: "x", n: 81 }, de: { id: "b3", nome: "QA projeto-de-demonstracao" } }] : []),
+    ] });
+  }
   let parar = () => {};
   const semGit = (cmd) => cenario === "sem-git" && /^git_/.test(cmd);
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
@@ -474,6 +482,8 @@ try {
     ["bots-rodando-com-fila", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await mandar("Quando acabar, atualize o README."); }, "fila"],
     ["bots-equipe-trabalhando", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await mandar("Corrija a agência que some ao salvar."); }, "equipe"],
     ["bots-fila-parada", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await clicar(".compositor button", "^Parar$"); }, "fila"],
+    ["bots-fila-erro", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); }, "fila-erro"],
+    ["bots-fila-desistida", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); }, "fila-desistida"],
     ["bots-configurar", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Configurar"); }],
     ["bots-rosto", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Configurar"); await rodar(`document.querySelector(".bots-rostos").scrollIntoView({ block: "center" })`); }],
     ["bots-memoria", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Memória"); }],

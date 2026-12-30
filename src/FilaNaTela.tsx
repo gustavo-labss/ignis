@@ -1,7 +1,7 @@
 // A fila de um bot, logo acima do campo: o que espera a vez, por que está parada e o que dá para fazer.
 import { enviarAgora, inativo, tirarMensagem, type Bot } from "./robos";
 import { separarAnexos } from "./anexos";
-import { LIMITE_DA_CADEIA, PAUSAS, type Item } from "./fila";
+import { LIMITE_DA_CADEIA, MAX_SOLTURAS, TETO_DE_RECADOS, avisoDaFila, blocoDa, desistida, type Item } from "./fila";
 import { Botao, BotaoIcone, Icone, TextoCortavel } from "./ui";
 import "./FilaNaTela.css";
 
@@ -13,13 +13,14 @@ export function FilaNaTela({ bot, onStatus }: { bot: Bot; onStatus: (msg: string
     <section className="fila" aria-label="Fila de mensagens">
       <p className="fila-titulo">
         Na fila: {fila.length}
-        {pausada && <span> · {PAUSAS[pausada]} Mande uma mensagem ou use “Enviar agora”.</span>}
+        {pausada && <span> · {avisoDaFila(bot.estado)}</span>}
       </p>
       <ul>
         {fila.map((i) => (
           <Linha
             key={i.id}
             item={i}
+            parada={pausada === "parado"}
             onAgora={inativo(bot) ? undefined : () => void enviarAgora(bot.id, i.id).catch(falhou)}
             onTirar={() => void tirarMensagem(bot.id, i.id).catch(falhou)}
           />
@@ -29,14 +30,15 @@ export function FilaNaTela({ bot, onStatus }: { bot: Bot; onStatus: (msg: string
   );
 }
 
-function Linha({ item, onAgora, onTirar }: { item: Item; onAgora?: () => void; onTirar: () => void }) {
+function Linha({ item, parada, onAgora, onTirar }: { item: Item; parada: boolean; onAgora?: () => void; onTirar: () => void }) {
   const { texto, caminhos } = separarAnexos(item.texto);
   const imagens = caminhos.length === 1 ? "1 imagem" : `${caminhos.length} imagens`;
   const notas = [
     item.de && `de ${item.de.nome}`,
     item.urgente && item.de && "urgente",
     caminhos.length > 0 && imagens,
-    item.retida && `passou de ${LIMITE_DA_CADEIA} recados entre bots: você decide`,
+    item.retida && (blocoDa(item.cadeia?.n ?? 0) > MAX_SOLTURAS ? `passou de ${TETO_DE_RECADOS} recados entre bots: você decide` : `passou de ${LIMITE_DA_CADEIA} recados: ${parada ? "sai quando a fila voltar" : "sai sozinho"}`),
+    item.falhas && (desistida(item) ? `falhou ${item.falhas.total} vezes: você decide` : parada ? "falhou: tento quando a fila voltar" : "falhou: vou tentar de novo"),
   ].filter(Boolean);
   return (
     <li>

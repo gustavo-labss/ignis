@@ -2,7 +2,7 @@
 // Quem carrega o módulo é o Vite, com o Rust trocado por um de mentira que só responde quando o teste manda.
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
-import { after, before, test } from "node:test";
+import { after, before, mock, test } from "node:test";
 import { createServer, type ViteDevServer } from "vite";
 import "./ambiente.ts";
 
@@ -159,18 +159,96 @@ test("parar deixa a fila parada até o usuário mandar", async () => {
   await responder(dev, "ok");
 });
 
-test("com erro a fila espera e nada se perde", async () => {
+/** Uma volta do relógio `depois` de tanto tempo. */
+const relogio = async (depois = 0) => {
+  const agora = Date.now() + depois;
+  const parado = mock.method(Date, "now", () => agora);
+  await robos.conferirGatilhos(null, () => {});
+  parado.mock.restore();
+  await passar();
+};
+const falhar = async (id: string, erro: string) => {
+  aberta(id).falhar(erro);
+  await passar();
+};
+const limpar = async (id: string) => {
+  for (const i of [...(achar(id).estado.fila ?? [])]) await robos.tirarMensagem(id, i.id);
+};
+
+test("com erro a mensagem volta, é repetida sozinha e para na terceira falha igual", async () => {
   const [dev] = await equipe("Dev");
   await mandar(dev, "primeira");
   await mandar(dev, "segunda");
-  aberta(dev).falhar("sem rede");
-  await passar();
-  assert.equal(robos.botOcupado(dev), false);
+  const sessao = aberta(dev).job.sessaoNova;
+  await falhar(dev, "sem rede");
   assert.equal(achar(dev).estado.pausada, "erro");
-  assert.deepEqual(fila(dev), ["segunda"]);
-  assert.equal(achar(dev).historico[0].pedido, "primeira");
-  await robos.tirarMensagem(dev, achar(dev).estado.fila![0].id);
+  assert.deepEqual(fila(dev), ["primeira", "segunda"]);
+  await relogio();
+  assert.equal(robos.botOcupado(dev), false, "não insiste na hora");
+  await relogio(61_000);
+  assert.match(aberta(dev).job.pedido, /^primeira[\s\S]*foi interrompido/);
+  assert.equal(aberta(dev).job.sessao, sessao, "continua a mesma conversa");
+  await falhar(dev, "sem rede");
+  await relogio(6 * 60_000);
+  await falhar(dev, "sem rede");
+  await relogio(3_600_000);
+  assert.equal(robos.botOcupado(dev), false, "três falhas iguais: chega");
+  assert.deepEqual(fila(dev), ["primeira", "segunda"]);
+  await limpar(dev);
+});
+
+test("tentar de novo não deixa duas cópias da mensagem", async () => {
+  const [dev] = await equipe("Dev");
+  await mandar(dev, "faça");
+  await falhar(dev, "sem rede");
+  await mandar(dev, "faça");
+  assert.equal(aberta(dev).job.pedido, "faça");
   assert.deepEqual(fila(dev), []);
+  await responder(dev, "ok");
+});
+
+test("o que falhou não entra sozinho enquanto o coordenador espera a equipe", async () => {
+  for (const vezes of [1, 3]) {
+    const [chefe, dev] = await equipe("Chefe", "Dev");
+    await mandar(chefe, "apague o rascunho");
+    await falhar(chefe, "sem rede");
+    const item = achar(chefe).estado.fila![0];
+    item.falhas = { ...item.falhas!, iguais: vezes, total: vezes };
+    await mandar(chefe, "outra coisa");
+    await responder(chefe, 'Passei.<delegar para="Dev">tarefa</delegar>');
+    assert.ok(!abertas.has(chefe), "a que falhou rodou na espera");
+    assert.deepEqual(fila(chefe), ["apague o rascunho"]);
+    await limpar(chefe);
+    await responder(dev, "feito");
+    await responder(chefe, "Pronto.");
+  }
+});
+
+test("o IGNIS encerrou o bot ao fechar: a mensagem volta e é retomada", async () => {
+  const [dev] = await equipe("Dev");
+  await mandar(dev, "no meio");
+  await falhar(dev, "Parado por você");
+  assert.equal(achar(dev).estado.pausada, "fechou");
+  assert.deepEqual(fila(dev), ["no meio"]);
+  await relogio();
+  assert.match(aberta(dev).job.pedido, /^no meio[\s\S]*foi interrompido/);
+  await responder(dev, "ok");
+});
+
+test("em círculo, o limite se solta três vezes e o 81º recado espera o usuário", async () => {
+  const [a, b] = await equipe("A", "B");
+  await mandar(a, "comece");
+  let rodadas = 0;
+  for (; rodadas < 120; rodadas++) {
+    if (!robos.botOcupado(a) && !robos.botOcupado(b)) await relogio();
+    const vez = robos.botOcupado(a) ? a : b;
+    if (!robos.botOcupado(vez)) break;
+    if (rodadas) assert.match(aberta(vez).job.pedido, /^Recado do bot [AB]\. Não é o usuário/);
+    await responder(vez, `<mensagem para="${vez === a ? "B" : "A"}">de novo</mensagem>`);
+  }
+  assert.equal(rodadas, 81);
+  const [sobra, ...outras] = [...(achar(a).estado.fila ?? []), ...(achar(b).estado.fila ?? [])];
+  assert.deepEqual([sobra.retida, sobra.cadeia!.n, outras.length], [true, 81, 0]);
 });
 
 test("recado: parado ele roda, marcado como do bot; urgente interrompe", async () => {
@@ -369,6 +447,7 @@ test("o IGNIS fechou com a equipe trabalhando: ao abrir, a conversa conta", asyn
   await passar();
   assert.equal(jobs.length, antes);
   assert.equal(robos.botOcupado(chefe), false);
+  assert.match(achar(chefe).estado.emAndamento!.texto, /fechou antes de Dev terminar/, "o aviso continua guardado para a próxima abertura");
 });
 
 test("se quem delegou parou de esperar, o resultado entra na fila dele", async () => {
@@ -406,6 +485,10 @@ test("o IGNIS fechou no meio: ao abrir, a mensagem volta para a fila parada", as
   assert.equal(achar("velho").estado.pausada, "fechou");
   assert.match(arquivos.get("velho/estado.json")!, /"pausada":"fechou"/);
   assert.equal(robos.botOcupado("velho"), false);
+  await relogio();
+  assert.match(aberta("velho").job.pedido, /^no meio[\s\S]*foi interrompido/);
+  await responder("velho", "ok");
+  await responder("velho", "ok");
 });
 
 test("a forma e a cor salvas no arquivo do bot voltam iguais", () => {
