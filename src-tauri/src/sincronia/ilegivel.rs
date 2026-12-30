@@ -80,6 +80,9 @@ mod testes {
         assert!(quebrado("kanban.json", "[]"));
         assert!(quebrado("kanban.json", "{}"));
         assert!(quebrado("kanban.json", "{\"version\":1,\"cards\":{}}"));
+        assert!(quebrado("kanban.json", "{\"version\":1,\"cards\":5}"));
+        // Mas o que esta versão não conhece continua valendo: o quadro abre, e o campo novo fica.
+        assert!(!quebrado("kanban.json", "{\"version\":9,\"cards\":[],\"do-futuro\":{\"x\":1}}"));
         assert!(quebrado("kanban.json", "{\"colunas\":[]}"), "a tela recusa um quadro sem `cards`");
         assert!(!quebrado("kanban.json", "{\"version\":1,\"cards\":[]}"));
         // A mesma regra vale para as marcas, que o Kanban junta na outra branch.
