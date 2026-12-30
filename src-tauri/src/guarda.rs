@@ -177,10 +177,24 @@ fn no_git(args: &[String], pode_enviar: bool) -> Option<&'static str> {
 /// Apagar ou forçar uma branch pela API do GitHub, ou pelos atalhos do `gh` que fazem o mesmo.
 fn no_gh(args: &[String]) -> bool {
     let tudo = args.join(" ").to_lowercase();
-    let palavra = |n: usize| args.get(n).map(String::as_str).unwrap_or_default();
+    // Opções que levam um valor, colado (`-Ro/r`, `--repo=o/r`) ou na palavra seguinte. O valor não é
+    // subcomando e não pode ser lido como opção: um título como `-WIP removed` não é um `-d`.
+    const COM_VALOR_GH: &[&str] = &["-R", "--repo", "-b", "--body", "-t", "--title", "--subject", "-F", "--body-file", "-A", "--author-email"];
+    let (mut limpos, mut pular) = (Vec::new(), false);
+    for a in args.iter().map(String::as_str) {
+        if std::mem::take(&mut pular) {
+            continue;
+        }
+        let junto = COM_VALOR_GH.iter().any(|o| a.strip_prefix(o).is_some_and(|valor| valor.starts_with('=') || (o.len() == 2 && !valor.is_empty())));
+        pular = COM_VALOR_GH.contains(&a);
+        if !junto && !pular {
+            limpos.push(a);
+        }
+    }
+    let palavra = |n: usize| limpos.get(n).copied().unwrap_or_default();
     // O `gh` aceita a opção pela metade (`--del`) e as curtas juntas (`-dr`).
     let opcao = |curta: char, longa: &str| {
-        args.iter().any(|a| match a.strip_prefix("--") {
+        limpos.iter().any(|a| match a.strip_prefix("--") {
             Some(nome) => !nome.is_empty() && longa.starts_with(nome.split('=').next().unwrap_or_default()),
             None => a.strip_prefix('-').is_some_and(|curtas| curtas.contains(curta)),
         })
@@ -232,16 +246,42 @@ fn no_comando(palavras: &[String], pode_enviar: bool, sem_isencao: bool) -> Opti
     })
 }
 
+/// Se este comando roda como programa o que chegar pela entrada.
+fn le_da_entrada(c: &[String]) -> bool {
+    /// Rodam o que vem pela entrada quando não recebem um arquivo para rodar.
+    const LEEM: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "fish", "pwsh", "powershell", "node", "ruby", "perl"];
+    /// Chamam outro programa e passam a entrada adiante.
+    const EMBRULHAM: &[&str] = &["sudo", "doas", "env", "time", "timeout", "nice", "nohup", "stdbuf", "command", "exec"];
+    let le = |n: &str| LEEM.contains(&n) || n.starts_with("python");
+    let (mut i, _) = inicio(c);
+    let nome = programa(c.get(i).map(String::as_str).unwrap_or_default());
+    // Ler um arquivo para dentro do shell de agora só pega a entrada quando o arquivo é a própria entrada.
+    if [".", "source"].contains(&nome.as_str()) {
+        return c.iter().any(|a| a.contains("/dev/stdin") || a.contains("/dev/fd/") || a == "-");
+    }
+    // Um laço que lê a entrada, e o `xargs` que entrega o que leu a um desses programas.
+    if nome == "while" || (nome == "xargs" && c.iter().any(|a| le(&programa(a)))) {
+        return true;
+    }
+    if EMBRULHAM.contains(&nome.as_str()) {
+        let Some(n) = c.iter().skip(i + 1).position(|a| le(&programa(a))) else {
+            return false;
+        };
+        i += n + 1;
+    }
+    if !le(&programa(c.get(i).map(String::as_str).unwrap_or_default())) {
+        return false;
+    }
+    // Com um arquivo ou um texto para rodar, a entrada é só dado: `node conta.js`, `sh -c "..."`.
+    let resto = c.get(i + 1..).unwrap_or_default();
+    resto.iter().all(|a| a.starts_with('-')) || resto.iter().any(|a| a == "-s" || a == "-")
+}
+
 fn na_linha(linha: &str, pode_enviar: bool) -> Option<&'static str> {
     let todos = comandos(linha);
     // `echo 'git push -f' | sh`: o shell do fim roda o texto que o comando da frente escreve, então
-    // nesta linha nenhum comando é só texto.
-    let sem_isencao = linha.contains('|')
-        && todos.iter().any(|c| {
-            let (comeco, _) = inicio(c);
-            let nome = programa(c.get(comeco).map(String::as_str).unwrap_or_default());
-            RODAM_OUTRO.contains(&nome.as_str()) || nome.starts_with("python")
-        });
+    // nesta linha nenhum comando é só texto. `||` não é cano, é um comando que só roda se o outro falhar.
+    let sem_isencao = linha.replace("||", " ").contains('|') && todos.iter().any(|c| le_da_entrada(c));
     todos.iter().find_map(|c| no_comando(c, pode_enviar, sem_isencao))
 }
 
@@ -429,6 +469,43 @@ mod tests {
         assert!(motivo(&pedido("git push"), "comandos").is_some());
         assert!(motivo(&pedido("git push"), "").is_some(), "acesso desconhecido é o mais restrito");
         assert!(motivo("não é json", "tudo").is_some());
+    }
+
+    #[test]
+    fn opcao_com_valor_do_gh_e_quem_de_fato_le_a_entrada() {
+        for ruim in [
+            "gh pr -R o/r merge 1 -d",
+            "gh -R o/r pr merge 1 -d",
+            "gh pr --repo o/r merge 1 --delete-branch",
+            "echo 'git push -f' | . /dev/stdin",
+            "echo 'git push -f' | source /dev/stdin",
+            "echo 'git push -f' |& sh",
+            "echo 'git push -f' | sudo sh",
+            "echo 'git push -f' | xargs -0 bash -c",
+            "test -f a || echo 'git push -f' | sh",
+            // Procurar o texto e passar o resultado a um laço que lê a entrada: barrado de propósito,
+            // porque daqui não dá para saber o que o laço faz com o que leu.
+            "rg -l 'git push -f' . | while read f; do echo $f; done",
+        ] {
+            assert_eq!(na_linha(ruim, true), Some(SEM_REESCREVER), "{ruim}");
+        }
+        for bom in [
+            "gh pr merge 1 --squash --body \"- updated docs\"",
+            "gh pr merge 1 -t \"-WIP removed\"",
+            "gh pr merge 1 -Rorg/dev-repo",
+            "gh pr merge 1 --repo=org/dev-repo",
+            "grep -rl \"git push --force\" . | xargs ls -l",
+            "grep -rl \"git push --force\" . | python3 filtra.py",
+            "cat X | grep \"git push --force\" | env LC_ALL=C sort",
+            "test -f a || echo 'nunca use git push -f'; node x.js",
+            "npm test |& tee registro.txt",
+            "source venv/bin/activate && cat README.md | head -20",
+        ] {
+            assert_eq!(na_linha(bom, true), None, "{bom}");
+        }
+        // Sem envio: contar o que um texto diz continua valendo, rodar o texto não.
+        assert_eq!(na_linha("echo \"git commit\" | node conta.js", false), None);
+        assert_eq!(na_linha("echo 'git commit' | node", false), Some(SEM_ENVIO));
     }
 
     #[test]
