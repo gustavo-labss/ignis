@@ -140,7 +140,15 @@ async function umaVez(): Promise<Resultado> {
     try {
       await invoke("sync_buscar");
       const r = await comTrava(async () => {
-        const r = await invoke<Resultado>("sync_juntar", { prefs: prefsDaqui(), resposta });
+        let r: Resultado;
+        try {
+          r = await invoke<Resultado>("sync_juntar", { prefs: prefsDaqui(), resposta });
+        } catch (e) {
+          // A junção pode ter gravado parte dos arquivos antes de parar. A tela relê tudo: assim ela não
+          // grava por cima, com o que estava em memória, o que acabou de chegar do outro computador.
+          await reler("tudo");
+          throw e;
+        }
         if (r.tirar) return r;
         resposta = null;
         aplicarPrefs(r.prefs);

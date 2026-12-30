@@ -278,3 +278,97 @@ fn tarefa_que_sai_do_kanban_fica_guardada() {
     let guardado = fs::read_to_string(mac.base.join("excluidos/kanban.json")).unwrap();
     assert_eq!(guardado, quadro(&cartoes));
 }
+
+// ---------- Provas da revisão do CTO e do QA ----------
+
+/// Uma passada do meio, sem avançar a versão comum: é o que a interface faz quando a junção falha e ela
+/// recomeça. Serve para ver o que uma segunda passada encontraria.
+fn passo_cru(pc: &Pc, nuvem: &Nuvem, resposta: Option<&Resposta>) -> Result<super::passo::Passo, String> {
+    let la: Arquivos = nuvem.0.iter().filter(|(k, _)| dados::conhecido(k)).map(|(k, v)| (k.clone(), v.clone())).collect();
+    let comum = comum_com(!nuvem.0.is_empty(), pc.comum.clone());
+    juntar_no_disco(&pc.base, "conta-de-teste", comum, dados::retrato(&pc.base).unwrap(), la, resposta)
+}
+
+/// Um bot com tudo o que ele tem: configuração, memória e conversas.
+fn bot_cheio(pc: &Pc, id: &str) {
+    pc.poe(&format!("bots/{id}/bot.md"), &format!("---\nnome: {id}\ngatilho: manual\n---\n\nx\n"));
+    pc.poe(&format!("bots/{id}/memoria.md"), "lembra\n");
+    pc.poe(&format!("bots/{id}/historico.json"), r#"[{"id":"1","pedido":"a","resposta":"b"}]"#);
+}
+
+/// F5/CTO-1: o bot excluído no outro computador sai de uma vez, sem parar a sincronização no meio.
+#[test]
+fn bot_excluido_no_outro_sai_inteiro_de_uma_vez() {
+    let (mut mac, mut win, mut nuvem) = (Pc::novo("bot-sai"), Pc::novo("bot-sai-w"), Nuvem::default());
+    for id in ["b1", "b2", "b3"] {
+        bot_cheio(&mac, id);
+    }
+    for i in 0..9 {
+        mac.poe(&format!("notas/n{i}.md"), "# x\n");
+    }
+    mac.sincronizar(&mut nuvem, None);
+    win.sincronizar(&mut nuvem, None);
+    fs::remove_dir_all(win.base.join("bots/b1")).unwrap();
+    win.sincronizar(&mut nuvem, None);
+
+    // Uma passada só: a pasta sai inteira e as telas são avisadas dos três arquivos.
+    let p = passo_cru(&mac, &nuvem, None).expect("o bot sai de uma vez, sem MUDOU");
+    assert!(!mac.base.join("bots/b1").exists() && mac.base.join("bots-excluidos/b1/historico.json").is_file());
+    for parte in ["bot.md", "memoria.md", "historico.json"] {
+        assert!(p.mudou.iter().any(|m| m == &format!("bots/b1/{parte}")), "{:?}", p.mudou);
+    }
+    assert!(mac.base.join("bots/b2/memoria.md").is_file(), "os outros bots ficam");
+}
+
+/// F5/CTO-1: com vários bots de uma vez, a pergunta é uma só e a resposta resolve tudo.
+#[test]
+fn varios_bots_excluidos_perguntam_uma_vez_so() {
+    let (mut mac, mut win, mut nuvem) = (Pc::novo("bots-muitos"), Pc::novo("bots-muitos-w"), Nuvem::default());
+    let ids = ["b1", "b2", "b3", "b4", "b5", "b6"];
+    for id in ids {
+        bot_cheio(&mac, id);
+    }
+    mac.sincronizar(&mut nuvem, None);
+    win.sincronizar(&mut nuvem, None);
+    for id in &ids[..5] {
+        fs::remove_dir_all(win.base.join("bots").join(id)).unwrap();
+    }
+    win.sincronizar(&mut nuvem, None);
+
+    let p = mac.sincronizar(&mut nuvem, None).expect("cinco de seis bots é muito");
+    assert_eq!(p.total, 5);
+    assert_eq!(mac.sincronizar(&mut nuvem, Some(Resposta { chave: p.chave, manter: false })), None, "uma resposta só resolve os cinco");
+    assert_eq!(fs::read_dir(mac.base.join("bots")).unwrap().count(), 1);
+    assert_eq!(fs::read_dir(mac.base.join("bots-excluidos")).unwrap().count(), 5);
+    // E o que sobrou continua inteiro nos dois lados.
+    assert_eq!(mac.le("bots/b6/memoria.md"), "lembra\n");
+    win.sincronizar(&mut nuvem, None);
+    assert_eq!(win.le("bots/b6/memoria.md"), "lembra\n");
+}
+
+/// F5/CTO-1: um bot sai lá e outro aprendeu algo lá. A memória nova não é passada para trás.
+#[test]
+fn memoria_nova_do_outro_nao_e_sobrescrita_quando_um_bot_sai() {
+    let (mut mac, mut win, mut nuvem) = (Pc::novo("bot-memoria"), Pc::novo("bot-memoria-w"), Nuvem::default());
+    for id in ["a1", "b1", "c1", "d1"] {
+        bot_cheio(&mac, id);
+    }
+    for i in 0..9 {
+        mac.poe(&format!("notas/n{i}.md"), "# x\n");
+    }
+    mac.sincronizar(&mut nuvem, None);
+    win.sincronizar(&mut nuvem, None);
+    win.poe("bots/a1/memoria.md", "lembra\naprendido no windows\n");
+    fs::remove_dir_all(win.base.join("bots/b1")).unwrap();
+    win.sincronizar(&mut nuvem, None);
+
+    let p = mac.sincronizar(&mut nuvem, None);
+    assert_eq!(p, None, "sem pergunta: é um bot de quatro");
+    assert!(mac.le("bots/a1/memoria.md").contains("aprendido no windows"));
+    assert!(!mac.base.join("bots/b1").exists());
+    // A memória do a1 continua a nova nos dois lados, e o b1 não volta.
+    mac.sincronizar(&mut nuvem, None);
+    win.sincronizar(&mut nuvem, None);
+    assert!(win.le("bots/a1/memoria.md").contains("aprendido no windows"));
+    assert!(nuvem.0.keys().all(|k| !k.starts_with("bots/b1/")), "{:?}", nuvem.0.keys().collect::<Vec<_>>());
+}

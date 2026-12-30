@@ -263,12 +263,48 @@ fn trocar(arquivo: &Path, texto: &str) -> Result<(), String> {
     fs::rename(&tmp, arquivo).map_err(erro)
 }
 
+/// O id de um bot, a partir de um nome de arquivo dele.
+fn bot_de(nome: &str) -> Option<&str> {
+    nome.strip_prefix("bots/").and_then(|r| r.split_once('/')).map(|(id, _)| id)
+}
+
+/// Bots que saem inteiros desta vez: estavam aqui e não sobrou nada deles.
+fn bots_que_saem(antes: &Arquivos, depois: &Arquivos) -> BTreeSet<String> {
+    let ficam: BTreeSet<&str> = depois.keys().filter_map(|n| bot_de(n)).collect();
+    antes.keys().filter_map(|n| bot_de(n)).filter(|id| !ficam.contains(id)).map(String::from).collect()
+}
+
+/// Tira um bot que saiu no outro computador. Os três arquivos dele são conferidos antes, e a pasta sai de
+/// uma vez: conferir um por um, com a pasta já movida, pararia a sincronização no meio, com `MUDOU`, e a
+/// próxima passada gravaria por cima da memória nova do outro computador.
+fn sair_bot(base: &Path, id: &str, antes: &Arquivos) -> Result<Vec<String>, String> {
+    let pasta = format!("bots/{id}/");
+    let mut nomes = Vec::new();
+    for nome in antes.keys().filter(|n| n.starts_with(&pasta)) {
+        let Some(arquivo) = caminho(base, nome) else { continue };
+        let atual = ler(&arquivo)?.and_then(Result::ok);
+        if atual.as_deref().map(|t| como_na_conta(base, nome, t)).as_ref() != antes.get(nome) {
+            return Err(super::MUDOU.into());
+        }
+        nomes.push(nome.clone());
+    }
+    tirar_bot(base, id)?;
+    Ok(nomes)
+}
+
 /// Grava neste computador o que mudou de `antes` para `depois`. Devolve o que mudou.
 /// Se um arquivo já não é o de `antes` (alguém escreveu nesse meio-tempo), para com `MUDOU` e nada dele se perde.
 pub fn aplicar(base: &Path, antes: &Arquivos, depois: &Arquivos) -> Result<Vec<String>, String> {
     let nomes: BTreeSet<&String> = antes.keys().chain(depois.keys()).filter(|n| antes.get(*n) != depois.get(*n)).collect();
+    let saem = bots_que_saem(antes, depois);
     let mut mudou = Vec::new();
+    for id in &saem {
+        mudou.extend(sair_bot(base, id, antes)?);
+    }
     for nome in &nomes {
+        if bot_de(nome).is_some_and(|id| saem.contains(id)) {
+            continue;
+        }
         let Some(arquivo) = caminho(base, nome) else { continue };
         let atual = ler(&arquivo)?.and_then(Result::ok);
         let comparavel = atual.as_deref().map(|t| como_na_conta(base, nome, t));
@@ -282,12 +318,7 @@ pub fn aplicar(base: &Path, antes: &Arquivos, depois: &Arquivos) -> Result<Vec<S
         }
         match depois.get(*nome) {
             Some(texto) => trocar(&arquivo, &como_aqui(base, nome, texto, atual.as_deref()))?,
-            // O bot sai inteiro, mais abaixo.
-            None if nome.starts_with("bots/") => {}
             None => tirar_arquivo(base, nome, &arquivo)?,
-        }
-        if let (true, None, Some(id)) = (nome.ends_with("/bot.md"), depois.get(*nome), nome.split('/').nth(1)) {
-            tirar_bot(base, id)?;
         }
     }
     if antes.get(ARQUIVADAS) != depois.get(ARQUIVADAS) {
