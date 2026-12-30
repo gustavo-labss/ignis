@@ -5,6 +5,8 @@ import { test } from "node:test";
 import { comSincronia, ESTADO, JUNTOU } from "./appFalso.ts";
 
 const PENDENTE = "Não consegui ler a imagem anexos-kanban/1-0-foto.png: Permission denied";
+/** O Rust fala o inglês do sistema; o usuário lê a frase em português. */
+const NA_TELA = "Não consegui ler a imagem anexos-kanban/1-0-foto.png: o sistema não deu permissão.";
 
 test("imagem que ficou pendente no envio vira aviso, com o texto já na conta", async () => {
   const { sincronia: s, fim } = await comSincronia((comando) => {
@@ -17,7 +19,7 @@ test("imagem que ficou pendente no envio vira aviso, com o texto já na conta", 
   try {
     await s.lerConta();
     assert.equal(await s.sincronizar(), true, "o texto foi: a sincronização deu certo");
-    assert.deepEqual(s.sincronia().avisos, [PENDENTE]);
+    assert.deepEqual(s.sincronia().avisos, [NA_TELA]);
     assert.equal(s.sincronia().fase, "em-dia");
   } finally {
     await fim();

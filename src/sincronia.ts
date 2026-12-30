@@ -2,7 +2,7 @@
 // em `participar`, para gravar o que falta antes e reler depois. O trabalho em si é de src-tauri/src/sincronia.
 import { useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { emPortugues } from "./erros";
+import { comoFrase, emPortugues } from "./erros";
 import { contarAsJanelas, liberarJanelas, ouvirDadosDeFora, type Assunto } from "./entreJanelas";
 import { aplicarPrefs, prefsDaqui, type Prefs } from "./prefsDaConta";
 
@@ -161,8 +161,10 @@ async function umaVez(): Promise<Resultado> {
       });
       // Com pergunta, nada foi gravado aqui e nada vai para a conta até o usuário responder.
       // O envio devolve o que ficou pendente (uma imagem que não pôde ser lida ou gravada): vira aviso.
-      if (!r.tirar) r.avisos = [...r.avisos, ...((await invoke<string[]>("sync_enviar")) ?? [])];
-      return r;
+      // Os avisos do envio vêm do Rust com o trecho do sistema em inglês ("No space left on device").
+      if (r.tirar) return r;
+      const doEnvio = (await invoke<string[]>("sync_enviar")) ?? [];
+      return { ...r, avisos: [...r.avisos, ...doEnvio].map((a) => comoFrase(emPortugues(a))) };
     } catch (e) {
       // O outro computador gravou, ou alguém escreveu aqui, bem no meio: começa de novo com o que há agora.
       if (String(e) !== MUDOU || n === TENTATIVAS) throw e;
@@ -195,7 +197,7 @@ export function sincronizar(): Promise<boolean> {
     try {
       const r = await umaVez();
       falhas = 0;
-      const avisos = r.avisos.length ? r.avisos : estado.avisos;
+      const avisos = maisAvisos(r.avisos);
       if (r.tirar) {
         // A mesma lista que já foi adiada não volta sozinha para a frente do usuário.
         const adiada = estado.adiada && estado.pergunta?.chave === r.tirar.chave;
@@ -206,7 +208,7 @@ export function sincronizar(): Promise<boolean> {
       return true;
     } catch (e) {
       falhas++;
-      mudar({ fase: "erro", mensagem: EM_PALAVRAS[String(e)] ?? emPortugues(e), entrar: String(e) === "ENTRAR", faltaEnviar: true });
+      mudar({ fase: "erro", mensagem: EM_PALAVRAS[String(e)] ?? comoFrase(emPortugues(e)), entrar: String(e) === "ENTRAR", faltaEnviar: true });
       return false;
     } finally {
       emCurso = null;
@@ -226,7 +228,16 @@ export function responderSaida(manter: boolean): Promise<boolean> {
 export const adiarSaida = () => mudar({ adiada: true });
 export const verSaida = () => mudar({ adiada: false });
 
-export const limparAvisos = () => mudar({ avisos: [] });
+/**
+ * Os avisos da sincronização somam, sem repetir, até o usuário dizer "Entendi" na Conta. Um aviso lido não
+ * volta nesta sessão do app: ele reapareceria a cada sincronização, e a pessoa já sabe dele.
+ */
+const lidos = new Set<string>();
+const maisAvisos = (novos: string[]) => [...estado.avisos, ...novos.filter((a) => !estado.avisos.includes(a) && !lidos.has(a))];
+export const limparAvisos = () => {
+  for (const a of estado.avisos) lidos.add(a);
+  mudar({ avisos: [] });
+};
 /** Erro aqui é problema de leitura do disco: ele aparece, não fica escondido. */
 const pendente = () => invoke<boolean>("sync_pendente", { prefs: prefsDaqui() });
 /** Como `pendente`, mas o erro vira aviso na tela em vez de um "não há nada a enviar" falso. */
@@ -234,7 +245,7 @@ async function temPendencia(): Promise<boolean> {
   try {
     return await pendente();
   } catch (e) {
-    mudar({ fase: "erro", mensagem: EM_PALAVRAS[String(e)] ?? emPortugues(e), entrar: String(e) === "ENTRAR", faltaEnviar: true });
+    mudar({ fase: "erro", mensagem: EM_PALAVRAS[String(e)] ?? comoFrase(emPortugues(e)), entrar: String(e) === "ENTRAR", faltaEnviar: true });
     return false;
   }
 }
