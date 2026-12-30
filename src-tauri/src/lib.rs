@@ -1500,6 +1500,7 @@ pub fn run() {
         .setup(|app| {
             start_usage_sampler();
             agentes::iniciar(app.handle().clone());
+            contas::limpar_ao_abrir();
             Ok(())
         })
         // Fechar a janela principal encerra o app, mesmo com a de terminais aberta.
@@ -1509,6 +1510,9 @@ pub fn run() {
             }
             if window.label() == "main" {
                 bot::stop_all();
+                // O login abre um `claude` que espera a pessoa no navegador: sem isso ele ficaria
+                // rodando depois do app fechado, e terminaria com uma credencial que ninguém vê.
+                contas::cancelar_login();
                 fechar_todos(&window.app_handle().state::<AppState>());
                 window.app_handle().exit(0);
             } else if window.label() == TERM_WINDOW {

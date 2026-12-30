@@ -50,6 +50,13 @@ pub fn reservar() -> Result<Vez, String> {
 pub struct Vez {
     cancelado: Arc<AtomicBool>,
 }
+impl Vez {
+    /// A pessoa clicou em Cancelar? Vale até o fim do login, não só enquanto o processo roda:
+    /// depois dele ainda vem a conferência da conta, e ali o clique também conta.
+    pub fn cancelado(&self) -> bool {
+        self.cancelado.load(Ordering::Relaxed)
+    }
+}
 impl Drop for Vez {
     fn drop(&mut self) {
         *guardadas() = None;
@@ -169,7 +176,7 @@ fn explicar(saida: &str, erro: &str) -> String {
 }
 
 /// Abre o login e espera o navegador. Devolve quando a conta está conectada.
-pub fn entrar(app: &AppHandle, ambiente: &Ambiente, email: Option<&str>, vez: &Vez) -> Result<(), String> {
+pub fn entrar(app: Option<&AppHandle>, ambiente: &Ambiente, email: Option<&str>, vez: &Vez) -> Result<(), String> {
     let cancelado = vez.cancelado.clone();
     let linha = platform::claude_command();
     let mut cmd = platform::background(&linha[0]);
@@ -196,7 +203,7 @@ pub fn entrar(app: &AppHandle, ambiente: &Ambiente, email: Option<&str>, vez: &V
     }
 
     let (texto, texto_erro) = (Arc::new(Mutex::new(String::new())), Arc::new(Mutex::new(String::new())));
-    let leitores = [acompanhar(saida, texto.clone(), Some(app.clone())), acompanhar(erro, texto_erro.clone(), None)];
+    let leitores = [acompanhar(saida, texto.clone(), app.cloned()), acompanhar(erro, texto_erro.clone(), None)];
 
     let comeco = Instant::now();
     let fim = loop {
@@ -225,6 +232,9 @@ pub fn entrar(app: &AppHandle, ambiente: &Ambiente, email: Option<&str>, vez: &V
     let ler = |t: &Arc<Mutex<String>>| t.lock().unwrap_or_else(|e| e.into_inner()).clone();
     match fim {
         Ok(true) => Ok(()),
+        // Cancelar encerra o processo por fora: ele pode acabar entre o clique e a volta do laço
+        // acima. Quem cancelou não precisa ouvir que o código estava errado.
+        Ok(false) if cancelado.load(Ordering::Relaxed) => Err("Login cancelado.".into()),
         Ok(false) => Err(explicar(&ler(&texto), &ler(&texto_erro))),
         Err(e) => Err(e),
     }

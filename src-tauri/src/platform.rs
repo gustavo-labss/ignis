@@ -711,6 +711,8 @@ mod tests {
     use super::*;
     #[cfg(unix)]
     use portable_pty::MasterPty;
+    // Só os testes de terminal usam o relógio direto, e eles são de Unix.
+    #[cfg(unix)]
     use std::time::Instant;
 
     /// Pasta temporária com nome só deste teste.

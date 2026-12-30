@@ -1,0 +1,265 @@
+//! Cancelar e fechar no meio do login, com um `claude` de mentira e um processo de verdade.
+//!
+//! Os outros testes das contas conferem decisões soltas; aqui o login roda: um processo abre,
+//! espera o "navegador", grava uma credencial e sai. É o único jeito de provar que cancelar mata
+//! o processo, que fechar o app não deixa login rodando atrás e que a limpeza não atropela quem
+//! está entrando.
+//!
+//! Tudo acontece numa casa de mentira: uma pasta temporária no lugar de `HOME`, com um `claude`
+//! de mentira dentro. Nada toca o `~/.claude` de verdade nem o Chaveiro, e as credenciais são
+//! linhas de texto inventadas. Como a casa é escolhida por variável de ambiente, os cinco casos
+//! rodam num processo só deles, aberto por este mesmo teste.
+
+use super::*;
+use std::time::{Duration, Instant};
+
+/// A variável que diz ao processo de dentro que é a vez dele.
+const DENTRO: &str = "IGNIS_PROVA_DO_LOGIN";
+const NOME: &str = "contas::testes_do_login::cancelar_e_fechar_no_meio_do_login";
+
+/// O `claude` de mentira. O que ele faz é guiado por arquivos em `$HOME/ctl`:
+/// `ok` libera o "navegador", `quem` diz o e-mail que vai ser gravado, `demora` segura o processo
+/// depois de gravar (é a brecha do T3) e `status` atrasa a conferência.
+const CLAUDE_DE_MENTIRA: &str = r#"#!/bin/sh
+C="$HOME/ctl"; D="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; mkdir -p "$C" "$D"
+quem=$(cat "$C/quem" 2>/dev/null || echo a@x.com)
+case "$1 $2" in
+"auth login")
+  echo "Browser didn't open? Use the url below:"
+  echo "https://claude.ai/oauth/authorize?code=1"
+  echo "$$" > "$C/pid"
+  while [ ! -e "$C/ok" ]; do sleep 0.05; done
+  printf '%s' "$quem" > "$D/.credentials.json"
+  [ -e "$C/demora" ] && sleep 5
+  exit 0;;
+"auth status")
+  [ -e "$C/status" ] && sleep "$(cat "$C/status")"
+  l=$(cat "$D/.credentials.json" 2>/dev/null)
+  if [ -n "$l" ]; then
+    echo "{\"loggedIn\":true,\"email\":\"$l\",\"subscriptionType\":\"max\",\"orgId\":\"o-$l\"}"
+  else
+    echo '{"loggedIn":false}'; exit 1
+  fi;;
+"auth logout")
+  [ -e "$C/logout-preso" ] && sleep 120
+  rm -f "$D/.credentials.json"; echo ok;;
+*) echo "2.1.358 (Claude Code)";;
+esac
+"#;
+
+/// Os cinco casos, em processo próprio e um de cada vez (eles dividem a vez do login).
+#[cfg(unix)]
+#[test]
+fn cancelar_e_fechar_no_meio_do_login() {
+    if std::env::var_os(DENTRO).is_some() {
+        return os_cinco_casos();
+    }
+    use std::os::unix::fs::PermissionsExt;
+    let casa = std::env::temp_dir().join(format!("ignis-prova-login-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&casa);
+    // `.local/bin` é a primeira pasta em que o IGNIS procura o Claude Code: o de mentira ganha.
+    fs::create_dir_all(casa.join(".local/bin")).unwrap();
+    fs::create_dir_all(casa.join("ctl")).unwrap();
+    let programa = casa.join(".local/bin/claude");
+    fs::write(&programa, CLAUDE_DE_MENTIRA).unwrap();
+    fs::set_permissions(&programa, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let saida = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", NOME, "--nocapture", "--test-threads", "1"])
+        .env("HOME", &casa)
+        .env(DENTRO, "1")
+        // Sem isso o processo de dentro acharia o Claude Code de verdade pelo PATH herdado. O
+        // `.local/bin` da casa de mentira vem antes de tudo na busca do IGNIS, então o de mentira
+        // ganha mesmo com as pastas do sistema aqui, que o script precisa para rodar.
+        .env("PATH", "/bin:/usr/bin")
+        .env_remove("CLAUDE_CONFIG_DIR")
+        .env_remove("IGNIS_CONTA")
+        .output()
+        .unwrap();
+    let contado = format!("{}{}", String::from_utf8_lossy(&saida.stdout), String::from_utf8_lossy(&saida.stderr));
+    let _ = fs::remove_dir_all(&casa);
+    assert!(saida.status.success(), "{contado}");
+}
+
+// ---------- Dentro da casa de mentira ----------
+
+fn casa() -> PathBuf {
+    platform::home_dir().unwrap()
+}
+
+fn mandar(nome: &str, valor: &str) {
+    fs::write(casa().join("ctl").join(nome), valor).unwrap();
+}
+
+fn parar_de_mandar(nome: &str) {
+    let _ = fs::remove_file(casa().join("ctl").join(nome));
+}
+
+/// O login que ficou na pasta da conta, como o `claude` de mentira o gravou.
+fn login_na_pasta(id: &str) -> String {
+    let pasta = base().unwrap().join(id);
+    fs::read_to_string(pasta.join(CREDENCIAL)).unwrap_or_default()
+}
+
+/// O processo do login de mentira ainda existe?
+fn processo_vivo() -> bool {
+    let Ok(pid) = fs::read_to_string(casa().join("ctl/pid")) else {
+        return false;
+    };
+    std::process::Command::new("/bin/kill")
+        .args(["-0", pid.trim()])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success())
+}
+
+/// Começa um login noutro fio e espera o processo de mentira abrir.
+fn comecar_login(id: Option<&str>) -> std::thread::JoinHandle<Result<ContaNaTela, String>> {
+    parar_de_mandar("ok");
+    parar_de_mandar("pid");
+    let id = id.map(String::from);
+    let fio = std::thread::spawn(move || entrar_na_conta(id, None, None));
+    ate(|| processo_vivo(), "o login de mentira não abriu");
+    fio
+}
+
+/// Espera a condição acontecer, com um teto para o teste nunca ficar pendurado.
+fn ate(condicao: impl Fn() -> bool, queixa: &str) {
+    let comeco = Instant::now();
+    while !condicao() {
+        assert!(comeco.elapsed() < Duration::from_secs(30), "{queixa}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn os_cinco_casos() {
+    // A casa é de mentira, mas é a casa: daqui para baixo tudo o que o código faz é de verdade.
+    assert!(casa().starts_with(std::env::temp_dir()), "a casa de mentira não está no lugar certo");
+
+    cancelar_mata_o_processo_e_devolve_a_vez();
+    sair_do_app_no_meio_do_login_nao_deixa_processo();
+    o_login_pendente_e_limpo_ao_abrir_sem_ninguem_clicar();
+    conferir_durante_um_login_nao_toca_nele();
+    cancelar_entrar_de_novo_depois_da_credencial_tira_o_login();
+    cancelar_durante_a_conferencia_final_e_cancelar();
+    o_logout_preso_desiste_no_prazo();
+}
+
+/// Junto: depois do login ainda vem a conferência da conta, que demora. Cancelar ali é cancelar:
+/// a conta não entra na lista e o login não fica na pasta.
+fn cancelar_durante_a_conferencia_final_e_cancelar() {
+    mandar("quem", "tarde@x.com");
+    mandar("status", "3");
+    let fio = comecar_login(None);
+    mandar("ok", "");
+    // Esperar o login acabar e a conferência começar.
+    ate(|| !processo_vivo(), "7: o login de mentira não acabou");
+    contas_claude_cancelar();
+    let erro = fio.join().unwrap().unwrap_err();
+    parar_de_mandar("status");
+
+    assert!(erro.contains("cancelado"), "7: {erro}");
+    assert!(!agora().contas.iter().any(|c| c.email == "tarde@x.com"), "7: a conta entrou mesmo cancelada");
+}
+
+/// Junto: um `auth logout` que não responde tem o mesmo prazo da conferência. Sem isso, remover
+/// uma conta ou limpar um login que sobrou podia pendurar o app para sempre.
+fn o_logout_preso_desiste_no_prazo() {
+    let base = base().unwrap();
+    let pasta = base.join("c8");
+    fs::create_dir_all(&pasta).unwrap();
+    fs::write(pasta.join(CREDENCIAL), "presa@x.com").unwrap();
+    mandar("logout-preso", "");
+
+    let comeco = Instant::now();
+    let saiu = sair_da_conta("c8");
+    parar_de_mandar("logout-preso");
+
+    assert!(comeco.elapsed() < LIMITE_DA_CONFERENCIA + Duration::from_secs(10), "6: o logout preso pendurou {:?}", comeco.elapsed());
+    // Ele não saiu: a conta continua conectada, e quem chamou precisa saber disso.
+    assert!(saiu.is_err(), "6: o logout preso passou por bem-sucedido");
+}
+
+/// 1. Cancelar com o processo aberto: ele morre e a vez do login volta na hora.
+fn cancelar_mata_o_processo_e_devolve_a_vez() {
+    let fio = comecar_login(None);
+    let comeco = Instant::now();
+    contas_claude_cancelar();
+    let erro = fio.join().unwrap().unwrap_err();
+    assert!(erro.contains("cancelado"), "1: {erro}");
+    assert!(comeco.elapsed() < Duration::from_secs(5), "1: cancelar demorou {:?}", comeco.elapsed());
+    ate(|| !processo_vivo(), "1: o processo do login continuou vivo depois de cancelar");
+    // A vez voltou: o login seguinte começa sem precisar de nada.
+    let fio = comecar_login(None);
+    contas_claude_cancelar();
+    let _ = fio.join().unwrap();
+}
+
+/// 2. Fechar a janela e o botão Atualizar saem pelo mesmo lugar: o login em andamento sai junto.
+fn sair_do_app_no_meio_do_login_nao_deixa_processo() {
+    let fio = comecar_login(None);
+    cancelar_login();
+    let _ = fio.join().unwrap();
+    ate(|| !processo_vivo(), "2: o login continuou rodando depois de o app sair");
+}
+
+/// 3. Abrir o app com um login pendente gravado: ele é limpo sem ninguém clicar em nada.
+fn o_login_pendente_e_limpo_ao_abrir_sem_ninguem_clicar() {
+    let base = base().unwrap();
+    let pasta = base.join("c9");
+    fs::create_dir_all(&pasta).unwrap();
+    fs::write(pasta.join(CREDENCIAL), "sobrou@x.com").unwrap();
+    mudar(|_, r| {
+        r.pendentes = vec!["c9".to_string()];
+        r.contas.retain(|c| c.id != "c9");
+        Ok(())
+    })
+    .unwrap();
+
+    limpar_ao_abrir();
+
+    ate(|| login_na_pasta("c9").is_empty(), "3: o login que sobrou continuou na pasta");
+    ate(|| agora().pendentes.is_empty(), "3: a conta continuou marcada como pendente");
+}
+
+/// 4. Conferir noutra janela durante um login: ele não é tocado.
+fn conferir_durante_um_login_nao_toca_nele() {
+    let fio = comecar_login(None);
+    let antes = agora().pendentes;
+    assert!(!antes.is_empty(), "4: o login em andamento não ficou marcado como pendente");
+
+    listar(true, None).unwrap();
+
+    assert_eq!(agora().pendentes, antes, "4: conferir tirou a marca do login em andamento");
+    assert!(processo_vivo(), "4: conferir encerrou o login em andamento");
+    contas_claude_cancelar();
+    let _ = fio.join().unwrap();
+}
+
+/// 5. "Entrar de novo" cancelado depois de a credencial ser gravada: a pasta ficou com outra
+/// conta dentro, e o login sai — senão o gasto iria para a assinatura errada.
+fn cancelar_entrar_de_novo_depois_da_credencial_tira_o_login() {
+    // Primeiro, uma conta de verdade na lista: a@x.com.
+    mandar("quem", "a@x.com");
+    let fio = comecar_login(None);
+    mandar("ok", "");
+    let conta = fio.join().unwrap().unwrap();
+    assert_eq!(conta.email, "a@x.com", "5: a conta não entrou");
+    let id = conta.id.clone();
+
+    // Agora "Entrar de novo" nela, e o navegador entra noutra conta. O `claude` segura o processo
+    // depois de gravar: é nessa brecha que cancelar deixava a pasta com o login de b@x.com.
+    mandar("quem", "b@x.com");
+    mandar("demora", "");
+    let fio = comecar_login(Some(&id));
+    mandar("ok", "");
+    ate(|| login_na_pasta(&id) == "b@x.com", "5: a credencial nova não foi gravada");
+    contas_claude_cancelar();
+    let erro = fio.join().unwrap().unwrap_err();
+    assert!(erro.contains("cancelado"), "5: {erro}");
+    parar_de_mandar("demora");
+
+    // A tela mostra a@x.com; a pasta não pode continuar com o login de b@x.com.
+    assert_eq!(agora().contas.iter().find(|c| c.id == id).map(|c| c.email.clone()), Some("a@x.com".into()));
+    ate(|| login_na_pasta(&id).is_empty(), "5: a pasta ficou com o login de outra conta");
+}
