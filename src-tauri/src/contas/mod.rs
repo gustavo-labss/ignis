@@ -86,6 +86,9 @@ pub struct Estado {
     /// Nomes (nunca valores) do que está no `settings.json` de todas as contas e passaria na
     /// frente da conta escolhida. Vazio é o normal.
     pub avisos: Vec<String>,
+    /// O mesmo, para o que vem do ambiente em que o IGNIS abriu: a saída é outra, porque não
+    /// adianta mexer no arquivo.
+    pub avisos_do_ambiente: Vec<String>,
     /// Recado de uma vez só sobre o que acabou de acontecer, para a tela mostrar e esquecer.
     /// Não é estado: não vale para quem só estava ouvindo as mudanças.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -208,21 +211,24 @@ fn agora() -> Registro {
     base().and_then(|b| ler(&b)).unwrap_or_default()
 }
 
-/// O `settings.json` vale para todas as contas. Se ele traz chave de API, outro provedor ou um
-/// `apiKeyHelper`, a conta escolhida na tela não é a que vai pagar: a tela precisa dizer isso.
-fn avisos() -> Vec<String> {
+/// O `settings.json` da pessoa e o ambiente em que o IGNIS abriu valem na conta principal. Se
+/// algum deles traz chave de API, outro provedor ou um `apiKeyHelper`, a conta escolhida na tela
+/// não é a que vai pagar: a tela precisa dizer isso, e de onde tirar.
+fn avisos() -> pasta::PassamNaFrente {
     let Ok(home) = pasta::claude_home() else {
-        return Vec::new();
+        return pasta::PassamNaFrente::default();
     };
     pasta::chaves_que_passam_na_frente(&home.join("settings.json"))
 }
 
 fn estado(r: &Registro) -> Estado {
     let conhecidas = CONECTADAS.lock().unwrap_or_else(|e| e.into_inner());
+    let passam = avisos();
     Estado {
         em_uso: r.em_uso.clone(),
         bots: r.bots.clone(),
-        avisos: avisos(),
+        avisos: passam.no_arquivo,
+        avisos_do_ambiente: passam.no_ambiente,
         recado: None,
         contas: r
             .contas
@@ -488,6 +494,27 @@ pub fn email_valido(email: &str) -> bool {
     ok(antes, &['.', '_', '+', '-']) && ok(depois, &['.', '-'])
 }
 
+/// A vez do login e a conta em que ele vai acontecer. `nova` diz que a conta ainda não existe.
+///
+/// A ordem aqui dentro é a correção: a vez vem antes do id, porque dois "Adicionar conta" ao
+/// mesmo tempo escolheriam o mesmo id, e a limpeza do segundo apagaria a pasta que o primeiro
+/// está usando. Quem não pega a vez para antes de escolher qualquer coisa. A vez é devolvida
+/// quando quem chamou solta a `Vez`.
+fn vez_e_conta(base: &Path, id: Option<String>) -> Result<(entrar::Vez, String, bool), String> {
+    let vez = entrar::reservar()?;
+    let (id, nova) = match id.filter(|i| !i.is_empty()) {
+        Some(id) => {
+            if !agora().contas.iter().any(|c| c.id == id) {
+                return Err("Essa conta não existe mais.".into());
+            }
+            (id, false)
+        }
+        // Conta nova: o id sai daqui, e a pasta dele só é preparada depois.
+        None => (proximo_id(&agora(), base), true),
+    };
+    Ok((vez, id, nova))
+}
+
 #[tauri::command(async)]
 pub fn contas_claude_entrar(id: Option<String>, email: Option<String>, app: AppHandle) -> Result<ContaNaTela, String> {
     let email = email.map(|e| e.trim().to_string()).filter(|e| !e.is_empty());
@@ -496,19 +523,7 @@ pub fn contas_claude_entrar(id: Option<String>, email: Option<String>, app: AppH
             return Err("Esse endereço de e-mail não parece certo.".into());
         }
     }
-    // A vez do login vem antes do id: dois cliques seguidos escolheriam o mesmo id, e o segundo
-    // acabaria limpando a pasta que o primeiro está usando. Ela é devolvida ao sair daqui.
-    let vez = entrar::reservar()?;
-    // Conta nova: escolhe o id e já deixa a pasta pronta, sem cadastrar nada ainda.
-    let (id, nova) = match id.filter(|i| !i.is_empty()) {
-        Some(id) => {
-            if !agora().contas.iter().any(|c| c.id == id) {
-                return Err("Essa conta não existe mais.".into());
-            }
-            (id, false)
-        }
-        None => (proximo_id(&agora(), &base()?), true),
-    };
+    let (vez, id, nova) = vez_e_conta(&base()?, id)?;
     // A pasta pode ficar com login dentro antes de haver conta na tela. Marcada assim, uma queda
     // do IGNIS no meio do caminho é limpa na próxima abertura.
     if id != PRINCIPAL {
@@ -586,13 +601,22 @@ fn entrar_de_fato(app: &AppHandle, id: &str, email: Option<&str>, vez: &entrar::
     if !conectada {
         return Err("O login terminou sem conectar a conta. Tente de novo.".into());
     }
+    // Conta cadastrada que nunca foi conferida está sem e-mail, e sem e-mail não há com o que
+    // comparar: a mesma assinatura entraria duas vezes só porque ninguém clicou em "Conferir"
+    // antes. A pergunta acontece aqui fora, sem a trava das contas na mão.
+    let sem_conferir: Vec<String> = agora().contas.iter().filter(|c| c.id != id && c.email.is_empty()).map(|c| c.id.clone()).collect();
+    let achados = conferir_todas(&sem_conferir);
     let ((conta, repetida), estado) = mudar(|_, r| {
+        guardar_o_conferido(r, achados);
         let repetida = mesma_de_outra(r, id, &email, &org);
         // Na principal o login novo já está valendo e desfazer seria deslogar o Claude Code deste
         // computador: a lista grava o que está em pé, e o aviso vai junto na resposta. Nas outras,
         // nada é gravado — quem chamou tira o login que sobrou.
         if repetida.is_some() && id != PRINCIPAL {
-            return Err(format!("O navegador entrou na mesma conta que o IGNIS já tem ({}). Saia dela no navegador, entre na outra assinatura e tente de novo.", repetida.unwrap_or_default()));
+            return Err(format!(
+                "Essa conta já está no IGNIS: o navegador entrou em {}. Saia dela no navegador e tente de novo. No novo login, você também pode copiar o endereço e abrir numa janela anônima.",
+                repetida.unwrap_or_default()
+            ));
         }
         let conta = Conta { id: id.to_string(), email, plano, org };
         match r.contas.iter_mut().find(|c| c.id == id) {
@@ -929,6 +953,42 @@ mod tests {
         fs::create_dir_all(base.join("c3")).unwrap();
         assert_eq!(proximo_id(&antigo, &base), "c3");
         let _ = fs::remove_dir_all(base.parent().unwrap());
+    }
+
+    /// Dois "Adicionar conta" ao mesmo tempo (dois cliques, ou duas janelas): o segundo precisa
+    /// parar antes de escolher o id. Escolhendo, os dois cairiam no mesmo, e a limpeza do que
+    /// falhasse apagaria a pasta — com o login dentro — do que ainda estava em andamento.
+    #[test]
+    fn o_segundo_adicionar_conta_para_antes_de_chegar_a_uma_pasta() {
+        let base = rascunho("dois-logins").join("contas-claude");
+        let (primeira, id, nova) = vez_e_conta(&base, None).expect("a primeira pega a vez");
+        assert!(nova && id_valido(&id) && id != PRINCIPAL);
+
+        // Com o primeiro login em andamento, o segundo nem chega a escolher conta.
+        let segunda = vez_e_conta(&base, None);
+        assert_eq!(segunda.err().as_deref(), Some("Já há um login em andamento. Termine ou cancele antes."));
+
+        // E é mesmo o mesmo id que ele teria pegado: sem a vez na frente, os dois usariam a
+        // mesma pasta, e um apagaria o login que o outro acabou de guardar lá.
+        drop(primeira);
+        let (_vez, de_novo, _) = vez_e_conta(&base, None).unwrap();
+        assert_eq!(de_novo, id);
+        let _ = fs::remove_dir_all(base.parent().unwrap());
+    }
+
+    /// Conta cadastrada que ninguém conferiu está sem e-mail no arquivo, e sem e-mail não há o
+    /// que comparar: a mesma assinatura entraria duas vezes, a lista mostrando duas e o gasto
+    /// saindo de uma só. Por isso o login confere as contas sem e-mail antes de comparar.
+    #[test]
+    fn a_conta_repetida_e_pega_mesmo_sem_ter_conferido_antes() {
+        let mut r = Registro { contas: vec![Conta { id: "c9".into(), ..Conta::default() }], ..Registro::default() };
+        assert_eq!(mesma_de_outra(&r, "c8", "eu@exemplo.com", "org-1"), None, "sem e-mail não há o que comparar");
+
+        // O que o login faz antes de comparar: pergunta ao Claude Code quem está nas contas sem e-mail.
+        guardar_o_conferido(&mut r, vec![("c9".to_string(), (true, "eu@exemplo.com".into(), "Max".into(), "org-1".into()))]);
+        assert_eq!(mesma_de_outra(&r, "c8", "eu@exemplo.com", "org-1").as_deref(), Some("eu@exemplo.com"));
+        // Mesmo e-mail em outra organização é outra assinatura: essa pode entrar.
+        assert_eq!(mesma_de_outra(&r, "c8", "eu@exemplo.com", "org-2"), None);
     }
 
     #[test]

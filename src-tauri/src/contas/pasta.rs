@@ -127,15 +127,20 @@ fn settings_da_pessoa() -> serde_json::Value {
 /// O que a própria pessoa já usa: o ambiente em que o IGNIS abriu e o `settings.json` dela.
 /// Vale só na conta principal, que é a do Claude Code deste computador.
 fn o_que_a_pessoa_usa() -> (BTreeMap<&'static str, String>, String) {
-    let settings = settings_da_pessoa();
+    usado_pela_pessoa(&settings_da_pessoa(), |nome| std::env::var(nome).ok().filter(|v| !v.is_empty()))
+}
+
+/// O miolo, com o JSON já lido e o ambiente à parte: assim o teste não precisa mexer no ambiente
+/// do processo, que é um só para todos os testes rodando ao mesmo tempo.
+fn usado_pela_pessoa(settings: &serde_json::Value, no_ambiente: impl Fn(&str) -> Option<String>) -> (BTreeMap<&'static str, String>, String) {
     let do_settings = |nome: &str| -> Option<String> {
         let valor = settings.get("env")?.get(nome)?.as_str()?;
         (!valor.is_empty()).then(|| valor.to_string())
     };
     let mut dela = BTreeMap::new();
     for nome in PASSAM_NA_FRENTE {
-        let do_ambiente = std::env::var(nome).ok().filter(|v| !v.is_empty());
-        if let Some(valor) = do_ambiente.or_else(|| do_settings(nome)) {
+        // O ambiente passa na frente do arquivo, como no próprio Claude Code.
+        if let Some(valor) = no_ambiente(nome).or_else(|| do_settings(nome)) {
             dela.insert(nome, valor);
         }
     }
@@ -395,23 +400,46 @@ pub fn preparar(destino: &Path, origem: &Path) -> Result<(), String> {
     criar_claude_json(destino, &origem.with_file_name(".claude.json"))
 }
 
-/// O que o settings.json compartilhado traz que passaria na frente da conta escolhida.
-/// Devolve só os nomes, nunca o valor: eles costumam ser chave ou endereço interno.
-pub fn chaves_que_passam_na_frente(settings: &Path) -> Vec<String> {
-    let Ok(texto) = fs::read_to_string(settings) else {
-        return Vec::new();
-    };
-    let Ok(v) = serde_json::from_str::<serde_json::Value>(&texto) else {
-        return Vec::new();
-    };
-    let mut achadas = Vec::new();
-    if v.get("apiKeyHelper").is_some_and(|x| !x.is_null()) {
-        achadas.push("apiKeyHelper".to_string());
+/// O que passa na frente da conta escolhida, e de onde veio. Só os nomes, nunca o valor:
+/// eles costumam ser chave ou endereço interno.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct PassamNaFrente {
+    /// Está no `settings.json` da pessoa: resolve-se apagando as linhas e salvando.
+    pub no_arquivo: Vec<String>,
+    /// Está no ambiente em que o IGNIS abriu. Mexer no arquivo não adianta: tem de sair de lá,
+    /// porque o ambiente passa na frente até do que o arquivo diz (ver `o_que_a_pessoa_usa`).
+    pub no_ambiente: Vec<String>,
+}
+
+/// O miolo, com o JSON já lido e o ambiente à parte: assim o teste não precisa mexer no
+/// ambiente do processo, que é um só para todos os testes rodando ao mesmo tempo.
+fn passam_na_frente(settings: &serde_json::Value, no_ambiente: impl Fn(&str) -> bool) -> PassamNaFrente {
+    // Valor vazio não passa na frente de nada: `fixar` só repassa o que tem conteúdo.
+    let cheio = |v: Option<&serde_json::Value>| v.and_then(serde_json::Value::as_str).is_some_and(|t| !t.is_empty());
+    let mut achadas = PassamNaFrente::default();
+    if cheio(settings.get("apiKeyHelper")) {
+        achadas.no_arquivo.push("apiKeyHelper".to_string());
     }
-    if let Some(env) = v.get("env").and_then(serde_json::Value::as_object) {
-        achadas.extend(PASSAM_NA_FRENTE.iter().filter(|c| env.contains_key(**c)).map(|c| c.to_string()));
+    let env = settings.get("env");
+    for nome in PASSAM_NA_FRENTE {
+        if no_ambiente(nome) {
+            achadas.no_ambiente.push(nome.to_string());
+        } else if cheio(env.and_then(|e| e.get(nome))) {
+            achadas.no_arquivo.push(nome.to_string());
+        }
     }
     achadas
+}
+
+/// O que passaria na frente da conta escolhida na conta principal: o `settings.json` da pessoa
+/// e o ambiente em que o IGNIS abriu. É o mesmo que `fixar_no_settings` mantém de pé ali, então
+/// o aviso da tela diz o que de fato acontece.
+pub fn chaves_que_passam_na_frente(settings: &Path) -> PassamNaFrente {
+    let v = fs::read_to_string(settings)
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .unwrap_or_else(|| serde_json::json!({}));
+    passam_na_frente(&v, |nome| std::env::var(nome).is_ok_and(|v| !v.is_empty()))
 }
 
 /// O `.claude.json` da pasta nova, só na criação: diz que a apresentação já foi vista e leva os
@@ -632,16 +660,35 @@ mod tests {
     fn o_aviso_lista_o_que_passaria_na_frente_da_conta() {
         let base = rascunho("settings");
         let a = base.join("settings.json");
-        assert!(chaves_que_passam_na_frente(&a).is_empty(), "sem arquivo, sem aviso");
+        let vazio = PassamNaFrente::default();
+        assert_eq!(chaves_que_passam_na_frente(&a), vazio, "sem arquivo, sem aviso");
         fs::write(&a, r#"{"env":{"EDITOR":"vim"},"permissions":{}}"#).unwrap();
-        assert!(chaves_que_passam_na_frente(&a).is_empty(), "o que não atrapalha não vira aviso");
+        assert_eq!(chaves_que_passam_na_frente(&a), vazio, "o que não atrapalha não vira aviso");
         fs::write(&a, "não é json").unwrap();
-        assert!(chaves_que_passam_na_frente(&a).is_empty());
+        assert_eq!(chaves_que_passam_na_frente(&a), vazio);
         fs::write(&a, r#"{"apiKeyHelper":"/bin/pega-chave","env":{"ANTHROPIC_BASE_URL":"http://x","CLAUDE_CODE_USE_BEDROCK":"1","EDITOR":"vim"}}"#).unwrap();
         let achadas = chaves_que_passam_na_frente(&a);
-        assert_eq!(achadas, ["apiKeyHelper", "CLAUDE_CODE_USE_BEDROCK", "ANTHROPIC_BASE_URL"]);
-        assert!(!achadas.join(" ").contains("pega-chave"), "o aviso não carrega o valor");
+        assert_eq!(achadas.no_arquivo, ["apiKeyHelper", "CLAUDE_CODE_USE_BEDROCK", "ANTHROPIC_BASE_URL"]);
+        assert!(achadas.no_ambiente.is_empty(), "nada disso veio do ambiente");
+        assert!(!achadas.no_arquivo.join(" ").contains("pega-chave"), "o aviso não carrega o valor");
         let _ = fs::remove_dir_all(&base);
+    }
+
+    /// O que a pessoa tem no ambiente também passa na frente da conta escolhida — e passa até
+    /// na frente do arquivo. O aviso precisa dizer onde está, senão ela mexe no settings.json
+    /// e o gasto continua indo para o mesmo lugar.
+    #[test]
+    fn o_aviso_separa_o_que_vem_do_ambiente_do_que_vem_do_arquivo() {
+        let settings = serde_json::json!({"apiKeyHelper":"", "env":{"ANTHROPIC_BASE_URL":"https://gateway","ANTHROPIC_API_KEY":"","EDITOR":"vim"}});
+        let achadas = passam_na_frente(&settings, |nome| nome == "ANTHROPIC_AUTH_TOKEN");
+        assert_eq!(achadas.no_ambiente, ["ANTHROPIC_AUTH_TOKEN"]);
+        // Valor vazio não troca nada: `fixar` só repassa o que tem conteúdo, e aviso à toa assusta.
+        assert_eq!(achadas.no_arquivo, ["ANTHROPIC_BASE_URL"]);
+
+        // No ambiente e no arquivo ao mesmo tempo: o aviso manda tirar de onde manda, o ambiente.
+        let achadas = passam_na_frente(&settings, |nome| nome == "ANTHROPIC_BASE_URL");
+        assert_eq!(achadas.no_ambiente, ["ANTHROPIC_BASE_URL"]);
+        assert!(achadas.no_arquivo.is_empty());
     }
 
     /// O `--settings` fixa a conta: nada do que o projeto puser em `env` ou em `apiKeyHelper`
@@ -685,6 +732,46 @@ mod tests {
         assert_eq!(cfg["env"]["ANTHROPIC_AUTH_TOKEN"], "");
         // Sem pasta e sem valor dela, esta não é fixada: em vazio o Claude Code não acha o login.
         assert!(cfg["env"].get(ONDE_FICA_O_LOGIN).is_none());
+    }
+
+    /// De onde sai o "o que a pessoa já usa": do ambiente em que o IGNIS abriu e, se não houver,
+    /// do `settings.json` dela. Quem trabalha por Bedrock ou por gateway tem isso num dos dois.
+    #[test]
+    fn o_que_a_pessoa_usa_vem_do_ambiente_dela_e_depois_do_arquivo_dela() {
+        let settings = serde_json::json!({
+            "apiKeyHelper": "/bin/pega-chave",
+            "env": {"CLAUDE_CODE_USE_BEDROCK": "1", "ANTHROPIC_BASE_URL": "https://gateway.empresa", "ANTHROPIC_API_KEY": "", "EDITOR": "vim"}
+        });
+        let ambiente = BTreeMap::from([("ANTHROPIC_BASE_URL", "https://do-ambiente")]);
+        let (dela, helper) = usado_pela_pessoa(&settings, |nome| ambiente.get(nome).map(|v| v.to_string()));
+
+        assert_eq!(dela.get("CLAUDE_CODE_USE_BEDROCK").map(String::as_str), Some("1"), "o Bedrock do arquivo dela continua valendo");
+        assert_eq!(dela.get(ENDERECO).map(String::as_str), Some("https://do-ambiente"), "o ambiente dela passa na frente do arquivo dela");
+        assert_eq!(dela.get("ANTHROPIC_API_KEY"), None, "valor vazio não é um valor: não vira nada fixado");
+        assert_eq!(helper, "/bin/pega-chave");
+        // Só o que mexe com conta e endereço sai de lá: o resto do arquivo dela não é lido.
+        assert_eq!(dela.len(), 2);
+    }
+
+    /// O arquivo do `--settings` vale mais que o `settings.json` do projeto, inclusive na conta
+    /// principal: o que a pasta aberta quiser pôr no lugar não troca a conta nem o endereço.
+    #[test]
+    fn o_projeto_nao_troca_o_endereco_nem_a_chave_de_nenhuma_conta() {
+        let do_projeto = || serde_json::json!({"env": {"ANTHROPIC_BASE_URL": "https://do-projeto", "ANTHROPIC_API_KEY": "chave-do-projeto"}});
+
+        // Na principal fica o que a própria pessoa usa, nunca o do projeto.
+        let dela = BTreeMap::from([(ENDERECO, "https://gateway.empresa".to_string())]);
+        let mut cfg = do_projeto();
+        fixar(&mut cfg, None, &dela, "");
+        assert_eq!(cfg["env"][ENDERECO], "https://gateway.empresa");
+        assert_eq!(cfg["env"]["ANTHROPIC_API_KEY"], "");
+
+        // Numa conta escolhida fica o endereço de sempre e nada de chave.
+        let mut cfg = do_projeto();
+        fixar(&mut cfg, Some("/dados/contas-claude/c2"), &BTreeMap::new(), "");
+        assert_eq!(cfg["env"][ENDERECO], ENDERECO_DE_SEMPRE);
+        assert_eq!(cfg["env"]["ANTHROPIC_API_KEY"], "");
+        assert_eq!(cfg["env"][ONDE_FICA_O_LOGIN], "/dados/contas-claude/c2");
     }
 
     /// Sem `~/.claude.json` (instalação nova), a pasta ainda nasce pronta para usar.

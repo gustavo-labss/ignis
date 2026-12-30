@@ -153,14 +153,19 @@ pub fn endereco_em(texto: &str) -> Option<String> {
     None
 }
 
-/// O que dizer quando o Claude Code sai sem completar o login.
+/// O que dizer quando o Claude Code sai sem completar o login. A última linha dele é um erro
+/// técnico em inglês, que não diz a ninguém o que fazer: ela fica no log, para quem for procurar
+/// defeito, e a tela recebe o passo que resolve — quase sempre o código colado errado ou vencido.
 fn explicar(saida: &str, erro: &str) -> String {
     let detalhe = [erro.trim(), saida.trim()]
         .into_iter()
         .flat_map(|t| t.lines().rev())
         .map(str::trim)
         .find(|l| !l.is_empty() && !l.contains("https://"));
-    format!("O login não foi concluído. {}", detalhe.unwrap_or("Tente de novo."))
+    if let Some(detalhe) = detalhe {
+        eprintln!("login do Claude Code não concluído: {detalhe}");
+    }
+    "O login não foi concluído. Confira o código e tente de novo.".into()
 }
 
 /// Abre o login e espera o navegador. Devolve quando a conta está conectada.
@@ -240,12 +245,14 @@ mod tests {
         assert_eq!(endereco_em("Abra https://claude.ai/oauth. Depois volte.").unwrap(), "https://claude.ai/oauth");
     }
 
+    /// O erro do Claude Code não vira texto de tela: ele vem em inglês, fala de OAuth e de token,
+    /// e quem está na frente do computador não tem o que fazer com isso.
     #[test]
-    fn a_explicacao_usa_a_ultima_linha_util() {
-        assert_eq!(explicar("", "Error: login timed out\n"), "O login não foi concluído. Error: login timed out");
-        // O endereço já foi mostrado na tela: não serve de explicação.
-        assert_eq!(explicar("abra https://claude.ai/x\n", ""), "O login não foi concluído. Tente de novo.");
-        assert_eq!(explicar("", ""), "O login não foi concluído. Tente de novo.");
+    fn a_explicacao_diz_o_que_fazer_e_nao_mostra_o_erro_cru() {
+        let certo = "O login não foi concluído. Confira o código e tente de novo.";
+        assert_eq!(explicar("", "Error: OAuth token exchange failed (invalid_grant)\n"), certo);
+        assert_eq!(explicar("abra https://claude.ai/x\n", ""), certo);
+        assert_eq!(explicar("", ""), certo);
     }
 
     /// O endereço vira botão na tela: nada que não seja do Claude passa daqui.
