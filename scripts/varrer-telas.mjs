@@ -165,6 +165,15 @@ function instalarSimulacao() {
     ] });
     respostas.bot_anexo_gravar = `${raiz}/anexos/1767000000000-0-tela.png`;
   }
+  // ?cenario=marcas-quebradas: o arquivo de marcas acabou no meio. O quadro abre, com aviso.
+  if (cenario === "marcas-quebradas") respostas.duvidas_read = respostas.duvidas_read.slice(0, 60);
+  // ?cenario=duvida-de-outro-projeto: a única dúvida esperando é de outro projeto.
+  if (cenario === "duvida-de-outro-projeto") {
+    const quadro = JSON.parse(respostas.board_read);
+    // Os outros cartões são do projeto aberto, para o filtro deixar só a dúvida de fora.
+    for (const c of quadro.cards) c.project = c.id === "c3" ? "site-da-agencia" : raiz.split("/").pop();
+    respostas.board_read = JSON.stringify(quadro);
+  }
   let parar = () => {};
   const semGit = (cmd) => cenario === "sem-git" && /^git_/.test(cmd);
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
@@ -476,6 +485,12 @@ try {
     ["kanban-editar-com-anexo", async () => { await aba("^Kanban"); await clicar(".kb-open", "Corrigir"); await anexarImagens(".kb-form"); }],
     // A primeira coluna puxada para a direita: larga, e as outras dividindo o que sobrou.
     ["kanban-coluna-larga", async () => { await aba("^Kanban"); await arrastarAlca(".kanban .ui-divisoria", 0, 760); }],
+    // A última coluna também tem alça: puxada para a esquerda, ela fica estreita.
+    ["kanban-coluna-estreita", async () => { await aba("^Kanban"); await arrastarAlca(".kanban .ui-divisoria", 4, janela - 260); }],
+    // O arquivo de marcas quebrado: os cartões aparecem e o aviso diz o nome do arquivo.
+    ["kanban-marcas-quebradas", async () => aba("^Kanban"), "marcas-quebradas"],
+    // Com o filtro num projeto só, a coluna Dúvidas vazia conta o que ficou de fora.
+    ["kanban-duvida-de-outro-projeto", async () => { await aba("^Kanban"); await clicar(".kanban-filtro button", "projeto-de-demonstracao"); }, "duvida-de-outro-projeto"],
     ["anotacoes", async () => { await listaDeNotas(); await clicar(".nota-item", "Ideias"); }],
     ["daily", async () => { await listaDeNotas(); await clicar(".nota-item", "Daily"); }],
     ["bots-ignis", async () => { await aba("^Bots"); await clicar(".bots-fixado", "^Ignis"); }],

@@ -42,7 +42,8 @@ const foraDos = (lidas: Marca[]): Record<string, unknown> =>
 /** O que veio do arquivo: as marcas aproveitadas e, quando ele não deu para ler, o aviso ao usuário. */
 export type Lidas = { marcas: Marca[]; aviso: string | null };
 
-const NAO_REGRAVA = `Para não perder nada, o ${ARQUIVO} não vai ser regravado até você arrumá-lo.`;
+// O nome do arquivo já vem na primeira frase de cada aviso; aqui ele seria a segunda vez.
+const NAO_REGRAVA = "Para não perder nada, ele não vai ser regravado até você arrumá-lo.";
 
 /** As marcas guardadas, como estão no disco. Arquivo faltando ou quebrado vale como nenhuma. */
 export const lerArquivo = (raw: string | null): Marca[] => lerTexto(raw).marcas;
