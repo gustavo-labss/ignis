@@ -13,12 +13,14 @@ test("reconhece as mensagens de limite do Claude Code", () => {
   assert.equal(limiteDoPlano("5-hour limit reached"), true);
   assert.equal(limiteDoPlano("Weekly limit reached"), true);
   assert.equal(limiteDoPlano("usage limit reached"), true);
-  assert.equal(limiteDoPlano("rate limit"), true);
   assert.equal(limiteDoPlano("quota exceeded"), true);
   assert.equal(limiteDoPlano("You have reached your 5-hour limit. Resets at 14:00"), true);
-  assert.equal(limiteDoPlano("Rate limit exceeded"), true);
   assert.equal(limiteDoPlano("Your weekly limit will reset on Monday"), true);
   assert.equal(limiteDoPlano("Quota exhausted for this organization"), true);
+  // Mensagens que faltavam (revisão do CTO e do QA).
+  assert.equal(limiteDoPlano("You're out of extra usage"), true);
+  assert.equal(limiteDoPlano("You're out of extra usage · resets 1am"), true);
+  assert.equal(limiteDoPlano("You've hit your channel's monthly spend limit"), true);
   // O que o próprio IGNIS mostra, em português, quando resume a parada.
   assert.equal(limiteDoPlano("limite de uso"), true);
   assert.equal(limiteDoPlano("limite do plano"), true);
@@ -38,4 +40,22 @@ test("não confunde erro comum com limite do plano", () => {
   assert.equal(limiteDoPlano("Passou de 2 horas e foi interrompido"), false);
   assert.equal(limiteDoPlano("O Claude Code não respondeu"), false);
   assert.equal(limiteDoPlano("Erro de conexão: timeout"), false);
+});
+
+test("aperto passageiro e limite de outro serviço não são o limite do plano", () => {
+  // O servidor segurando a vez: passa sozinho, e a outra conta esbarraria no mesmo servidor.
+  assert.equal(limiteDoPlano("Server is temporarily limiting requests (not your usage limit)"), false);
+  assert.equal(limiteDoPlano("429 rate_limit_error"), false);
+  assert.equal(limiteDoPlano("API Error: 429 {\"type\":\"rate_limit_error\"}"), false);
+  assert.equal(limiteDoPlano("rate limit"), false);
+  assert.equal(limiteDoPlano("Rate limit exceeded"), false);
+  // O disco do computador, não a assinatura.
+  assert.equal(limiteDoPlano("Disk quota exceeded"), false);
+  assert.equal(limiteDoPlano("write error: disk quota exceeded"), false);
+  // Limite de outro serviço: o do GitHub aparece na saída do `gh`.
+  assert.equal(limiteDoPlano("API rate limit exceeded for user ID 1234"), false);
+  assert.equal(limiteDoPlano("GitHub API rate limit exceeded"), false);
+  // A conversa ficou grande demais: a outra conta tem o mesmo teto.
+  assert.equal(limiteDoPlano("context limit reached"), false);
+  assert.equal(limiteDoPlano("Prompt is too long: context window exceeded"), false);
 });
