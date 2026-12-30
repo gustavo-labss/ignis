@@ -727,7 +727,7 @@ async function ficarLivre(id: string) {
   while (loja.rodando[id]) await new Promise<void>((ok) => aoLiberar.set(id, [...(aoLiberar.get(id) ?? []), ok]));
 }
 
-const PARADO = "Parado por você";
+export const PARADO = "Parado por você";
 
 type Opcoes = { pedido?: string; origem?: Origem; item?: string };
 

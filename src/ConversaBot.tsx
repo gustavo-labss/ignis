@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ACESSOS, gravarAnexo, inativo, pararBot, restaurarBot, salvarConfig, sessaoDe, useBots, type Acesso, type Bot, type Execucao } from "./robos";
+import { ACESSOS, PARADO, gravarAnexo, inativo, pararBot, restaurarBot, salvarConfig, sessaoDe, useBots, type Acesso, type Bot, type Execucao } from "./robos";
 import type { Remetente } from "./fila";
 import { FilaNaTela } from "./FilaNaTela";
 import { rostoDoBot } from "./rosto";
@@ -10,6 +10,7 @@ import { separarAnexos, TIPOS_ACEITOS } from "./anexos";
 import { anexar, enviarRascunho, mudarRascunho, podeSair, useRascunhoDoBot } from "./rascunhos";
 import { AnexosDaMensagem, Miniaturas, useColarESoltar } from "./AnexosNaTela";
 import { Botao, BotaoDeArquivo, BotaoIcone, Engrenagem, Icone } from "./ui";
+import { BotaoRelatar } from "./RelatarErro";
 import "./ConversaBot.css";
 
 export type Rodando = ReturnType<typeof useBots>["rodando"][string] | undefined;
@@ -145,6 +146,11 @@ function Troca({ bot, e, separar, onTentar, onLiberar, onStatus }: TrocaProps) {
           </details>
         )}
         {e.ok ? e.texto && <Marcado texto={e.texto} /> : <p className="bots-erro">{e.texto}</p>}
+        {!e.ok && !e.texto.startsWith(PARADO) && (
+          <p>
+            <BotaoRelatar erro={e.texto} />
+          </p>
+        )}
         {e.interrompida && <p className="conversa-interrompida">Interrompido para atender uma mensagem urgente.</p>}
         {excluidos.map((p) => (
           <p key={p.desfazer} className="conversa-excluido">

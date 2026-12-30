@@ -104,7 +104,7 @@ function instalarSimulacao() {
       id: `b${i}`, memoria: "Usa tabulação no código.\nOs testes rodam com npm test.",
       bot: `---\nversao: 2\nnome: ${n} projeto-de-demonstracao\nacesso: tudo\npapel: ${["Orquestrador", "Desenvolvedor", "Banco de dados", "Revisor e auditor"][i]}\ngrupo: projeto-de-demonstracao\npasta: ${raiz}\norigem: projeto-de-demonstracao\n${i ? "" : "coordena: sim\n"}---\n\nConduz a equipe do projeto.\n`,
       // A mais nova foi com imagens anexadas, no formato de src/anexos.ts.
-      historico: i ? "[]" : JSON.stringify([1, 2, 3].map((k) => ({ em: Date.now() - k * 3600000, pedido: "Corrija a agência que some ao salvar" + (k === 1 ? `\n\nImagens anexadas a esta mensagem (abra cada uma com a ferramenta Read):\n${raiz}/anexos/1767000000000-0-tela-de-cadastro-da-agencia-com-nome.png\n${raiz}/anexos/1767000000000-1-erro.png` : ""), texto: "Feito. Mudei `Agencia.java` e o teste passou.\n\n- validação no servidor\n- mensagem na tela", ok: true, ms: 184000, gatilho: "" }))),
+      historico: i === 2 ? JSON.stringify([{ em: Date.now() - 3600000, pedido: "Atualize as dependências.", texto: "O Claude Code saiu com erro (código 1): API Error: 500 Internal server error", ok: false, ms: 4000, gatilho: "" }]) : i ? "[]" : JSON.stringify([1, 2, 3].map((k) => ({ em: Date.now() - k * 3600000, pedido: "Corrija a agência que some ao salvar" + (k === 1 ? `\n\nImagens anexadas a esta mensagem (abra cada uma com a ferramenta Read):\n${raiz}/anexos/1767000000000-0-tela-de-cadastro-da-agencia-com-nome.png\n${raiz}/anexos/1767000000000-1-erro.png` : ""), texto: "Feito. Mudei `Agencia.java` e o teste passou.\n\n- validação no servidor\n- mensagem na tela", ok: true, ms: 184000, gatilho: "" }))),
       estado: "{}",
     }))],
     quadros_list: [
@@ -470,6 +470,9 @@ try {
     ["bots-ignis-configurar", async () => { await aba("^Bots"); await clicar(".bots-fixado", "^Ignis"); await aba("^Configurar"); }],
     ["bots-ignis-skills", async () => { await aba("^Bots"); await clicar(".bots-fixado", "^Ignis"); await aba("^Configurar"); await rolarAte(".bots-prontas"); }],
     ["bots", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); }],
+    ["bots-com-erro", async () => { await aba("^Bots"); await clicar(".bots-item", "DBA"); }],
+    ["relato-de-erro", async () => { await aba("^Bots"); await clicar(".bots-item", "DBA"); await clicar("button", "^Criar issue$"); }],
+    ["relato-pelo-rodape", async () => { await rodar(`document.querySelector(".topo-logo").click()`); await sleep(300); await clicar("button", "^Relatar um erro$"); }],
     ["bots-com-anexo", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await anexarImagens(); }],
     ["bots-rodando-com-fila", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await mandar("Quando acabar, atualize o README."); }, "fila"],
     ["bots-equipe-trabalhando", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await mandar("Corrija a agência que some ao salvar."); }, "equipe"],
