@@ -156,7 +156,8 @@ async function umaVez(): Promise<Resultado> {
         return r;
       });
       // Com pergunta, nada foi gravado aqui e nada vai para a conta até o usuário responder.
-      if (!r.tirar) await invoke("sync_enviar");
+      // O envio devolve o que ficou pendente (uma imagem que não pôde ser lida ou gravada): vira aviso.
+      if (!r.tirar) r.avisos = [...r.avisos, ...((await invoke<string[]>("sync_enviar")) ?? [])];
       return r;
     } catch (e) {
       // O outro computador gravou, ou alguém escreveu aqui, bem no meio: começa de novo com o que há agora.

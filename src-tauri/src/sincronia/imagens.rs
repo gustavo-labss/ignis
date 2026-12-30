@@ -190,48 +190,53 @@ pub fn grandes(base: &Path, citadas: &BTreeSet<String>) -> Vec<String> {
     citadas.iter().filter(|n| tamanho(base, n).is_some_and(|t| t > MAX_BYTES)).cloned().collect()
 }
 
-/// O que vai ser enviado: os textos e, junto, os pedaços das imagens que faltam na nuvem.
-pub fn com_pedacos(base: &Path, depois: &Arquivos, indice: &BTreeMap<String, String>) -> Result<Arquivos, String> {
-    let mut para = depois.clone();
-    for nome in falta_subir(base, &citadas(depois), na_nuvem(indice).keys()) {
-        let Some(caminho) = anexo_aqui(base, &nome) else { continue };
-        let bytes = fs::read(caminho).map_err(|e| format!("Não consegui ler a imagem {nome}: {e}"))?;
-        // Conferido de novo com o arquivo na mão: só vai para a conta o que é imagem e cabe no limite.
-        if bytes.len() as u64 > MAX_BYTES || formato(&bytes).is_none() {
-            continue;
-        }
-        let texto = STANDARD.encode(bytes);
-        let n = texto.len().div_ceil(PEDACO).max(1);
-        for (i, pedaco) in texto.as_bytes().chunks(PEDACO).enumerate() {
-            para.insert(format!("{nome}.{}de{n}", i + 1), String::from_utf8_lossy(pedaco).into_owned());
-        }
+/// Os pedaços de uma imagem, do jeito que ela vai para a conta. Uma de cada vez: nunca todas as imagens
+/// juntas na memória. `None`: não está mais aqui, não é imagem ou não cabe — e aí não há o que enviar.
+pub fn pedacos(base: &Path, nome: &str) -> Result<Option<Arquivos>, String> {
+    let Some(caminho) = anexo_aqui(base, nome) else { return Ok(None) };
+    let bytes = fs::read(caminho).map_err(|e| format!("Não consegui ler a imagem {nome}: {e}"))?;
+    // Conferido de novo com o arquivo na mão: só vai para a conta o que é imagem e cabe no limite.
+    if bytes.len() as u64 > MAX_BYTES || formato(&bytes).is_none() {
+        return Ok(None);
     }
-    Ok(para)
+    let texto = STANDARD.encode(bytes);
+    let n = texto.len().div_ceil(PEDACO).max(1);
+    Ok(Some(texto.as_bytes().chunks(PEDACO).enumerate().map(|(i, p)| (format!("{nome}.{}de{n}", i + 1), String::from_utf8_lossy(p).into_owned())).collect()))
 }
 
-/// Baixa as imagens citadas que faltam aqui. Um pedaço que não chegou não vira arquivo pela metade.
-pub fn trazer(base: &Path, citadas: &BTreeSet<String>, indice: &BTreeMap<String, String>, baixar: impl Fn(&[&String]) -> Result<Arquivos, String>) -> Result<(), String> {
+/// Guarda aqui uma imagem que veio da conta. Um pedaço que não chegou não vira arquivo pela metade.
+fn guardar_imagem(destino: &Path, nome: &str, pedacos: &[String], conteudo: &Arquivos) -> Result<(), String> {
+    let texto: String = pedacos.iter().filter_map(|p| conteudo.get(p)).map(String::as_str).collect();
+    if texto.len() > PEDACOS * PEDACO {
+        return Ok(());
+    }
+    let Ok(bytes) = STANDARD.decode(texto) else { return Ok(()) };
+    // O que chega passa pelo mesmo limite do que sai, e precisa ser mesmo uma imagem.
+    if bytes.len() as u64 > MAX_BYTES || formato(&bytes).is_none() {
+        return Ok(());
+    }
+    let erro = |e: std::io::Error| format!("Não consegui guardar a imagem {nome}: {e}");
+    let pasta = destino.parent().ok_or("Caminho inválido")?;
+    fs::create_dir_all(pasta).map_err(erro)?;
+    let tmp = pasta.join(format!("{}.tmp", std::process::id()));
+    fs::write(&tmp, bytes).and_then(|()| fs::rename(&tmp, destino)).map_err(erro)
+}
+
+/// Baixa as imagens citadas que faltam aqui, uma por uma. A que não puder ser gravada vira aviso e fica
+/// para a próxima vez: uma imagem com problema não segura o texto nem as outras imagens.
+/// Erro de rede, esse sim, para a volta inteira: não é problema de uma imagem.
+pub fn trazer(base: &Path, citadas: &BTreeSet<String>, indice: &BTreeMap<String, String>, baixar: impl Fn(&[&String]) -> Result<Arquivos, String>) -> Result<Vec<String>, String> {
     let la = na_nuvem(indice);
+    let mut avisos = Vec::new();
     for nome in citadas {
         let destino = arquivo(base, nome);
         let Some(pedacos) = la.get(nome).filter(|_| !destino.exists()) else { continue };
         let conteudo = baixar(&pedacos.iter().collect::<Vec<_>>())?;
-        let texto: String = pedacos.iter().filter_map(|p| conteudo.get(p)).map(String::as_str).collect();
-        if texto.len() > PEDACOS * PEDACO {
-            continue;
+        if let Err(e) = guardar_imagem(&destino, nome, pedacos, &conteudo) {
+            avisos.push(e);
         }
-        let Ok(bytes) = STANDARD.decode(texto) else { continue };
-        // O que chega passa pelo mesmo limite do que sai, e precisa ser mesmo uma imagem.
-        if bytes.len() as u64 > MAX_BYTES || formato(&bytes).is_none() {
-            continue;
-        }
-        let erro = |e: std::io::Error| format!("Não consegui guardar a imagem {nome}: {e}");
-        let pasta = destino.parent().ok_or("Caminho inválido")?;
-        fs::create_dir_all(pasta).map_err(erro)?;
-        let tmp = pasta.join(format!("{}.tmp", std::process::id()));
-        fs::write(&tmp, bytes).and_then(|()| fs::rename(&tmp, &destino)).map_err(erro)?;
     }
-    Ok(())
+    Ok(avisos)
 }
 
 #[cfg(test)]
@@ -358,10 +363,7 @@ mod tests {
         assert!(grandes(&base, &citadas).is_empty());
 
         // E nem pelo envio: o que vai para a conta é só a imagem de verdade.
-        let quadro = nomes.iter().map(|n| format!(r#""{n}""#)).collect::<Vec<_>>().join(",");
-        let depois = arqs(&[("kanban.json", &format!(r#"{{"cards":[{{"anexos":[{quadro}]}}]}}"#))]);
-        let para = com_pedacos(&base, &depois, &BTreeMap::new()).unwrap();
-        let subiram: Vec<&String> = para.keys().filter(|k| k.contains(".png.")).collect();
+        let subiram: Vec<String> = nomes.iter().filter_map(|n| pedacos(&base, n).unwrap()).flat_map(|p| p.into_keys()).collect();
         assert_eq!(subiram, ["anexos-kanban/1-0-boa.png.1de1"], "só a imagem de verdade vai para a conta");
         let _ = fs::remove_dir_all(&base);
         let _ = fs::remove_dir_all(&fora);
@@ -406,6 +408,52 @@ mod tests {
         trazer(&base, &citadas, &indice, |p| Ok(p.iter().filter_map(|n| Some(((*n).clone(), conteudo.get(*n)?.clone()))).collect())).unwrap();
         assert!(base.join(KANBAN).join("boa.png").exists());
         assert!(!base.join(KANBAN).join("falsa.png").exists(), "o que não é imagem não vira arquivo aqui");
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn imagem_vai_uma_de_cada_vez_e_a_que_nao_abre_vira_erro() {
+        let base = pasta_de_teste("pedacos");
+        // Grande o bastante para ir em mais de um pedaço.
+        fs::write(base.join(KANBAN).join("1-0-boa.png"), png_com(1_000_000)).unwrap();
+        let p = pedacos(&base, "anexos-kanban/1-0-boa.png").unwrap().expect("é imagem e cabe");
+        assert_eq!(p.keys().collect::<Vec<_>>(), ["anexos-kanban/1-0-boa.png.1de2", "anexos-kanban/1-0-boa.png.2de2"]);
+        // O que não está aqui, ou não é imagem, simplesmente não tem o que enviar.
+        assert!(pedacos(&base, "anexos-kanban/1-1-sumida.png").unwrap().is_none());
+        fs::write(base.join(KANBAN).join("1-2-texto.png"), b"isto aqui e um texto").unwrap();
+        assert!(pedacos(&base, "anexos-kanban/1-2-texto.png").unwrap().is_none());
+
+        // Já um arquivo que existe e não abre é um problema para contar ao usuário.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let fechada = base.join(KANBAN).join("1-3-fechada.png");
+            fs::write(&fechada, PNG).unwrap();
+            fs::set_permissions(&fechada, fs::Permissions::from_mode(0o000)).unwrap();
+            let e = pedacos(&base, "anexos-kanban/1-3-fechada.png").unwrap_err();
+            assert!(e.contains("1-3-fechada.png"), "{e}");
+            fs::set_permissions(&fechada, fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn imagem_que_nao_pode_ser_gravada_vira_aviso_e_as_outras_chegam() {
+        let base = pasta_de_teste("chegada-com-problema");
+        // A pasta de anexos de um bot é um arquivo: a imagem dele não tem onde ser gravada.
+        fs::create_dir_all(base.join("bots").join("b1")).unwrap();
+        fs::write(base.join("bots").join("b1").join("anexos"), b"nao sou pasta").unwrap();
+        let nomes = ["anexos-kanban/boa.png", "bots/b1/anexos/ruim.png", "bots/b2/anexos/outra.png"];
+        let conteudo: Arquivos = nomes.iter().map(|n| (format!("{n}.1de1"), STANDARD.encode(PNG))).collect();
+        let indice: BTreeMap<String, String> = conteudo.keys().map(|k| (k.clone(), String::new())).collect();
+        let citadas: BTreeSet<String> = nomes.iter().map(|s| (*s).to_string()).collect();
+
+        let avisos = trazer(&base, &citadas, &indice, |p| Ok(p.iter().filter_map(|n| Some(((*n).clone(), conteudo.get(*n)?.clone()))).collect())).unwrap();
+        assert_eq!(avisos.len(), 1, "{avisos:?}");
+        assert!(avisos[0].contains("bots/b1/anexos/ruim.png"), "{}", avisos[0]);
+        // As outras duas chegaram inteiras, inclusive a que vinha depois da que deu errado.
+        assert!(base.join(KANBAN).join("boa.png").exists());
+        assert!(base.join("bots").join("b2").join("anexos").join("outra.png").exists());
         let _ = fs::remove_dir_all(&base);
     }
 

@@ -12,7 +12,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 #[derive(Default)]
-pub(super) struct Nuvem(pub(super) Arquivos);
+pub(super) struct Nuvem(pub(super) Arquivos, /** Uma imagem que a nuvem recusa, como um envio que cai. */ pub(super) Option<String>);
 
 impl Nuvem {
     fn indice(&self) -> nuvem::Indice {
@@ -24,6 +24,8 @@ pub(super) struct Pc {
     pub(super) base: PathBuf,
     /// A versão comum da última sincronização.
     comum: Arquivos,
+    /// O que ficou pendente no último envio.
+    pub(super) avisos: Vec<String>,
 }
 
 impl Pc {
@@ -32,7 +34,7 @@ impl Pc {
         let base = std::env::temp_dir().join(format!("ignis ida e volta {nome} é {}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         fs::create_dir_all(&base).unwrap();
-        Pc { base, comum: Arquivos::new() }
+        Pc { base, comum: Arquivos::new(), avisos: Vec::new() }
     }
 
     pub(super) fn poe(&self, nome: &str, texto: &str) {
@@ -61,11 +63,8 @@ impl Pc {
             return p.tirar;
         }
 
-        // Passo 3: as imagens citadas chegam como arquivo, e depois vai o que falta lá.
-        let mut citadas = imagens::citadas(&p.depois);
-        citadas.extend(imagens::citadas(&dados::retrato(&self.base).unwrap().arquivos));
-        imagens::trazer(&self.base, &citadas, &indice, |pedacos| Ok(pedacos.iter().map(|p| ((*p).clone(), nuvem.0[*p].clone())).collect())).unwrap();
-        let para = imagens::com_pedacos(&self.base, &p.depois, &indice).unwrap();
+        // Passo 3, como em `sync_enviar`: os textos primeiro.
+        let para = &p.depois;
         let mudam: Vec<String> = p.la.keys().chain(para.keys()).filter(|k| p.la.get(*k) != para.get(*k)).cloned().collect();
         let cortou = ate.is_some_and(|n| n < mudam.len());
         for k in mudam.into_iter().take(ate.unwrap_or(usize::MAX)) {
@@ -75,8 +74,26 @@ impl Pc {
             };
         }
         // Só com o envio inteiro aceito é que a versão comum avança.
-        if !cortou {
-            self.comum = p.depois;
+        if cortou {
+            return None;
+        }
+        self.comum = p.depois.clone();
+
+        // Depois dos textos: as imagens citadas chegam como arquivo e as que faltam lá sobem uma por uma.
+        let do_texto = imagens::citadas(&p.depois);
+        let mut citadas = do_texto.clone();
+        citadas.extend(imagens::citadas(&dados::retrato(&self.base).unwrap().arquivos));
+        self.avisos = imagens::trazer(&self.base, &citadas, &indice, |pedacos| Ok(pedacos.iter().map(|p| ((*p).clone(), nuvem.0[*p].clone())).collect())).unwrap();
+        for nome in imagens::falta_subir(&self.base, &do_texto, imagens::na_nuvem(&nuvem.indice()).keys()) {
+            // A nuvem recusar uma imagem para o envio dela; o texto já está lá, e ela vai na próxima vez.
+            if nuvem.1.as_deref() == Some(nome.as_str()) {
+                break;
+            }
+            match imagens::pedacos(&self.base, &nome) {
+                Ok(Some(pedacos)) => nuvem.0.extend(pedacos),
+                Ok(None) => {}
+                Err(e) => self.avisos.push(e),
+            }
         }
         None
     }
@@ -396,4 +413,30 @@ fn com_pergunta_de_pe_nenhuma_imagem_e_gravada_aqui() {
     // Respondida a pergunta, a imagem chega inteira.
     assert_eq!(mac.sincronizar(&mut nuvem, Some(Resposta { chave: p.chave, manter: false })), None);
     assert_eq!(fs::read(mac.base.join(PNG)).unwrap(), png);
+}
+
+#[test]
+fn imagem_recusada_pela_conta_nao_segura_o_texto() {
+    let (mut mac, mut win, mut nuvem) = (Pc::novo("mac-img-ruim"), Pc::novo("win-img-ruim"), Nuvem::default());
+    let png = bytes_de_png(40_000);
+    imagem(&mac.base, PNG, &png);
+    mac.poe("kanban.json", &quadro(&[cartao(&mac.base, "a", true)]));
+    mac.poe("notas/reuniao.md", "# Reunião\n\ncombinado\n");
+    // A conta recusa esta imagem: o envio dela cai.
+    nuvem.1 = Some(PNG.to_string());
+    assert_eq!(mac.sincronizar(&mut nuvem, None), None);
+
+    // O texto não esperou pela imagem: ele já está na conta e chega ao outro computador.
+    assert!(nuvem.0.contains_key("notas/reuniao.md") && nuvem.0.contains_key("kanban.json"));
+    assert!(nuvem.0.keys().all(|k| !k.contains(".png.")), "{:?}", nuvem.0.keys().collect::<Vec<_>>());
+    assert_eq!(win.sincronizar(&mut nuvem, None), None);
+    assert_eq!(win.le("notas/reuniao.md"), "# Reunião\n\ncombinado\n");
+    assert!(!win.base.join(PNG).exists(), "a imagem ainda não está na conta");
+
+    // Com a conta aceitando, a imagem que ficou pendente sobe sozinha na próxima sincronização.
+    nuvem.1 = None;
+    assert_eq!(mac.sincronizar(&mut nuvem, None), None);
+    assert!(nuvem.0.contains_key("anexos-kanban/1-0-print.png.1de1"), "{:?}", nuvem.0.keys().collect::<Vec<_>>());
+    assert_eq!(win.sincronizar(&mut nuvem, None), None);
+    assert_eq!(fs::read(win.base.join(PNG)).unwrap(), png);
 }

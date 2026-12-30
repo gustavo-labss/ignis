@@ -361,9 +361,10 @@ pub fn sync_juntar(prefs: Prefs, resposta: Option<passo::Resposta>) -> Result<Re
     Ok(Resultado { mudou: p.mudou, enviar, prefs: p.prefs, avisos: p.avisos, tirar: None, fora })
 }
 
-/// Terceiro passo: envia o que falta na nuvem. `MUDOU`: o outro computador gravou nesse meio-tempo, e é preciso recomeçar.
+/// Terceiro passo: envia o que falta na nuvem e traz as imagens que faltam aqui. Devolve os avisos do que
+/// ficou pendente. `MUDOU`: o outro computador gravou nesse meio-tempo, e é preciso recomeçar.
 #[tauri::command(async)]
-pub fn sync_enviar() -> Result<(), String> {
+pub fn sync_enviar() -> Result<Vec<String>, String> {
     let base = status_dir()?;
     let c = conta(&base).ok_or(ENTRAR)?;
     let (raiz, la, depois) = {
@@ -377,18 +378,34 @@ pub fn sync_enviar() -> Result<(), String> {
         (raiz, la, depois)
     };
     let t = token(&c.id)?;
-    // As imagens citadas lá, e as que sumiram daqui, chegam como arquivo. É aqui, e não no passo da busca,
-    // porque com uma pergunta de pé este passo não acontece: até o usuário responder, nada é gravado.
-    let mut citadas = imagens::citadas(&depois);
-    citadas.extend(imagens::citadas(&dados::retrato(&base)?.arquivos));
-    imagens::trazer(&base, &citadas, &raiz.indice, |p| nuvem::baixar(&c.id, &t, &raiz, p))?;
-    // As imagens vão junto, em pedaços. Elas não entram na versão comum: a conta é quem diz quais já estão lá.
-    let para = imagens::com_pedacos(&base, &depois, &raiz.indice)?;
-    let nova = if la == para { raiz } else { nuvem::enviar(&c.id, &t, &raiz, &la, &para, &platform::computador())? };
+    let eu = platform::computador();
+    // Os textos primeiro: é o que o usuário escreveu, e nenhuma imagem com problema os segura.
+    let mut nova = if la == depois { raiz.clone() } else { nuvem::enviar(&c.id, &t, &raiz, &la, &depois, &eu)? };
     // Só depois de a nuvem aceitar: um envio que parou no meio não pode dizer que já está tudo lá.
     guardar(&arquivo_base(&base, &c.id), &serde_json::to_string(&depois).map_err(|e| e.to_string())?)?;
     anotar_imagens(&base, &c.id, &nova.indice);
-    Ok(())
+
+    // As imagens citadas lá, e as que sumiram daqui, chegam como arquivo. É aqui, e não no passo da busca,
+    // porque com uma pergunta de pé este passo não acontece: até o usuário responder, nada é gravado.
+    let do_texto = imagens::citadas(&depois);
+    let mut citadas = do_texto.clone();
+    citadas.extend(imagens::citadas(&dados::retrato(&base)?.arquivos));
+    let mut avisos = imagens::trazer(&base, &citadas, &nova.indice, |p| nuvem::baixar(&c.id, &t, &raiz, p))?;
+
+    // E as que faltam lá sobem uma de cada vez, sem todas na memória. A que não puder ser lida fica
+    // pendente, com aviso, e vai na próxima sincronização.
+    let vazio = Arquivos::new();
+    for nome in imagens::falta_subir(&base, &do_texto, imagens::na_nuvem(&nova.indice).keys()) {
+        match imagens::pedacos(&base, &nome) {
+            Ok(None) => {}
+            Ok(Some(pedacos)) => {
+                nova = nuvem::enviar(&c.id, &t, &nova, &vazio, &pedacos, &eu)?;
+                anotar_imagens(&base, &c.id, &nova.indice);
+            }
+            Err(e) => avisos.push(e),
+        }
+    }
+    Ok(avisos)
 }
 
 /// Nuvem sem nada desta conta não quer dizer que o usuário apagou tudo no outro computador: pode ser uma exclusão de
