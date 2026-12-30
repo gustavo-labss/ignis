@@ -215,7 +215,9 @@ test("N7 o teto de US$ 10 é freio das retomadas: não interrompe execução em 
   zerar(); await reabrir();
   const [chefe, dev] = await equipe("Chefe", "Dev");
   await mandar(chefe, "caro"); let gasto = 0, r = 0;
-  while (r < 6 && abertas.has(chefe)) { r++; gasto += 40; await responder(chefe, `<delegar para="Dev">p${r}</delegar>`, 20); if (abertas.has(dev)) await responder(dev, "ok", 20); }
+  // Com a volta do relógio no meio, o vigia confere a conta a cada rodada: é ela que prova que ele não interrompe.
+  while (r < 6 && abertas.has(chefe)) { r++; gasto += 40; await responder(chefe, `<delegar para="Dev">p${r}</delegar>`, 20); if (abertas.has(dev)) await responder(dev, "ok", 20); await relogio(r * 61_000); }
+  assert.equal(r, 6, "a equipe parou antes das seis rodadas: o teto interrompeu o que estava em andamento");
   assert.ok(gasto > 10, `a equipe passou de US$ 10 numa mensagem só (US$ ${gasto})`);
   assert.equal(robos.rodandoAgora()[chefe]?.teto, undefined, "e nada foi interrompido: a conta só é conferida antes de retomar");
 });
@@ -227,7 +229,12 @@ test("N8 teto da cadeia: o seu Continuar dá um teto novo inteiro ao pedido", as
   await travar(dev, ["p"]); assert.equal(robos.rodandoAgora()[dev]?.teto, "gasto");
   await robos.retomarTravado(dev); await passar(); aberta(dev);
   await travar(dev, ["q"], 3);
-  assert.equal(robos.rodandoAgora()[dev]?.teto, undefined, "depois do Continuar a trava seguinte é retomada, sem pedir de novo");
+  // Sem teto e com a conta recomeçada em 1: o Continuar deu um teto novo inteiro, em vez de só soltar uma vez.
+  assert.deepEqual(
+    [robos.rodandoAgora()[dev]?.teto, robos.rodandoAgora()[dev]?.retomadas, achar(dev).estado.vigia?.retomadas],
+    [undefined, 1, 1],
+    "depois do Continuar a trava seguinte é retomada, sem pedir de novo e com a conta recomeçada",
+  );
 });
 
 // Os totais por pedido: 30 retomadas e US$ 10 somam quem já terminou, também depois de fechar e abrir.
