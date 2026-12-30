@@ -530,6 +530,8 @@ try {
     ["conta-fechar-enviando", fechar, "conta-enviando"],
     ["conta-fechar-sem-internet", fechar, "conta-falha"],
     ["conta-fechar-entrar-de-novo", fechar, "conta-sessao"],
+    // Tela 4 ao fechar: com a pergunta adiada (Esc), fechar avisa que ela continua lá.
+    ["conta-fechar-com-pergunta", async () => { await esc(); await fechar(); }, "conta-pergunta"],
     // Tela 7: o mesmo envio, pedido pelo botão Atualizar; os botões falam em atualizar.
     // A pergunta às outras janelas espera 1,5 s por quem não responde, e só então vem o modal.
     ["conta-atualizar-enviando", async () => { await clicar(".statusbar-fim .ui-botao", "^Atualizar$"); await sleep(2200); }, "conta-atualizar"],
