@@ -484,6 +484,8 @@ try {
     ["bots-ignis-configurar", async () => { await aba("^Bots"); await clicar(".bots-fixado", "^Ignis"); await aba("^Configurar"); }],
     ["bots-ignis-skills", async () => { await aba("^Bots"); await clicar(".bots-fixado", "^Ignis"); await aba("^Configurar"); await rolarAte(".bots-prontas"); }],
     ["bots", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); }],
+    // Um grupo recolhido: fica só o nome dele. (Com a conversa aberta, a coluna estreita já esconde a lista.)
+    ["bots-grupo-recolhido", async () => { await aba("^Bots"); await clicar(".bots-grupo button", "^Recolher"); }],
     ["bots-com-anexo", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await anexarImagens(); }],
     ["bots-rodando-com-fila", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await mandar("Quando acabar, atualize o README."); }, "fila"],
     ["bots-equipe-trabalhando", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await mandar("Corrija a agência que some ao salvar."); }, "equipe"],

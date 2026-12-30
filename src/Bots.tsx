@@ -37,6 +37,7 @@ import { EFFORTS, MODELS } from "./claudeOptions";
 import { COLECOES, listarSkills, nomeLivre, nomeSeguro, type ArquivoMd } from "./colecoes";
 import { SKILLS_DA_IGNIS, trocadaPeloUsuario } from "./ignisSkills";
 import { Botao, BotaoIcone, BotaoNovaJanela, Campo, Dica, Engrenagem, MenuSegmentado, Icone, TextoCortavel } from "./ui";
+import { useGruposFechados } from "./gruposFechados";
 import { useTroca } from "./useTroca";
 import "./Bots.css";
 
@@ -129,6 +130,7 @@ export function Bots({ root, onTerminal, onNovaJanela, onStatus, pedido }: Props
     }
   };
 
+  const { alternar, fechado } = useGruposFechados();
   // A Ignis vem antes de todos.
   const fixados = (bots?.filter((b) => b.config.fixado) ?? []).sort((a, b) => Number(!!b.ide) - Number(!!a.ide));
   const soltos = bots?.filter((b) => !b.config.fixado) ?? [];
@@ -166,17 +168,35 @@ export function Bots({ root, onTerminal, onNovaJanela, onStatus, pedido }: Props
             ))}
           </div>
         )}
-        {grupos.map((g) => (
-          <section key={g} aria-label={g || "Sem projeto"}>
-            {(g || grupos.length > 1) && <h3>{g || "Sem projeto"}</h3>}
-            {soltos
-              .filter((b) => b.config.grupo === g)
-              .sort((a, b) => (b.historico[0]?.em ?? 0) - (a.historico[0]?.em ?? 0))
-              .map((b) => (
-                <ItemBot key={b.id} bot={b} ativo={b.id === aberto} rodando={rodando[b.id]} onAbrir={() => abrir(b.id)} />
-              ))}
-          </section>
-        ))}
+        {grupos.map((g) => {
+          // Sem cabeçalho (um grupo só, sem nome) não há como recolher: mostra tudo.
+          const nomeDoGrupo = g || "Sem projeto";
+          const comTitulo = !!g || grupos.length > 1;
+          const recolhido = comTitulo && fechado(g);
+          return (
+            <section key={g} aria-label={nomeDoGrupo}>
+              {comTitulo && (
+                <h3 className="bots-grupo">
+                  <BotaoIcone
+                    tamanho="p"
+                    rotulo={`${recolhido ? "Abrir" : "Recolher"} ${nomeDoGrupo}`}
+                    aria-expanded={!recolhido}
+                    icone={<Icone nome={recolhido ? "seta-direita" : "seta-baixo-simples"} />}
+                    onClick={() => alternar(g)}
+                  />
+                  <span className="ui-corte">{nomeDoGrupo}</span>
+                </h3>
+              )}
+              {!recolhido &&
+                soltos
+                  .filter((b) => b.config.grupo === g)
+                  .sort((a, b) => (b.historico[0]?.em ?? 0) - (a.historico[0]?.em ?? 0))
+                  .map((b) => (
+                    <ItemBot key={b.id} bot={b} ativo={b.id === aberto} rodando={rodando[b.id]} onAbrir={() => abrir(b.id)} />
+                  ))}
+            </section>
+          );
+        })}
         <span className="espaco" />
         <div className="bots-troca">{botoes}</div>
         {nota}
