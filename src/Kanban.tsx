@@ -147,6 +147,14 @@ type Props = {
  * para andar de novo sem procurar nada, ou a do outro lado quando o cartão chegou à ponta do
  * quadro e aquela seta acabou de ficar desligada.
  */
+/**
+ * A seta de um cartão, procurada comparando o texto em vez de montar um seletor com o id dentro.
+ * O id vem do `kanban.json` e pode ter aspas, colchetes ou uma barra invertida: dentro de um
+ * seletor isso derrubava a tela inteira, porque `querySelector` lança e ninguém apara o erro.
+ */
+export const acharSeta = (id: string, delta: number, onde: ParentNode = document): HTMLButtonElement | undefined =>
+  [...onde.querySelectorAll<HTMLButtonElement>("[data-seta]")].find((b) => b.dataset.seta === `${id} ${delta}`);
+
 export const setaComFoco = (coluna: number, delta: number, colunas: number): number => {
   const adiante = coluna + delta;
   return adiante >= 0 && adiante < colunas ? delta : -delta;
@@ -181,7 +189,7 @@ export function Kanban({ board, onNovaJanela }: Props) {
     if (!card) return;
     const coluna = duvidas.COLUNAS_DO_QUADRO.findIndex((c) => c.id === duvidas.colunaDe(card));
     const delta = setaComFoco(coluna, pedida.delta, duvidas.COLUNAS_DO_QUADRO.length);
-    document.querySelector<HTMLButtonElement>(`[data-seta="${card.id} ${delta}"]`)?.focus();
+    acharSeta(card.id, delta)?.focus();
   }, [todos]);
 
   if (error) {

@@ -123,6 +123,32 @@ test("trava 2: arquivo de marcas quebrado e cheio de chaves dentro de chaves nã
   assert.ok(levou < 2000, `a leitura levou ${levou} ms`);
 });
 
+test("segurança: id de cartão com aspas não derruba a tela ao mover pela seta", () => {
+  // O id vem do kanban.json, que um bot, a nuvem da conta ou a mão de alguém pode escrever, e o
+  // `parseKanban` aceita qualquer texto. Dentro de um seletor, estas aspas lançavam SyntaxError
+  // no meio do efeito, e sem ErrorBoundary a janela ficava em branco até recarregar.
+  const id = 'a"b]\\c';
+  const botoes = [id, "c1"].flatMap((x) =>
+    [-1, 1].map((delta) => ({ dataset: { seta: `${x} ${delta}` }, focado: 0, focus() { this.focado++; } })),
+  );
+  const quadro = {
+    querySelectorAll(seletor: string) {
+      // Como o navegador: o seletor inválido lança, e `[data-seta]` casa com todas as setas.
+      if (seletor !== "[data-seta]") throw new SyntaxError(`'${seletor}' não é um seletor válido`);
+      return botoes;
+    },
+  } as unknown as ParentNode;
+
+  const achada = k.acharSeta(id, 1, quadro);
+  assert.equal(achada?.dataset.seta, `${id} 1`);
+  achada?.focus();
+  assert.deepEqual(botoes.map((b) => b.focado), [0, 1, 0, 0]);
+  // E o cartão de id comum continua sendo achado, sem pegar a seta do outro.
+  assert.equal(k.acharSeta("c1", -1, quadro)?.dataset.seta, "c1 -1");
+  // Era por aqui que a tela caía: o id montado dentro do seletor.
+  assert.throws(() => quadro.querySelectorAll(`[data-seta="${id} 1"]`), SyntaxError);
+});
+
 test("R2: arquivo de marcas vazio, ou só com espaços, conta como quebrado e avisa", async () => {
   // Quem esvaziou o arquivo foi alguém de fora do IGNIS: ele grava por arquivo temporário e troca.
   // As marcas que havia nele continuam nos outros computadores, então a tela não pode regravá-lo
