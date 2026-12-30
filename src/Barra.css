@@ -157,7 +157,41 @@
 }
 
 .barra-item svg {
-  transition: opacity 0.18s;
+  transition:
+    opacity 0.18s,
+    transform 0.09s ease-out;
+}
+
+/* Efeito do Dock (src/useDock.ts). Cresce o ícone, não o botão: o alvo do mouse não foge e nada muda de lugar.
+   Cada barra cresce para o lado de dentro da janela. */
+.barra-item > * {
+  transform: scale(var(--dock, 1));
+  transition: transform 0.09s ease-out;
+}
+
+.barra-cima .barra-item > * {
+  transform-origin: 50% 0;
+}
+
+.barra-esquerda .barra-item > * {
+  transform-origin: 0 50%;
+}
+
+.barra-direita .barra-item > * {
+  transform-origin: 100% 50%;
+}
+
+/* O "+N" é só texto: cresce o botão. */
+.barra-mais.ui-botao {
+  scale: var(--dock, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .barra-item > *,
+  .barra-mais.ui-botao {
+    transform: none;
+    scale: none;
+  }
 }
 
 .barra-item:hover {

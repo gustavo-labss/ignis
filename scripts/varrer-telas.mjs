@@ -819,6 +819,9 @@ try {
       await aba("^Claude");
     }],
     // Kanban e Anotações moram na barra da esquerda: abertos por ela, vão para o meio com aba no dock.
+    // O efeito do Dock: o ponteiro parado sobre um ícone da barra de cima e da lateral.
+    ["dock-cima", async () => sobre(".barra-cima .barra-item", "^Git"), "paginas"],
+    ["dock-lado", async () => sobre(".barra-esquerda .barra-item", "Kanban"), "paginas"],
     ["abas-no-dock", async () => {
       await clicar("button", "^Configurações$");
       await aba("^Kanban");
