@@ -64,11 +64,13 @@ pub fn conhecido(nome: &str) -> bool {
     }
     match nome.split('/').collect::<Vec<_>>()[..] {
         ["daily", n] => md(n).is_some_and(|d| is_date(&d)),
-        ["notas", n] => md(n).is_some_and(|i| safe_token(&i, 64)),
+        // `safe_name` também barra os nomes reservados do Windows (CON, NUL, COM1...): vindos da conta,
+        // fariam a gravação falhar lá e parar a sincronização.
+        ["notas", n] => md(n).is_some_and(|i| safe_token(&i, 64) && safe_name(&i)),
         ["skills", n] => md(n).is_some_and(|s| safe_name(&s)),
-        ["quadros", n] => n.strip_suffix(".json").is_some_and(|i| safe_token(i, 64)),
+        ["quadros", n] => n.strip_suffix(".json").is_some_and(|i| safe_token(i, 64) && safe_name(i)),
         ["preferencias", n] => n.strip_suffix(".json").is_some_and(|p| safe_token(p, 40)),
-        ["bots", id, n] => DO_BOT.contains(&n) && bot_dir(Path::new(""), id).is_ok(),
+        ["bots", id, n] => DO_BOT.contains(&n) && safe_name(id) && bot_dir(Path::new(""), id).is_ok(),
         _ => false,
     }
 }
@@ -103,6 +105,12 @@ fn listar(dir: &Path) -> Result<Vec<String>, String> {
 
 fn ler(caminho: &Path) -> Result<Option<Result<String, ()>>, String> {
     let erro = |e: std::io::Error| format!("{}: {e}", caminho.display());
+    // Ligação simbólica: o que ela aponta pode estar fora da pasta de dados (uma chave, uma senha).
+    // Conta como "ficou de fora": este lado não muda e nada sobe. Dizer que não existe faria a conta
+    // apagar o arquivo. Pastas ligadas continuam valendo: aqui só o arquivo em si é conferido.
+    if fs::symlink_metadata(caminho).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Ok(Some(Err(())));
+    }
     let meta = match fs::metadata(caminho) {
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
         r => r.map_err(erro)?,
@@ -472,7 +480,29 @@ mod tests {
         for bom in ["kanban.json", "daily/2026-12-28.md", "notas/a1.md", "skills/revisão de PR.md", "bots/x1/bot.md", "bots/x1/historico.json", "quadros/q1.json", "preferencias/tema.json"] {
             assert!(conhecido(bom), "{bom}");
         }
-        for ruim in ["", "../x.md", "notas/../../x.md", "notas/a/b.md", "bots/x/estado.json", "bots/../bot.md", "bots/x/navegador/Cookies", "bots/x/anexos/1-0-foto.png", "skills/con.md", "claude-settings.json", "daily/x.md", "notas\\x.md", "quadros/q1.tmp", "quadros/a/b.json"] {
+        // Nome reservado do Windows em qualquer um deles: a gravação falharia lá e pararia a sincronização.
+        for ruim in [
+            "",
+            "../x.md",
+            "notas/../../x.md",
+            "notas/a/b.md",
+            "bots/x/estado.json",
+            "bots/../bot.md",
+            "bots/x/navegador/Cookies",
+            "bots/x/anexos/1-0-foto.png",
+            "skills/con.md",
+            "notas/CON.md",
+            "notas/com1.md",
+            "quadros/NUL.json",
+            "quadros/lpt9.json",
+            "bots/CON/bot.md",
+            "bots/aux/historico.json",
+            "claude-settings.json",
+            "daily/x.md",
+            "notas\\x.md",
+            "quadros/q1.tmp",
+            "quadros/a/b.json",
+        ] {
             assert!(!conhecido(ruim), "{ruim}");
         }
     }
@@ -534,6 +564,30 @@ mod tests {
         let r = retrato(&d).unwrap();
         assert!(r.arquivos.is_empty() && r.de_fora.contains("skills/x.md"));
         let _ = fs::remove_dir_all(&d);
+    }
+
+    /// Uma ligação simbólica com nome de anotação ou de quadro levaria para a conta um arquivo de fora
+    /// da pasta de dados. Ela fica de fora: nada sobe, e o arquivo daqui continua onde está.
+    #[cfg(unix)]
+    #[test]
+    fn ligacao_simbolica_fica_de_fora_e_nao_sobe() {
+        let d = pasta("ligacao");
+        let longe = pasta("ligacao-longe");
+        fs::write(longe.join("segredo.txt"), "conteúdo de fora da pasta de dados").unwrap();
+        poe(&d, "notas/1.md", "nota daqui");
+        fs::create_dir_all(d.join("quadros")).unwrap();
+        std::os::unix::fs::symlink(longe.join("segredo.txt"), d.join("notas/2.md")).unwrap();
+        std::os::unix::fs::symlink(longe.join("segredo.txt"), d.join("quadros/q1.json")).unwrap();
+
+        let r = retrato(&d).unwrap();
+        assert_eq!(r.arquivos.keys().collect::<Vec<_>>(), ["notas/1.md"]);
+        assert!(r.de_fora.contains("notas/2.md") && r.de_fora.contains("quadros/q1.json"), "{:?}", r.de_fora);
+        assert!(!r.arquivos.values().any(|t| t.contains("de fora")), "o que a ligação aponta subiu");
+        // Ficar de fora não é parecer apagado: o arquivo e a ligação continuam aqui.
+        assert!(fs::symlink_metadata(d.join("notas/2.md")).unwrap().file_type().is_symlink());
+        assert_eq!(fs::read_to_string(longe.join("segredo.txt")).unwrap(), "conteúdo de fora da pasta de dados");
+        let _ = fs::remove_dir_all(&d);
+        let _ = fs::remove_dir_all(&longe);
     }
 
     #[test]
