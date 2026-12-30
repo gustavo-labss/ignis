@@ -242,7 +242,14 @@ pub fn trazer(base: &Path, citadas: &BTreeSet<String>, indice: &BTreeMap<String,
     for nome in citadas {
         let destino = arquivo(base, nome);
         let Some(pedacos) = la.get(nome).filter(|_| !destino.exists()) else { continue };
-        let conteudo = baixar(&pedacos.iter().collect::<Vec<_>>())?;
+        let conteudo = match baixar(&pedacos.iter().collect::<Vec<_>>()) {
+            // Imagem nunca muda: se o conteúdo não bate com o índice, é ela que está estragada na conta.
+            Err(e) if e == super::MUDOU => {
+                avisos.push(format!("A imagem {nome} está incompleta na conta e não chegou aqui."));
+                continue;
+            }
+            r => r?,
+        };
         if let Err(e) = guardar_imagem(&destino, nome, pedacos, &conteudo) {
             avisos.push(e);
         }

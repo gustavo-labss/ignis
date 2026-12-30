@@ -4,6 +4,7 @@
 //! nunca apaga o que o outro computador escreveu. A nuvem aqui é a mesma simulação de `ida_e_volta`.
 
 use super::ida_e_volta::{bytes_de_png, cartao, imagem, quadro, Nuvem, Pc, PNG};
+use super::imagens;
 use std::fs;
 use std::path::Path;
 
@@ -230,4 +231,30 @@ fn exclusao_no_outro_espera_o_conserto_do_bot_md() {
     mac.poe("bots/b1/bot.md", &bom);
     mac.sincronizar(&mut nuvem, None);
     assert!(!mac.base.join("bots/b1").exists() && mac.base.join("bots-excluidos/b1/memoria.md").exists(), "a exclusão do outro não valeu depois do conserto");
+}
+
+/// Uma imagem estragada na conta não pode segurar as outras: ela vira aviso e as boas chegam.
+#[test]
+fn imagem_estragada_na_conta_nao_segura_as_outras() {
+    let (mut mac, win, mut nuvem) = dois("img");
+    let outra = "anexos-kanban/2-0-boa.png";
+    imagem(&mac.base, PNG, &bytes_de_png(5_000));
+    imagem(&mac.base, outra, &bytes_de_png(6_000));
+    let com = cartao(&mac.base, "a", true).replace("\"]", &format!("\",\"{}\"]", crate::platform::shown(&mac.base.join(outra))));
+    mac.poe("kanban.json", &quadro(&[com]));
+    mac.sincronizar(&mut nuvem, None);
+    let indice: super::nuvem::Indice = nuvem.0.iter().map(|(k, v)| (k.clone(), super::nuvem::marca(v))).collect();
+    let ruim = format!("{PNG}.1de1");
+    assert!(indice.contains_key(&ruim));
+    // Como `nuvem::baixar`: o conteúdo do pedaço não bate com o índice.
+    let baixar = |p: &[&String]| {
+        if p.iter().any(|n| **n == ruim) {
+            Err(super::MUDOU.to_string())
+        } else {
+            Ok(p.iter().map(|n| ((*n).clone(), nuvem.0[*n].clone())).collect())
+        }
+    };
+    let avisos = imagens::trazer(&win.base, &imagens::citadas(&nuvem.0), &indice, baixar).unwrap();
+    assert!(win.base.join(outra).exists(), "a imagem boa não chegou");
+    assert!(avisos.iter().any(|a| a.contains(PNG)), "ninguém avisou qual imagem está incompleta: {avisos:?}");
 }
