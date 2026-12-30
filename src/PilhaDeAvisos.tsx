@@ -38,11 +38,11 @@ export function PilhaDeAvisos() {
 
   const fechar = (id: string) => setFechados((f) => new Set(f).add(id));
   const fazer = (acao: AcaoDoAviso, v: AvisoDoVigia) => {
-    const { bot, item, rodando: agora } = v.pendencia;
+    const { bot, item } = v.pendencia;
     const tarefa = (): Promise<unknown> | undefined => {
-      if (acao === "parar" || (acao === "parar-aqui" && agora)) return pararBot(bot);
-      if (acao === "parar-e-retomar" || (acao === "continuar" && agora)) return retomarTravado(bot);
-      if (acao === "retomar" || acao === "enviar-agora" || (acao === "continuar" && !agora)) return enviarAgora(bot, item.id);
+      if (acao === "parar") return pararBot(bot);
+      if (acao === "parar-e-retomar") return retomarTravado(bot);
+      if (acao === "retomar" || acao === "enviar-agora") return enviarAgora(bot, item.id);
       if (acao === "descartar") return tirarMensagem(bot, item.id);
       if (acao === "parar-tudo") {
         gravarAjustes({ suspenso: true });

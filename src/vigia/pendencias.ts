@@ -85,8 +85,11 @@ const minutos = (ms: number) => Math.max(1, Math.round(ms / 60_000));
 /** A fila parada pelo limite do plano: o caminho de volta não é um botão do IGNIS. */
 export const LIMITE_DO_PLANO = "Quando o plano voltar, clique em Enviar agora, ou troque de conta.";
 
-/** O teto de gasto não é a conta do plano: é soma de estimativas, e só é conferida antes de retomar. */
-export const GASTO_ESTIMADO = "O valor é uma estimativa somada da equipe: execução parada no meio entra como zero, e a conta só é conferida antes de retomar.";
+/**
+ * O teto de gasto não é a conta do plano: é soma de estimativas, e só é conferida antes de retomar. Curto
+ * de propósito — em janela de 900x560 o aviso inteiro era cortado, e o que sobrava não dizia o principal.
+ */
+export const GASTO_ESTIMADO = "É uma estimativa: execução parada no meio conta como zero.";
 
 function faltaDe(m: Motivo, d: { semAvanco: number; comando: number; retomadas: number; teto: string; agora: boolean; pergunta?: string }): string {
   switch (m) {

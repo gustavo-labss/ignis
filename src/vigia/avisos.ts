@@ -5,7 +5,7 @@ import { ANTIGA } from "../fila.ts";
 import { type Pendencia } from "./pendencias.ts";
 
 /** Os botões possíveis de um cartão. A tela diz o que cada um faz. */
-export type AcaoDoAviso = "parar" | "parar-tudo" | "parar-e-retomar" | "esperar" | "responder" | "continuar" | "parar-aqui" | "retomar" | "enviar-agora" | "descartar" | "ver";
+export type AcaoDoAviso = "parar" | "parar-tudo" | "parar-e-retomar" | "esperar" | "responder" | "retomar" | "enviar-agora" | "descartar" | "ver";
 
 export type AvisoDoVigia = {
   /** Estável entre uma conferência e outra: é por ele que um cartão fechado continua fechado. */
@@ -26,8 +26,6 @@ export const ROTULOS: Record<AcaoDoAviso, string> = {
   "parar-e-retomar": "Parar e retomar",
   esperar: "Esperar mais",
   responder: "Responder",
-  continuar: "Continuar",
-  "parar-aqui": "Parar aqui",
   retomar: "Retomar",
   "enviar-agora": "Enviar agora",
   descartar: "Descartar",
@@ -60,7 +58,9 @@ function cartao(p: Pendencia, agora: number): Pick<AvisoDoVigia, "texto" | "acoe
       return { texto: `Precisa de você: ${p.pergunta?.texto ?? p.item.texto}`, acoes: ["responder"] };
     case "teto":
       // Na fila parada pelo limite do plano não há execução para parar: o cartão diz como voltar.
-      return p.rodando ? { texto: `Cheguei ao limite ${p.teto ?? "do plano"}.`, acoes: ["continuar", "parar-aqui"] } : { texto: "Limite do plano: a fila parou.", acoes: ["enviar-agora"] };
+      // Com ele rodando, são os dois mesmos botões da lista de pendências, com os mesmos nomes: "Continuar"
+      // escondia que a execução de agora para e recomeça, e "Parar aqui" era outro nome para "Parar".
+      return p.rodando ? { texto: `Cheguei ao limite ${p.teto ?? "do plano"}.`, acoes: ["parar-e-retomar", "parar"] } : { texto: "Limite do plano: a fila parou.", acoes: ["enviar-agora"] };
     case "parada":
       return { texto: "Saiu de uma tarefa que você parou e travou. Não retomo sozinho.", acoes: ["parar", "retomar"] };
     case "desistida":

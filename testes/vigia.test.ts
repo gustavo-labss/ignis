@@ -233,7 +233,8 @@ test("o cartão do teto diz qual foi, e o da filha parada não oferece retomar s
   ]);
   assert.equal(lista[0].falta, `Sua decisão: cheguei ao limite ${NOME_DO_TETO.gasto}. ${GASTO_ESTIMADO}`, "o teto de gasto diz que o valor é estimativa");
   assert.deepEqual(avisosDoVigia(lista, 10 * MIN).map((a) => [a.titulo, a.texto, a.acoes]), [
-    ["Caro", `Cheguei ao limite ${NOME_DO_TETO.gasto}.`, ["continuar", "parar-aqui"]],
+    // Os mesmos nomes da lista de pendências: o cartão não chama de outra coisa o que faz o mesmo.
+    ["Caro", `Cheguei ao limite ${NOME_DO_TETO.gasto}.`, ["parar-e-retomar", "parar"]],
     ["Filha", "Saiu de uma tarefa que você parou e travou. Não retomo sozinho.", ["parar", "retomar"]],
   ]);
   // Sem o vigia dizer qual, a retomada continua sendo o teto da execução de agora.
