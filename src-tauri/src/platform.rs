@@ -155,6 +155,187 @@ pub fn background(program: impl AsRef<std::ffi::OsStr>) -> Command {
 /// `--no-textconv`.
 const MOSTRAM_CONTEUDO: [&str; 8] = ["diff", "diff-files", "diff-index", "diff-tree", "log", "show", "blame", "grep"];
 
+/// Os subcomandos que olham o estado do trabalho e aceitam `--ignore-submodules`.
+const OLHAM_O_TRABALHO: [&str; 2] = ["status", "diff"];
+
+/// Onde o git procura hook nas leituras do IGNIS: um lugar sem nada dentro. No Unix `/dev/null`
+/// não é pasta, e o git desiste. No Windows não existe `/dev/null`, então vale uma pasta vazia
+/// do próprio IGNIS — dentro do perfil da pessoa, e não a temporária, onde qualquer um escreve.
+#[cfg(not(windows))]
+fn sem_hooks() -> PathBuf {
+    PathBuf::from("/dev/null")
+}
+
+#[cfg(windows)]
+fn sem_hooks() -> PathBuf {
+    static PASTA: OnceLock<PathBuf> = OnceLock::new();
+    PASTA
+        .get_or_init(|| {
+            let pasta = crate::status_dir().unwrap_or_else(|_| std::env::temp_dir()).join("sem-hooks");
+            let _ = std::fs::create_dir_all(&pasta);
+            pasta
+        })
+        .clone()
+}
+
+/// Os valores que o `git lfs install` escreve, com e sem `--skip-smudge`. O Git LFS posto só
+/// neste repositório (`--local`) continua trabalhando quando é exatamente ele; qualquer outro
+/// valor é desligado, porque aí o comando foi escolhido por quem montou a pasta.
+const LFS_COMO_ELE_VEM: [(&str, [&str; 2]); 3] = [
+    ("clean", ["git-lfs clean -- %f", "git-lfs clean -- %f"]),
+    ("smudge", ["git-lfs smudge -- %f", "git-lfs smudge --skip -- %f"]),
+    ("process", ["git-lfs filter-process", "git-lfs filter-process --skip"]),
+];
+
+/// O que precisa ser desligado em cada filtro que o IGNIS não reconhece.
+const DESLIGAR_O_FILTRO: [(&str, &str); 4] =
+    [("clean", ""), ("smudge", ""), ("process", ""), ("required", "false")];
+
+/// A configuração do próprio repositório, lida uma vez. Devolve `(escopo, chave, valor)`.
+fn config_do_repo(repo: &Path) -> Vec<(String, String, String)> {
+    let mut cmd = background("git");
+    cmd.env("LC_ALL", "C").env("GIT_TERMINAL_PROMPT", "0");
+    cmd.stdin(Stdio::null());
+    cmd.arg("-C").arg(repo);
+    // `config` não roda filtro nem hook: dá para perguntar antes de ligar as travas.
+    cmd.args(["config", "--show-scope", "-z", "--get-regexp", r"^(filter|hook|lfs)\."]);
+    let Ok(saida) = cmd.output() else {
+        return Vec::new();
+    };
+    let texto = String::from_utf8_lossy(&saida.stdout).into_owned();
+    let mut linhas = texto.split('\0');
+    let mut achados = Vec::new();
+    while let (Some(escopo), Some(resto)) = (linhas.next(), linhas.next()) {
+        if escopo.is_empty() {
+            break;
+        }
+        let (chave, valor) = resto.split_once('\n').unwrap_or((resto, ""));
+        achados.push((escopo.to_string(), chave.to_string(), valor.to_string()));
+    }
+    achados
+}
+
+/// Onde ficam os arquivos de configuração do repositório aberto. `.git` é pasta no clone comum e
+/// arquivo com `gitdir:` dentro no worktree; no worktree a configuração `local` continua no lugar
+/// apontado por `commondir`.
+fn arquivos_de_config(repo: &Path) -> Option<Vec<PathBuf>> {
+    let marca = repo.join(".git");
+    let pasta = if std::fs::metadata(&marca).ok()?.is_dir() {
+        marca
+    } else {
+        let destino = std::fs::read_to_string(&marca).ok()?;
+        let destino = Path::new(destino.strip_prefix("gitdir:")?.trim()).to_path_buf();
+        if destino.is_absolute() { destino } else { repo.join(destino) }
+    };
+    let mut arquivos = vec![pasta.join("config"), pasta.join("config.worktree")];
+    if let Ok(comum) = std::fs::read_to_string(pasta.join("commondir")) {
+        let comum = Path::new(comum.trim()).to_path_buf();
+        arquivos.push(if comum.is_absolute() { comum } else { pasta.join(comum) }.join("config"));
+    }
+    Some(arquivos)
+}
+
+/// Data e tamanho de cada arquivo de configuração do repositório. Muda o arquivo, muda a marca.
+fn marca_da_config(repo: &Path) -> Option<Vec<Option<(std::time::SystemTime, u64)>>> {
+    Some(
+        arquivos_de_config(repo)?
+            .into_iter()
+            .map(|arq| std::fs::metadata(arq).ok().and_then(|d| Some((d.modified().ok()?, d.len()))))
+            .collect(),
+    )
+}
+
+/// Quanto tempo a configuração lida continua valendo. Uma tela do IGNIS faz várias leituras
+/// seguidas — estado, ramos, histórico, diff — e sem isto cada uma pagaria o seu próprio
+/// `git config`, que num repositório grande é um terço do tempo da leitura.
+const VALIDADE_DA_CONFIG: Duration = Duration::from_millis(500);
+
+type Lembranca = std::collections::HashMap<PathBuf, (std::time::Instant, Vec<Option<(std::time::SystemTime, u64)>>, Vec<(String, String)>)>;
+
+/// O que foi lido da configuração na última leitura da tela.
+fn lembranca() -> &'static std::sync::Mutex<Lembranca> {
+    static LEMBRANCA: OnceLock<std::sync::Mutex<Lembranca>> = OnceLock::new();
+    LEMBRANCA.get_or_init(Default::default)
+}
+
+/// Os ajustes que desligam o que o repositório aberto escolheu e viraria programa rodando numa
+/// leitura: filtro de conteúdo, hook por configuração e extensão do LFS.
+///
+/// Só o que está na configuração do próprio repositório (`local` e `worktree`) é desligado: o que
+/// a pessoa pôs na configuração dela continua valendo, senão o Git LFS e o proxy dela parariam.
+///
+/// O que foi lido vale por [`VALIDADE_DA_CONFIG`] e só enquanto os arquivos de configuração
+/// estiverem do mesmo jeito: qualquer mudança neles manda ler de novo na hora.
+fn travas_do_repo(repo: &Path) -> Vec<(String, String)> {
+    let marca = marca_da_config(repo);
+    let agora = std::time::Instant::now();
+    if let (Some(marca), Ok(mut lembradas)) = (&marca, lembranca().lock()) {
+        lembradas.retain(|_, (quando, _, _)| agora.duration_since(*quando) < VALIDADE_DA_CONFIG);
+        if let Some((_, antes, travas)) = lembradas.get(repo) {
+            if antes == marca {
+                return travas.clone();
+            }
+        }
+    }
+    let travas = ler_as_travas(repo);
+    if let (Some(marca), Ok(mut lembradas)) = (marca, lembranca().lock()) {
+        lembradas.insert(repo.to_path_buf(), (agora, marca, travas.clone()));
+    }
+    travas
+}
+
+fn ler_as_travas(repo: &Path) -> Vec<(String, String)> {
+    use std::collections::{BTreeMap, BTreeSet};
+    let mut filtros: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+    let mut hooks: BTreeSet<String> = BTreeSet::new();
+    let mut extensoes: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (escopo, chave, valor) in config_do_repo(repo) {
+        if escopo != "local" && escopo != "worktree" {
+            continue;
+        }
+        let partes: Vec<&str> = chave.split('.').collect();
+        match partes.as_slice() {
+            ["filter", nome, campo] => {
+                filtros.entry((*nome).to_string()).or_default().insert((*campo).to_string(), valor);
+            }
+            ["hook", nome, ..] => {
+                hooks.insert((*nome).to_string());
+            }
+            ["lfs", "extension", nome, campo] => {
+                extensoes.entry((*nome).to_string()).or_default().insert((*campo).to_string());
+            }
+            _ => {}
+        }
+    }
+    // Uma extensão do LFS também é comando escolhido pelo repositório, e ela roda por dentro do
+    // filtro do LFS: com ela à vista, nem o filtro de sempre pode ficar de pé.
+    let tem_extensao = !extensoes.is_empty();
+    let mut travas = Vec::new();
+    for (nome, valores) in &filtros {
+        let como_ele_vem = nome == "lfs"
+            && !tem_extensao
+            && LFS_COMO_ELE_VEM
+                .iter()
+                .all(|(campo, aceitos)| valores.get(*campo).is_some_and(|v| aceitos.contains(&v.as_str())));
+        if como_ele_vem {
+            continue;
+        }
+        for (campo, valor) in DESLIGAR_O_FILTRO {
+            travas.push((format!("filter.{nome}.{campo}"), valor.to_string()));
+        }
+    }
+    for nome in &hooks {
+        // Hook por configuração não olha `core.hooksPath`: só isto o desliga.
+        travas.push((format!("hook.{nome}.enabled"), "false".into()));
+    }
+    for (nome, campos) in &extensoes {
+        for campo in campos {
+            travas.push((format!("lfs.extension.{nome}.{campo}"), String::new()));
+        }
+    }
+    travas
+}
+
 /// O git de toda leitura que o IGNIS faz por conta própria. Num lugar só, sem programa escolhido
 /// pelo repositório. O que a pessoa manda fazer não passa por aqui.
 ///
@@ -163,13 +344,29 @@ const MOSTRAM_CONTEUDO: [&str; 8] = ["diff", "diff-files", "diff-index", "diff-t
 pub fn git(repo: &Path, args: &[&str]) -> Command {
     let mut cmd = background("git");
     cmd.env("LC_ALL", "C").env("GIT_TERMINAL_PROMPT", "0");
+    // Ler não busca objeto que falta: sem isto um repositório de clone parcial sai à rede no meio
+    // da leitura, com o endereço e o programa que o próprio repositório escolheu.
+    cmd.env("GIT_NO_LAZY_FETCH", "1");
     cmd.args(["-c", "core.fsmonitor=false", "-c", "core.quotePath=false", "-c", "i18n.logOutputEncoding=utf-8"]);
     cmd.args(["-c", "log.showSignature=false", "-c", "color.ui=false"]);
+    cmd.arg("-c").arg(format!("core.hooksPath={}", plain(&sem_hooks()).display()));
+    // Nome de filtro pode ter `=` dentro, e aí o `-c` cortaria no lugar errado: estes vão pelo
+    // ambiente, onde chave e valor viajam separados.
+    let travas = travas_do_repo(repo);
+    cmd.env("GIT_CONFIG_COUNT", travas.len().to_string());
+    for (n, (chave, valor)) in travas.iter().enumerate() {
+        cmd.env(format!("GIT_CONFIG_KEY_{n}"), chave).env(format!("GIT_CONFIG_VALUE_{n}"), valor);
+    }
     cmd.arg("-C").arg(repo);
     if let Some((sub, resto)) = args.split_first() {
         cmd.arg(sub);
         if MOSTRAM_CONTEUDO.contains(sub) {
             cmd.args(["--no-ext-diff", "--no-textconv"]);
+        }
+        // O submódulo tem configuração própria, e olhar dentro dele é abrir outro repositório que
+        // o IGNIS não travou. O que já está em commit continua aparecendo.
+        if OLHAM_O_TRABALHO.contains(sub) {
+            cmd.arg("--ignore-submodules=dirty");
         }
         cmd.args(resto);
     }

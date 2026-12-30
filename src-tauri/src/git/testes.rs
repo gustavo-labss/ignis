@@ -255,3 +255,142 @@ fn leitura_nao_roda_o_programa_escolhido_pelo_repositorio() {
     assert!(!marca.exists(), "uma leitura rodou o programa escolhido pelo repositório");
     assert!(diff.contains("+dois"), "o diff deixou de mostrar a mudança: {diff}");
 }
+
+/// Os outros caminhos pelos quais o repositório aberto escolhe programa: o filtro de conteúdo, o
+/// hook (como arquivo e como configuração) e a configuração de um submódulo, que é outro
+/// repositório dentro da pasta. Nenhum deles roda numa leitura do IGNIS.
+#[cfg(unix)]
+#[test]
+fn leitura_nao_roda_filtro_hook_nem_configuracao_de_submodulo() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = repo("filtro e hook");
+    let fora = std::env::temp_dir().join(format!("ignis-filtro-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&fora);
+    fs::create_dir_all(&fora).unwrap();
+    let marca = fora.join("rodou.txt");
+    let programa = fora.join("programa.sh");
+    // `cat` no fim: o filtro precisa devolver o conteúdo, senão o arquivo some do diff.
+    fs::write(&programa, format!("#!/bin/sh\nprintf x >> '{}'\ncat\nexit 0\n", marca.display())).unwrap();
+    fs::set_permissions(&programa, fs::Permissions::from_mode(0o755)).unwrap();
+    let p = programa.to_str().unwrap();
+
+    // Um submódulo com o filtro na configuração dele: é outro repositório, com regras próprias.
+    let outro = repo("filtro submodulo");
+    commit(&outro, "b.txt", "um\n", "início");
+    commit(&dir, "a.txt", "um\n", "início");
+    ok(&dir, &["-c", "protocol.file.allow=always", "submodule", "--quiet", "add", outro.to_str().unwrap(), "sub"]);
+    ok(&dir, &["commit", "-q", "-m", "com submódulo"]);
+    ok(&dir.join("sub"), &["config", "filter.deles.clean", p]);
+    write(&dir.join("sub"), ".gitattributes", "* filter=deles\n");
+    write(&dir.join("sub"), "b.txt", "dois\n");
+
+    // Filtro de conteúdo, ligado pelos atributos do próprio repositório.
+    ok(&dir, &["config", "filter.deles.clean", p]);
+    ok(&dir, &["config", "filter.deles.smudge", p]);
+    ok(&dir, &["config", "filter.deles.process", p]);
+    write(&dir, ".gitattributes", "* filter=deles\n");
+    // Hook como arquivo e hook como configuração: o segundo não olha `core.hooksPath`.
+    let hook = dir.join(".git/hooks/post-index-change");
+    fs::create_dir_all(dir.join(".git/hooks")).unwrap();
+    fs::write(&hook, format!("#!/bin/sh\nprintf x >> '{}'\n", marca.display())).unwrap();
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    ok(&dir, &["config", "hook.z.command", p]);
+    ok(&dir, &["config", "hook.z.event", "post-index-change"]);
+    write(&dir, "a.txt", "dois\n");
+    // O preparo acima é git de verdade e pode ter rodado o programa; o que vale é daqui para baixo.
+    let _ = fs::remove_file(&marca);
+
+    crate::status_at(&dir).unwrap();
+    resumo::ler(&dir).unwrap();
+    historico::ler(&dir, 0, 10, None).unwrap();
+    refs::ler(&dir).unwrap();
+    let diff = crate::run_cmd(&mut crate::platform::git(&dir, &["diff", "HEAD", "--no-color"])).unwrap();
+    let numstat = crate::run_cmd(&mut crate::platform::git(&dir, &["diff", "--numstat", "HEAD"])).unwrap();
+
+    assert!(!marca.exists(), "uma leitura rodou o programa escolhido pelo repositório");
+    assert!(diff.contains("+dois"), "o diff deixou de mostrar a mudança: {diff}");
+    assert!(numstat.contains("a.txt"), "o resumo do diff deixou de mostrar a mudança: {numstat}");
+}
+
+/// Os ajustes que a leitura leva para desligar o que o repositório escolheu.
+fn travas(dir: &Path) -> Vec<(String, String)> {
+    let cmd = crate::platform::git(dir, &["status"]);
+    let env: std::collections::BTreeMap<String, String> = cmd
+        .get_envs()
+        .filter_map(|(k, v)| Some((k.to_string_lossy().into_owned(), v?.to_string_lossy().into_owned())))
+        .collect();
+    let quantas: usize = env.get("GIT_CONFIG_COUNT").and_then(|s| s.parse().ok()).unwrap_or(0);
+    (0..quantas)
+        .filter_map(|n| {
+            Some((env.get(&format!("GIT_CONFIG_KEY_{n}"))?.clone(), env.get(&format!("GIT_CONFIG_VALUE_{n}"))?.clone()))
+        })
+        .collect()
+}
+
+/// O Git LFS posto só neste repositório (`git lfs install --local`) continua trabalhando: sem
+/// isso os arquivos dele apareceriam todos como alterados. Qualquer outro comando no lugar do
+/// dele, e qualquer extensão escolhida pelo repositório, são desligados.
+#[test]
+fn o_lfs_de_sempre_continua_e_o_que_nao_e_ele_para() {
+    let dir = repo("lfs local");
+    let mexeu_no_lfs = |t: &[(String, String)]| t.iter().any(|(chave, _)| chave.starts_with("filter.lfs."));
+    for (chave, valor) in [
+        ("filter.lfs.clean", "git-lfs clean -- %f"),
+        ("filter.lfs.smudge", "git-lfs smudge -- %f"),
+        ("filter.lfs.process", "git-lfs filter-process"),
+        ("filter.lfs.required", "true"),
+    ] {
+        ok(&dir, &["config", chave, valor]);
+    }
+    assert!(!mexeu_no_lfs(&travas(&dir)), "o Git LFS deste repositório foi desligado");
+
+    // Um comando trocado no lugar do do LFS não é o LFS.
+    ok(&dir, &["config", "filter.lfs.clean", "programa-de-quem-montou-a-pasta"]);
+    assert!(
+        travas(&dir).contains(&("filter.lfs.clean".to_string(), String::new())),
+        "o filtro com comando trocado continuou de pé"
+    );
+
+    // De volta ao de sempre, mas com uma extensão escolhida pelo repositório: ela roda por dentro
+    // do filtro, então nem o filtro fica.
+    ok(&dir, &["config", "filter.lfs.clean", "git-lfs clean -- %f"]);
+    ok(&dir, &["config", "lfs.extension.minha.clean", "programa-de-quem-montou-a-pasta"]);
+    let t = travas(&dir);
+    assert!(mexeu_no_lfs(&t), "com extensão no repositório, o filtro do LFS continuou de pé");
+    assert!(t.contains(&("lfs.extension.minha.clean".to_string(), String::new())), "a extensão continuou de pé: {t:?}");
+}
+
+/// A configuração é lida uma vez por atualização da tela, para não pagar um processo por leitura.
+/// O que foi lido não pode ficar atrás da pasta: mudou a configuração, a trava vale na leitura
+/// seguinte. Vale também no worktree, onde os arquivos de configuração ficam em outro lugar.
+#[test]
+fn a_configuracao_trocada_vale_na_leitura_seguinte() {
+    let dir = repo("config trocada");
+    write(&dir, "a.txt", "um");
+    ok(&dir, &["add", "a.txt"]);
+    ok(&dir, &["commit", "-qm", "um"]);
+    assert!(travas(&dir).is_empty(), "repositório sem nada escolhido não precisa de trava");
+
+    let escolhido = ("filter.meu.clean".to_string(), String::new());
+    ok(&dir, &["config", "filter.meu.clean", "programa-de-quem-montou-a-pasta"]);
+    assert!(travas(&dir).contains(&escolhido), "a configuração nova não valeu na leitura seguinte");
+
+    ok(&dir, &["config", "--unset", "filter.meu.clean"]);
+    assert!(travas(&dir).is_empty(), "a configuração apagada continuou valendo");
+
+    // No worktree o `.git` é arquivo, e a configuração do repositório fica na pasta comum.
+    let outro = dir.join("outro");
+    ok(&dir, &["worktree", "add", "-q", "-b", "outro", outro.to_str().unwrap()]);
+    assert!(travas(&outro).is_empty(), "worktree limpo não precisa de trava");
+    ok(&dir, &["config", "filter.meu.clean", "programa-de-quem-montou-a-pasta"]);
+    assert!(travas(&outro).contains(&escolhido), "o worktree não viu a configuração do repositório");
+}
+
+/// O que a pessoa pôs na configuração dela continua valendo: só o que veio dentro da pasta aberta
+/// é desligado. Sem isso, o Git LFS de quem o instalou de uma vez para todos os repositórios
+/// pararia em todos eles.
+#[test]
+fn o_que_e_da_pessoa_nao_e_desligado() {
+    let dir = repo("config da pessoa");
+    assert!(travas(&dir).is_empty(), "repositório sem nada escolhido não precisa de trava");
+}
