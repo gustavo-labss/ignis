@@ -646,3 +646,17 @@ test("a forma e a cor salvas no arquivo do bot voltam iguais", () => {
     assert.equal(lido.cor, 4);
   }
 });
+
+test("a continuação da resposta do coordenador não gasta uma vaga no histórico", async () => {
+  const [chefe, dev] = await equipe("Chefe", "Dev");
+  await mandar(chefe, "faça");
+  await responder(chefe, 'Já passei ao Dev.<delegar para="Dev">tarefa</delegar>');
+  await responder(dev, "feito");
+  await responder(chefe, "pronto");
+  const historico = JSON.parse(arquivos.get(`${chefe}/historico.json`)!) as { gatilho: string }[];
+  assert.deepEqual(historico.map((e) => e.gatilho), ["continuação", "manual"], "desde a 0.12.0 a resposta do coordenador grava duas trocas");
+  const { cortarHistorico } = (await vite.ssrLoadModule("/src/historico.ts")) as typeof import("../src/historico");
+  assert.deepEqual(cortarHistorico(historico, 1), historico, "a continuação conta junto com o pedido que a originou");
+  const antigo = [...historico, { gatilho: "manual" }];
+  assert.deepEqual(cortarHistorico(antigo, 1), historico, "quem sai é o pedido anterior, inteiro");
+});

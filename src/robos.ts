@@ -14,6 +14,7 @@ import { ID_DA_IGNIS, NOME_DA_IGNIS, SOBRE_A_IGNIS, acharIgnis, comoIgnis, ignis
 import { skillsDaIgnis } from "./ignisSkills";
 import { lerPedidos, type PedidoDeBot, type Recado } from "./equipe";
 import { comFalha, destravar } from "./filaAutomatica";
+import { CONTINUACAO, cortarHistorico } from "./historico";
 import { ehLimiteDoPlano } from "./limiteDoPlano";
 import { lerAjustes } from "./vigia/ajustes";
 import { REGRA_DA_PERGUNTA, separarPergunta } from "./vigia/pergunta";
@@ -124,7 +125,6 @@ export function inativo({ config: c, semPasta, ide }: Bot): string {
   return c.origem ? `Configurado para o repositório ${c.origem}, que não foi escolhido neste computador.` : "";
 }
 
-const MAX_HISTORICO = 50;
 /** Memória que vai junto no pedido. O arquivo pode ser maior; valem as anotações mais novas. */
 const MAX_MEMORIA = 20_000;
 /** Com o IGNIS fechado na hora marcada, o bot ainda roda se ele abrir dentro deste tempo. */
@@ -780,7 +780,6 @@ type Leva = {
 };
 
 /** O pedaço da conversa em que o coordenador só espera a equipe, depois de já ter respondido. */
-const CONTINUACAO = "continuação";
 
 /** Quem espera um bot ocupado ficar livre. */
 const aoLiberar = new Map<string, (() => void)[]>();
@@ -861,7 +860,7 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
     // O bot pode ter sido excluído enquanto rodava.
     const atual = achar(id);
     if (!atual) return exec;
-    const historico = [exec, ...atual.historico].slice(0, MAX_HISTORICO);
+    const historico = cortarHistorico([exec, ...atual.historico]);
     trocar(id, (b) => ({ ...b, historico }));
     await gravar(id, "historico.json", JSON.stringify(historico)).catch(() => {});
     await gravarEstado(id, { novos: (atual.estado.novos ?? 0) + novos, emAndamento: undefined }).catch(() => {});
