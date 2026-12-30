@@ -164,6 +164,16 @@ test("uma skill do usuário com o mesmo nome vale no lugar da pronta, sem ir dua
   assert.ok(nomes.includes("minha") && !nomes.includes("outra"));
 });
 
+test("todo bot recebe a regra de dar retorno ao usuário, em qualquer modo", async () => {
+  noDisco("dev", { nome: "Dev", acesso: "nada" });
+  await robos.carregarBots();
+  const dev = robos.botsAgora().find((b) => b.id === "dev")!;
+  const regra = /Pedido vago: antes de trabalhar, diga o que não entendeu e pergunte de que projeto é\.[\s\S]*Fale direto, pode ser duro/;
+  for (const bot of [dev, doIgnis()[0]])
+    for (const modo of ["conversa", "sozinho", "terminal"] as const)
+      assert.match(await robos.montarSistema(bot, modo, "/dados/bots"), regra, `${bot.config.nome} em ${modo}`);
+});
+
 test("ela procura o Kanban na pasta deste computador, e no terminal não recebe as de passar tarefa", async () => {
   const sistema = await robos.montarSistema(doIgnis()[0], "terminal", "C:\\Users\\ana\\.config\\ignis\\bots");
   assert.match(sistema, /leia C:\/Users\/ana\/\.config\/ignis\/kanban\.json/);
