@@ -238,13 +238,30 @@ fn arquivos_de_config(repo: &Path) -> Option<Vec<PathBuf>> {
 }
 
 /// Data e tamanho de cada arquivo de configuração do repositório. Muda o arquivo, muda a marca.
+///
+/// `None` quando a configuração traz outro arquivo com `include`: esse outro não entra na marca.
+/// Aí não há lembrança, e cada leitura pergunta de novo.
 fn marca_da_config(repo: &Path) -> Option<Vec<Option<(std::time::SystemTime, u64)>>> {
-    Some(
-        arquivos_de_config(repo)?
-            .into_iter()
-            .map(|arq| std::fs::metadata(arq).ok().and_then(|d| Some((d.modified().ok()?, d.len()))))
-            .collect(),
-    )
+    let mut marcas = Vec::new();
+    for arq in arquivos_de_config(repo)? {
+        let Ok(dados) = std::fs::read(&arq) else {
+            marcas.push(None);
+            continue;
+        };
+        if traz_outro_arquivo(&dados) {
+            return None;
+        }
+        marcas.push(std::fs::metadata(&arq).ok().and_then(|d| Some((d.modified().ok()?, d.len()))));
+    }
+    Some(marcas)
+}
+
+/// A configuração tem seção `[include]` ou `[includeIf ...]`?
+fn traz_outro_arquivo(dados: &[u8]) -> bool {
+    String::from_utf8_lossy(dados).lines().any(|linha| {
+        let linha = linha.trim_start();
+        linha.starts_with('[') && linha[1..].trim_start().to_ascii_lowercase().starts_with("include")
+    })
 }
 
 /// Quanto tempo a configuração lida continua valendo. Uma tela do IGNIS faz várias leituras

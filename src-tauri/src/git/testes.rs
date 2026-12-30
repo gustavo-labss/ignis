@@ -426,6 +426,27 @@ fn nome_fora_de_utf8_na_configuracao_para_a_leitura() {
     assert!(diff.is_err(), "o diff seguiu sem entender a configuração do repositório: {diff:?}");
 }
 
+/// A configuração lida fica lembrada por meio segundo. Quando a configuração traz outro arquivo
+/// com `include`, a lembrança não vale: cada leitura pergunta de novo o que há para desligar.
+#[test]
+fn com_include_na_configuracao_a_lembranca_nao_vale() {
+    let dir = repo("include na config");
+    fs::write(dir.join(".git/incluido"), "").unwrap();
+    let mut config = fs::OpenOptions::new().append(true).open(dir.join(".git/config")).unwrap();
+    use std::io::Write;
+    config.write_all(b"\n[include]\n\tpath = incluido\n").unwrap();
+    drop(config);
+
+    assert!(travas(&dir).is_empty(), "sem filtro nenhum, a leitura não tem o que desligar");
+    fs::write(dir.join(".git/incluido"), "[filter \"oculto\"]\n\tclean = algum-programa\n").unwrap();
+
+    let t = travas(&dir);
+    assert!(
+        t.contains(&("filter.oculto.clean".to_string(), String::new())),
+        "o filtro que veio pelo `include` não foi desligado: {t:?}"
+    );
+}
+
 /// Os ajustes que a leitura leva para desligar o que o repositório escolheu.
 fn travas(dir: &Path) -> Vec<(String, String)> {
     let cmd = crate::platform::git(dir, &["status"]);
