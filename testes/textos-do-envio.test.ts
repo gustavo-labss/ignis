@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { avisoDaBarra, emFalta, frasesDaSaida, nomeDoTipo, oQueParaAgora, situacaoDaConta, tituloDeQuemTrabalha, verbo } from "../src/textosDoEnvio.ts";
+import { avisoDaBarra, emFalta, frasesDaSaida, nomeDoTipo, nuvemDaBarra, oQueParaAgora, situacaoDaConta, tituloDeQuemTrabalha, verbo } from "../src/textosDoEnvio.ts";
 
 const fora = (n: number) => Array.from({ length: n }, (_, i) => ({ tipo: "anotacao", nome: `Nota ${i}`, motivo: "grande" }) as never);
 const barra = (p: Partial<Parameters<typeof avisoDaBarra>[0]>) =>
@@ -68,4 +68,16 @@ test("a conta não diz 'tudo' com itens de fora logo abaixo", () => {
   assert.equal(conta({ fase: "sincronizando" }), "Sincronizando…");
   assert.equal(conta({ fase: "erro", mensagem: "Sem internet." }), "Sem internet. Suas mudanças estão salvas neste computador.");
   assert.equal(emFalta(fora(1)), '"Nota 0" não foi para a conta.');
+});
+
+test("a pergunta aberta pede atenção, sem deixar a nuvem com cara de erro", () => {
+  // Tela 4 do CTO: enquanto falta responder, a nuvem fica inteira; quem explica é o aviso ao lado.
+  const falta = nuvemDaBarra({ temConta: true, pergunta: true, fase: "em-dia" });
+  assert.equal(falta.icone, "nuvem");
+  assert.notEqual(falta.estado, "erro");
+  assert.equal(barra({ pergunta: true }), "Falta responder");
+  // Erro de verdade e falta de conta continuam com a nuvem cortada.
+  assert.equal(nuvemDaBarra({ temConta: true, pergunta: false, fase: "erro" }).icone, "nuvem-fora");
+  assert.deepEqual(nuvemDaBarra({ temConta: false, pergunta: false, fase: "em-dia" }), { estado: "sem-conta", icone: "nuvem-fora" });
+  assert.deepEqual(nuvemDaBarra({ temConta: true, pergunta: false, fase: "sincronizando" }), { estado: "sincronizando", icone: "nuvem" });
 });

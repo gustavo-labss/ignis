@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { useSincronia } from "./sincronia";
 import { tempoRelativo } from "./tempo";
-import { avisoDaBarra } from "./textosDoEnvio";
+import { avisoDaBarra, nuvemDaBarra } from "./textosDoEnvio";
 import { Botao, BotaoIcone, Dica, Icone } from "./ui";
 import "./Conta.css";
 
@@ -24,7 +24,7 @@ export function Nuvem({ onAbrir, onStatus }: { onAbrir: () => void; onStatus: (m
         : ultima
           ? `Sincronizado ${tempoRelativo(new Date(ultima).toISOString())}`
           : info.conta.email;
-  const estado = pergunta ? "erro" : fase;
+  const { estado, icone } = nuvemDaBarra({ temConta: !!info.conta, pergunta: !!pergunta, fase });
   return (
     <>
       {aviso && (
@@ -35,11 +35,11 @@ export function Nuvem({ onAbrir, onStatus }: { onAbrir: () => void; onStatus: (m
         </Dica>
       )}
       <BotaoIcone
-        className={`nuvem nuvem-${info.conta ? estado : "sem-conta"}`}
+        className={`nuvem nuvem-${estado}`}
         rotulo="Conta e sincronização"
         dica={dica}
         tamanho="p"
-        icone={<Icone nome={info.conta && estado !== "erro" ? "nuvem" : "nuvem-fora"} />}
+        icone={<Icone nome={icone} />}
         onClick={onAbrir}
       />
     </>

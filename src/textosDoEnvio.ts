@@ -71,6 +71,15 @@ export function avisoDaBarra(e: Estado): string | null {
   return e.fora.length ? emFalta(e.fora) : null;
 }
 
+/**
+ * A nuvem da barra de baixo. Uma pergunta de pé não é erro: a nuvem fica inteira, pedindo atenção, e quem
+ * diz o que falta é o aviso ao lado. Nuvem cortada e vermelha só quando o envio falhou mesmo ou não há conta.
+ */
+export function nuvemDaBarra(e: { temConta: boolean; pergunta: boolean; fase: string }): { estado: string; icone: "nuvem" | "nuvem-fora" } {
+  const estado = !e.temConta ? "sem-conta" : e.pergunta ? "pendente" : e.fase;
+  return { estado, icone: estado === "erro" || estado === "sem-conta" ? "nuvem-fora" : "nuvem" };
+}
+
 /** A linha de situação em Configurações > Conta. `quando` já vem em palavras ("agora"). */
 export function situacaoDaConta(e: { pergunta: boolean; fase: string; mensagem: string; quando: string | null; fora: number }): string {
   if (e.pergunta) return "Falta responder antes de enviar.";
