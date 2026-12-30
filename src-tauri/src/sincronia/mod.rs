@@ -5,12 +5,19 @@
 //! Entre eles a interface grava o que falta e relê o que mudou.
 
 mod cofre;
+mod copias;
 mod dados;
 /// Ida e volta com a versão 0.7.0, que ainda se chama Icarus.
 #[cfg(test)]
 mod entre_versoes;
+/// Ida e volta entre dois computadores, com imagens, sem tocar na nuvem de verdade.
+#[cfg(test)]
+mod ida_e_volta;
+mod imagens;
 mod juntar;
 mod nuvem;
+mod passo;
+mod saidas;
 
 use crate::{bot, platform, status_dir};
 use juntar::Arquivos;
@@ -221,6 +228,7 @@ pub fn conta_excluir(senha: String) -> Result<(), String> {
         dados::trocar_conta(&base, &format!("excluida-{}", c.id), dados::SEM_CONTA)?;
     }
     let _ = fs::remove_file(arquivo_base(&base, &c.id));
+    let _ = fs::remove_file(arquivo_imagens(&base, &c.id));
     fs::remove_file(base.join("conta.json")).map_err(|e| e.to_string())?;
     *memoria() = Memoria::default();
     Ok(())
@@ -231,6 +239,22 @@ pub fn conta_excluir(senha: String) -> Result<(), String> {
 /// A última versão que este computador e a nuvem tiveram em comum.
 fn arquivo_base(base: &Path, conta: &str) -> PathBuf {
     base.join("sincronia").join(format!("{conta}.json"))
+}
+
+/// As imagens que já estão inteiras na conta. Guardado aqui para saber o que falta enviar sem usar a rede.
+fn arquivo_imagens(base: &Path, conta: &str) -> PathBuf {
+    base.join("sincronia").join(format!("{conta}.imagens.json"))
+}
+
+fn imagens_na_conta(base: &Path, conta: &str) -> BTreeSet<String> {
+    fs::read_to_string(arquivo_imagens(base, conta)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+fn anotar_imagens(base: &Path, conta: &str, indice: &nuvem::Indice) {
+    let la: BTreeSet<String> = imagens::na_nuvem(indice).into_keys().collect();
+    if let Ok(t) = serde_json::to_string(&la) {
+        let _ = guardar(&arquivo_imagens(base, conta), &t);
+    }
 }
 
 fn comum(base: &Path, conta: &str) -> Arquivos {
@@ -250,7 +274,12 @@ pub fn sync_pendente(prefs: Prefs) -> Result<bool, String> {
     let Some(c) = conta(&base) else { return Ok(false) };
     let (r, comum) = (aqui(&base, &prefs)?, comum(&base, &c.id));
     let nomes: BTreeSet<&String> = r.arquivos.keys().chain(comum.keys()).filter(|n| !r.de_fora.contains(*n)).collect();
-    Ok(nomes.into_iter().any(|n| r.arquivos.get(n) != comum.get(n)))
+    if nomes.into_iter().any(|n| r.arquivos.get(n) != comum.get(n)) {
+        return Ok(true);
+    }
+    // Os textos podem estar iguais e ainda faltar uma imagem na conta.
+    let ja = imagens_na_conta(&base, &c.id);
+    Ok(!imagens::falta_subir(&base, &imagens::citadas(&r.arquivos), &ja).is_empty())
 }
 
 /// Primeiro passo: vê o que há na nuvem e baixa o que este computador não tem.
@@ -267,6 +296,11 @@ pub fn sync_buscar() -> Result<(), String> {
     let faltam: Vec<&String> = nomes.iter().filter(|n| !igual(n)).copied().collect();
     let mut la = if faltam.is_empty() { Arquivos::new() } else { nuvem::baixar(&c.id, &t, &raiz, &faltam)? };
     la.extend(nomes.iter().filter(igual).filter_map(|n| Some(((*n).clone(), comum.get(*n)?.clone()))));
+    // As imagens citadas lá e as que sumiram daqui: elas não entram na junção, chegam como arquivo.
+    let mut citadas = imagens::citadas(&la);
+    citadas.extend(imagens::citadas(&dados::retrato(&base)?.arquivos));
+    imagens::trazer(&base, &citadas, &raiz.indice, |p| nuvem::baixar(&c.id, &t, &raiz, p))?;
+    anotar_imagens(&base, &c.id, &raiz.indice);
     memoria().nuvem = Some((raiz, la));
     Ok(())
 }
@@ -279,43 +313,34 @@ pub struct Resultado {
     /// Preferências que vieram diferentes.
     prefs: Prefs,
     avisos: Vec<String>,
+    /// Sairiam muitas coisas daqui: nada foi gravado até o usuário responder.
+    tirar: Option<saidas::Pergunta>,
+    /// O que existe aqui e não cabe na conta. Fica como está, mas o usuário precisa saber.
+    fora: Vec<dados::Fora>,
 }
 
 /// Segundo passo: junta o que mudou nos dois lados e grava aqui. Rápido, sem rede.
 #[tauri::command(async)]
-pub fn sync_juntar(prefs: Prefs) -> Result<Resultado, String> {
+pub fn sync_juntar(prefs: Prefs, resposta: Option<passo::Resposta>) -> Result<Resultado, String> {
     let base = status_dir()?;
     let c = conta(&base).ok_or(ENTRAR)?;
-    let (raiz, mut la) = memoria().nuvem.clone().ok_or(MUDOU)?;
-    let mut comum = comum_com(raiz.existe(), comum(&base, &c.id));
+    let (raiz, la) = memoria().nuvem.clone().ok_or(MUDOU)?;
+    let comum = comum_com(raiz.existe(), comum(&base, &c.id));
     let retrato = aqui(&base, &prefs)?;
-    let daqui = retrato.arquivos;
-    // O que não dá para ler aqui fica como está nos dois lados.
-    let mut intocados = Arquivos::new();
-    for n in &retrato.de_fora {
-        comum.remove(n);
-        if let Some(t) = la.remove(n) {
-            intocados.insert(n.clone(), t);
-        }
+    let mut fora = dados::fora(&base, &retrato.de_fora);
+    let p = passo::juntar_no_disco(&base, &c.id, comum, retrato, la, resposta.as_ref())?;
+    if let Some(pergunta) = p.tirar {
+        return Ok(Resultado { mudou: Vec::new(), enviar: false, prefs: Prefs::new(), avisos: Vec::new(), tirar: Some(pergunta), fora });
     }
-    proteger(&mut comum, &daqui);
-    let junto = juntar::juntar(&comum, &daqui, &la, &platform::computador());
-    if junto.arquivos != daqui {
-        copia_do_dia(&base, &daqui)?;
-    }
-    let mudou = dados::aplicar(&base, &daqui, &junto.arquivos)?;
-    let novas = |k: &String, v: &String| k.starts_with("preferencias/") && daqui.get(k) != Some(v);
-    let prefs = junto.arquivos.iter().filter(|(k, v)| novas(k, v)).map(|(k, v)| (k["preferencias/".len()..].trim_end_matches(".json").to_string(), v.clone())).collect();
-    let mut depois = junto.arquivos;
-    depois.extend(intocados.clone());
-    la.extend(intocados);
-    let enviar = depois != la;
+    fora.extend(dados::imagens_de_fora(&imagens::grandes(&base, &imagens::citadas(&p.depois))));
+    let faltam = imagens::falta_subir(&base, &imagens::citadas(&p.depois), &imagens_na_conta(&base, &c.id));
+    let enviar = p.depois != p.la || !faltam.is_empty();
     let mut m = memoria();
     if let Some(n) = m.nuvem.as_mut() {
-        n.1 = la;
+        n.1 = p.la;
     }
-    m.envio = Some(depois);
-    Ok(Resultado { mudou, enviar, prefs, avisos: junto.avisos })
+    m.envio = Some(p.depois);
+    Ok(Resultado { mudou: p.mudou, enviar, prefs: p.prefs, avisos: p.avisos, tirar: None, fora })
 }
 
 /// Terceiro passo: envia o que falta na nuvem. `MUDOU`: o outro computador gravou nesse meio-tempo, e é preciso recomeçar.
@@ -328,10 +353,13 @@ pub fn sync_enviar() -> Result<(), String> {
         let (raiz, la) = m.nuvem.take().ok_or(MUDOU)?;
         (raiz, la, m.envio.take().ok_or(MUDOU)?)
     };
-    if la != depois {
-        nuvem::enviar(&c.id, &token(&c.id)?, &raiz, &la, &depois, &platform::computador())?;
-    }
-    guardar(&arquivo_base(&base, &c.id), &serde_json::to_string(&depois).map_err(|e| e.to_string())?)
+    // As imagens vão junto, em pedaços. Elas não entram na versão comum: a conta é quem diz quais já estão lá.
+    let para = imagens::com_pedacos(&base, &depois, &raiz.indice)?;
+    let nova = if la == para { raiz } else { nuvem::enviar(&c.id, &token(&c.id)?, &raiz, &la, &para, &platform::computador())? };
+    // Só depois de a nuvem aceitar: um envio que parou no meio não pode dizer que já está tudo lá.
+    guardar(&arquivo_base(&base, &c.id), &serde_json::to_string(&depois).map_err(|e| e.to_string())?)?;
+    anotar_imagens(&base, &c.id, &nova.indice);
+    Ok(())
 }
 
 /// Nuvem sem nada desta conta não quer dizer que o usuário apagou tudo no outro computador: pode ser uma exclusão de
@@ -351,45 +379,9 @@ fn proteger(comum: &mut Arquivos, daqui: &Arquivos) {
     }
 }
 
-const COPIAS: usize = 15;
-
-/// Uma cópia por dia do que havia aqui, antes da primeira mudança que vem de fora.
-fn copia_do_dia(base: &Path, daqui: &Arquivos) -> Result<(), String> {
-    let dir = base.join("copias");
-    let hoje = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() / 86_400);
-    let arquivo = dir.join(format!("{}.json", data(hoje)));
-    if arquivo.exists() || daqui.is_empty() {
-        return Ok(());
-    }
-    guardar(&arquivo, &serde_json::to_string_pretty(daqui).map_err(|e| e.to_string())?)?;
-    let mut velhas: Vec<PathBuf> = fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
-    velhas.sort();
-    for v in velhas.iter().rev().skip(COPIAS) {
-        let _ = fs::remove_file(v);
-    }
-    Ok(())
-}
-
-/// AAAA-MM-DD a partir dos dias desde 1970.
-fn data(dias: u64) -> String {
-    let z = dias as i64 + 719_468;
-    let era = z / 146_097;
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let (d, m) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
-    format!("{:04}-{m:02}-{d:02}", yoe + era * 400 + i64::from(m <= 2))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn data_da_copia() {
-        assert_eq!((data(0), data(20_815), data(19_782)), ("1970-01-01".into(), "2026-12-28".into(), "2024-02-29".into()));
-    }
 
     #[test]
     fn senha_minima() {

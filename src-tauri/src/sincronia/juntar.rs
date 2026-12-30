@@ -95,7 +95,7 @@ fn resumo(texto: &str) -> u32 {
     texto.bytes().fold(0x811c_9dc5, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193))
 }
 
-fn titulo(texto: &str) -> &str {
+pub(super) fn titulo(texto: &str) -> &str {
     texto.lines().map(|l| l.trim_start_matches(['#', '-', '*', ' ', '\t']).trim()).find(|l| !l.is_empty()).unwrap_or("Sem título")
 }
 
@@ -253,7 +253,7 @@ pub fn montar_bot(campos: &[(String, String)], funcao: &str) -> String {
     format!("---\n{}\n---\n\n{funcao}", topo.join("\n"))
 }
 
-fn campo<'a>(bot: &'a str, nome: &str) -> Option<&'a str> {
+pub(super) fn campo<'a>(bot: &'a str, nome: &str) -> Option<&'a str> {
     bot.lines().skip(1).take_while(|l| *l != "---").find_map(|l| l.split_once(':').filter(|(k, _)| *k == nome)).map(|(_, v)| v.trim())
 }
 

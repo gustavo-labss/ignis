@@ -1,12 +1,16 @@
 //! O que é do usuário na pasta do IGNIS, no formato em que vai para a nuvem, e a volta.
 //! Também guarda separado o que é de cada conta usada neste computador.
 
-use super::juntar::{montar_bot, partes_do_bot, Arquivos, ARQUIVADAS};
-use crate::{arquivos_md::safe_name, board::is_date, bot::bot_dir, safe_token, texto};
+use super::imagens;
+use super::juntar::{campo, montar_bot, partes_do_bot, titulo, Arquivos, ARQUIVADAS};
+use crate::{arquivos_md::safe_name, board::is_date, bot::bot_dir, platform, safe_token, texto};
+use serde::Serialize;
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// Um documento da nuvem tem no máximo 1 MB.
 const MAX_BYTES: u64 = 900_000;
@@ -15,6 +19,29 @@ const DO_BOT: [&str; 3] = ["bot.md", "memoria.md", "historico.json"];
 /// Campo do bot que só vale neste computador, e o que diz aos outros de que projeto ele é.
 const PASTA: &str = "pasta";
 const ORIGEM: &str = "origem";
+/// Quando o bot roda sozinho, e em qual computador (src/robos.ts).
+const GATILHO: &str = "gatilho";
+const COMPUTADOR: &str = "computador";
+/// Um bot com horário que chegou sem dizer de qual computador é: aqui ele não dispara sozinho.
+pub const OUTRO: &str = "outro";
+
+fn este_computador() -> &'static str {
+    static NOME: OnceLock<String> = OnceLock::new();
+    NOME.get_or_init(platform::computador)
+}
+
+/// Bot com horário ou commit e sem computador marcado rodaria nos dois ao mesmo tempo.
+fn sem_dono(campos: &[(String, String)]) -> bool {
+    let valor = |k: &str| campos.iter().find(|(c, _)| c == k).map_or("", |(_, v)| v.as_str());
+    !matches!(valor(GATILHO), "" | "manual") && valor(COMPUTADOR).is_empty()
+}
+
+fn marcar(campos: &mut Vec<(String, String)>, computador: &str) {
+    match campos.iter_mut().find(|(k, _)| k == COMPUTADOR) {
+        Some((_, v)) => *v = computador.to_string(),
+        None => campos.push((COMPUTADOR.into(), computador.to_string())),
+    }
+}
 
 #[derive(Default)]
 pub struct Retrato {
@@ -100,7 +127,7 @@ pub fn retrato(base: &Path) -> Result<Retrato, String> {
         let Some(caminho) = caminho(base, &nome) else { continue };
         match ler(&caminho)? {
             Some(Ok(texto)) => {
-                let texto = if nome.ends_with("/bot.md") { sem_pasta(&texto) } else { texto };
+                let texto = como_na_conta(base, &nome, &texto);
                 out.arquivos.insert(nome, texto);
             }
             Some(Err(())) => {
@@ -116,6 +143,83 @@ pub fn retrato(base: &Path) -> Result<Retrato, String> {
     Ok(out)
 }
 
+/// Um item que não dá para levar para a conta, como o usuário o conhece.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Fora {
+    pub tipo: &'static str,
+    pub nome: String,
+    /// "grande" ou "ilegivel".
+    pub motivo: &'static str,
+}
+
+/// Os arquivos que não deu para levar, com o nome que o usuário conhece e o porquê.
+pub fn fora(base: &Path, de_fora: &BTreeSet<String>) -> Vec<Fora> {
+    de_fora
+        .iter()
+        .filter_map(|n| {
+            let arquivo = caminho(base, n)?;
+            let motivo = if fs::metadata(&arquivo).is_ok_and(|m| m.len() > MAX_BYTES) { "grande" } else { "ilegivel" };
+            Some(Fora { tipo: tipo_de(n), nome: como_e_chamado(base, n, &arquivo), motivo })
+        })
+        .collect()
+}
+
+/// As imagens que não couberam, pelo nome que aparece no cartão ou na conversa.
+pub fn imagens_de_fora(imagens: &[String]) -> Vec<Fora> {
+    let curto = |n: &String| n.rsplit('/').next().unwrap_or(n).to_string();
+    imagens.iter().map(|n| Fora { tipo: "imagem", nome: curto(n), motivo: "grande" }).collect()
+}
+
+fn tipo_de(nome: &str) -> &'static str {
+    match nome.split('/').collect::<Vec<_>>()[..] {
+        ["notas", _] => "anotacao",
+        ["daily", _] => "daily",
+        ["skills", _] => "skill",
+        ["quadros", _] => "quadro",
+        ["bots", _, _] => "bot",
+        ["kanban.json"] => "tarefa",
+        _ => "tipos",
+    }
+}
+
+fn como_e_chamado(base: &Path, nome: &str, arquivo: &Path) -> String {
+    let curto = nome.rsplit('/').next().unwrap_or(nome);
+    let curto = curto.rsplit_once('.').map_or(curto, |(a, _)| a).to_string();
+    match nome.split('/').collect::<Vec<_>>()[..] {
+        // Um arquivo grande demais não é lido inteiro só para achar o título.
+        ["notas", _] => fs::read(arquivo).ok().map(|b| titulo(&String::from_utf8_lossy(&b[..b.len().min(400)])).chars().take(80).collect()).unwrap_or(curto),
+        ["bots", id, parte] => {
+            let bot = fs::read_to_string(base.join("bots").join(id).join("bot.md")).unwrap_or_default();
+            let nome = campo(&bot, "nome").unwrap_or(id).to_string();
+            let parte = match parte {
+                "memoria.md" => " (memória)",
+                "historico.json" => " (conversas)",
+                _ => "",
+            };
+            format!("{nome}{parte}")
+        }
+        ["kanban.json"] => "Kanban".into(),
+        ["perfis.json"] => "Tipos de projeto".into(),
+        _ => curto,
+    }
+}
+
+/// Um arquivo como os outros computadores o veem.
+fn como_na_conta(base: &Path, nome: &str, texto: &str) -> String {
+    if nome.ends_with("/bot.md") {
+        return sem_pasta(texto);
+    }
+    imagens::portatil(base, nome, texto)
+}
+
+/// O arquivo como ele fica gravado aqui, com o que só vale neste computador.
+fn como_aqui(base: &Path, nome: &str, texto: &str, atual: Option<&str>) -> String {
+    if nome.ends_with("/bot.md") {
+        return com_pasta(texto, atual);
+    }
+    imagens::local(base, nome, texto)
+}
+
 /// O bot como os outros computadores veem: sem a pasta daqui, mas com o nome do projeto dela.
 fn sem_pasta(bot: &str) -> String {
     let (mut campos, funcao) = partes_do_bot(bot);
@@ -129,6 +233,10 @@ fn sem_pasta(bot: &str) -> String {
         Some(_) => {}
         None => campos.push((ORIGEM.into(), nome)),
     }
+    // O horário é de quem o ligou: quem recebe o bot vê o nome deste computador e não dispara junto.
+    if sem_dono(&campos) {
+        marcar(&mut campos, este_computador());
+    }
     montar_bot(&campos, &funcao)
 }
 
@@ -138,6 +246,10 @@ fn com_pasta(bot: &str, daqui: Option<&str>) -> String {
     let pasta = daqui.map(partes_do_bot).and_then(|(c, _)| c.into_iter().find(|(k, _)| k == PASTA)).map(|(_, v)| v).unwrap_or_default();
     if let Some((_, v)) = campos.iter_mut().find(|(k, _)| k == PASTA) {
         *v = pasta;
+    }
+    // Bot novo aqui, vindo de uma versão do IGNIS que ainda não marcava o computador.
+    if daqui.is_none() && sem_dono(&campos) {
+        marcar(&mut campos, OUTRO);
     }
     montar_bot(&campos, &funcao)
 }
@@ -159,14 +271,17 @@ pub fn aplicar(base: &Path, antes: &Arquivos, depois: &Arquivos) -> Result<Vec<S
     for nome in &nomes {
         let Some(arquivo) = caminho(base, nome) else { continue };
         let atual = ler(&arquivo)?.and_then(Result::ok);
-        let comparavel = atual.as_deref().map(|t| if nome.ends_with("/bot.md") { sem_pasta(t) } else { t.to_string() });
+        let comparavel = atual.as_deref().map(|t| como_na_conta(base, nome, t));
         if comparavel.as_ref() != antes.get(*nome) {
             return Err(super::MUDOU.into());
         }
         mudou.push((*nome).clone());
+        // Tarefa que sai do Kanban: o quadro de antes fica guardado em `excluidos`.
+        if *nome == "kanban.json" {
+            guardar_kanban(base, atual.as_deref(), depois.get(*nome))?;
+        }
         match depois.get(*nome) {
-            Some(texto) if nome.ends_with("/bot.md") => trocar(&arquivo, &com_pasta(texto, atual.as_deref()))?,
-            Some(texto) => trocar(&arquivo, texto)?,
+            Some(texto) => trocar(&arquivo, &como_aqui(base, nome, texto, atual.as_deref()))?,
             // O bot sai inteiro, mais abaixo.
             None if nome.starts_with("bots/") => {}
             None => tirar_arquivo(base, nome, &arquivo)?,
@@ -185,16 +300,38 @@ pub fn aplicar(base: &Path, antes: &Arquivos, depois: &Arquivos) -> Result<Vec<S
 
 /// O que foi excluído no outro computador sai daqui, mas fica guardado em `excluidos`.
 fn tirar_arquivo(base: &Path, nome: &str, arquivo: &Path) -> Result<(), String> {
-    let destino = base.join(EXCLUIDOS).join(nome);
+    let destino = vago(base.join(EXCLUIDOS).join(nome));
     fs::create_dir_all(destino.parent().ok_or("Caminho inválido")?).map_err(|e| e.to_string())?;
     fs::rename(arquivo, destino).map_err(|e| format!("Não consegui tirar {nome}, excluído no outro computador: {e}"))
 }
 
+/// O próprio caminho, se está livre; senão, com a hora no nome. O que foi guardado antes não se perde,
+/// nem quando um item de mesmo nome é excluído uma segunda vez.
+fn vago(caminho: PathBuf) -> PathBuf {
+    if !caminho.exists() {
+        return caminho;
+    }
+    let agora = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let nome = caminho.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    let tipo = caminho.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    caminho.with_file_name(format!("{nome}-{agora}{tipo}"))
+}
+
+/// Tarefas saindo do Kanban: como o quadro é um arquivo só, fica uma cópia dele antes da mudança.
+fn guardar_kanban(base: &Path, antes: Option<&str>, depois: Option<&String>) -> Result<(), String> {
+    let Some(antes) = antes else { return Ok(()) };
+    let ficam: BTreeSet<String> = super::saidas::tarefas(depois).into_iter().map(|(id, _)| id).collect();
+    let tinha = antes.to_string();
+    if super::saidas::tarefas(Some(&tinha)).iter().all(|(id, _)| ficam.contains(id)) {
+        return Ok(());
+    }
+    trocar(&vago(base.join(EXCLUIDOS).join("kanban.json")), antes)
+}
+
 /// Um bot excluído no outro computador vai para a pasta dos excluídos, com o navegador e o histórico dele.
 fn tirar_bot(base: &Path, id: &str) -> Result<(), String> {
-    let (de, para) = (base.join("bots").join(id), base.join("bots-excluidos").join(id));
+    let (de, para) = (base.join("bots").join(id), vago(base.join("bots-excluidos").join(id)));
     fs::create_dir_all(base.join("bots-excluidos")).map_err(|e| e.to_string())?;
-    let _ = fs::remove_dir_all(&para);
     fs::rename(de, para).map_err(|e| format!("Não consegui tirar um bot excluído no outro computador: {e}"))
 }
 
