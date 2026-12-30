@@ -192,17 +192,19 @@ const DESLIGAR_O_FILTRO: [(&str, &str); 4] =
     [("clean", ""), ("smudge", ""), ("process", ""), ("required", "false")];
 
 /// A configuração do próprio repositório, lida uma vez. Devolve `(escopo, chave, valor)`.
-fn config_do_repo(repo: &Path) -> Vec<(String, String, String)> {
+///
+/// `None` quando não dá para ler ou para entender a resposta. Um nome de filtro pode ter byte que
+/// não é UTF-8, e trocá-lo pelo sinal de pergunta mandaria a trava para um nome que não existe:
+/// nesse caso a leitura não acontece, em vez de acontecer sem trava.
+fn config_do_repo(repo: &Path) -> Option<Vec<(String, String, String)>> {
     let mut cmd = background("git");
     cmd.env("LC_ALL", "C").env("GIT_TERMINAL_PROMPT", "0");
     cmd.stdin(Stdio::null());
     cmd.arg("-C").arg(repo);
     // `config` não roda filtro nem hook: dá para perguntar antes de ligar as travas.
     cmd.args(["config", "--show-scope", "-z", "--get-regexp", r"^(filter|hook|lfs)\."]);
-    let Ok(saida) = cmd.output() else {
-        return Vec::new();
-    };
-    let texto = String::from_utf8_lossy(&saida.stdout).into_owned();
+    let saida = cmd.output().ok()?;
+    let texto = String::from_utf8(saida.stdout).ok()?;
     let mut linhas = texto.split('\0');
     let mut achados = Vec::new();
     while let (Some(escopo), Some(resto)) = (linhas.next(), linhas.next()) {
@@ -212,7 +214,7 @@ fn config_do_repo(repo: &Path) -> Vec<(String, String, String)> {
         let (chave, valor) = resto.split_once('\n').unwrap_or((resto, ""));
         achados.push((escopo.to_string(), chave.to_string(), valor.to_string()));
     }
-    achados
+    Some(achados)
 }
 
 /// Onde ficam os arquivos de configuração do repositório aberto. `.git` é pasta no clone comum e
@@ -266,45 +268,47 @@ fn lembranca() -> &'static std::sync::Mutex<Lembranca> {
 ///
 /// O que foi lido vale por [`VALIDADE_DA_CONFIG`] e só enquanto os arquivos de configuração
 /// estiverem do mesmo jeito: qualquer mudança neles manda ler de novo na hora.
-fn travas_do_repo(repo: &Path) -> Vec<(String, String)> {
+fn travas_do_repo(repo: &Path) -> Option<Vec<(String, String)>> {
     let marca = marca_da_config(repo);
     let agora = std::time::Instant::now();
     if let (Some(marca), Ok(mut lembradas)) = (&marca, lembranca().lock()) {
         lembradas.retain(|_, (quando, _, _)| agora.duration_since(*quando) < VALIDADE_DA_CONFIG);
         if let Some((_, antes, travas)) = lembradas.get(repo) {
             if antes == marca {
-                return travas.clone();
+                return Some(travas.clone());
             }
         }
     }
-    let travas = ler_as_travas(repo);
+    let travas = ler_as_travas(repo)?;
     if let (Some(marca), Ok(mut lembradas)) = (marca, lembranca().lock()) {
         lembradas.insert(repo.to_path_buf(), (agora, marca, travas.clone()));
     }
-    travas
+    Some(travas)
 }
 
-fn ler_as_travas(repo: &Path) -> Vec<(String, String)> {
+fn ler_as_travas(repo: &Path) -> Option<Vec<(String, String)>> {
     use std::collections::{BTreeMap, BTreeSet};
     let mut filtros: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
     let mut hooks: BTreeSet<String> = BTreeSet::new();
     let mut extensoes: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    for (escopo, chave, valor) in config_do_repo(repo) {
+    for (escopo, chave, valor) in config_do_repo(repo)? {
         if escopo != "local" && escopo != "worktree" {
             continue;
         }
-        let partes: Vec<&str> = chave.split('.').collect();
-        match partes.as_slice() {
-            ["filter", nome, campo] => {
-                filtros.entry((*nome).to_string()).or_default().insert((*campo).to_string(), valor);
+        // O nome pode ter ponto dentro (`filter.a.b.clean` é o filtro `a.b`), então o corte é
+        // pela direita: o campo é o pedaço depois do último ponto, e todo o resto é o nome.
+        if let Some(resto) = chave.strip_prefix("lfs.extension.") {
+            if let Some((nome, campo)) = resto.rsplit_once('.') {
+                extensoes.entry(nome.to_string()).or_default().insert(campo.to_string());
             }
-            ["hook", nome, ..] => {
-                hooks.insert((*nome).to_string());
+        } else if let Some(resto) = chave.strip_prefix("filter.") {
+            if let Some((nome, campo)) = resto.rsplit_once('.') {
+                filtros.entry(nome.to_string()).or_default().insert(campo.to_string(), valor);
             }
-            ["lfs", "extension", nome, campo] => {
-                extensoes.entry((*nome).to_string()).or_default().insert((*campo).to_string());
+        } else if let Some(resto) = chave.strip_prefix("hook.") {
+            if let Some((nome, _)) = resto.rsplit_once('.') {
+                hooks.insert(nome.to_string());
             }
-            _ => {}
         }
     }
     // Uma extensão do LFS também é comando escolhido pelo repositório, e ela roda por dentro do
@@ -333,7 +337,7 @@ fn ler_as_travas(repo: &Path) -> Vec<(String, String)> {
             travas.push((format!("lfs.extension.{nome}.{campo}"), String::new()));
         }
     }
-    travas
+    Some(travas)
 }
 
 /// O git de toda leitura que o IGNIS faz por conta própria. Num lugar só, sem programa escolhido
@@ -349,13 +353,24 @@ pub fn git(repo: &Path, args: &[&str]) -> Command {
     cmd.env("GIT_NO_LAZY_FETCH", "1");
     cmd.args(["-c", "core.fsmonitor=false", "-c", "core.quotePath=false", "-c", "i18n.logOutputEncoding=utf-8"]);
     cmd.args(["-c", "log.showSignature=false", "-c", "color.ui=false"]);
+    // Um submódulo é outro repositório, com configuração própria e sem as travas daqui: o que a
+    // leitura mostra dele é o nome do commit, não o conteúdo de dentro.
+    cmd.args(["-c", "diff.submodule=short", "-c", "status.submoduleSummary=false"]);
     cmd.arg("-c").arg(format!("core.hooksPath={}", plain(&sem_hooks()).display()));
     // Nome de filtro pode ter `=` dentro, e aí o `-c` cortaria no lugar errado: estes vão pelo
     // ambiente, onde chave e valor viajam separados.
-    let travas = travas_do_repo(repo);
-    cmd.env("GIT_CONFIG_COUNT", travas.len().to_string());
-    for (n, (chave, valor)) in travas.iter().enumerate() {
-        cmd.env(format!("GIT_CONFIG_KEY_{n}"), chave).env(format!("GIT_CONFIG_VALUE_{n}"), valor);
+    match travas_do_repo(repo) {
+        Some(travas) => {
+            cmd.env("GIT_CONFIG_COUNT", travas.len().to_string());
+            for (n, (chave, valor)) in travas.iter().enumerate() {
+                cmd.env(format!("GIT_CONFIG_KEY_{n}"), chave).env(format!("GIT_CONFIG_VALUE_{n}"), valor);
+            }
+        }
+        // Sem saber o que está na configuração, não há leitura: uma contagem que não é número faz
+        // o git recusar o comando em vez de rodá-lo sem trava.
+        None => {
+            cmd.env("GIT_CONFIG_COUNT", "invalido");
+        }
     }
     cmd.arg("-C").arg(repo);
     if let Some((sub, resto)) = args.split_first() {

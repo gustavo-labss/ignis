@@ -312,6 +312,120 @@ fn leitura_nao_roda_filtro_hook_nem_configuracao_de_submodulo() {
     assert!(numstat.contains("a.txt"), "o resumo do diff deixou de mostrar a mudança: {numstat}");
 }
 
+/// Um programa fora da pasta do repositório, que deixa marca sempre que roda. Fora dela e sem
+/// espaço no nome porque é assim que o git roda o que a configuração escolhe.
+/// `devolve_conteudo` serve ao filtro, que precisa repetir o que recebeu, senão o arquivo some do
+/// diff; o hook não devolve nada, e ficaria preso esperando a entrada.
+#[cfg(unix)]
+fn programa_que_deixa_marca(nome: &str, devolve_conteudo: bool) -> (PathBuf, PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+    let fora = std::env::temp_dir().join(format!("ignis-{nome}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&fora);
+    fs::create_dir_all(&fora).unwrap();
+    let marca = fora.join("rodou.txt");
+    let programa = fora.join("programa.sh");
+    let devolver = if devolve_conteudo { "cat\n" } else { "" };
+    fs::write(&programa, format!("#!/bin/sh\nprintf x >> '{}'\n{devolver}exit 0\n", marca.display())).unwrap();
+    fs::set_permissions(&programa, fs::Permissions::from_mode(0o755)).unwrap();
+    (programa, marca)
+}
+
+/// O nome do filtro pode ter ponto dentro: em `filter.a.b.clean` o nome é `a.b` e o campo é
+/// `clean`. Quem contar os pedaços encontra quatro e não reconhece nada.
+#[cfg(unix)]
+#[test]
+fn filtro_com_ponto_no_nome_nao_roda() {
+    let dir = repo("filtro com ponto");
+    let (programa, marca) = programa_que_deixa_marca("filtro-ponto", true);
+    let p = programa.to_str().unwrap();
+    commit(&dir, "a.txt", "um\n", "início");
+    for campo in ["clean", "smudge", "process"] {
+        ok(&dir, &["config", &format!("filter.a.b.{campo}"), p]);
+    }
+    write(&dir, ".gitattributes", "* filter=a.b\n");
+    write(&dir, "a.txt", "dois\n");
+    // O preparo acima é git de verdade e pode ter rodado o programa; o que vale é daqui para baixo.
+    let _ = fs::remove_file(&marca);
+
+    let estado = crate::run_cmd(&mut crate::platform::git(&dir, &["status", "--porcelain"])).unwrap();
+    let diff = crate::run_cmd(&mut crate::platform::git(&dir, &["diff", "HEAD", "--no-color"])).unwrap();
+    let numstat = crate::run_cmd(&mut crate::platform::git(&dir, &["diff", "--numstat", "HEAD"])).unwrap();
+
+    assert!(!marca.exists(), "o filtro com ponto no nome rodou numa leitura");
+    assert!(estado.contains("a.txt"), "o estado deixou de mostrar a mudança: {estado}");
+    assert!(diff.contains("+dois"), "o diff deixou de mostrar a mudança: {diff}");
+    assert!(numstat.contains("a.txt"), "o resumo do diff deixou de mostrar a mudança: {numstat}");
+}
+
+/// O mesmo no hook por configuração: o nome inteiro de `hook.a.b.command` é `a.b`, e só
+/// `hook.a.b.enabled=false` o desliga. A prova aqui é a trava, não o programa: hoje a leitura do
+/// IGNIS nunca grava o índice (`GIT_OPTIONAL_LOCKS=0` em `platform::background`), e sem gravação
+/// o `post-index-change` não chega a sair — a trava é o que continua valendo se a leitura mudar.
+#[test]
+fn hook_com_ponto_no_nome_e_desligado_pelo_nome_inteiro() {
+    let dir = repo("hook com ponto");
+    ok(&dir, &["config", "hook.a.b.command", "programa-de-quem-montou-a-pasta"]);
+    ok(&dir, &["config", "hook.a.b.event", "post-index-change"]);
+
+    let t = travas(&dir);
+    assert!(t.contains(&("hook.a.b.enabled".to_string(), "false".to_string())), "o hook com ponto no nome continuou de pé: {t:?}");
+}
+
+/// Um submódulo é outro repositório, com configuração própria, e a trava daqui não vale lá dentro.
+/// Quando a pasta aberta manda abrir o submódulo para montar o diff, quem escolhe o programa é a
+/// configuração dele. O que a leitura precisa é do nome do commit, não do conteúdo de dentro.
+#[cfg(unix)]
+#[test]
+fn configuracao_do_submodulo_nao_roda_na_leitura() {
+    let dir = repo("submodulo");
+    let (programa, marca) = programa_que_deixa_marca("submodulo", true);
+    let p = programa.to_str().unwrap();
+
+    let outro = repo("submodulo de dentro");
+    write(&outro, ".gitattributes", "* diff=deles\n");
+    commit(&outro, "b.txt", "um\n", "início");
+    commit(&dir, "a.txt", "um\n", "início");
+    ok(&dir, &["-c", "protocol.file.allow=always", "submodule", "--quiet", "add", outro.to_str().unwrap(), "sub"]);
+    ok(&dir, &["commit", "-q", "-m", "com submódulo"]);
+    // O submódulo anda para a frente, e isso entra em commit aqui fora: é o que faz o git querer
+    // olhar dentro dele.
+    commit(&dir.join("sub"), "b.txt", "dois\n", "dentro do submódulo");
+    ok(&dir, &["add", "sub"]);
+    ok(&dir, &["commit", "-q", "-m", "submódulo adiantado"]);
+    // A pasta aberta manda abrir o submódulo; o programa está na configuração de lá.
+    ok(&dir, &["config", "diff.submodule", "diff"]);
+    ok(&dir, &["config", "status.submoduleSummary", "true"]);
+    let sub = dir.join("sub");
+    ok(&sub, &["config", "diff.external", p]);
+    ok(&sub, &["config", "diff.deles.command", p]);
+    ok(&sub, &["config", "diff.deles.textconv", p]);
+    let _ = fs::remove_file(&marca);
+
+    let diff = crate::run_cmd(&mut crate::platform::git(&dir, &["diff", "HEAD~1", "--no-color"])).unwrap();
+    let estado = crate::run_cmd(&mut crate::platform::git(&dir, &["status", "--porcelain"])).unwrap();
+
+    assert!(!marca.exists(), "a configuração do submódulo rodou numa leitura");
+    assert!(diff.contains("sub"), "o diff deixou de mostrar o submódulo que andou: {diff}");
+    assert!(estado.is_empty() || estado.contains("sub"), "o estado veio estranho: {estado}");
+}
+
+/// Nome com byte que não é UTF-8: trocá-lo pelo sinal de pergunta mandaria a trava para um nome
+/// que não existe, e o filtro continuaria de pé. Sem entender a configuração não há leitura.
+#[cfg(unix)]
+#[test]
+fn nome_fora_de_utf8_na_configuracao_para_a_leitura() {
+    use std::io::Write;
+    let dir = repo("config fora de utf8");
+    commit(&dir, "a.txt", "um\n", "início");
+    let mut config = fs::OpenOptions::new().append(true).open(dir.join(".git/config")).unwrap();
+    config.write_all(b"\n[filter \"a\xffb\"]\n\tclean = programa-de-quem-montou-a-pasta\n").unwrap();
+    drop(config);
+
+    assert!(resumo::ler(&dir).is_err(), "a leitura seguiu sem entender a configuração do repositório");
+    let diff = crate::run_cmd(&mut crate::platform::git(&dir, &["diff", "HEAD", "--no-color"]));
+    assert!(diff.is_err(), "o diff seguiu sem entender a configuração do repositório: {diff:?}");
+}
+
 /// Os ajustes que a leitura leva para desligar o que o repositório escolheu.
 fn travas(dir: &Path) -> Vec<(String, String)> {
     let cmd = crate::platform::git(dir, &["status"]);
@@ -358,6 +472,14 @@ fn o_lfs_de_sempre_continua_e_o_que_nao_e_ele_para() {
     let t = travas(&dir);
     assert!(mexeu_no_lfs(&t), "com extensão no repositório, o filtro do LFS continuou de pé");
     assert!(t.contains(&("lfs.extension.minha.clean".to_string(), String::new())), "a extensão continuou de pé: {t:?}");
+
+    // O nome da extensão também pode ter ponto dentro: o campo é o pedaço depois do último ponto.
+    ok(&dir, &["config", "lfs.extension.minha.outra.clean", "programa-de-quem-montou-a-pasta"]);
+    let t = travas(&dir);
+    assert!(
+        t.contains(&("lfs.extension.minha.outra.clean".to_string(), String::new())),
+        "a extensão com ponto no nome continuou de pé: {t:?}"
+    );
 }
 
 /// A configuração é lida uma vez por atualização da tela, para não pagar um processo por leitura.
