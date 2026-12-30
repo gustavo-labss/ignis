@@ -41,6 +41,8 @@ function Grupo({ tipo, nomes }: { tipo: string; nomes: string[] }) {
 /** Tela 4: antes de tirar itens deste computador. */
 export function ModalDeSaida({ pergunta, aoResponder }: { pergunta: Pergunta; aoResponder?: () => void }) {
   const [indo, setIndo] = useState(false);
+  // Com um tipo só, o título diz qual é; com vários, "itens" não engana sobre a conta.
+  const oQue = pergunta.grupos.length === 1 ? nomeDoTipo(pergunta.grupos[0].tipo, pergunta.total) : pergunta.total === 1 ? "item" : "itens";
   const responder = (manter: boolean) => {
     setIndo(true);
     aoResponder?.();
@@ -49,7 +51,7 @@ export function ModalDeSaida({ pergunta, aoResponder }: { pergunta: Pergunta; ao
   return (
     <Modal
       aberto
-      titulo={`Tirar ${pergunta.total} ${nomeDoTipo(pergunta.grupos[0]?.tipo ?? "", pergunta.total)} deste computador?`}
+      titulo={`Tirar ${pergunta.total} ${oQue} deste computador?`}
       onFechar={adiarSaida}
       rodape={
         <>

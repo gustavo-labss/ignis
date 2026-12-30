@@ -163,6 +163,23 @@ function instalarSimulacao() {
     ] });
     respostas.bot_anexo_gravar = `${raiz}/anexos/1767000000000-0-tela.png`;
   }
+  // ?cenario=conta-*: com a conta aberta, para as telas de envio ao fechar (spec 002).
+  if (cenario?.startsWith("conta-")) {
+    respostas.conta_estado = { computador: "PC-DE-EXEMPLO", conta: { id: "u1", email: "pessoa@exemplo.com" }, nuvem: true, embutida: true, email: "pessoa@exemplo.com" };
+    respostas.sync_pendente = true;
+    respostas.sync_juntar = { mudou: [], enviar: true, prefs: {}, avisos: [], tirar: null, fora: [] };
+  }
+  if (cenario === "conta-pergunta")
+    respostas.sync_juntar.tirar = { chave: "k1", total: 12, grupos: [
+      { tipo: "anotacao", nomes: ["Ideias para a próxima versão, com um título bem comprido", "Lista de pedidos da agência", "Assuntos da próxima reunião", "Rascunho do contrato", "Contas do mês", "Telefones úteis", "Senhas antigas"] },
+      { tipo: "tarefa", nomes: ["Corrigir a agência que some ao salvar", "Gerar o relatório", "Página de login"] },
+      { tipo: "bot", nomes: ["DBA projeto-de-demonstracao", "QA projeto-de-demonstracao"] },
+    ] };
+  if (cenario === "conta-fora")
+    respostas.sync_juntar.fora = [
+      { tipo: "imagem", nome: "gravacao-da-tela-de-cadastro-da-agencia.png", motivo: "grande" },
+      { tipo: "anotacao", nome: "notas-antigas-da-reuniao.md", motivo: "ilegivel" },
+    ];
   let parar = () => {};
   const semGit = (cmd) => cenario === "sem-git" && /^git_/.test(cmd);
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
@@ -183,7 +200,11 @@ function instalarSimulacao() {
         if (args.job.id !== "b0") return new Promise(() => {});
         return { texto: `Passei a correção ao Dev.\n\n<delegar para="Dev projeto-de-demonstracao">Corrija a agência que some ao salvar.</delegar>`, sessao: "s1", negados: [] };
       }
-      if (cmd === "bot_run" && cenario === "fila") return new Promise((_, falhar) => (parar = () => falhar("Parado por você")));
+      if (cmd === "bot_run" && (cenario === "fila" || cenario === "conta-bots")) return new Promise((_, falhar) => (parar = () => falhar("Parado por você")));
+      // O envio que não termina, o que falha por falta de internet e o que pede para entrar de novo.
+      if (cmd === "sync_buscar" && cenario === "conta-enviando") return new Promise(() => {});
+      if (cmd === "sync_buscar" && cenario === "conta-falha") throw "SEM_REDE";
+      if (cmd === "sync_buscar" && cenario === "conta-sessao") throw "ENTRAR";
       if (cmd === "bot_stop") parar();
       return cmd in respostas ? respostas[cmd] : cmd.startsWith("plugin:event") ? 1 : null;
     },
@@ -374,6 +395,11 @@ try {
     await sleep(350);
   };
   const aba = (texto) => clicar("[role=tab]", texto);
+  // O pedido de fechar a janela, como o botão do sistema faria.
+  const fechar = async () => {
+    await rodar(`__emitir("tauri://close-requested", null)`);
+    await sleep(900);
+  };
   const rolarAte = async (seletor) => {
     if (!(await rodar(`(() => { const e = document.querySelector(${JSON.stringify(seletor)}); e?.scrollIntoView({ block: "center" }); return !!e; })()`))) erros.push(`não achei: ${seletor}`);
     await sleep(200);
@@ -484,6 +510,13 @@ try {
     ["quadros-lista", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); }],
     ["claude", async () => aba("^Claude")],
     ["conta", ajustes("Conta")],
+    ["conta-aberta", ajustes("Conta"), "conta-ok"],
+    ["conta-nao-viajou", ajustes("Conta"), "conta-fora"],
+    ["conta-pergunta-de-saida", async () => sleep(600), "conta-pergunta"],
+    ["conta-fechar-enviando", fechar, "conta-enviando"],
+    ["conta-fechar-sem-internet", fechar, "conta-falha"],
+    ["conta-fechar-entrar-de-novo", fechar, "conta-sessao"],
+    ["conta-fechar-com-bots", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await mandar("Corrija a agência que some ao salvar."); await fechar(); }, "conta-bots"],
     ["temas", ajustes("Temas")],
     ["layout", ajustes("Layout")],
     ["skills", ajustes("Skills")],
