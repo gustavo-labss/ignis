@@ -107,9 +107,11 @@ test("hora em outro fuso não vira hora errada na tela", () => {
   // O Claude Code manda a hora no fuso da conta. Dizer "volta às 17:00" para quem está em outro
   // fuso seria mentira, então a hora não é dita.
   assert.equal(voltaDoLimite(`resets 5pm (${fusoDeFora()})`, DEZ_DA_MANHA), null);
-  assert.equal(voltaDoLimite("resets at 2pm UTC", DEZ_DA_MANHA), null);
-  // O fuso daqui, dito na mensagem, não atrapalha.
+  // Num computador em UTC (como o do GitHub), UTC é o fuso daqui: a abreviação de fora é outra.
   const daqui = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const abreviacaoDeFora = daqui.toUpperCase() === "UTC" ? "JST" : "UTC";
+  assert.equal(voltaDoLimite(`resets at 2pm ${abreviacaoDeFora}`, DEZ_DA_MANHA), null);
+  // O fuso daqui, dito na mensagem, não atrapalha.
   assert.equal(voltaDoLimite(`resets 5pm (${daqui})`, DEZ_DA_MANHA), new Date(2026, 0, 4, 17, 0, 0).getTime());
   // A época continua valendo: ela já é o instante, em qualquer fuso.
   assert.equal(

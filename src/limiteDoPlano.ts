@@ -96,7 +96,8 @@ export function voltaDoLimite(erro: string, recebidaEm: number): number | null {
   const epoca = erro.match(/limit reached\|(\d{10})\b/i);
   if (epoca) return Number(epoca[1]) * 1000;
   const fuso = erro.match(FUSO_NA_MENSAGEM);
-  if (fuso && (fuso[1] ?? "").toLowerCase() !== fusoDaqui().toLowerCase()) return null;
+  // O nome pode vir inteiro ("America/Cuiaba") ou abreviado ("UTC"): os dois contam como o daqui.
+  if (fuso && (fuso[1] ?? fuso[2] ?? "").toLowerCase() !== fusoDaqui().toLowerCase()) return null;
   // "resets 5pm", "Resets at 14:00". Com data no meio ("resets Oct 6 at 1pm") não adivinha.
   const h = erro.match(/\bresets (?:at )?(\d{1,2})(?::(\d{2}))?\s?(am|pm)?\b/i);
   if (!h || (!h[2] && !h[3])) return null;
