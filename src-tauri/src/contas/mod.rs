@@ -824,7 +824,8 @@ fn aposentar(id: &str, limpou: bool) {
 /// Com login em andamento ela não faz nada: a conta que está entrando ainda está marcada como
 /// pendente, e limpar ali desfaria o login que está acontecendo. Na próxima vez ela roda.
 fn limpar_pendentes(app: Option<&AppHandle>) -> Vec<String> {
-    let Ok(_vez) = entrar::reservar() else {
+    // Sem esperar: com um login da pessoa em andamento, a limpeza fica para a próxima vez.
+    let Ok(_vez) = entrar::reservar_como(entrar::Quem::Limpeza, std::time::Duration::ZERO) else {
         return Vec::new();
     };
     let r = agora();

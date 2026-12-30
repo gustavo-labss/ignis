@@ -24,6 +24,17 @@ struct Entrando {
     pid: Option<u32>,
     entrada: Option<std::process::ChildStdin>,
     cancelado: Arc<AtomicBool>,
+    quem: Quem,
+}
+
+/// Quem está com a vez do login. Quem chega depois precisa saber o que está esperando.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Quem {
+    /// Um login que a pessoa começou: pode demorar o quanto ela levar no navegador.
+    Pessoa,
+    /// A conferência de um login que ficou pela metade, ao abrir o app. Termina sozinha em
+    /// segundos: quem chega no meio espera, em vez de levar um "já há um login em andamento".
+    Limpeza,
 }
 
 /// Um login por vez: dois ao mesmo tempo disputariam o mesmo navegador.
@@ -37,13 +48,35 @@ fn guardadas() -> std::sync::MutexGuard<'static, Option<Entrando>> {
 /// abrirem dois logins ao mesmo tempo. É reservada antes de escolher o id da conta, porque dois
 /// logins começando juntos escolheriam o mesmo id e um limparia a pasta do outro.
 pub fn reservar() -> Result<Vez, String> {
-    let mut guarda = guardadas();
-    if guarda.is_some() {
-        return Err("Já há um login em andamento. Termine ou cancele antes.".into());
+    reservar_como(Quem::Pessoa, ESPERAR_A_LIMPEZA)
+}
+
+/// Quanto um login novo espera pela limpeza que está acontecendo. Ela tem prazo próprio, o da
+/// conferência, e termina sozinha; o teto daqui é só para nada ficar pendurado.
+const ESPERAR_A_LIMPEZA: Duration = Duration::from_secs(30);
+
+/// A vez, dizendo quem a quer e quanto ela espera pela limpeza que estiver acontecendo. Esperar
+/// por um login da pessoa não faria sentido: ele dura o tempo que ela levar no navegador.
+pub fn reservar_como(quem: Quem, espera: Duration) -> Result<Vez, String> {
+    let comeco = Instant::now();
+    loop {
+        {
+            let mut guarda = guardadas();
+            match guarda.as_ref().map(|e| e.quem) {
+                None => {
+                    let cancelado = Arc::new(AtomicBool::new(false));
+                    *guarda = Some(Entrando { pid: None, entrada: None, cancelado: cancelado.clone(), quem });
+                    return Ok(Vez { cancelado });
+                }
+                Some(Quem::Pessoa) => return Err("Já há um login em andamento. Termine ou cancele antes.".into()),
+                Some(Quem::Limpeza) if comeco.elapsed() >= espera => {
+                    return Err("Ainda estou conferindo um login que ficou pela metade. Tente de novo em alguns segundos.".into());
+                }
+                Some(Quem::Limpeza) => {}
+            }
+        }
+        std::thread::sleep(Duration::from_millis(50));
     }
-    let cancelado = Arc::new(AtomicBool::new(false));
-    *guarda = Some(Entrando { pid: None, entrada: None, cancelado: cancelado.clone() });
-    Ok(Vez { cancelado })
 }
 
 /// A vez de quem está entrando. Devolvida ao sair, por qualquer caminho, inclusive erro no meio.

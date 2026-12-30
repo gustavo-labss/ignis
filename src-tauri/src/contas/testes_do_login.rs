@@ -150,6 +150,34 @@ fn os_cinco_casos() {
     ao_abrir_o_app_a_conta_pendente_e_conferida_antes_de_a_marca_sair();
     a_conferencia_da_sobra_segura_a_vez_e_nao_apaga_o_login_seguinte();
     conta_pendente_nao_e_usada_antes_de_conferida();
+    adicionar_conta_durante_a_limpeza_espera_a_vez();
+}
+
+/// Junto: a limpeza ao abrir segura a vez do login por alguns segundos. Quem clica em "Adicionar
+/// conta" nesse intervalo não pode levar um "já há um login em andamento": o login espera a
+/// limpeza sair da frente e acontece.
+fn adicionar_conta_durante_a_limpeza_espera_a_vez() {
+    // Uma sobra para limpar, com a resposta do Claude Code atrasada.
+    let base = base().unwrap();
+    let sobra = proximo_id(&agora(), &base);
+    fs::create_dir_all(base.join(&sobra)).unwrap();
+    fs::write(base.join(&sobra).join(CREDENCIAL), "aindalimpando@x.com").unwrap();
+    mudar(|_, r| {
+        r.pendentes = vec![sobra.clone()];
+        Ok(())
+    })
+    .unwrap();
+    mandar("status", "2");
+    let limpeza = std::thread::spawn(|| limpar_pendentes(None));
+
+    mandar("quem", "chegoudepois@x.com");
+    let fio = comecar_login(None);
+    mandar("ok", "");
+    let conta = fio.join().unwrap().unwrap_or_else(|e| panic!("13: o login não esperou a limpeza: {e}"));
+    assert_eq!(conta.email, "chegoudepois@x.com", "13: a conta não entrou");
+
+    limpeza.join().unwrap();
+    parar_de_mandar("status");
 }
 
 /// Junto: o app caiu com uma conta que já existe marcada como pendente, e a pasta dela ficou com
