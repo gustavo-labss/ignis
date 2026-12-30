@@ -167,5 +167,7 @@ test("uma skill do usuário com o mesmo nome vale no lugar da pronta, sem ir dua
 test("ela procura o Kanban na pasta deste computador, e no terminal não recebe as de passar tarefa", async () => {
   const sistema = await robos.montarSistema(doIgnis()[0], "terminal", "C:\\Users\\ana\\.config\\ignis\\bots");
   assert.match(sistema, /leia C:\/Users\/ana\/\.config\/ignis\/kanban\.json/);
+  // O que espera resposta e a prioridade moram no arquivo ao lado: sem ele, ela lê o quadro pela metade.
+  assert.match(sistema, /C:\/Users\/ana\/\.config\/ignis\/kanban-marcas\.json/);
   assert.doesNotMatch(sistema, /\{dados\}|# Skill: Dividir o trabalho|# Skill: Levar até o fim/);
 });

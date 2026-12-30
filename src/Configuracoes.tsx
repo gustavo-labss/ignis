@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { COMMAND_GROUPS, SHORTCUTS, rotuloAtalho } from "./commands";
@@ -7,17 +7,19 @@ import { restaurarBarras } from "./barras";
 import { FONTES, LIMITES, LINHAS, POSICOES, mudarPreferencias, usePreferencias, type PosicaoDoMenu } from "./preferencias";
 import { descrever } from "./TerminalChooser";
 import { alternarFavorito, esquecerRecente, lerRecentes } from "./recentes";
+import { escreverRascunho, lerRascunho, limparRascunho, porSalvar } from "./rascunhoDosProjetos";
 import { TelaConta } from "./TelaConta";
 import { TelaSkills } from "./TelaSkills";
 import { TelaTroca } from "./TelaTroca";
 import { Temas } from "./ThemesScreen";
 import { Botao, BotaoIcone, Campo, Cartao, ItemLista, Lista, Icone } from "./ui";
+import { useLarguraDaLista } from "./LarguraDaLista";
 import "./Configuracoes.css";
 
 export type Secao = "conta" | "temas" | "layout" | "editor" | "terminal" | "skills" | "troca" | "projetos" | "atalhos" | "sobre";
 
 /** Acrescentar uma seção é acrescentar um item aqui e a tela dela em `TELAS`. */
-const SECOES: { id: Secao; nome: string }[] = [
+export const SECOES: { id: Secao; nome: string }[] = [
   { id: "conta", nome: "Conta" },
   { id: "temas", nome: "Temas" },
   { id: "layout", nome: "Layout" },
@@ -30,10 +32,14 @@ const SECOES: { id: Secao; nome: string }[] = [
   { id: "sobre", nome: "Sobre" },
 ];
 
+/** O nome é mesmo de uma seção? */
+export const ehSecao = (id: string): id is Secao => SECOES.some((s) => s.id === id);
+
 type Props = {
   secao: Secao;
   onSecao: (s: Secao) => void;
-  onFechar: () => void;
+  /** Sai das Configurações e volta para a tela de antes, sem fechar a aba. */
+  onVoltar: () => void;
   root: string | null;
   /** Muda quando a pasta é relida. */
   version: number;
@@ -41,10 +47,15 @@ type Props = {
   onPerfis: () => void;
   /** Anotações ou dailies entraram por importação. */
   onImportou: () => void;
+  /** Tem (ou deixou de ter) alteração que se perde ao fechar: a aba mostra o ponto e pergunta antes. */
+  onNaoSalvo?: (aviso: string | boolean) => void;
 };
 
 /** Página de configurações, no lugar do editor. */
-export function Configuracoes({ secao, onSecao, onFechar, root, version, onPerfis, onImportou }: Props) {
+export function Configuracoes({ secao, onSecao, onVoltar, root, version, onPerfis, onImportou, onNaoSalvo }: Props) {
+  // A página inteira fechou (o × da aba, o Delete, "Fechar todas as páginas"): o rascunho vai junto.
+  useEffect(() => () => limparRascunho(), []);
+  const lista = useLarguraDaLista("config", 160, 320, "var(--config-menu)", "do menu das configurações");
   const TELAS: Record<Secao, () => ReactNode> = {
     conta: () => <TelaConta />,
     temas: () => <Temas />,
@@ -53,12 +64,12 @@ export function Configuracoes({ secao, onSecao, onFechar, root, version, onPerfi
     terminal: () => <TelaTerminal />,
     skills: () => <TelaSkills />,
     troca: () => <TelaTroca onMudou={onImportou} />,
-    projetos: () => <TelaProjetos root={root} version={version} onPerfis={onPerfis} />,
+    projetos: () => <TelaProjetos root={root} version={version} onPerfis={onPerfis} onNaoSalvo={onNaoSalvo} />,
     atalhos: () => <TelaAtalhos />,
     sobre: () => <TelaSobre root={root} />,
   };
   return (
-    <section className="config divide-tela" aria-label="Configurações">
+    <section className="config divide-tela" aria-label="Configurações" style={lista.estilo}>
       <nav className="config-menu" aria-label="Seções das configurações">
         <h2 className="ui-titulo">Configurações</h2>
         <Lista>
@@ -66,10 +77,11 @@ export function Configuracoes({ secao, onSecao, onFechar, root, version, onPerfi
             <ItemLista key={s.id} titulo={s.nome} selecionado={s.id === secao} onClick={() => onSecao(s.id)} />
           ))}
         </Lista>
-        <Botao bloco className="config-voltar" onClick={onFechar}>
+        <Botao bloco className="config-voltar" onClick={onVoltar}>
           Voltar
         </Botao>
       </nav>
+      {lista.alca}
       <div className="config-corpo" key={secao}>
         <h2 className="ui-titulo">{SECOES.find((s) => s.id === secao)!.nome}</h2>
         {TELAS[secao]()}
@@ -237,10 +249,15 @@ const EXEMPLO = `[
 ]
 `;
 
-function TelaProjetos({ root, version, onPerfis }: Pick<Props, "root" | "version" | "onPerfis">) {
+function TelaProjetos({ root, version, onPerfis, onNaoSalvo }: Pick<Props, "root" | "version" | "onPerfis" | "onNaoSalvo">) {
   const [projetos, setProjetos] = useState<Projeto[] | null>(null);
   const [perfis, setPerfis] = useState<Perfis | null>(null);
-  const [texto, setTexto] = useState("");
+  // O que está escrito mora fora da seção: trocar de seção desmonta esta tela e nada pode sumir.
+  const [texto, setTextoAqui] = useState(() => lerRascunho() ?? "");
+  const setTexto = (novo: string) => {
+    setTextoAqui(novo);
+    escreverRascunho(novo);
+  };
   const [aviso, setAviso] = useState<{ erro: boolean; texto: string } | null>(null);
   const [verPadrao, setVerPadrao] = useState(false);
 
@@ -252,15 +269,26 @@ function TelaProjetos({ root, version, onPerfis }: Pick<Props, "root" | "version
     invoke<Perfis>("profiles_read")
       .then((p) => {
         setPerfis(p);
-        setTexto(p.usuario);
+        // Sem rascunho guardado, parte do que está no arquivo.
+        if (lerRascunho() === null) setTextoAqui(p.usuario);
       })
       .catch((e) => setAviso({ erro: true, texto: String(e) }));
   }, []);
+
+  // Com o JSON mudado e não salvo, a aba das Configurações mostra o ponto e fechar pergunta antes.
+  // O aviso não sai ao trocar de seção: só ao salvar, ao desfazer ou ao fechar a página.
+  const avisar = useRef(onNaoSalvo);
+  avisar.current = onNaoSalvo;
+  const mudado = porSalvar(perfis?.usuario ?? null, texto);
+  useEffect(() => {
+    avisar.current?.(mudado);
+  }, [mudado]);
 
   const salvar = async () => {
     try {
       await invoke("profiles_save", { text: texto });
       setPerfis((p) => p && { ...p, usuario: texto });
+      limparRascunho();
       setAviso({ erro: false, texto: "Salvo. Já vale para a pasta aberta." });
       onPerfis();
     } catch (e) {

@@ -19,6 +19,7 @@ import {
   type TokenKey,
 } from "./themes";
 import { Botao, Campo, ItemLista, Lista } from "./ui";
+import { useLarguraDaLista } from "./LarguraDaLista";
 
 const TEXT_GROUPS = ["Texto", "Estado", "Sintaxe"];
 const HEX = /^#[0-9a-fA-F]{6}$/;
@@ -34,6 +35,7 @@ export function Temas() {
   const [nameDraft, setNameDraft] = useState("");
   const [io, setIo] = useState("");
   const [ioMsg, setIoMsg] = useState<{ kind: "ok" | "erro"; text: string } | null>(null);
+  const lista = useLarguraDaLista("temas", 180, 360, "var(--temas-lista)", "da lista de temas");
 
   useEffect(() => subscribeTheme(rerender), []);
   // Ao fechar a tela, a prévia some e volta o tema ativo.
@@ -160,7 +162,7 @@ export function Temas() {
   return (
     <>
       <p className="ui-nota">Passe o mouse sobre um tema para ver antes. Clique para usar.</p>
-      <div className="themes-body">
+      <div className="themes-body" style={lista.estilo}>
         <div className="theme-list">
           <section className="theme-group">
             <div className="section-title">Prontos</div>
@@ -172,6 +174,7 @@ export function Temas() {
             {seus.map(card)}
           </section>
         </div>
+        {lista.alca}
 
         <section className="theme-detail">
           <div className="theme-actions">

@@ -6,7 +6,7 @@ use serde::Serialize;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
-use tauri::{State, WebviewWindow};
+use tauri::{Manager, State, WebviewWindow};
 
 /// Pasta usada até a versão 0.1, dentro de cada projeto. Hoje só é lida, para trazer o que havia nela.
 /// O nome continua `.icarus` de propósito: ela está nos projetos das pessoas e só o nome antigo a encontra.
@@ -21,9 +21,12 @@ pub(crate) fn is_date(s: &str) -> bool {
             .all(|(i, b)| if i == 4 || i == 7 { b == b'-' } else { b.is_ascii_digit() })
 }
 
-/// Só aceita `kanban.json` e `daily/AAAA-MM-DD.md`.
+/// Marcas dos cartões do Kanban, ao lado dele. Ficam fora de `kanban.json` de propósito: ver src/duvidas.ts.
+pub(crate) const MARCAS: &str = "kanban-marcas.json";
+
+/// Só aceita `kanban.json`, `kanban-marcas.json` e `daily/AAAA-MM-DD.md`.
 fn board_file(base: &Path, name: &str) -> Result<PathBuf, String> {
-    if name == "kanban.json" {
+    if name == "kanban.json" || name == MARCAS {
         return Ok(base.join(name));
     }
     match name.strip_prefix("daily/").and_then(|n| n.strip_suffix(".md")) {
@@ -160,8 +163,17 @@ pub fn board_read(name: String) -> Result<Option<String>, String> {
 #[tauri::command]
 pub fn board_write(name: String, content: String, window: WebviewWindow) -> Result<(), String> {
     write(&status_dir()?, &name, &content)?;
-    contar(&window, if name == "kanban.json" { "kanban" } else { "notas" });
+    contar(&window, if name.ends_with(".json") { "kanban" } else { "notas" });
     Ok(())
+}
+
+/// Aviso no ícone do aplicativo: quantas dúvidas esperam resposta. Zero tira o aviso.
+/// Com `subiu`, uma dúvida nova acabou de aparecer: a janela pisca se estiver atrás de outra.
+/// Vale para a janela principal, mesmo quando quem conta é a janela solta do Kanban.
+#[tauri::command]
+pub fn duvidas_no_icone(quantas: u32, subiu: bool, window: WebviewWindow) {
+    let principal = window.app_handle().get_webview_window("main");
+    platform::marcar_icone(principal.as_ref().unwrap_or(&window), quantas, subiu);
 }
 
 /// Dias com anotação, do mais novo para o mais antigo.
@@ -227,6 +239,7 @@ mod tests {
             assert!(board_file(root, bad).is_err(), "{bad}");
         }
         assert!(board_file(root, "daily/2026-12-28.md").is_ok());
+        assert!(board_file(root, MARCAS).is_ok());
     }
 
     #[test]

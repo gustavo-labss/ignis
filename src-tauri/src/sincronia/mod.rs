@@ -11,6 +11,18 @@ mod dados;
 mod entre_versoes;
 mod juntar;
 mod nuvem;
+/// As provas que a revisão do CTO pediu para o quadro e as marcas dele.
+#[cfg(test)]
+mod provas_cto_kanban;
+/// As provas da segunda revisão do CTO.
+#[cfg(test)]
+mod provas_cto_kanban_2;
+/// As provas da terceira revisão do CTO: falha no meio da troca do arquivo de marcas quebrado.
+#[cfg(test)]
+mod provas_cto_kanban_3;
+/// As três sequências que travaram o segundo teste do QA.
+#[cfg(test)]
+mod provas_qa_kanban_2;
 
 use crate::{bot, platform, status_dir};
 use juntar::Arquivos;
@@ -303,7 +315,9 @@ pub fn sync_juntar(prefs: Prefs) -> Result<Resultado, String> {
     if junto.arquivos != daqui {
         copia_do_dia(&base, &daqui)?;
     }
-    let mudou = dados::aplicar(&base, &daqui, &junto.arquivos)?;
+    let (mudou, do_disco) = dados::aplicar(&base, &daqui, &junto.arquivos)?;
+    let mut avisos = junto.avisos;
+    avisos.extend(do_disco);
     let novas = |k: &String, v: &String| k.starts_with("preferencias/") && daqui.get(k) != Some(v);
     let prefs = junto.arquivos.iter().filter(|(k, v)| novas(k, v)).map(|(k, v)| (k["preferencias/".len()..].trim_end_matches(".json").to_string(), v.clone())).collect();
     let mut depois = junto.arquivos;
@@ -315,7 +329,7 @@ pub fn sync_juntar(prefs: Prefs) -> Result<Resultado, String> {
         n.1 = la;
     }
     m.envio = Some(depois);
-    Ok(Resultado { mudou, enviar, prefs, avisos: junto.avisos })
+    Ok(Resultado { mudou, enviar, prefs, avisos })
 }
 
 /// Terceiro passo: envia o que falta na nuvem. `MUDOU`: o outro computador gravou nesse meio-tempo, e é preciso recomeçar.
@@ -341,11 +355,13 @@ fn comum_com(nuvem_existe: bool, comum: Arquivos) -> Arquivos {
 }
 
 /// Uma categoria inteira sumiu daqui (pasta apagada, disco com problema): em vez de apagar na nuvem, ela volta de lá.
+/// O quadro e as marcas dele são um arquivo só cada um: basta esse arquivo sumir daqui para a regra valer.
 fn proteger(comum: &mut Arquivos, daqui: &Arquivos) {
     comum.retain(|k, _| !k.starts_with("preferencias/") || daqui.contains_key(k));
-    for tipo in ["daily/", "notas/", "skills/", "quadros/", "bots/", "kanban.json"] {
+    for tipo in ["daily/", "notas/", "skills/", "quadros/", "bots/", "kanban.json", crate::board::MARCAS] {
         let tinha = comum.keys().filter(|k| k.starts_with(tipo)).count();
-        if (tinha >= 3 || (tipo == "kanban.json" && tinha > 0)) && !daqui.keys().any(|k| k.starts_with(tipo)) {
+        let minimo = if tipo.ends_with('/') { 3 } else { 1 };
+        if tinha >= minimo && !daqui.keys().any(|k| k.starts_with(tipo)) {
             comum.retain(|k, _| !k.starts_with(tipo));
         }
     }

@@ -648,6 +648,83 @@ mod unix {
     }
 }
 
+// ---------- Aviso no ícone do aplicativo ----------
+
+/// Lado do selo do Windows, em pontos. Ele é desenhado aqui para não entrar nenhum arquivo novo.
+const SELO: u32 = 32;
+/// Cor do selo e do algarismo: o tom de atenção do tema IGNIS (`--warning`) com letra quase preta.
+const SELO_FUNDO: [u8; 3] = [0xf2, 0xc0, 0x78];
+const SELO_LETRA: [u8; 3] = [0x10, 0x12, 0x17];
+
+/// Aviso no ícone do aplicativo, com quantas respostas estão sendo esperadas. Zero tira o aviso.
+///
+/// No macOS é o contador do Dock, que o sistema desenha. O Windows não tem contador em número:
+/// o que a barra de tarefas aceita é um selo pequeno por cima do ícone (overlay icon), então o
+/// algarismo é desenhado aqui. De 10 em diante ele não caberia, e fica só o selo.
+pub fn marcar_icone(janela: &tauri::WebviewWindow, quantas: u32, subiu: bool) {
+    // Uma dúvida nova com o IGNIS atrás de outra janela: pisca no Dock ou na barra de tarefas.
+    if subiu && quantas > 0 && !janela.is_focused().unwrap_or(true) {
+        let _ = janela.request_user_attention(Some(tauri::UserAttentionType::Informational));
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let selo = (quantas > 0).then(|| {
+            let (rgba, lado) = selo_de(quantas);
+            tauri::image::Image::new_owned(rgba, lado, lado)
+        });
+        let _ = janela.set_overlay_icon(selo);
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = janela.set_badge_count((quantas > 0).then_some(i64::from(quantas)));
+    }
+}
+
+/// Algarismos de 3 por 5, uma linha de bits por linha do desenho.
+const ALGARISMOS: [[u8; 5]; 10] = [
+    [0b111, 0b101, 0b101, 0b101, 0b111],
+    [0b010, 0b110, 0b010, 0b010, 0b111],
+    [0b111, 0b001, 0b111, 0b100, 0b111],
+    [0b111, 0b001, 0b111, 0b001, 0b111],
+    [0b101, 0b101, 0b111, 0b001, 0b001],
+    [0b111, 0b100, 0b111, 0b001, 0b111],
+    [0b111, 0b100, 0b111, 0b101, 0b111],
+    [0b111, 0b001, 0b010, 0b010, 0b010],
+    [0b111, 0b101, 0b111, 0b101, 0b111],
+    [0b111, 0b101, 0b111, 0b001, 0b111],
+];
+
+/// O selo do Windows em RGBA, linha por linha, e o lado dele. Fora da chamada ao sistema para o
+/// teste conferir o desenho em qualquer computador.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn selo_de(quantas: u32) -> (Vec<u8>, u32) {
+    let lado = SELO as i32;
+    let raio = lado / 2;
+    // O algarismo ocupa 12 por 20 no meio do círculo; cada ponto dele vira um quadrado de 4.
+    let ponto = 4;
+    let (larg, alt) = (3 * ponto, 5 * ponto);
+    let (x0, y0) = ((lado - larg) / 2, (lado - alt) / 2);
+    let desenho = (quantas <= 9).then(|| ALGARISMOS[quantas as usize]);
+    let mut rgba = vec![0u8; (SELO * SELO * 4) as usize];
+    for y in 0..lado {
+        for x in 0..lado {
+            let (dx, dy) = (x - raio, y - raio);
+            if dx * dx + dy * dy > (raio - 1) * (raio - 1) {
+                continue;
+            }
+            let aceso = desenho.is_some_and(|d| {
+                let (cx, cy) = (x - x0, y - y0);
+                (0..larg).contains(&cx) && (0..alt).contains(&cy) && d[(cy / ponto) as usize] >> (2 - cx / ponto) & 1 == 1
+            });
+            let cor = if aceso { SELO_LETRA } else { SELO_FUNDO };
+            let i = ((y * lado + x) * 4) as usize;
+            rgba[i..i + 3].copy_from_slice(&cor);
+            rgba[i + 3] = 0xff;
+        }
+    }
+    (rgba, SELO)
+}
+
 /// PowerShell do Windows: o 7 se estiver instalado, senão o que vem no sistema.
 pub fn windows_shell() -> PathBuf {
     std::env::split_paths(&search_path())
@@ -677,6 +754,23 @@ mod tests {
             std::fs::create_dir_all(raiz.join(v).join("bin")).unwrap();
         }
         versoes_em(raiz, &["bin"])
+    }
+
+    #[test]
+    fn selo_do_windows_sai_redondo_e_com_o_algarismo() {
+        let opaco = |rgba: &[u8]| rgba.chunks(4).filter(|p| p[3] == 0xff).count();
+        let letra = |rgba: &[u8]| rgba.chunks(4).filter(|p| p[3] == 0xff && p[0..3] == SELO_LETRA).count();
+        let (um, lado) = selo_de(1);
+        assert_eq!(lado, SELO);
+        assert_eq!(um.len(), (SELO * SELO * 4) as usize);
+        // Um círculo não preenche o quadrado: sobram os cantos transparentes.
+        assert!(opaco(&um) > 600 && opaco(&um) < (SELO * SELO) as usize);
+        // O canto de cima à esquerda fica de fora do círculo.
+        assert_eq!(um[3], 0);
+        // Cada ponto aceso do desenho 3x5 vira um quadrado de 4: o 1 acende 8 deles, o 8 acende 13.
+        assert_eq!(letra(&um), 8 * 16, "o 1 não pode escapar do retângulo do algarismo");
+        assert_eq!(letra(&selo_de(8).0), 13 * 16);
+        assert_eq!(letra(&selo_de(10).0), 0, "de 10 em diante vai só o selo");
     }
 
     #[test]

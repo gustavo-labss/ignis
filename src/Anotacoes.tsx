@@ -6,6 +6,7 @@ import { Daily } from "./Daily";
 import { telaDaqui } from "./janelas";
 import { participar } from "./sincronia";
 import { Botao, BotaoNovaJanela, Dica } from "./ui";
+import { useLarguraDaLista } from "./LarguraDaLista";
 
 const ABERTA = "ignis.notas.aberta";
 /** Ao ir para a janela dela, ou voltar, a tela continua na mesma anotação. Abrir o IGNIS começa pela daily. */
@@ -28,6 +29,7 @@ export function Anotacoes({ version, importadas, onStatus, onNovaJanela }: Props
   }, [aberta]);
   // Só faz diferença sem largura para as duas partes: aí aparece a lista ou o que está aberto.
   const [naLista, setNaLista] = useState(false);
+  const lista = useLarguraDaLista("notas", 180, 400, "var(--notas-lista)", "da lista de anotações");
   const pendente = useRef<Nota | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const campo = useRef<HTMLTextAreaElement>(null);
@@ -144,7 +146,7 @@ export function Anotacoes({ version, importadas, onStatus, onNovaJanela }: Props
   );
 
   return (
-    <div className={`notas divide-tela${naLista ? " na-lista" : ""}`}>
+    <div className={`notas divide-tela${naLista ? " na-lista" : ""}`} style={lista.estilo}>
       <nav className="notas-lista" aria-label="Anotações">
         <div className="notas-novas">
           <Botao tamanho="p" bloco onClick={nova} desativado={!notas}>
@@ -165,6 +167,7 @@ export function Anotacoes({ version, importadas, onStatus, onNovaJanela }: Props
           </details>
         )}
       </nav>
+      {lista.alca}
       {atual ? (
         <section className="nota">
           <header className="nota-topo">

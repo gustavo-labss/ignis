@@ -13,13 +13,20 @@ import {
   writeBoard,
 } from "./board";
 import { ListaDeDias } from "./daily-dias";
+import { colunasDaGrade, useLarguras } from "./larguras";
 import { participar } from "./sincronia";
-import { Botao } from "./ui";
+import { Botao, Divisoria } from "./ui";
 import type { DailyDoc, SectionId } from "./board";
 
 type Props = { version: number; onStatus: (msg: string) => void; /** Botão que volta para a lista de anotações. */ voltar: ReactNode };
 
 const fileOf = (date: string) => `daily/${date}.md`;
+
+// Os limites da largura de cada coluna: nem ilegível, nem a tela inteira. Aqui as colunas são
+// texto corrido e descem até 120px, o mesmo de `--coluna-minima` em src/Quadros.css.
+const MIN_COLUNA = 120;
+const MAX_COLUNA = 480;
+const IDS_DAS_COLUNAS = SECTIONS.map((s) => s.id);
 
 /** Quadro da daily: um arquivo por dia, salvo sozinho enquanto você digita. */
 export function Daily({ version, onStatus, voltar }: Props) {
@@ -35,6 +42,7 @@ export function Daily({ version, onStatus, voltar }: Props) {
   // A lista de dias anotados. Sabe o que esta janela excluiu enquanto a leitura do disco que
   // estava a caminho ainda pode trazer o dia de volta.
   const lista = useRef(new ListaDeDias());
+  const largura = useLarguras("daily", IDS_DAS_COLUNAS, MIN_COLUNA, MAX_COLUNA);
 
   const flush = useCallback(() => {
     window.clearTimeout(timer.current);
@@ -174,7 +182,10 @@ export function Daily({ version, onStatus, voltar }: Props) {
           )}
         </span>
       </header>
-      <div className="daily-board">
+      <div
+        className="daily-board"
+        style={{ gridTemplateColumns: colunasDaGrade(IDS_DAS_COLUNAS, largura.larguras, "var(--daily-coluna-automatica)") }}
+      >
         {SECTIONS.map((s) => (
           <label key={s.id} className={`daily-col ${s.id}`}>
             <strong>{s.label}</strong>
@@ -183,6 +194,17 @@ export function Daily({ version, onStatus, voltar }: Props) {
               disabled={!ready}
               placeholder={s.hint}
               onChange={(e) => change({ ...doc, [s.id as SectionId]: e.target.value })}
+            />
+            {/* Todas as colunas têm alça, a última também: o quadro rola de lado quando precisa. */}
+            <Divisoria
+              rotulo={`Largura da coluna ${s.label}`}
+              largura={largura.larguras[s.id]}
+              min={MIN_COLUNA}
+              max={MAX_COLUNA}
+              mede="pai"
+              onMudar={(px) => largura.ajustar(s.id, px)}
+              onSoltar={(px) => largura.guardar(s.id, px)}
+              onAuto={() => largura.automatico(s.id)}
             />
           </label>
         ))}

@@ -5,6 +5,7 @@ import { COLECOES, descricaoDaSkill, listarSkills, nomeLivre, type ArquivoMd } f
 import { participar } from "./sincronia";
 import { Botao, Campo, ItemLista, Lista } from "./ui";
 import { useTroca } from "./useTroca";
+import { useLarguraDaLista } from "./LarguraDaLista";
 
 /** Cabeçalho que o Claude Code espera numa skill. */
 const modelo = (nome: string) => `---
@@ -70,6 +71,7 @@ export function TelaSkills() {
 
   const { botoes, nota, exportarUm, ocupado } = useTroca(COLECOES.skills, reler);
   const atual = skills?.find((s) => s.nome === aberta) ?? null;
+  const lista = useLarguraDaLista("skills", 220, 420, "var(--skills-lista)", "da lista de skills");
 
   const abrir = (n: string) => {
     gravar();
@@ -144,7 +146,7 @@ export function TelaSkills() {
       )}
       {skills?.length === 0 && <p className="ui-nota">Nenhuma skill ainda. Crie uma ou importe os seus arquivos.</p>}
       {!!skills?.length && (
-        <div className="skills">
+        <div className="skills" style={lista.estilo}>
           <Lista className="skills-lista">
             {skills.map((s) => (
               <ItemLista
@@ -161,6 +163,7 @@ export function TelaSkills() {
               />
             ))}
           </Lista>
+          {lista.alca}
           {atual ? (
             <section className="skills-editor" aria-label={`Skill ${atual.nome}`}>
               <div className="config-acoes">

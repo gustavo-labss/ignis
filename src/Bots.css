@@ -4,7 +4,9 @@
   container: bots / inline-size;
   display: grid;
   flex: 1;
-  grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
+  /* A lista sem largura escolhida. Quem escolhe a sua recebe o valor em px pela própria tela. */
+  --bots-lista: minmax(220px, 300px);
+  grid-template-columns: var(--bots-lista) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
 }
@@ -23,6 +25,24 @@
   min-height: 0;
   overflow-y: auto;
   padding: var(--esp-cartao) var(--esp-itens);
+}
+
+/* Sem pasta aberta, o botão de abrir fica no alto da lista e não sai da tela ao rolar.
+   As margens negativas levam o fundo até as bordas da coluna; o respiro volta pelo padding. */
+.bots-abrir-pasta {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  flex: none;
+  margin: calc(var(--esp-cartao) * -1) calc(var(--esp-itens) * -1) 0;
+  padding: var(--esp-cartao) var(--esp-itens) var(--esp-dentro);
+  background: var(--bg-1);
+}
+
+.bots-abrir-pasta .abrir-pasta-ou-arquivo,
+.bots-abrir-pasta .ui-botao {
+  display: flex;
+  width: 100%;
 }
 
 .bots-novos {
@@ -44,6 +64,31 @@
   margin: var(--esp-itens) var(--esp-itens) var(--esp-dentro);
   font-size: var(--ui-texto-p);
   font-weight: 600;
+}
+
+/* O nome do grupo com a seta que recolhe os bots dele. O vão é o dos itens: assim o contorno
+   de foco da seta não encosta na primeira letra do nome. */
+.bots-grupo {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-itens);
+}
+
+/* A seta tem tamanho fixo: quem encolhe com o nome comprido é o nome. */
+.bots-grupo-seta.ui-botao {
+  flex: none;
+}
+
+/* O nome também recolhe o grupo; o traço de foco da dica não encosta na primeira letra. */
+.bots-grupo-nome {
+  display: flex;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.bots-grupo-nome .ui-corte {
+  padding-inline: var(--esp-dentro);
+  margin-inline: calc(var(--esp-dentro) * -1);
 }
 
 /* Os fixados ficam no alto, só com o rosto e o nome. */
@@ -166,7 +211,8 @@
 
 /* Sem largura para os dois, mostra a lista ou o bot aberto. */
 @container bots (max-width: 560px) {
-  .bots::before {
+  .bots::before,
+  .bots > .ui-divisoria {
     display: none;
   }
 
@@ -239,13 +285,21 @@
   font-size: var(--ui-texto-p);
 }
 
+/* Com o cartão da conta e pouca altura, o meio rola em vez de sair pela borda. */
 .bots-vazio {
+  display: flex;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--esp-folga);
+}
+
+.bots-vazio-meio {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
   gap: var(--esp-cartao);
-  padding: var(--esp-folga);
+  margin: auto;
+  max-width: 100%;
   text-align: center;
 }
 

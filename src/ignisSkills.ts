@@ -64,7 +64,7 @@ export const SKILLS_DA_IGNIS: readonly SkillDaIgnis[] = [
   {
     nome: "Situação do dia",
     resumo: "Junta Kanban, Daily e Git e diz o que pede atenção.",
-    texto: `- Quando ele perguntar como estão as coisas ou por onde começar, leia ${DADOS}/kanban.json, a última de ${DADOS}/daily e o Git dos projetos.
+    texto: `- Quando ele perguntar como estão as coisas ou por onde começar, leia ${DADOS}/kanban.json com ${DADOS}/kanban-marcas.json (por id do cartão: \`duvida\` é o que espera resposta dele, \`prioridade\` é P1, P2 ou P3), a última de ${DADOS}/daily e o Git dos projetos.
 - Esses arquivos são só para ler: o IGNIS aberto grava por cima. Para mudar um cartão, diga ao usuário qual e para onde.
 - Responda nesta ordem: o que está travado ou espera por ele, o que está andando, o que ficou pronto. Termine com uma sugestão do que fazer primeiro.`,
   },

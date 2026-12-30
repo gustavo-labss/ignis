@@ -217,6 +217,18 @@ code {
   border-top: 1px solid var(--linha-moldura);
 }
 
+/* Janela baixa (900x560 é o tamanho mínimo): a faixa do lado aperta junto com as barras,
+   para o último ícone ficar acima da barra de status, sem cobrir a engrenagem. */
+@media (max-height: 640px) {
+  .faixa-recolher {
+    padding: 2px 0 0;
+  }
+
+  .faixa-lado > hr {
+    margin: 2px 0 0;
+  }
+}
+
 /* A página: um painel só, com as três colunas dentro. */
 .pagina {
   position: relative;

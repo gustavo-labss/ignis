@@ -14,7 +14,7 @@
 }
 
 .barra-cima {
-  width: min(420px, 100%);
+  width: min(calc(420px + var(--barra-abas, 0) * var(--ui-alt-g)), 100%);
   height: 100%;
   margin: 0 auto;
 }
@@ -36,8 +36,112 @@
   gap: 8px;
 }
 
+/* Janela baixa: a coluna aperta para a barra em pé não passar por cima do rodapé.
+   O "+N" já mede o gap, então o conto de quantas abas cabem se ajusta sozinho. */
+@media (max-height: 640px) {
+  .barra-esquerda,
+  .barra-direita {
+    padding: 0;
+  }
+
+  .barra-esquerda .barra-itens,
+  .barra-direita .barra-itens {
+    gap: 4px;
+  }
+
+  .barra-esquerda .barra-risco,
+  .barra-direita .barra-risco {
+    width: var(--ig-esp-5);
+  }
+}
+
 .barra-vaga {
+  position: relative;
   display: inline-flex;
+}
+
+/* O risco separa os ícones fixos das abas das páginas abertas. */
+.barra-risco {
+  flex: none;
+  align-self: center;
+  background: var(--linha);
+}
+
+.barra-cima .barra-risco {
+  width: 1px;
+  height: var(--ig-esp-7);
+  margin: 0 var(--ig-esp-2);
+}
+
+.barra-esquerda .barra-risco,
+.barra-direita .barra-risco {
+  width: var(--ig-esp-7);
+  height: 1px;
+}
+
+/* Aba: uma página aberta no meio, que não tem ícone fixo. O x fecha a aba. */
+.barra-fechar.ui-botao.ui-botao-icone-so {
+  position: absolute;
+  z-index: 2; /* na aba aberta, o x fica sobre o disco da onda */
+  top: 0;
+  right: 0;
+  width: var(--ig-esp-6);
+  height: var(--ig-esp-6);
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--neo-fundo-ativo);
+  color: var(--neo-texto-2);
+  opacity: 0;
+  transition: opacity 0.18s;
+}
+
+/* Na barra em pé o disco da onda entra na página: na aba aberta o × vai junto, no canto direito dele. */
+.barra-esquerda .barra-vaga-ativa .barra-fechar.ui-botao {
+  translate: 15px 0;
+}
+
+.barra-direita .barra-vaga-ativa .barra-fechar.ui-botao {
+  translate: calc(15px * -1) 0;
+}
+
+.barra-fechar svg {
+  width: var(--ig-esp-5);
+  height: var(--ig-esp-5);
+}
+
+/* Na aba aberta o x fica sempre à vista; nas outras, aparece com o mouse ou com o foco. */
+.barra-vaga-aba.barra-vaga-ativa .barra-fechar,
+.barra-vaga-aba:hover .barra-fechar,
+.barra-vaga-aba:focus-within .barra-fechar {
+  opacity: 1;
+}
+
+.barra-fechar:hover {
+  color: var(--text-strong);
+}
+
+/* Página com alteração não salva: ponto no canto de cima à esquerda da aba (e no "+N"). */
+.barra-ponto {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 0;
+  width: var(--ig-alt-ponto);
+  height: var(--ig-alt-ponto);
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* O "+N" com as páginas que não couberam na barra: do tamanho de um item, redondo. */
+.barra-mais.ui-botao {
+  width: var(--ui-alt-m);
+  height: var(--ui-alt-m);
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+  font-size: var(--ui-texto-p);
+  font-weight: 600;
 }
 
 .barra-item {

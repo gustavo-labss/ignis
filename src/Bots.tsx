@@ -30,14 +30,19 @@ import type { Remetente } from "./fila";
 import { esteComputador } from "./computador";
 import { participar } from "./sincronia";
 import { ConversaBot, andamento, type Rodando } from "./ConversaBot";
+import { semPastaParaTrabalhar } from "./semPasta";
 import { semMarcas } from "./Marcado";
 import { NavegadorDoBot } from "./NavegadorDoBot";
 import { EQUIPE } from "./equipe";
 import { EFFORTS, MODELS } from "./claudeOptions";
 import { COLECOES, listarSkills, nomeLivre, nomeSeguro, type ArquivoMd } from "./colecoes";
 import { SKILLS_DA_IGNIS, trocadaPeloUsuario } from "./ignisSkills";
+import { AbrirPastaOuArquivo } from "./AbrirPastaOuArquivo";
+import { EscolhaDaConta } from "./EscolhaDaConta";
 import { Botao, BotaoIcone, BotaoNovaJanela, Campo, Dica, Engrenagem, MenuSegmentado, Icone, TextoCortavel } from "./ui";
+import { useGruposFechados } from "./gruposFechados";
 import { useTroca } from "./useTroca";
+import { useLarguraDaLista } from "./LarguraDaLista";
 import "./Bots.css";
 
 type Aba = "conversa" | "configurar" | "memoria";
@@ -60,6 +65,11 @@ const EXEMPLOS: { nome: string; funcao: string }[] = [
 type Props = {
   /** Pasta aberta: uma equipe nova trabalha nela e leva o nome dela. */
   root: string | null;
+  /** Esta é a tela inicial, sem pasta nenhuma aberta: ela mesma oferece abrir uma. */
+  semPasta?: boolean;
+  /** Abre uma pasta ou um arquivo no IGNIS. Ausentes na janela separada dos bots. */
+  onAbrirPasta?: () => void;
+  onAbrirArquivo?: () => void;
   onTerminal: (b: Bot) => void;
   /** Abre esta página numa janela separada. Ausente quando já se está nela. */
   onNovaJanela?: () => void;
@@ -69,12 +79,14 @@ type Props = {
 };
 
 /** Página dos bots: a lista à esquerda e, à direita, a conversa, a configuração e a memória do escolhido. */
-export function Bots({ root, onTerminal, onNovaJanela, onStatus, pedido }: Props) {
+export function Bots({ root, semPasta, onAbrirPasta, onAbrirArquivo, onTerminal, onNovaJanela, onStatus, pedido }: Props) {
   const projeto = root?.split("/").filter(Boolean).pop() ?? "";
   const { bots, rodando } = useBots();
   const [aberto, setAberto] = useState<string | null>(null);
   const [aba, setAba] = useState<Aba>("conversa");
+  const [formularioDaConta, setFormularioDaConta] = useState(false);
   const { botoes, nota, exportarUm } = useTroca(COLECOES.bots, () => void carregarBots());
+  const lista = useLarguraDaLista("bots", 220, 420, "var(--bots-lista)", "da lista de bots");
   const bot = bots?.find((b) => b.id === aberto) ?? null;
 
   const abrir = (id: string, nova: Aba = "conversa") => {
@@ -129,6 +141,7 @@ export function Bots({ root, onTerminal, onNovaJanela, onStatus, pedido }: Props
     }
   };
 
+  const { alternar, fechado } = useGruposFechados();
   // A Ignis vem antes de todos.
   const fixados = (bots?.filter((b) => b.config.fixado) ?? []).sort((a, b) => Number(!!b.ide) - Number(!!a.ide));
   const soltos = bots?.filter((b) => !b.config.fixado) ?? [];
@@ -137,8 +150,14 @@ export function Bots({ root, onTerminal, onNovaJanela, onStatus, pedido }: Props
   const grupos = [...new Set(soltos.map((b) => b.config.grupo))].sort((a, b) => parado(a) - parado(b) || Number(!a) - Number(!b) || a.localeCompare(b));
 
   return (
-    <div className={bot ? "bots divide-tela com-aberto" : "bots divide-tela"}>
+    <div className={bot ? "bots divide-tela com-aberto" : "bots divide-tela"} style={lista.estilo}>
       <nav className="bots-lista" aria-label="Bots">
+        {/* Sem pasta, abrir uma é a primeira coisa da lista, e ela fica à vista mesmo com a lista rolada. */}
+        {semPasta && onAbrirPasta && onAbrirArquivo && (
+          <div className="bots-abrir-pasta">
+            <AbrirPastaOuArquivo grande onPasta={onAbrirPasta} onArquivo={onAbrirArquivo} />
+          </div>
+        )}
         <div className="bots-novos">
           <Botao tamanho="p" desativado={!bots} onClick={() => criar("Novo bot", "")}>
             Novo bot
@@ -166,21 +185,44 @@ export function Bots({ root, onTerminal, onNovaJanela, onStatus, pedido }: Props
             ))}
           </div>
         )}
-        {grupos.map((g) => (
-          <section key={g} aria-label={g || "Sem projeto"}>
-            {(g || grupos.length > 1) && <h3>{g || "Sem projeto"}</h3>}
-            {soltos
-              .filter((b) => b.config.grupo === g)
-              .sort((a, b) => (b.historico[0]?.em ?? 0) - (a.historico[0]?.em ?? 0))
-              .map((b) => (
-                <ItemBot key={b.id} bot={b} ativo={b.id === aberto} rodando={rodando[b.id]} onAbrir={() => abrir(b.id)} />
-              ))}
-          </section>
-        ))}
+        {grupos.map((g) => {
+          // Sem cabeçalho (um grupo só, sem nome) não há como recolher: mostra tudo.
+          const nomeDoGrupo = g || "Sem projeto";
+          const comTitulo = !!g || grupos.length > 1;
+          const recolhido = comTitulo && fechado(g);
+          return (
+            <section key={g} aria-label={nomeDoGrupo}>
+              {comTitulo && (
+                <h3 className="bots-grupo">
+                  <BotaoIcone
+                    className="bots-grupo-seta"
+                    tamanho="p"
+                    rotulo={`${recolhido ? "Abrir" : "Recolher"} ${nomeDoGrupo}`}
+                    aria-expanded={!recolhido}
+                    icone={<Icone nome={recolhido ? "seta-direita" : "seta-baixo-simples"} />}
+                    onClick={() => alternar(g)}
+                  />
+                  {/* O nome também abre e recolhe: é o alvo maior, e o nome comprido ganha dica. */}
+                  <span className="bots-grupo-nome" onClick={() => alternar(g)}>
+                    <TextoCortavel texto={nomeDoGrupo} />
+                  </span>
+                </h3>
+              )}
+              {!recolhido &&
+                soltos
+                  .filter((b) => b.config.grupo === g)
+                  .sort((a, b) => (b.historico[0]?.em ?? 0) - (a.historico[0]?.em ?? 0))
+                  .map((b) => (
+                    <ItemBot key={b.id} bot={b} ativo={b.id === aberto} rodando={rodando[b.id]} onAbrir={() => abrir(b.id)} />
+                  ))}
+            </section>
+          );
+        })}
         <span className="espaco" />
         <div className="bots-troca">{botoes}</div>
         {nota}
       </nav>
+      {lista.alca}
       {bot ? (
         <Detalhe
           key={bot.id}
@@ -189,6 +231,7 @@ export function Bots({ root, onTerminal, onNovaJanela, onStatus, pedido }: Props
           onAba={setAba}
           rodando={rodando[bot.id]}
           root={root}
+          onAbrirPasta={onAbrirPasta}
           onTerminal={onTerminal}
           onStatus={onStatus}
           onExportar={exportarUm}
@@ -196,19 +239,26 @@ export function Bots({ root, onTerminal, onNovaJanela, onStatus, pedido }: Props
         />
       ) : (
         <div className="bots-vazio">
-          <h2 className="ui-titulo">Bots</h2>
-          <p className="muted">Um agente do Claude Code com uma função, memória própria e hora para rodar.</p>
-          <div className="config-acoes">
-            {projeto && vagas.length === EQUIPE.length && (
-              <Botao variante="primario" className="bots-criar-equipe" desativado={!bots} dica={`Um CTO que coordena, mais Dev, DBA e QA, para ${projeto}`} onClick={criarEquipe}>
-                <span className="ui-corte">Criar equipe {projeto}</span>
-              </Botao>
+          <div className="bots-vazio-meio">
+            <h2 className="ui-titulo">Bots</h2>
+            <p className="muted">Um agente do Claude Code com uma função, memória própria e hora para rodar.</p>
+            {semPasta && <p className="muted">Converse com a Ignis ou crie um bot. Para trabalhar num projeto, abra a pasta dele.</p>}
+            {/* Com o formulário da conta aberto, os exemplos saem: em 900x560 não cabem os dois. */}
+            {!formularioDaConta && (
+              <div className="config-acoes">
+                {projeto && vagas.length === EQUIPE.length && (
+                  <Botao variante="primario" className="bots-criar-equipe" desativado={!bots} dica={`Um CTO que coordena, mais Dev, DBA e QA, para ${projeto}`} onClick={criarEquipe}>
+                    <span className="ui-corte">Criar equipe {projeto}</span>
+                  </Botao>
+                )}
+                {EXEMPLOS.map((e) => (
+                  <Botao key={e.nome} desativado={!bots} onClick={() => criar(e.nome, e.funcao)}>
+                    Criar “{e.nome}”
+                  </Botao>
+                ))}
+              </div>
             )}
-            {EXEMPLOS.map((e) => (
-              <Botao key={e.nome} desativado={!bots} onClick={() => criar(e.nome, e.funcao)}>
-                Criar “{e.nome}”
-              </Botao>
-            ))}
+            {semPasta && <EscolhaDaConta cartao onFormulario={setFormularioDaConta} />}
           </div>
         </div>
       )}
@@ -276,7 +326,7 @@ const guardarPainel = (aberto: boolean) => {
   }
 };
 
-type DetalheProps = Omit<Props, "root" | "onNovaJanela"> & {
+type DetalheProps = Omit<Props, "root" | "onNovaJanela" | "semPasta" | "onAbrirArquivo"> & {
   root: string | null;
   bot: Bot;
   aba: Aba;
@@ -286,8 +336,10 @@ type DetalheProps = Omit<Props, "root" | "onNovaJanela"> & {
   onExcluido: () => void;
 };
 
-function Detalhe({ bot, aba, onAba, rodando, root, onTerminal, onStatus, onExportar, onExcluido }: DetalheProps) {
+function Detalhe({ bot, aba, onAba, rodando, root, onAbrirPasta, onTerminal, onStatus, onExportar, onExcluido }: DetalheProps) {
   const { config } = bot;
+  // Nem o IGNIS nem o bot têm pasta: ele não tem onde trabalhar.
+  const semPastaAqui = semPastaParaTrabalhar(root, config.pasta, inativo(bot) !== "");
   const [navegador, setNavegador] = useState(() => lerPainel());
   const comNavegador = config.navegador && config.acesso === "tudo";
   const mostrarNavegador = (abrir: boolean) => {
@@ -328,7 +380,7 @@ function Detalhe({ bot, aba, onAba, rodando, root, onTerminal, onStatus, onExpor
       </div>
       {aba === "conversa" ? (
         <div className="bots-conversa">
-          <ConversaBot bot={bot} root={root} rodando={rodando} onEnviar={enviar} onStatus={onStatus} />
+          <ConversaBot bot={bot} root={root} rodando={rodando} onEnviar={enviar} onStatus={onStatus} onAbrirPasta={onAbrirPasta} />
           {comNavegador && navegador && <NavegadorDoBot bot={bot} onFechar={() => mostrarNavegador(false)} onStatus={onStatus} />}
         </div>
       ) : (
@@ -337,7 +389,8 @@ function Detalhe({ bot, aba, onAba, rodando, root, onTerminal, onStatus, onExpor
             <Configurar
               bot={bot}
               onStatus={onStatus}
-              onFazer={rodando || inativo(bot) ? undefined : () => void enviar("")}
+              onFazer={rodando || inativo(bot) || semPastaAqui ? undefined : () => void enviar("")}
+              semPasta={semPastaAqui}
               onTerminal={root && !inativo(bot) ? () => onTerminal(bot) : undefined}
               onExportar={() => onExportar({ nome: nomeSeguro(config.nome), texto: comMemoria(formatarBot(config), bot.memoria) })}
               onExcluido={onExcluido}
@@ -450,15 +503,17 @@ const NOTA_ACESSO: Record<Config["acesso"], string> = {
 type ConfigurarProps = {
   bot: Bot;
   onStatus: (m: string) => void;
-  /** Ausente enquanto ele trabalha. */
+  /** Ausente enquanto ele trabalha, ou sem pasta para trabalhar. */
   onFazer?: () => void;
+  /** Sem pasta nenhuma: "Fazer agora" espera a pasta e explica. */
+  semPasta?: boolean;
   /** Ausente sem uma pasta aberta. */
   onTerminal?: () => void;
   onExportar: () => void;
   onExcluido: () => void;
 };
 
-function Configurar({ bot, onStatus, onFazer, onTerminal, onExportar, onExcluido }: ConfigurarProps) {
+function Configurar({ bot, onStatus, onFazer, semPasta, onTerminal, onExportar, onExcluido }: ConfigurarProps) {
   const [c, setC] = useRascunho(
     bot.config,
     (v) => salvarConfig(bot.id, { ...v, nome: v.nome.trim() || "Bot" }),
@@ -578,7 +633,12 @@ function Configurar({ bot, onStatus, onFazer, onTerminal, onExportar, onExcluido
           </span>
         </Linha>
         <Linha nome="Fazer a função agora" nota="Sem esperar a hora marcada. A resposta aparece na conversa.">
-          <Botao tamanho="p" desativado={!onFazer || !c.funcao.trim()} onClick={onFazer}>
+          <Botao
+            tamanho="p"
+            desativado={!onFazer || !c.funcao.trim()}
+            dica={semPasta ? "Abra uma pasta ou escolha a pasta do bot" : undefined}
+            onClick={onFazer}
+          >
             Fazer agora
           </Botao>
         </Linha>

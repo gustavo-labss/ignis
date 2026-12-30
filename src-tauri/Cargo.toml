@@ -1,6 +1,6 @@
 [package]
 name = "ignis"
-version = "0.12.0"
+version = "0.14.0"
 description = "IGNIS, editor de código minimalista"
 authors = ["you"]
 edition = "2024"

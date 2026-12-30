@@ -76,11 +76,48 @@
   overflow-y: auto;
 }
 
+/* Alguma tarefa espera uma resposta sua. Continua no HTML quando não há nenhuma, para o leitor
+   de tela anunciar a primeira que aparecer. */
+.kanban-aviso {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-dentro);
+  margin: 0;
+  padding: var(--esp-itens) var(--esp-cartao) 0;
+  color: var(--warning);
+}
+
+.kanban-aviso.vazio {
+  display: none;
+}
+
+/* Um arquivo do quadro não deu para ler: é erro, não recado. */
+.kanban-aviso.erro {
+  color: var(--error);
+}
+
+/* Coluna mais estreita que isto não mostra nem o título de uma tarefa. É o mesmo mínimo da alça:
+   com um menor, o primeiro passo dela alargava a coluna em vez de estreitá-la. */
+.kanban,
+.daily-board {
+  --coluna-base: 160px;
+  --coluna-minima: var(--coluna-base);
+}
+
+/* No daily as três colunas são texto corrido: elas cabem melhor 40px mais estreitas do que
+   empurrando o quadro para fora da janela. O mínimo da alça é o mesmo (ver src/Daily.tsx). */
+.daily-board {
+  --coluna-minima: calc(var(--coluna-base) - 40px);
+}
+
 .kanban {
+  /* A coluna sem largura escolhida: divide o espaço com as outras. Quem escolheu a largura
+     recebe o valor em px pela própria tela, coluna a coluna. */
+  --kb-coluna-automatica: minmax(var(--coluna-minima), 1fr);
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: repeat(4, minmax(150px, 1fr));
+  grid-template-columns: repeat(5, var(--kb-coluna-automatica));
   gap: var(--esp-itens);
   padding: var(--esp-cartao);
   overflow-x: auto;
@@ -94,16 +131,25 @@
   flex-direction: column;
   min-height: 0;
   border-radius: var(--neo-r-card);
+  /* Âncora da alça de largura, que fica em cima da divisa com a coluna seguinte. */
+  position: relative;
 }
 
 .kb-column.over {
   outline: 2px solid var(--accent);
 }
 
+/* Com alguém esperando resposta, a contagem de Dúvidas sai na cor de atenção. */
+.kb-espera {
+  color: var(--warning);
+}
+
+/* Título, contagem e, à direita, o + que abre uma tarefa nova nesta coluna. */
 .kb-head {
   display: flex;
-  justify-content: space-between;
-  padding: var(--esp-cartao) var(--esp-cartao) var(--esp-itens);
+  align-items: center;
+  gap: var(--esp-dentro);
+  padding: var(--esp-dentro) var(--esp-itens) var(--esp-dentro) var(--esp-cartao);
 }
 
 .kb-cards {
@@ -117,9 +163,9 @@
 }
 
 /* As colunas se separam por uma linha; só o cartão tem fundo. */
+/* A divisa entre colunas agora é a própria alça de largura, que desenha a linha. */
 .kb-column + .kb-column {
   border-radius: 0;
-  border-left: 1px solid var(--linha);
 }
 
 .kb-card {
@@ -215,22 +261,62 @@
   color: var(--error);
 }
 
-/* A coluna é estreita: as miniaturas ficam numa linha que rola de lado, para o campo não sumir. */
-.kb-add {
-  flex: none;
+/* O cartão em digitação, aberto pelo + do título da coluna. */
+.kb-novo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-dentro);
   padding: var(--esp-itens);
+  cursor: default;
 }
 
-.kb-add .anexos {
+/* A coluna é estreita: o seletor de prioridade fala miúdo para "Sem prioridade" caber inteiro.
+   O espaço da direita é o da seta. */
+.kb-novo .ig-seletor {
+  height: var(--ui-alt-p);
+  padding: 0 var(--ui-alt-p) 0 var(--esp-dentro);
+  font-size: var(--ui-texto-p);
+}
+
+/* Coluna estreita: em vez de espremer os botões, eles descem para a linha de baixo. O vão é
+   metade do de dentro de um controle: é o que faz os três caberem na coluna mais estreita. */
+.kb-novo-acoes {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: calc(var(--esp-dentro) / 2);
+}
+
+/* O anexo fica na esquerda e o resto na direita, sem um vão a mais entre eles. */
+.kb-novo-acoes > :first-child {
+  margin-right: auto;
+}
+
+/* Cancelar e Criar lado a lado até na coluna mais estreita: sem isto, Criar descia uma linha
+   e ficava abaixo da dobra numa janela baixa. */
+.kb-novo-acoes .ui-botao {
+  flex: none;
+}
+
+/* Folga menor dos lados: com ela maior, numa janela baixa o Criar passava da linha e sumia na
+   borda de baixo da coluna. Os três cabem lado a lado até na coluna mais estreita. */
+.kb-novo-acoes .ui-botao.ui-p {
+  padding: 0 var(--esp-dentro);
+}
+
+/* A coluna é estreita: as miniaturas ficam numa linha que rola de lado, para o campo não sumir. */
+.kb-novo .anexos {
   flex-wrap: nowrap;
   overflow-x: auto;
 }
 
-.kb-add .anexo {
+.kb-novo .anexo {
   flex: none;
 }
 
-.kb-add .kb-aviso {
+.kb-novo .kb-aviso {
+  margin: 0;
   max-height: calc(var(--ui-alt-g) * 3);
   overflow-y: auto;
 }
@@ -247,7 +333,7 @@
 }
 
 /* Imagem sendo arrastada para cá. */
-.kb-add.soltando,
+.kb-novo.soltando,
 .kb-form.soltando {
   box-shadow: inset 0 0 0 2px var(--accent);
 }
@@ -276,14 +362,9 @@
   gap: var(--esp-cartao);
 }
 
-.kb-tipo {
-  display: flex;
-  flex-direction: column;
-  gap: var(--esp-dentro);
-}
-
-.kb-tipo .seletor {
-  height: var(--ui-alt-m);
+/* Campo que ocupa as duas colunas da grade. */
+.kb-linha-toda {
+  grid-column: 1 / -1;
 }
 
 /* ----- Anotações ----- */
@@ -293,7 +374,9 @@
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
+  /* A lista sem largura escolhida. Quem escolhe a sua recebe o valor em px pela própria tela. */
+  --notas-lista: 220px;
+  grid-template-columns: var(--notas-lista) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
 }
 
@@ -399,6 +482,7 @@
 /* Sem largura para as duas partes, mostra a lista ou o que está aberto, como nos bots. */
 @container notas (max-width: 560px) {
   .notas::before,
+  .notas > .ui-divisoria,
   .notas:not(.na-lista) > .notas-lista,
   .notas.na-lista > :not(.notas-lista) {
     display: none;
@@ -452,11 +536,18 @@
 }
 
 .daily-board {
+  /* Igual ao Kanban: a coluna sem largura escolhida divide o espaço; quem escolheu recebe px
+     pela própria tela. O mínimo é o mesmo da alça. */
+  --daily-coluna-automatica: minmax(var(--coluna-minima), 1fr);
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(3, var(--daily-coluna-automatica));
   gap: var(--esp-itens);
+  overflow-x: auto;
+  /* A alça da última coluna fica meio vão para fora dela. Sem esta folga, esses poucos pixels
+     bastavam para aparecer uma barra de rolagem de lado com nada para rolar. */
+  padding-right: calc(var(--neo-vao) / 2);
 }
 
 .daily-col {
@@ -464,8 +555,11 @@
   flex-direction: column;
   gap: var(--esp-itens);
   min-height: 0;
+  min-width: 0;
   padding: var(--esp-cartao);
   border-radius: var(--neo-r-card);
+  /* Âncora da alça de largura, que fica em cima da divisa com a coluna seguinte. */
+  position: relative;
 }
 
 .daily-col + .daily-col {
@@ -538,17 +632,25 @@
   min-width: 0;
 }
 
-/* O nome do projeto pode ser longo: ele encolhe com reticências, e a dica mostra inteiro. */
-.kanban-filtro .ui-seg-vaga:last-child,
-.kanban-filtro .ui-seg-vaga:last-child .ui-seg-item {
-  flex-shrink: 1;
+/* O nome do projeto pode ser longo: o seletor não passa da linha do topo. */
+.kanban-filtro .ig-campo-caixa {
   min-width: 0;
+  max-width: 100%;
 }
 
 .kb-etiquetas {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 2px var(--esp-itens);
+}
+
+/* A etiqueta de prioridade são duas letras: ela fica do tamanho delas, para a linha de etiquetas
+   caber na coluna estreita junto com o tipo da tarefa e o projeto. */
+.kb-etiquetas .ui-chip {
+  height: auto;
+  padding: 0 var(--esp-dentro);
+  border-radius: var(--neo-r-campo);
 }
 
 .kb-projeto {
