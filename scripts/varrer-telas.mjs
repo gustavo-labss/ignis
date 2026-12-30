@@ -391,9 +391,11 @@ try {
   const temaClaro = readFileSync(join(RAIZ, "vitrine", "tema-claro.json"), "utf8");
   await enviar("Page.addScriptToEvaluateOnNewDocument", { source: `window.__TEMA_CLARO = ${temaClaro};\n(${instalarSimulacao})()` });
 
-  // Clica no primeiro elemento visível do seletor cujo texto, aria-label ou título casa.
+  // Clica no primeiro elemento visível do seletor cujo texto, aria-label ou título casa. O botão pode
+  // ainda estar a caminho (o aviso de versão nova, por exemplo): espera até uns 3 segundos por ele.
   const clicar = async (seletor, texto) => {
-    const ok = await rodar(`(() => {
+    const tentar = () =>
+      rodar(`(() => {
       const re = new RegExp(${JSON.stringify(texto ?? "")});
       const el = [...document.querySelectorAll(${JSON.stringify(seletor)})].find(
         (e) => e.getClientRects().length && re.test(e.getAttribute("aria-label") || e.textContent.trim()));
@@ -401,8 +403,18 @@ try {
       el.click();
       return true;
     })()`);
+    let ok = false;
+    for (let i = 0; i < 12 && !(ok = await tentar()); i++) await sleep(250);
     if (!ok) erros.push(`não achei: ${seletor} ${texto ?? ""}`);
     await sleep(450);
+  };
+  // Espera um elemento aparecer (um modal que só vem depois de uma conversa com o Rust, por exemplo).
+  const esperarPor = async (seletor, voltas = 24) => {
+    const ha = () => rodar(`!!document.querySelector(${JSON.stringify(seletor)})`);
+    let ok = false;
+    for (let i = 0; i < voltas && !(ok = await ha()); i++) await sleep(250);
+    if (!ok) erros.push(`não apareceu: ${seletor}`);
+    await sleep(300);
   };
   const esc = async () => {
     for (const type of ["keyDown", "keyUp"]) await enviar("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
@@ -534,7 +546,8 @@ try {
     ["conta-fechar-com-pergunta", async () => { await esc(); await fechar(); }, "conta-pergunta"],
     // Tela 7: o mesmo envio, pedido pelo botão Atualizar; os botões falam em atualizar.
     // A pergunta às outras janelas espera 1,5 s por quem não responde, e só então vem o modal.
-    ["conta-atualizar-enviando", async () => { await clicar(".statusbar-fim .ui-botao", "^Atualizar$"); await sleep(2200); }, "conta-atualizar"],
+    // A barra do Git também põe um "Atualizar" aqui: o botão da versão nova é o primário.
+    ["conta-atualizar-enviando", async () => { await clicar(".statusbar-fim .ui-botao-primario", "^Atualizar$"); await esperarPor(".envio-andamento, .ui-modal"); }, "conta-atualizar"],
     // Tela 3: o aviso fixo na barra de baixo, sem nenhum modal aberto.
     ["conta-barra-falta-enviar", async () => sleep(900), "conta-falha"],
     // As mesmas telas num tema claro: todos os embutidos são escuros, e o contraste muda tudo.
