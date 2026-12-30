@@ -148,6 +148,16 @@ type Props = {
   onNovaJanela?: () => void;
 };
 
+/**
+ * Qual das duas setas do cartão fica com o foco depois de ele andar: a mesma que foi apertada,
+ * para andar de novo sem procurar nada, ou a do outro lado quando o cartão chegou à ponta do
+ * quadro e aquela seta acabou de ficar desligada.
+ */
+export const setaComFoco = (coluna: number, delta: number, colunas: number): number => {
+  const adiante = coluna + delta;
+  return adiante >= 0 && adiante < colunas ? delta : -delta;
+};
+
 export function Kanban({ board, onNovaJanela }: Props) {
   const { cards: todos, error, ready, esperando, avisoDasMarcas, update, add, projeto } = board;
   const [soDeste, setSoDeste] = useState(() => localStorage.getItem(FILTRO_KEY) === "1");
@@ -166,6 +176,19 @@ export function Kanban({ board, onNovaJanela }: Props) {
     else setCriando(coluna);
   };
   const largura = useLarguras("kanban", IDS_DAS_COLUNAS, MIN_COLUNA, MAX_COLUNA);
+  // Quem move o cartão pela seta continua na seta: o cartão troca de coluna e o foco vai junto
+  // com ele, em vez de voltar para o começo da página a cada passo.
+  const setaPedida = useRef<{ id: string; delta: number } | null>(null);
+  useEffect(() => {
+    const pedida = setaPedida.current;
+    if (!pedida) return;
+    setaPedida.current = null;
+    const card = todos.find((c) => c.id === pedida.id);
+    if (!card) return;
+    const coluna = duvidas.COLUNAS_DO_QUADRO.findIndex((c) => c.id === duvidas.colunaDe(card));
+    const delta = setaComFoco(coluna, pedida.delta, duvidas.COLUNAS_DO_QUADRO.length);
+    document.querySelector<HTMLButtonElement>(`[data-seta="${card.id} ${delta}"]`)?.focus();
+  }, [todos]);
 
   if (error) {
     return (
@@ -189,7 +212,9 @@ export function Kanban({ board, onNovaJanela }: Props) {
   const step = (card: Card, delta: number) => {
     const agora = duvidas.colunaDe(card);
     const next = duvidas.COLUNAS_DO_QUADRO[duvidas.COLUNAS_DO_QUADRO.findIndex((c) => c.id === agora) + delta];
-    if (next) update((prev) => moveCard(prev, card.id, duvidas.mudarPara(next.id)));
+    if (!next) return;
+    setaPedida.current = { id: card.id, delta };
+    update((prev) => moveCard(prev, card.id, duvidas.mudarPara(next.id)));
   };
 
   const archive = (card: Card, archived: boolean) =>
@@ -333,6 +358,7 @@ export function Kanban({ board, onNovaJanela }: Props) {
                   </button>
                   <div className="kb-actions">
                     <button
+                      data-seta={`${card.id} -1`}
                       disabled={colIndex === 0}
                       onClick={() => step(card, -1)}
                       aria-label={`Mover "${card.title}" para a coluna anterior`}
@@ -340,6 +366,7 @@ export function Kanban({ board, onNovaJanela }: Props) {
                       ←
                     </button>
                     <button
+                      data-seta={`${card.id} 1`}
                       disabled={colIndex === duvidas.COLUNAS_DO_QUADRO.length - 1}
                       onClick={() => step(card, 1)}
                       aria-label={`Mover "${card.title}" para a próxima coluna`}

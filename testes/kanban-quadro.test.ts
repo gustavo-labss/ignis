@@ -31,6 +31,7 @@ let b: typeof import("../src/board");
 let d: typeof import("../src/duvidas");
 let m: typeof import("../src/marcas");
 let n: typeof import("../src/KanbanNovoCartao");
+let k: typeof import("../src/Kanban");
 before(async () => {
   vite = await createServer({
     configFile: false,
@@ -42,6 +43,7 @@ before(async () => {
   d = (await vite.ssrLoadModule("/src/duvidas.ts")) as typeof d;
   m = (await vite.ssrLoadModule("/src/marcas.ts")) as typeof m;
   n = (await vite.ssrLoadModule("/src/KanbanNovoCartao.tsx")) as typeof n;
+  k = (await vite.ssrLoadModule("/src/Kanban.tsx")) as typeof k;
 });
 after(() => vite.close());
 
@@ -79,6 +81,15 @@ test("trava 1: passar por Dúvidas e sair devolve o cartão à coluna seguinte, 
   assert.equal(d.colunaDe(saiu), "review");
   // E o arquivo de marcas volta a não ter nada deste cartão.
   assert.deepEqual(m.lerArquivo(m.montarArquivo([saiu], [])), []);
+});
+
+test("trava 1: depois de mover pela seta, o foco fica numa seta do mesmo cartão", () => {
+  // No meio do quadro é a mesma seta: dá para andar várias colunas seguidas sem procurar nada.
+  assert.equal(k.setaComFoco(1, 1, 5), 1);
+  assert.equal(k.setaComFoco(3, -1, 5), -1);
+  // Na ponta ela fica desligada, e quem recebe o foco é a seta do outro lado.
+  assert.equal(k.setaComFoco(4, 1, 5), -1);
+  assert.equal(k.setaComFoco(0, -1, 5), 1);
 });
 
 test("trava 2: arquivo de marcas quebrado avisa dizendo o nome dele e o que deixa de ser salvo", async () => {
