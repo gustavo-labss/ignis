@@ -320,22 +320,29 @@ function varrer() {
 // ---------- roteiro ----------
 // Outra cópia do projeto varrendo ao mesmo tempo usaria as mesmas portas, e as fotos sairiam
 // do app e do Chrome dela. Então: conferir antes e mandar trocar a porta.
-const livre = (porta) =>
+//
+// Conferir só em 127.0.0.1 não bastava: "localhost" tem dois endereços, e o vite preview da outra cópia
+// costuma atender no de IPv6 (::1). A porta parecia livre aqui, o preview de lá continuava de pé, e o
+// "localhost" das fotos caía nele. Então: conferir os dois endereços, prender este preview em 127.0.0.1 e
+// falar com ele por 127.0.0.1, nunca por "localhost".
+const livre = (porta, endereco) =>
   new Promise((pronto) => {
     const teste = createServer();
-    teste.once("error", () => pronto(false));
+    teste.once("error", (e) => pronto(e.code === "EAFNOSUPPORT" || e.code === "EADDRNOTAVAIL"));
     teste.once("listening", () => teste.close(() => pronto(true)));
-    teste.listen(porta, "127.0.0.1");
+    teste.listen(porta, endereco);
   });
 for (const porta of [PORTA_APP, PORTA_CDP]) {
-  if (!(await livre(porta))) {
-    console.error(`A porta ${porta} está ocupada (outra varredura?). Rode com PORTA=<outra> para não misturar as telas.`);
-    process.exit(1);
+  for (const endereco of ["127.0.0.1", "::1"]) {
+    if (!(await livre(porta, endereco))) {
+      console.error(`A porta ${porta} está ocupada em ${endereco} (outra varredura?). Rode com PORTA=<outra> para não misturar as telas.`);
+      process.exit(1);
+    }
   }
 }
 
 // O Vite direto, e não pelo npx: assim encerrar() fecha o servidor, e não só quem o chamou.
-const preview = spawn(process.execPath, [join(RAIZ, "node_modules", "vite", "bin", "vite.js"), "preview", "--port", String(PORTA_APP), "--strictPort", ...(process.env.DIST ? ["--outDir", process.env.DIST] : [])], { cwd: RAIZ, stdio: "ignore" });
+const preview = spawn(process.execPath, [join(RAIZ, "node_modules", "vite", "bin", "vite.js"), "preview", "--host", "127.0.0.1", "--port", String(PORTA_APP), "--strictPort", ...(process.env.DIST ? ["--outDir", process.env.DIST] : [])], { cwd: RAIZ, stdio: "ignore" });
 // Com a porta ocupada por outra cópia, o --strictPort derruba este servidor e as fotos sairiam
 // do app alheio que já estava na porta. Melhor parar na hora e dizer qual porta trocar.
 let previewCaiu = false;
@@ -356,7 +363,7 @@ try {
     try {
       const alvos = await (await fetch(`http://127.0.0.1:${PORTA_CDP}/json/list`)).json();
       pagina = alvos.find((t) => t.type === "page");
-      await fetch(`http://localhost:${PORTA_APP}/`);
+      await fetch(`http://127.0.0.1:${PORTA_APP}/`);
     } catch {
       pagina = undefined;
     }
@@ -555,7 +562,21 @@ try {
     ["janela-anotacoes", async () => {}, "", "tela-notas"],
     ["janela-quadros", async () => { await sleep(1500); await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^Pegar o próximo"); await clicar("button", "^Mostrar tudo"); }, "", "tela-quadros"],
     ["menu-do-item", async () => {
-      await rodar(`(() => { const e = document.querySelector('.menu-principal [aria-label="Kanban"]'); const r = e.getBoundingClientRect(); e.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.bottom })); })()`);
+      // O menu da barra é um só para todos os itens: errando o item, ele abre do mesmo jeito, só que sem as
+      // opções dele, e a foto parece certa. Então achar o item pelo rótulo e, depois, conferir que o menu que
+      // abriu é mesmo o dele — só o do item traz "Remover <nome>".
+      const achou = await rodar(`(() => {
+        const e = document.querySelector('.menu-principal [aria-label="Kanban"]');
+        if (!e) return false;
+        const r = e.getBoundingClientRect();
+        e.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.bottom }));
+        return true;
+      })()`);
+      if (!achou) return erros.push("menu-do-item: não achei o item Kanban na barra");
+      await sleep(300);
+      const opcoes = await rodar(`(() => { const m = document.querySelector('[role=menu]'); return m && [...m.querySelectorAll('[role^="menuitem"]')].map((o) => o.textContent.trim()); })()`);
+      if (!opcoes) erros.push("menu-do-item: nenhum menu abriu");
+      else if (!opcoes.some((t) => t.startsWith("Remover Kanban"))) erros.push(`menu-do-item: abriu um menu que não é o do item (${opcoes.join(" | ")})`);
     }],
     ["barras-recolhidas", async () => {
       await aba("^Kanban");
@@ -565,6 +586,10 @@ try {
     }],
   ].filter(([nome]) => SO.split(",").some((parte) => nome.includes(parte)));
 
+  // O preview pode ter caído depois que o Chrome subiu (a outra cópia pegou a porta no meio). Conferir de novo
+  // aqui: a primeira foto só sai com a certeza de que o app da porta é este.
+  if (previewCaiu) throw new Error(`O vite preview caiu (porta ${PORTA_APP}). Rode com PORTA=<outra>.`);
+
   mkdirSync(SAIDA, { recursive: true });
   const relatorio = [];
   for (const [largura, altura] of TAMANHOS) {
@@ -572,7 +597,7 @@ try {
     janela = largura;
     for (const [nome, abrir, cenario, qual] of telas) {
       erros.length = 0;
-      await enviar("Page.navigate", { url: `http://localhost:${PORTA_APP}/?${new URLSearchParams({ ...(cenario && { cenario }), ...(qual && { janela: qual }) })}` });
+      await enviar("Page.navigate", { url: `http://127.0.0.1:${PORTA_APP}/?${new URLSearchParams({ ...(cenario && { cenario }), ...(qual && { janela: qual }) })}` });
       await sleep(900);
       await abrir();
       await sleep(500);
