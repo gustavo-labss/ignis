@@ -290,7 +290,9 @@ fn ajustes_do_git(travas: &Path) -> Vec<(String, String)> {
         ("gpg.format", "openpgp".into()),
         ("gpg.program", "bloqueado-pelo-ignis".into()),
     ];
-    ajustes.extend(["https://", "http://", "ssh://", "git://", "git@", "file://", "/"].map(|inicio| ("url.bloqueado-pelo-ignis://.pushInsteadOf", inicio.to_string())));
+    // `./` e `../`: um remoto escrito como caminho relativo (`../servidor.git`) não começa por
+    // nenhum dos outros, e sem eles o envio saía por ali.
+    ajustes.extend(["https://", "http://", "ssh://", "git://", "git@", "file://", "/", "./", "../"].map(|inicio| ("url.bloqueado-pelo-ignis://.pushInsteadOf", inicio.to_string())));
     let mut todos = vec![("GIT_CONFIG_COUNT".to_string(), ajustes.len().to_string())];
     for (i, (chave, valor)) in ajustes.into_iter().enumerate() {
         todos.push((format!("GIT_CONFIG_KEY_{i}"), chave.into()));
@@ -652,6 +654,14 @@ mod tests {
         let (fez, erro) = git(&repo, true, &["push", "--no-verify", "origin", "main"]);
         assert!(!fez && erro.contains("bloqueado-pelo-ignis"), "{erro}");
         assert!(git(&repo, true, &["fetch", "origin"]).0, "ler do servidor continua valendo");
+
+        // O mesmo servidor por um caminho relativo: não começa por `/` nem por `file://`.
+        assert!(git(&repo, false, &["remote", "set-url", "origin", "../servidor.git"]).0);
+        let (fez, erro) = git(&repo, true, &["push", "--no-verify", "origin", "main"]);
+        assert!(!fez && erro.contains("bloqueado-pelo-ignis"), "{erro}");
+        let (fez, erro) = git(&repo, true, &["push", "--no-verify", "./servidor.git", "main"]);
+        assert!(!fez && erro.contains("bloqueado-pelo-ignis"), "{erro}");
+        // E o caminho relativo funciona quando não há trava, senão o teste de cima não provava nada.
         assert!(git(&repo, false, &["push", "origin", "main"]).0);
         let _ = fs::remove_dir_all(&base);
     }

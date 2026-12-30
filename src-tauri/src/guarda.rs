@@ -1,8 +1,9 @@
 //! A guarda do Git: o Claude Code dos bots chama o próprio IGNIS (`ignis guarda <acesso>`) antes de cada comando,
 //! e ele recusa o que o bot não pode fazer no repositório. As regras de permissão do Claude Code só comparam o
 //! começo do texto: `git -C pasta push` ou `git push origin +main` passavam por elas.
-//! Não é uma parede: um programa que o bot escreva e rode não aparece aqui. Para quem não pode enviar código,
-//! as travas de `bot.rs` valem também dentro desses programas.
+//! Não é uma parede: um programa que o bot escreva e rode não aparece aqui. Dentro desses programas ainda valem
+//! as travas de `bot.rs`, mas elas também têm buraco: os ganchos de `travas.git` saem com `git push --no-verify`,
+//! e sobra a reescrita de URL dos ajustes do Git, que só não vale se o programa apagar as variáveis `GIT_CONFIG_*`.
 
 use std::io::Read;
 
