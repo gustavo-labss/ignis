@@ -888,6 +888,16 @@ fn commit_at(repo: &Path, message: &str, paths: &[String], all: bool) -> Result<
     if !preparar.is_empty() {
         run_cmd(git().args(["add", "-A", "--"]).args(preparar))?;
     }
+    // Nada preparado: o commit sairia com um "nothing to commit" que o Git escreve na saída
+    // normal, e a tela mostraria só "O comando falhou".
+    let mut conferir = git();
+    conferir.args(["diff", "--cached", "--name-only", "-z"]);
+    if !all {
+        conferir.arg("--").args(paths);
+    }
+    if !juntando && run_cmd(&mut conferir)?.split('\0').all(str::is_empty) {
+        return Err(nada_mudou(repo, paths));
+    }
     let mut cmd = git();
     cmd.args(["commit", "-m", message.trim()]);
     // Sem isto, o que já estivesse preparado fora da escolha entraria junto.
@@ -896,6 +906,23 @@ fn commit_at(repo: &Path, message: &str, paths: &[String], all: bool) -> Result<
     }
     run_cmd(&mut cmd)?;
     run_cmd(git().args(["log", "-1", "--format=%h %s"])).map(|s| s.trim().to_string())
+}
+
+/// Escolheu arquivos para commitar e não havia mudança nenhuma neles. Num projeto com filtro
+/// próprio do Git isso é esperado: as leituras do IGNIS não rodam o filtro, então um arquivo que
+/// o filtro deixaria igual ao que está guardado aparece como mudado na lista.
+fn nada_mudou(repo: &Path, paths: &[String]) -> String {
+    let quais = match paths {
+        [um] => format!("Nada mudou em {um}"),
+        _ => "Nada mudou nos arquivos escolhidos".to_string(),
+    };
+    if platform::tem_filtro_do_repo(repo) {
+        format!(
+            "{quais}: não há o que commitar. Este projeto usa filtro próprio do Git (git-crypt, nbstripout e parecidos), e o IGNIS não roda filtro do projeto quando lê a lista de mudanças: por isso o arquivo pode aparecer como mudado sem estar. O `git status` no terminal do projeto mostra o que vale."
+        )
+    } else {
+        format!("{quais}: não há o que commitar. Outra janela, um bot ou o terminal podem ter commitado antes.")
+    }
 }
 
 fn push_at(repo: &Path) -> Result<(), String> {
@@ -2149,6 +2176,34 @@ mod git_painel_tests {
         git_ok(&repo, &["checkout", "-q", "--detach"]);
         assert!(branch_confirmada(&repo, None).is_ok());
         assert!(branch_confirmada(&repo, Some("feat/x")).unwrap_err().contains("nenhuma"));
+        let _ = fs::remove_dir_all(&repo);
+    }
+
+    /// Projeto com filtro próprio do Git (git-crypt, nbstripout): as leituras do IGNIS não rodam
+    /// esse filtro, então um arquivo que ele deixaria igual ao guardado aparece como mudado. Quem
+    /// clica em commitar só esse arquivo precisa entender o que houve, e não "O comando falhou".
+    #[cfg(unix)]
+    #[test]
+    fn commitar_arquivo_que_so_o_filtro_do_projeto_muda_explica_o_que_houve() {
+        let repo = temp_repo("commit-filtro");
+        git_ok(&repo, &["config", "user.name", "teste"]);
+        git_ok(&repo, &["config", "user.email", "teste@exemplo.invalid"]);
+        git_ok(&repo, &["config", "commit.gpgsign", "false"]);
+        // O filtro do projeto guarda o arquivo de outro jeito, como o git-crypt faz.
+        git_ok(&repo, &["config", "filter.segredo.clean", "sed s/a/b/"]);
+        git_ok(&repo, &["config", "filter.segredo.smudge", "cat"]);
+        git_ok(&repo, &["config", "filter.segredo.required", "true"]);
+        fs::write(repo.join(".gitattributes"), "* filter=segredo\n").unwrap();
+        fs::write(repo.join("f.txt"), "aaa\n").unwrap();
+        git_ok(&repo, &["add", "."]);
+        git_ok(&repo, &["commit", "-q", "-m", "inicial"]);
+
+        // Um toque no arquivo: para o IGNIS ele aparece como mudado, porque a leitura não roda o
+        // filtro. Nada mudou de verdade, e o commit não tem o que levar.
+        fs::write(repo.join("f.txt"), "aaa\n").unwrap();
+        let erro = commit_at(&repo, "um toque", &["f.txt".into()], false).unwrap_err();
+        assert!(erro.contains("f.txt") && erro.contains("filtro"), "o erro não explica o que houve: {erro}");
+        assert!(!erro.contains("O comando falhou"), "{erro}");
         let _ = fs::remove_dir_all(&repo);
     }
 

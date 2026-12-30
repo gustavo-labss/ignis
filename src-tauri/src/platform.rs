@@ -286,6 +286,14 @@ fn travas_do_repo(repo: &Path) -> Option<Vec<(String, String)>> {
     Some(travas)
 }
 
+/// O repositório aberto tem filtro de conteúdo próprio (git-crypt, nbstripout e parecidos)?
+///
+/// As leituras do IGNIS não rodam esse filtro, então o que está na pasta pode parecer diferente do
+/// que está guardado sem estar: quem mostra o resultado de uma mudança precisa poder dizer isso.
+pub fn tem_filtro_do_repo(repo: &Path) -> bool {
+    travas_do_repo(repo).is_some_and(|travas| travas.iter().any(|(chave, _)| chave.starts_with("filter.")))
+}
+
 fn ler_as_travas(repo: &Path) -> Option<Vec<(String, String)>> {
     use std::collections::{BTreeMap, BTreeSet};
     let mut filtros: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
