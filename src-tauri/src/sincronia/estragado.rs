@@ -258,3 +258,42 @@ fn imagem_estragada_na_conta_nao_segura_as_outras() {
     assert!(win.base.join(outra).exists(), "a imagem boa não chegou");
     assert!(avisos.iter().any(|a| a.contains(PNG)), "ninguém avisou qual imagem está incompleta: {avisos:?}");
 }
+
+/// A nuvem recusa uma imagem (ela sozinha): as outras continuam subindo e o usuário fica sabendo qual ficou.
+#[test]
+fn imagem_recusada_pela_nuvem_nao_segura_as_outras() {
+    let pc = Pc::novo("recusa-imagem");
+    pc.poe("conta.json", r#"{"id":"conta-de-teste","email":"pessoa@exemplo.test"}"#);
+    let outra = "anexos-kanban/2-0-boa.png";
+    imagem(&pc.base, PNG, &bytes_de_png(5_000));
+    imagem(&pc.base, outra, &bytes_de_png(6_000));
+    let nomes = vec![PNG.to_string(), outra.to_string()];
+    let (mut raiz, mut avisos) = (super::nuvem::Raiz::default(), Vec::new());
+    let subiram = std::cell::RefCell::new(Vec::<String>::new());
+    let enviar = |r: &super::nuvem::Raiz, pedacos: &super::juntar::Arquivos| {
+        let nome = pedacos.keys().next().cloned().unwrap_or_default();
+        if nome.starts_with(PNG) {
+            return Err("A nuvem respondeu 400: pedaço grande demais.".to_string());
+        }
+        subiram.borrow_mut().push(nome);
+        Ok(r.clone())
+    };
+    super::subir_imagens(&pc.base, "conta-de-teste", nomes, &mut raiz, &mut avisos, enviar).unwrap();
+    assert_eq!(subiram.borrow().len(), 1, "a imagem boa não subiu depois da recusada");
+    assert!(avisos.iter().any(|a| a.contains(PNG)), "ninguém disse qual imagem a nuvem não aceitou: {avisos:?}");
+}
+
+/// Já sem internet, com a sessão vencida ou com o limite da conta estourado, o envio para: não é problema
+/// daquela imagem, e repetir não adiantaria.
+#[test]
+fn erro_que_vale_para_tudo_para_o_envio_das_imagens() {
+    let pc = Pc::novo("recusa-geral");
+    pc.poe("conta.json", r#"{"id":"conta-de-teste","email":"pessoa@exemplo.test"}"#);
+    imagem(&pc.base, PNG, &bytes_de_png(5_000));
+    for erro in ["SEM_REDE", "ENTRAR", "MUDOU", "A nuvem chegou ao limite de uso de hoje. Tento de novo mais tarde."] {
+        let (mut raiz, mut avisos) = (super::nuvem::Raiz::default(), Vec::new());
+        let r = super::subir_imagens(&pc.base, "conta-de-teste", vec![PNG.to_string()], &mut raiz, &mut avisos, |_, _| Err(erro.to_string()));
+        assert_eq!(r.err().as_deref(), Some(erro));
+        assert!(avisos.is_empty(), "{avisos:?}");
+    }
+}

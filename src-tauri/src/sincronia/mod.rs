@@ -435,25 +435,49 @@ pub fn sync_enviar() -> Result<Vec<String>, String> {
     citadas.extend(imagens::citadas(&dados::retrato(&base)?.arquivos));
     let mut avisos = imagens::trazer(&base, &citadas, &nova.indice, |p| nuvem::baixar(&c.id, &t, &raiz, p))?;
 
-    // E as que faltam lá sobem uma de cada vez, sem todas na memória. A que não puder ser lida fica
-    // pendente, com aviso, e vai na próxima sincronização.
+    // E as que faltam lá sobem uma de cada vez, sem todas na memória.
     let vazio = Arquivos::new();
-    for nome in imagens::falta_subir(&base, &do_texto, imagens::na_nuvem(&nova.indice).keys()) {
-        // Cada imagem é um pedido à nuvem, e a conta pode trocar entre um e outro.
-        mesma_conta(&base, &c.id)?;
-        match imagens::pedacos(&base, &nome) {
-            Ok(None) => {}
-            Ok(Some(pedacos)) => {
-                nova = nuvem::enviar(&c.id, &t, &nova, &vazio, &pedacos, &eu)?;
-                anotar_imagens(&base, &c.id, &nova.indice);
-            }
-            Err(e) => avisos.push(e),
-        }
-    }
+    let faltam = imagens::falta_subir(&base, &do_texto, imagens::na_nuvem(&nova.indice).keys());
+    subir_imagens(&base, &c.id, faltam, &mut nova, &mut avisos, |r, pedacos| nuvem::enviar(&c.id, &t, r, &vazio, pedacos, &eu))?;
     // A imagem que o outro computador cita e nunca chegou à conta: sem isto, o cartão fica sem a imagem aqui
     // e o usuário não tem como saber por quê.
     avisos.extend(imagens::nao_chegaram(&base, &citadas, &nova.indice));
     Ok(avisos)
+}
+
+/// Um erro da nuvem que vale para a sincronização inteira, e não só para a imagem que estava subindo.
+fn para_tudo(e: &str) -> bool {
+    e == ENTRAR || e == MUDOU || e == nuvem::SEM_REDE || e.contains("limite de uso")
+}
+
+/// As imagens que faltam na conta sobem uma a uma. A que não puder ser lida aqui, e a que a nuvem recusar,
+/// viram aviso com o nome do arquivo e as outras continuam subindo: uma imagem só não pode segurar o resto.
+/// Sem internet, sessão vencida, limite da conta e "outro computador gravou" param o envio, como antes.
+fn subir_imagens(
+    base: &Path,
+    conta: &str,
+    nomes: Vec<String>,
+    nova: &mut nuvem::Raiz,
+    avisos: &mut Vec<String>,
+    enviar: impl Fn(&nuvem::Raiz, &Arquivos) -> Result<nuvem::Raiz, String>,
+) -> Result<(), String> {
+    for nome in nomes {
+        // Cada imagem é um pedido à nuvem, e a conta pode trocar entre um e outro.
+        mesma_conta(base, conta)?;
+        match imagens::pedacos(base, &nome) {
+            Ok(None) => {}
+            Ok(Some(pedacos)) => match enviar(nova, &pedacos) {
+                Ok(r) => {
+                    *nova = r;
+                    anotar_imagens(base, conta, &nova.indice);
+                }
+                Err(e) if para_tudo(&e) => return Err(e),
+                Err(e) => avisos.push(format!("A nuvem não aceitou a imagem {nome}: {e} Ela continua neste computador e vai de novo na próxima sincronização.")),
+            },
+            Err(e) => avisos.push(e),
+        }
+    }
+    Ok(())
 }
 
 /// Nuvem sem nada desta conta não quer dizer que o usuário apagou tudo no outro computador: pode ser uma exclusão de
