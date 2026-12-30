@@ -1611,21 +1611,27 @@ mod testes_do_processador_no_windows {
     #[test]
     fn mede_o_neto_cujo_pai_ja_saiu() {
         // Como no `npm run` pelo Git Bash: quem abriu o comando sai e a corrente de pais se perde.
-        let ocupado = r#"powershell -NoProfile -NonInteractive -Command "$f=(Get-Date).AddSeconds(12); while((Get-Date) -lt $f){}""#;
+        // O primeiro `ping` faz o papel do Claude: a medição começa antes de o comando abrir. E numa
+        // máquina ocupada o PowerShell demora: por isso se espera contar, não um tempo fixo.
+        let ocupado = r#"powershell -NoProfile -NonInteractive -Command "$f=(Get-Date).AddSeconds(40); while((Get-Date) -lt $f){}""#;
         let mut filho = super::background("cmd")
-            .raw_arg(format!(r#"/s /c "cmd /c start /b {ocupado} & ping -n 10 127.0.0.1 >nul""#))
+            .raw_arg(format!(r#"/s /c "ping -n 3 127.0.0.1 >nul & cmd /c start /b {ocupado} & ping -n 40 127.0.0.1 >nul""#))
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
             .unwrap();
         let marca = super::medir_filhos(&filho);
         std::thread::sleep(Duration::from_secs(3));
-        let antes = super::cpu_dos_filhos(filho.id());
-        std::thread::sleep(Duration::from_secs(3));
-        let depois = super::cpu_dos_filhos(filho.id());
+        let antes = super::cpu_dos_filhos(filho.id()).unwrap();
+        let limite = std::time::Instant::now() + Duration::from_secs(30);
+        let mut depois = antes;
+        while depois - antes <= 0.5 && std::time::Instant::now() < limite {
+            std::thread::sleep(Duration::from_millis(500));
+            depois = super::cpu_dos_filhos(filho.id()).unwrap();
+        }
         let _ = filho.kill();
         let _ = filho.wait();
-        assert!(depois.unwrap() - antes.unwrap() > 0.5, "{antes:?} -> {depois:?}");
+        assert!(depois - antes > 0.5, "{antes} -> {depois}");
         drop(marca);
         assert_eq!(super::cpu_dos_filhos(filho.id()), None);
     }

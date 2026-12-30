@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getVersion } from "@tauri-apps/api/app";
+import { JanelaDeRelato } from "./RelatarErro";
+import { errosRecentes } from "./relatoErro";
 import { Botao, Engrenagem, Icone } from "./ui";
 import "./Logo.css";
 
@@ -14,6 +16,9 @@ export type InfoDoProjeto = {
 export function Logo({ projeto, recarregando, onRecarregar }: InfoDoProjeto) {
   const [aberto, setAberto] = useState(false);
   const [versao, setVersao] = useState("");
+  /** null com a janela da issue fechada; aberta, os erros do momento do clique. */
+  const [erro, setErro] = useState<string | null>(null);
+  const ultimoErro = useRef("");
   const espera = useRef<number | undefined>(undefined);
   const caixa = useRef<HTMLDivElement>(null);
   const cartao = useRef<HTMLDivElement>(null);
@@ -56,40 +61,41 @@ export function Logo({ projeto, recarregando, onRecarregar }: InfoDoProjeto) {
   };
 
   return (
-    <div
-      ref={caixa}
-      className="topo-logo-caixa"
-      onPointerEnter={() => mudar(true, 150)}
-      onPointerLeave={(e) => !e.buttons && !selecionando() && mudar(false, 250)}
-      onBlur={(e) => {
-        const vai = e.relatedTarget as Node | null;
-        if (vai && !caixa.current?.contains(vai) && !cartao.current?.contains(vai)) mudar(false, 0);
-      }}
-      onKeyDown={(e) => {
-        if (e.key !== "Escape" || !aberto) return;
-        e.stopPropagation();
-        mudar(false, 0);
-      }}
-    >
-      <button type="button" className="topo-logo" aria-label="Sobre o IGNIS" aria-expanded={aberto} onClick={() => mudar(true, 0)}>
-        {/* Gira enquanto o cartão está aberto. */}
-        <Engrenagem estado={aberto ? "trabalhando" : "parado"} tamanho={22} />
-      </button>
-      {/* Fora do rodapé, que corta o que passa da altura dele. */}
-      {aberto &&
-        createPortal(
-        <div ref={cartao} className="topo-cartao" style={lugar} tabIndex={-1} role="group" aria-label="Informações do IGNIS">
-          <strong className="topo-nome">IGNIS {versao}</strong>
-          <span className="topo-dado">Gerado em {new Date(__GERADO_EM__).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</span>
-          {projeto && (
-            <dl className="topo-dados">
-              <dt>Pasta</dt>
-              <dd>{projeto.pasta}</dd>
-              {projeto.branch && (
-                <>
-                  <dt>Branch</dt>
-                  <dd>{projeto.branch}</dd>
-                </>
+    <>
+      <div
+        ref={caixa}
+        className="topo-logo-caixa"
+        onPointerEnter={() => mudar(true, 150)}
+        onPointerLeave={(e) => !e.buttons && !selecionando() && mudar(false, 250)}
+        onBlur={(e) => {
+          const vai = e.relatedTarget as Node | null;
+          if (vai && !caixa.current?.contains(vai) && !cartao.current?.contains(vai)) mudar(false, 0);
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape" || !aberto) return;
+          e.stopPropagation();
+          mudar(false, 0);
+        }}
+      >
+        <button type="button" className="topo-logo" aria-label="Sobre o IGNIS" aria-expanded={aberto} onClick={() => mudar(true, 0)}>
+          {/* Gira enquanto o cartão está aberto. */}
+          <Engrenagem estado={aberto ? "trabalhando" : "esperando"} tamanho={22} />
+        </button>
+        {/* Fora do rodapé, que corta o que passa da altura dele. */}
+        {aberto &&
+          createPortal(
+          <div ref={cartao} className="topo-cartao" style={lugar} tabIndex={-1} role="group" aria-label="Informações do IGNIS">
+            <strong className="topo-nome">IGNIS {versao}</strong>
+            <span className="topo-dado">Gerado em {new Date(__GERADO_EM__).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })}</span>
+            {projeto && (
+              <dl className="topo-dados">
+                <dt>Pasta</dt>
+                <dd>{projeto.pasta}</dd>
+                {projeto.branch && (
+                  <>
+                    <dt>Branch</dt>
+                    <dd>{projeto.branch}</dd>
+                  </>
               )}
               {projeto.repositorios > 1 && (
                 <>
@@ -104,9 +110,22 @@ export function Logo({ projeto, recarregando, onRecarregar }: InfoDoProjeto) {
               {recarregando ? "Recarregando…" : "Recarregar nesta pasta"}
             </Botao>
           )}
+          <Botao
+            bloco
+            onClick={() => {
+              ultimoErro.current = errosRecentes();
+              setErro(ultimoErro.current);
+              mudar(false, 0);
+            }}
+          >
+            Relatar um erro
+          </Botao>
         </div>,
         document.body,
         )}
     </div>
+    {/* Fora da caixa do logo: o cartão fecha e a janela fica. */}
+    <JanelaDeRelato aberta={erro !== null} erro={ultimoErro.current} onFechar={() => setErro(null)} />
+    </>
   );
 }

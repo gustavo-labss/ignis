@@ -9,6 +9,7 @@ import { JanelaDeTela } from "./JanelaDeTela";
 import { JanelaTerminais } from "./JanelaTerminais";
 import { acompanharContas } from "./contasClaude";
 import { janelaAtual, telaDaqui } from "./janelas";
+import { TelaDeErro } from "./TelaDeErro";
 import "./neo.css";
 import "./Telas.css";
 import "./rolagem.css";
@@ -21,6 +22,8 @@ const Janela = telaDaqui() ? JanelaDeTela : (JANELAS[janelaAtual()] ?? App);
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>
-    <Janela />
+    <TelaDeErro>
+      <Janela />
+    </TelaDeErro>
   </React.StrictMode>,
 );

@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ACESSOS, gravarAnexo, inativo, pararBot, restaurarBot, salvarConfig, sessaoDe, useBots, type Acesso, type Bot, type Execucao } from "./robos";
+import { ACESSOS, PARADO, gravarAnexo, inativo, pararBot, restaurarBot, salvarConfig, sessaoDe, useBots, type Acesso, type Bot, type Execucao } from "./robos";
 import type { Remetente } from "./fila";
 import { FilaNaTela } from "./FilaNaTela";
-import { rostoDoBot } from "./rosto";
+import { RostoDoBot } from "./RostoDoBot";
 import { BotInativo } from "./BotInativo";
 import { BotSemPasta } from "./BotSemPasta";
 import { semPastaParaTrabalhar } from "./semPasta";
@@ -11,9 +11,10 @@ import { tempoRelativo } from "./tempo";
 import { separarAnexos, TIPOS_ACEITOS } from "./anexos";
 import { anexar, enviarRascunho, mudarRascunho, podeSair, useRascunhoDoBot } from "./rascunhos";
 import { AnexosDaMensagem, Miniaturas, useColarESoltar } from "./AnexosNaTela";
-import { Botao, BotaoDeArquivo, BotaoIcone, Engrenagem, Icone } from "./ui";
+import { Botao, BotaoDeArquivo, BotaoIcone, Icone } from "./ui";
 import { ContinuarEmOutraConta } from "./ContasNaTela";
 import { limiteDoPlano, textoDoLimite } from "./limiteDoPlano";
+import { BotaoRelatar } from "./RelatarErro";
 import "./ConversaBot.css";
 
 export type Rodando = ReturnType<typeof useBots>["rodando"][string] | undefined;
@@ -78,7 +79,7 @@ export function ConversaBot({ bot, root, rodando, onEnviar, onStatus, onAbrirPas
         <div className="conversa-meio">
           {!ultima && !rodando && (
             <div className="conversa-vazia">
-              <Engrenagem {...rostoDoBot(config)} estado="dormindo" tamanho={56} />
+              <RostoDoBot bot={bot} tamanho={56} />
               <p className="muted">{config.papel ? `${config.nome}, ${config.papel.toLowerCase()}.` : config.nome} O que você precisa?</p>
               {!bot.ide && config.funcao.trim() && !parado && !semPasta && <Botao onClick={() => void onEnviar("")}>Fazer a função dele agora</Botao>}
             </div>
@@ -175,6 +176,12 @@ function Troca({ bot, e, separar, onTentar, onLiberar, onStatus }: TrocaProps) {
           </details>
         )}
         {e.ok ? e.texto && <Marcado texto={e.texto} /> : <Parada e={e} />}
+        {/* O limite do plano não é erro do IGNIS: não pede issue. */}
+        {!e.ok && !e.texto.startsWith(PARADO) && !limiteDoPlano(e.texto) && (
+          <p>
+            <BotaoRelatar erro={e.texto} />
+          </p>
+        )}
         {e.interrompida && <p className="conversa-interrompida">Interrompido para atender uma mensagem urgente.</p>}
         {excluidos.map((p) => (
           <p key={p.desfazer} className="conversa-excluido">

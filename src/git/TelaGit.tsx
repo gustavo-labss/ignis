@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { abrirPrDaBranch } from "./abrirPr";
 import { semGit } from "../semGit";
 import { Botao, Divisoria, useConfirmacao, type OpcaoDoMenu } from "../ui";
+import { BotaoRelatar } from "../RelatarErro";
 import { BarraDoGit } from "./BarraDoGit";
 import { DetalheAlteracoes, type Commit as CommitEscrito } from "./DetalheAlteracoes";
 import { DetalheBranch } from "./DetalheBranch";
@@ -251,7 +252,10 @@ function Tela({ root, seletor, ativo, version, onStatus, onMudou, full = false, 
               <p className="muted">Abra uma pasta com repositório Git para ver branches, PRs e worktrees.</p>
             </>
           ) : (
-            <p className="error">Não consegui ler o repositório: {dados.erro}</p>
+            <>
+              <p className="error">Não consegui ler o repositório: {dados.erro}</p>
+              <BotaoRelatar erro={`Não consegui ler o repositório: ${dados.erro}`} />
+            </>
           )}
           <Botao onClick={dados.atualizar}>Tentar de novo</Botao>
         </div>

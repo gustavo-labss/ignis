@@ -1285,7 +1285,7 @@ fn abrir_terminal(app: &AppHandle, state: &AppState, abertura: Abertura) -> Resu
             let _ = child.wait();
             return Err("Já existe um terminal com este identificador".into());
         }
-        terms.insert(id.clone(), TermSession { master: pair.master, writer, child, cwd, history: history.clone(), model, nome, pai, conta });
+        terms.insert(id.clone(), TermSession { master: pair.master, writer, child, cwd, history: history.clone(), model, nome, pai, conta: if is_shell { String::new() } else { conta } });
     }
 
     // No Windows a leitura não termina quando o processo sai, só quando o terminal é fechado.

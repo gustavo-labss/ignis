@@ -955,7 +955,7 @@ async function ficarLivre(id: string) {
   while (loja.rodando[id]) await new Promise<void>((ok) => aoLiberar.set(id, [...(aoLiberar.get(id) ?? []), ok]));
 }
 
-const PARADO = "Parado por você";
+export const PARADO = "Parado por você";
 
 /** Quem cada coordenador está esperando (rodando ou na vez). */
 const esperas = new Map<string, string[]>();

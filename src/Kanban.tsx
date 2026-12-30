@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { Botao, BotaoIcone, BotaoNovaJanela, Campo, Chip, Divisoria, ItemLista, Lista, Modal, Icone, Seletor } from "./ui";
+import { BotaoRelatar } from "./RelatarErro";
 import { KINDS, comImagens, formatKanban, gravarImagemDoCard, makeCard, moveCard, parseKanban, readBoard, writeBoard } from "./board";
 import type { Card, KindId, NewCard } from "./board";
 import * as duvidas from "./duvidas";
@@ -209,6 +210,7 @@ export function Kanban({ board, onNovaJanela }: Props) {
         <p className="muted">
           O arquivo <code>kanban.json</code> está quebrado. Nada foi alterado.
         </p>
+        <BotaoRelatar erro={`Não consegui ler o quadro: ${error}`} />
       </div>
     );
   }

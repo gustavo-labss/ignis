@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { Onda, type Borda } from "./Onda";
 import { abasQueCabem, dobrarAbas } from "./abasDoCentro";
+import { useDock } from "./useDock";
 import type { BarraId } from "./barras";
 import { Botao, BotaoIcone, Dica, Icone, MenuDeContexto } from "./ui";
 import "./Barra.css";
@@ -54,6 +55,7 @@ export function Barra({ id, nome, borda, itens, valor, onAbrir, onMenu, onFechar
   const [cabe, setCabe] = useState({ espaco: 0, passo: 0, risco: 0 });
   const [maisN, setMaisN] = useState<{ x: number; y: number } | null>(null);
   const deitada = borda === "cima";
+  useDock(caixa, ".barra-item", deitada);
   const aberto = itens.find((i) => i.id === valor);
   const chave = itens.map((i) => i.id).join("|");
 

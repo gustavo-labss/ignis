@@ -399,7 +399,13 @@ impl Drop for AteOFim<'_> {
     }
 }
 
+const JA_RODANDO: &str = "Este bot já está rodando";
+
 fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
+    // Antes de gravar qualquer arquivo: o `permissoes.json` é o `--settings` de quem já está rodando.
+    if RUNNING.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|r| r.contains_key(&job.id)) {
+        return Err(JA_RODANDO.into());
+    }
     let system = write(base, &job.id, "sistema.md", &job.sistema)?;
     let config = bot_dir(base, &job.id)?.join("permissoes.json");
     let ignis = std::env::current_exe().map(|p| platform::plain(&p)).map_err(|e| e.to_string())?;
@@ -413,7 +419,7 @@ fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
     // O arquivo repete o que a pessoa usa, inclusive chave e token: só ela lê, e ele sai do disco
     // assim que o trabalho acaba, por qualquer caminho.
     platform::escrever_so_do_dono(&config, &permissoes.to_string()).map_err(|e| e.to_string())?;
-    let _ate_o_fim = AteOFim(&config);
+    let ate_o_fim = AteOFim(&config);
 
     let line = platform::claude_command();
     let mut cmd = platform::background(&line[0]);
@@ -453,7 +459,9 @@ fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
         let mut guard = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
         let running = guard.get_or_insert_with(HashMap::new);
         if running.contains_key(&job.id) {
-            return Err("Este bot já está rodando".into());
+            // Outro começou no meio deste: o arquivo agora é dele, e não é este que o apaga.
+            std::mem::forget(ate_o_fim);
+            return Err(JA_RODANDO.into());
         }
         let child = cmd.spawn().map_err(|e| format!("Não consegui abrir o Claude Code. Ele está instalado? ({e})"))?;
         running.insert(job.id.clone(), Running { pid: child.id(), stopped: stopped.clone(), avanco: avanco.clone() });
@@ -601,17 +609,22 @@ pub fn bot_stop(id: String) {
 /// Encerra o que estiver rodando, quando o app fecha.
 /// Todos os bots recebem o pedido juntos: dez bots não podem virar dez esperas em fila.
 pub fn stop_all() {
-    let pids: Vec<u32> = {
-        let guard = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
-        guard.as_ref().map(|r| r.values().map(|r| r.pid).collect()).unwrap_or_default()
-    };
-    platform::pedir_saida(&pids, false).forcar_em_ate(platform::ESPERA_PARA_SAIR);
+    encerrar_rodando();
     // O arquivo de permissões sai com o fim de cada trabalho, mas quem o apaga é o fio do bot, e
     // o app não espera por ele para fechar. Como o arquivo repete chave e token da pessoa, a
     // saída passa por todos eles: o que sobrou de um trabalho que não teve tempo de limpar.
     if let Ok(base) = bots_dir() {
         limpar_permissoes(&base);
     }
+}
+
+/// Encerra os bots que estão rodando, sem tocar em arquivo nenhum.
+fn encerrar_rodando() {
+    let pids: Vec<u32> = {
+        let guard = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+        guard.as_ref().map(|r| r.values().map(|r| r.pid).collect()).unwrap_or_default()
+    };
+    platform::pedir_saida(&pids, false).forcar_em_ate(platform::ESPERA_PARA_SAIR);
 }
 
 /// Apaga o `permissoes.json` de cada bot. Só na saída do app: durante o trabalho o arquivo é o
@@ -693,7 +706,8 @@ mod tests {
         let pid = claude.id();
         marcar_rodando("bot-de-teste", pid);
 
-        stop_all();
+        // Não `stop_all`: ele também apaga os `permissoes.json` da pasta de verdade de quem roda o teste.
+        encerrar_rodando();
 
         // Recolher o processo é o que tira o número da lista do sistema; enquanto ninguém o
         // recolhe, ele ainda apareceria de pé. Com prazo, para o teste falhar em vez de prender.
@@ -919,6 +933,34 @@ mod tests {
             assert!(!base.join(bot).join("permissoes.json").exists(), "{bot}: o arquivo de permissões ficou no disco");
             assert!(base.join(bot).join("sistema.md").exists(), "{bot}: a limpeza levou o que não era dela");
         }
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// Um segundo pedido para o mesmo bot é recusado sem mexer nas permissões de quem está rodando.
+    #[test]
+    fn pedido_repetido_nao_apaga_as_permissoes_de_quem_esta_rodando() {
+        let base = std::env::temp_dir().join(format!("ignis-repetido-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join("repetido")).unwrap();
+        fs::write(base.join("repetido/permissoes.json"), "de quem roda").unwrap();
+        let job = Job {
+            id: "repetido".into(),
+            pasta: String::new(),
+            model: "sonnet".into(),
+            effort: "low".into(),
+            acesso: Access::Leitura,
+            navegador: false,
+            sistema: "x".into(),
+            pedido: "x".into(),
+            sessao: None,
+            sessao_nova: None,
+        };
+        // Um número que não é de processo nenhum: outro teste pode mandar encerrar os que estão na lista.
+        marcar_rodando("repetido", 999_999_999);
+        let resposta = run(&base, &base, &job);
+        esquecer("repetido");
+        assert_eq!(resposta.unwrap_err(), JA_RODANDO);
+        assert_eq!(fs::read_to_string(base.join("repetido/permissoes.json")).unwrap(), "de quem roda");
         let _ = fs::remove_dir_all(&base);
     }
 
