@@ -1636,8 +1636,16 @@ pub fn run() {
             contas::contas_claude_cancelar,
             contas::contas_claude_remover,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|_, evento| {
+            // No Mac, Cmd+Q e o Encerrar do Dock fecham o app sem passar pelo fechamento da
+            // janela: sem isto os bots e o `claude` do login continuariam rodando sem app.
+            if matches!(evento, tauri::RunEvent::Exit) {
+                bot::stop_all();
+                contas::cancelar_login();
+            }
+        });
 }
 
 #[cfg(test)]
