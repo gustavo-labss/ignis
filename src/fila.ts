@@ -61,7 +61,7 @@ export const PAUSAS: Record<Pausa, string> = {
   parado: "Parada porque você parou o bot. Mande uma mensagem ou use “Enviar agora”.",
   erro: "A última execução falhou. Tento de novo sozinho.",
   fechou: "O IGNIS fechou no meio de uma mensagem. Retomo sozinho.",
-  plano: "A conta chegou ao limite do plano. Não insisto sozinho: troque de conta ou use “Enviar agora”.",
+  plano: "A fila espera você. Quando o plano voltar, ou trocando de conta, clique em Enviar agora.",
 };
 
 /** Sem internet: esperar não é falha, a mensagem só tenta de novo mais tarde. O limite do plano é outra coisa. */

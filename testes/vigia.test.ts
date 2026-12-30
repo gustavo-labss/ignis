@@ -195,7 +195,8 @@ test("cada pendência que pede ação vira cartão com frase e botões; o que vo
     ["Rev", "Travou. Retomei de onde parou.", ["parar", "parar-tudo"]],
     ["QA", "Está no mesmo comando há 30 min. Está certo?", ["esperar", "parar", "parar-e-retomar"]],
     ["Doc", "Precisa de você: posso apagar?", ["responder"]],
-    ["Velho", "Há tarefas interrompidas. Retomar?", ["retomar", "descartar"]],
+    // Dois cartões do mesmo bot ficariam iguais: o começo da tarefa diz qual é qual.
+    ["Velho", "Interrompida: antigo", ["retomar", "descartar"]],
   ]);
   // Mais do que cabe na pilha: os outros viram "e mais N nas pendências".
   assert.equal(MAX_CARTOES, 3);
@@ -218,7 +219,8 @@ test("teto, falhas iguais e sem sinal têm cartão; esperar a vez ou a sua decis
   ]);
   assert.deepEqual(avisosDoVigia(lista, 10 * MIN).map((a) => [a.texto, a.acoes]), [
     ["Não consigo saber se ele avançou.", ["esperar", "parar", "parar-e-retomar"]],
-    [LIMITE_DO_PLANO, ["enviar-agora"]],
+    // No cartão cabe só o recado curto; o texto todo fica no "Falta" das pendências.
+    ["Limite do plano: a fila parou.", ["enviar-agora"]],
     ["Parei de tentar: falhou 3 vezes do mesmo jeito.", ["ver"]],
   ]);
 });

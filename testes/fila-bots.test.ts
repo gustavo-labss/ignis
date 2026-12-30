@@ -291,7 +291,7 @@ test("no limite do plano a fila para e avisa; não insiste nem troca de conta so
   await mandar(dev, "faça");
   await falhar(dev, "API Error: 429 You have hit your usage limit");
   assert.equal(achar(dev).estado.pausada, "plano");
-  assert.match(avisoDaFila(achar(dev).estado), /limite do plano/);
+  assert.match(avisoDaFila(achar(dev).estado), /Quando o plano voltar/);
   assert.equal(achar(dev).estado.fila![0].falhas!.iguais, 0, "o limite do plano não é falha do bot");
   await relogio(3_600_000);
   assert.equal(robos.botOcupado(dev), false, "não tenta de novo em laço");

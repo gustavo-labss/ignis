@@ -17,7 +17,7 @@ export function Pendencias({ onStatus, onAbrirBot }: { onStatus: (msg: string) =
   const [aberto, setAberto] = useState(false);
   const [suspenso, setSuspenso] = useState(() => !!lerAjustes().suspenso);
   const [descartada, setDescartada] = useState<Pendencia>();
-  const lista = pendencias((bots ?? []).map((b) => ({ id: b.id, nome: b.config.nome, inativo: !!inativo(b), estado: b.estado, rodando: rodando[b.id] })));
+  const lista = pendencias((bots ?? []).map((b) => ({ id: b.id, nome: b.config.nome, inativo: !!inativo(b), estado: b.estado, rodando: rodando[b.id], ultimoPedido: b.historico[0]?.pedido })));
   // Com o vigia desligado nada é retomado, mas o que parou continua listado aqui.
   // Pergunta ou dúvida nova com o IGNIS fora da frente: chama atenção na barra de tarefas ou no Dock.
   const perguntas = lista.filter((p) => p.pergunta || p.rodando).length;
@@ -61,7 +61,8 @@ export function Pendencias({ onStatus, onAbrirBot }: { onStatus: (msg: string) =
           </Botao>
         ) : (
           <Botao tamanho="p" desativado={!p.podeRetomar} dica={p.podeRetomar ? undefined : "Este agente não roda neste computador"} onClick={() => void enviarAgora(p.bot, p.item.id).catch(falhou)}>
-            Retomar
+            {/* Na fila parada pelo plano o texto manda clicar em "Enviar agora": o botão diz o mesmo. */}
+            {p.motivo === "teto" ? "Enviar agora" : "Retomar"}
           </Botao>
         )}
         <Botao tamanho="p" onClick={() => descartar(p)}>
@@ -123,7 +124,7 @@ export function Pendencias({ onStatus, onAbrirBot }: { onStatus: (msg: string) =
                 </dd>
                 <dt>Falta</dt>
                 <dd>
-                  <TextoCortavel texto={p.falta} className="pend-duas" />
+                  <TextoCortavel texto={p.falta} className="pend-duas pend-falta" />
                 </dd>
               </dl>
               <span className="pend-botoes">{botoes(p)}</span>

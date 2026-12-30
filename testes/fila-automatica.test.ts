@@ -97,7 +97,7 @@ test("no limite do plano a fila para: não conta falha e não volta sozinha", ()
   const parada = comFalha(item("a"), "API Error: 429 You have hit your usage limit", 1);
   assert.deepEqual([parada.falhas!.iguais, parada.falhas!.total], [0, 0]);
   assert.equal(destravar({ fila: [parada], pausada: "plano" }, 1e12), null);
-  assert.match(avisoDaFila({ fila: [parada], pausada: "plano" }), /limite do plano/);
+  assert.match(avisoDaFila({ fila: [parada], pausada: "plano" }), /Quando o plano voltar/);
 });
 
 test("o teto de recados mora num lugar só e combina com o limite de bloco", () => {

@@ -9,6 +9,8 @@ export type BotComFila = {
   nome: string;
   inativo: boolean;
   estado: EstadoDaFila & { pergunta?: { texto: string; em: number } };
+  /** O pedido da última entrada do histórico: com a execução encerrada, é a tarefa da pergunta em aberto. */
+  ultimoPedido?: string;
   /** A execução de agora, quando o vigia tem algo a dizer sobre ela. */
   rodando?: {
     desde: number;
@@ -81,7 +83,7 @@ export const ehTravada = (m: Motivo) => m === "travada" || m === "retomando";
 const minutos = (ms: number) => Math.max(1, Math.round(ms / 60_000));
 
 /** A fila parada pelo limite do plano: o caminho de volta não é um botão do IGNIS. */
-export const LIMITE_DO_PLANO = "O limite do seu plano acabou. Espere renovar ou troque de conta e depois clique em Enviar agora.";
+export const LIMITE_DO_PLANO = "Quando o plano voltar, clique em Enviar agora, ou troque de conta.";
 
 /** O teto de gasto não é a conta do plano: é soma de estimativas, e só é conferida antes de retomar. */
 export const GASTO_ESTIMADO = "O valor é uma estimativa somada da equipe: execução parada no meio entra como zero, e a conta só é conferida antes de retomar.";
@@ -185,7 +187,7 @@ function doBot(b: BotComFila): Pendencia[] {
   const { pergunta } = b.estado;
   if (!pergunta) return paradas;
   // O pedido é a tarefa em que ele parou para perguntar; a pergunta fica no "Falta", sem repetir.
-  const item = { id: "pergunta", texto: rodando?.pedido || b.estado.emAndamento?.texto || pergunta.texto, em: pergunta.em };
+  const item = { id: "pergunta", texto: rodando?.pedido || b.estado.emAndamento?.texto || b.ultimoPedido || pergunta.texto, em: pergunta.em };
   return [...paradas, linha(b, item, "voce", { pergunta, podeRetomar: false })];
 }
 

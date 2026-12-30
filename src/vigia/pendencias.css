@@ -78,6 +78,12 @@
   white-space: normal;
 }
 
+/* O "Falta" é a instrução: não cabe em uma linha só, nem em janela baixa. */
+.ui-corte.pend-falta {
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
 .pend-botoes {
   display: flex;
   flex-wrap: wrap;
@@ -98,6 +104,11 @@
   .ui-corte.pend-duas {
     -webkit-line-clamp: 1;
     line-clamp: 1;
+  }
+
+  .ui-corte.pend-falta {
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
   }
 }
 

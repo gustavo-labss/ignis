@@ -2,7 +2,7 @@
 // recebe as pendências e a hora, devolve os cartões. Fechar um cartão não muda a tarefa (quem guarda os
 // fechados é a tela).
 import { ANTIGA } from "../fila.ts";
-import { LIMITE_DO_PLANO, type Pendencia } from "./pendencias.ts";
+import { type Pendencia } from "./pendencias.ts";
 
 /** Os botões possíveis de um cartão. A tela diz o que cada um faz. */
 export type AcaoDoAviso = "parar" | "parar-tudo" | "parar-e-retomar" | "esperar" | "responder" | "continuar" | "parar-aqui" | "retomar" | "enviar-agora" | "descartar" | "ver";
@@ -36,6 +36,12 @@ export const ROTULOS: Record<AcaoDoAviso, string> = {
 
 const minutos = (ms: number) => Math.max(1, Math.round(ms / 60_000));
 
+/** O começo da tarefa: sem ele, dois cartões do mesmo agente saem iguais. */
+function comeco(texto: string, max = 40) {
+  const limpo = texto.replace(/\s+/g, " ").trim();
+  return limpo.length > max ? `${limpo.slice(0, max).trimEnd()}…` : limpo;
+}
+
 /**
  * A frase e os botões de uma pendência, ou nada: nem toda pendência vira cartão. O nome do agente é o
  * título do cartão, então a frase não o repete.
@@ -54,14 +60,14 @@ function cartao(p: Pendencia, agora: number): Pick<AvisoDoVigia, "texto" | "acoe
       return { texto: `Precisa de você: ${p.pergunta?.texto ?? p.item.texto}`, acoes: ["responder"] };
     case "teto":
       // Na fila parada pelo limite do plano não há execução para parar: o cartão diz como voltar.
-      return p.rodando ? { texto: `Cheguei ao limite ${p.teto ?? "do plano"}.`, acoes: ["continuar", "parar-aqui"] } : { texto: LIMITE_DO_PLANO, acoes: ["enviar-agora"] };
+      return p.rodando ? { texto: `Cheguei ao limite ${p.teto ?? "do plano"}.`, acoes: ["continuar", "parar-aqui"] } : { texto: "Limite do plano: a fila parou.", acoes: ["enviar-agora"] };
     case "parada":
       return { texto: "Saiu de uma tarefa que você parou e travou. Não retomo sozinho.", acoes: ["parar", "retomar"] };
     case "desistida":
       return { texto: "Parei de tentar: falhou 3 vezes do mesmo jeito.", acoes: ["ver"] };
     case "fechou":
       // Interrompida há mais de um dia: o vigia não retoma sem você mandar.
-      return agora - p.item.em >= ANTIGA ? { texto: "Há tarefas interrompidas. Retomar?", acoes: ["retomar", "descartar"] } : undefined;
+      return agora - p.item.em >= ANTIGA ? { texto: `Interrompida: ${comeco(p.item.texto) || "tarefa sem texto"}`, acoes: ["retomar", "descartar"] } : undefined;
     default:
       return undefined;
   }
