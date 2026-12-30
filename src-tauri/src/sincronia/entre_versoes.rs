@@ -12,6 +12,7 @@
 //! Isso só uma instalação lado a lado prova.
 
 use super::dados::{aplicar, retrato};
+use crate::board::MARCAS;
 use super::juntar::{juntar, Arquivos, ARQUIVADAS};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -146,4 +147,67 @@ fn os_dois_mexeram_na_mesma_coisa_e_nada_se_perde() {
     assert!(copia.1.contains("no IGNIS") && copia.1.contains("(versão de Mac do Gustavo)"), "{}", copia.1);
     assert!(junto.avisos.iter().any(|a| a.contains("Ficaram as duas versões")), "{:?}", junto.avisos);
     let _ = fs::remove_dir_all(&d);
+}
+
+// ---------- A coluna Dúvidas do Kanban ----------
+//
+// Mesma conta, um computador ainda na 0.12.0, que não conhece a coluna Dúvidas. A 0.12.0 aqui é
+// SIMULADA pelo que ela sabia fazer: o `conhecido()` dela não aceitava `kanban-marcas.json`, então
+// esse nome nunca entrava no retrato dela, nunca era baixado e nunca era enviado. Nada da 0.12.0
+// roda; o que ela mandaria está escrito à mão, no formato dela.
+
+/// O quadro como a 0.12.0 o grava: só os campos que ela conhece, numa coluna que ela conhece.
+fn quadro(coluna: &str) -> String {
+    format!(
+        r#"{{"version":1,"cards":[{{"id":"c1","title":"Qual provedor usar?","description":"","kind":"feature","branch":"","column":"{coluna}","archived":false,"project":"app"}}]}}"#
+    )
+}
+
+/// O arquivo de marcas, com um campo que nem esta versão conhece (viria de uma mais nova).
+const MARCAS_DE_C1: &str = r#"{"versao":1,"cards":[{"id":"c1","duvida":true,"prioridade":"P1"}]}"#;
+
+#[test]
+fn a_012_mexe_no_quadro_e_a_coluna_duvidas_continua_inteira() {
+    let mut nuvem = Arquivos::new();
+    nuvem.insert("kanban.json".into(), quadro("doing"));
+    nuvem.insert(MARCAS.into(), MARCAS_DE_C1.into());
+
+    // A 0.12.0 só vê o que o `conhecido()` dela aceitava.
+    let dela_antes: Arquivos = nuvem.iter().filter(|(n, _)| *n != MARCAS).map(|(n, t)| (n.clone(), t.clone())).collect();
+    assert!(!dela_antes.contains_key(MARCAS), "o arquivo de marcas nem é baixado pela 0.12.0");
+
+    // Ela move o cartão para "Concluído" e envia. `enviar` só mexe nos nomes em que os dois lados
+    // diferem, e o de marcas não está em nenhum deles: ele fica na nuvem, intacto.
+    let mut dela_depois = dela_antes.clone();
+    dela_depois.insert("kanban.json".into(), quadro("done"));
+    for (nome, texto) in &dela_depois {
+        if dela_antes.get(nome) != Some(texto) {
+            nuvem.insert(nome.clone(), texto.clone());
+        }
+    }
+    assert_eq!(nuvem[MARCAS], MARCAS_DE_C1, "a 0.12.0 não apaga o que não conhece");
+
+    // O computador no IGNIS novo junta o que veio: ele não tinha mexido em nada desde a base.
+    let base: Arquivos = [("kanban.json".to_string(), quadro("doing")), (MARCAS.to_string(), MARCAS_DE_C1.to_string())].into();
+    let junto = juntar(&base, &base, &nuvem, "IGNIS");
+    assert_eq!(junto.arquivos["kanban.json"], quadro("done"), "a coluna escolhida lá vale aqui");
+    assert_eq!(junto.arquivos[MARCAS], MARCAS_DE_C1, "o cartão continua esperando resposta, com a prioridade");
+}
+
+#[test]
+fn os_dois_computadores_mexem_nas_marcas_e_nada_se_perde() {
+    let base: Arquivos = [(MARCAS.to_string(), MARCAS_DE_C1.to_string())].into();
+    // Aqui o usuário respondeu a dúvida do c1; lá ele pôs o c2 em Dúvidas.
+    let aqui: Arquivos = [(MARCAS.to_string(), r#"{"versao":1,"cards":[{"id":"c1","prioridade":"P1"}]}"#.to_string())].into();
+    let la: Arquivos = [(MARCAS.to_string(), r#"{"versao":1,"cards":[{"id":"c1","duvida":true,"prioridade":"P1"},{"id":"c2","duvida":true}]}"#.to_string())].into();
+
+    let junto = juntar(&base, &aqui, &la, "IGNIS");
+    let v: serde_json::Value = serde_json::from_str(&junto.arquivos[MARCAS]).unwrap();
+    let cards = v["cards"].as_array().unwrap();
+    assert_eq!(cards.len(), 2);
+    assert_eq!(cards[0]["id"], "c1");
+    assert!(cards[0].get("duvida").is_none(), "a resposta dada aqui vale: {}", cards[0]);
+    assert_eq!(cards[0]["prioridade"], "P1", "o campo que não mudou continua");
+    assert_eq!(cards[1]["id"], "c2");
+    assert_eq!(cards[1]["duvida"], true, "a dúvida aberta no outro computador chega");
 }

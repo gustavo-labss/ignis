@@ -97,9 +97,11 @@ function instalarSimulacao() {
       id: `n${i}`, text: `${t}\n\n- primeiro item\n- segundo item, que segue por mais de uma linha para mostrar a quebra`, archived: false, changed: usoEm(-i) * 1000,
     })),
     daily_dates: [0, 1, 2, 3, 4, 5].map((d) => new Date(Date.now() - d * 86400000).toLocaleDateString("sv")),
-    board_read: JSON.stringify({ version: 1, cards: ["Corrigir a agência que some ao salvar", "Gerar o relatório", "Página de login"].map((title, i) => ({
-      id: `c${i}`, title, description: "Descrição de exemplo", anexos: i ? undefined : [`${raiz}/anexos-kanban/1767000000000-0-tela-de-cadastro.png`], kind: ["bug", "feature", "task"][i], branch: "", project: "projeto-de-demonstracao", column: ["todo", "doing", "done"][i],
+    board_read: JSON.stringify({ version: 1, cards: ["Corrigir a agência que some ao salvar", "Gerar o relatório", "Página de login", "Qual provedor usar na entrada?"].map((title, i) => ({
+      id: `c${i}`, title, description: "Descrição de exemplo", anexos: i ? undefined : [`${raiz}/anexos-kanban/1767000000000-0-tela-de-cadastro.png`], kind: ["bug", "feature", "docs", "feature"][i], branch: "", project: "projeto-de-demonstracao", column: ["todo", "doing", "done", "doing"][i],
     })) }),
+    // O c3 parou esperando resposta: a coluna Dúvidas mora num arquivo à parte (ver src/duvidas.ts).
+    duvidas_read: JSON.stringify({ versao: 1, cards: [{ id: "c3", duvida: true }] }),
     bots_list: ["/Exemplo/bots", ["CTO", "Dev", "DBA", "QA"].map((n, i) => ({
       id: `b${i}`, memoria: "Usa tabulação no código.\nOs testes rodam com npm test.",
       bot: `---\nversao: 2\nnome: ${n} projeto-de-demonstracao\nacesso: tudo\npapel: ${["Orquestrador", "Desenvolvedor", "Banco de dados", "Revisor e auditor"][i]}\ngrupo: projeto-de-demonstracao\npasta: ${raiz}\norigem: projeto-de-demonstracao\n${i ? "" : "coordena: sim\n"}---\n\nConduz a equipe do projeto.\n`,
@@ -178,6 +180,7 @@ function instalarSimulacao() {
       if (cmd === "plugin:event|listen") (ouvintes[args.event] ??= []).push(args.handler);
       if (semGit(cmd)) throw "fatal: not a git repository (or any of the parent directories): .git";
       if (cmd === "janela_recados") return respostas.janela_recados.splice(0);
+      if (cmd === "board_read" && args.name === "kanban-marcas.json") return respostas.duvidas_read;
       // ?cenario=equipe: o CTO passa o trabalho ao Dev, que fica rodando; a conversa segue livre.
       if (cmd === "bot_run" && cenario === "equipe") {
         if (args.job.id !== "b0") return new Promise(() => {});

@@ -13,6 +13,7 @@ import { CORES, FORMAS, corDe, formaDe, type Forma } from "./rosto";
 import { ID_DA_IGNIS, NOME_DA_IGNIS, SOBRE_A_IGNIS, acharIgnis, comoIgnis, ignisNova, xarasDaIgnis } from "./ignis";
 import { skillsDaIgnis } from "./ignisSkills";
 import { lerPedidos, type PedidoDeBot, type Recado } from "./equipe";
+import { REGRA_DOS_BOTS, separarDaResposta } from "./duvidas";
 import { AVISO_DE_TAREFA_DE_RECADO, LIMITE_DA_CADEIA, aoAbrir, avisoNaEspera, avisoUrgente, liberar, paraOAgente, porNaFila, proxima, seguirCadeia, tirarDaFila, type EstadoDaFila, type Item, type Remetente } from "./fila";
 
 /** O primeiro é o padrão. */
@@ -356,7 +357,7 @@ export async function montarSistema(bot: Bot, modo: Modo, pastaDosBots: string):
   const memoria = bot.memoria.trim().slice(-MAX_MEMORIA);
   const regras = noTerminal
     ? [REGRAS_TERMINAL]
-    : [modo === "conversa" ? REGRAS_CONVERSA : REGRAS_SOZINHO, bot.config.acesso === "tudo" ? REGRAS_LIVRE : REGRAS_TRAVADO, ...((await comNavegador(bot.config)) ? [REGRAS_NAVEGADOR] : []), REGRAS_RESPOSTA];
+    : [modo === "conversa" ? REGRAS_CONVERSA : `${REGRAS_SOZINHO}\n${REGRA_DOS_BOTS}`, bot.config.acesso === "tudo" ? REGRAS_LIVRE : REGRAS_TRAVADO, ...((await comNavegador(bot.config)) ? [REGRAS_NAVEGADOR] : []), REGRAS_RESPOSTA];
   return [
     bot.ide ? SOBRE_A_IGNIS : `Você é o bot "${nome}", criado pelo usuário no IGNIS.`,
     `# Função\n\n${funcao.trim() || "(ainda sem função: ajude no que o usuário pedir)"}`,
@@ -866,7 +867,7 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
       r.negados.forEach((n) => trecho.negados.add(n));
       const lido = separarMemoria(r.texto);
       await lembrar(id, lido.fatos);
-      const { pedidos, recados, texto: limpo } = lerPedidos(lido.texto);
+      const { pedidos, recados, texto: limpo } = lerPedidos(separarDaResposta(lido.texto));
       const comTarefa = c.coordena ? pedidos.filter((p) => p.tipo === "delegar").map((p) => naEquipe(bot, p.nome)) : [];
       const enviados = mandarRecados(achar(id) ?? bot, recados, cadeia, contada, comTarefa);
       trecho.passos.push(...enviados);

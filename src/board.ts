@@ -38,6 +38,8 @@ export type Card = {
   project: string;
   /** Caminho das imagens da tarefa, em ~/.config/ignis/anexos-kanban. Ausente quando não há nenhuma. */
   anexos?: string[];
+  /** Está na coluna Dúvidas, esperando resposta. Não vai para este arquivo: fica em `duvidas.json` (ver src/duvidas.ts). */
+  duvida?: boolean;
 };
 export type NewCard = Pick<Card, "title"> & Partial<Omit<Card, "id" | "title">>;
 
@@ -60,6 +62,7 @@ export const makeCard = (c: NewCard): Card => ({
   archived: false,
   project: c.project ?? "",
   ...comImagens(c.anexos),
+  ...(c.duvida ? { duvida: true } : {}),
 });
 
 /** Falha se o arquivo estiver quebrado (ex.: conflito de merge), para não gravar por cima. */
@@ -80,15 +83,17 @@ export function parseKanban(raw: string | null): Card[] {
   }));
 }
 
-export const formatKanban = (cards: Card[]) => JSON.stringify({ version: 1, cards }, null, 2) + "\n";
+/** `duvida` fica fora: é a única marca do cartão que não mora aqui (ver src/duvidas.ts). */
+export const formatKanban = (cards: Card[]) =>
+  JSON.stringify({ version: 1, cards: cards.map(({ duvida: _duvida, ...c }) => c) }, null, 2) + "\n";
 
-/** Move o cartão para a coluna, antes de `beforeId` ou no fim. */
-export function moveCard(cards: Card[], id: string, column: ColumnId, beforeId?: string): Card[] {
+/** Move o cartão, com a mudança que a coluna de destino pede, antes de `beforeId` ou no fim. */
+export function moveCard(cards: Card[], id: string, mudanca: Partial<Card>, beforeId?: string): Card[] {
   const card = cards.find((c) => c.id === id);
   if (!card || id === beforeId) return cards;
   const rest = cards.filter((c) => c.id !== id);
   const at = beforeId ? rest.findIndex((c) => c.id === beforeId) : -1;
-  rest.splice(at < 0 ? rest.length : at, 0, { ...card, column });
+  rest.splice(at < 0 ? rest.length : at, 0, { ...card, ...mudanca });
   return rest;
 }
 

@@ -2,7 +2,7 @@
 //! Também guarda separado o que é de cada conta usada neste computador.
 
 use super::juntar::{montar_bot, partes_do_bot, Arquivos, ARQUIVADAS};
-use crate::{arquivos_md::safe_name, board::is_date, bot::bot_dir, safe_token, texto};
+use crate::{arquivos_md::safe_name, board::is_date, board::MARCAS, bot::bot_dir, safe_token, texto};
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::ErrorKind;
@@ -26,7 +26,7 @@ pub struct Retrato {
 /// É um dado que esta versão do IGNIS sabe juntar?
 pub fn conhecido(nome: &str) -> bool {
     let md = |n: &str| n.strip_suffix(".md").map(str::to_string);
-    if ["kanban.json", "perfis.json", ARQUIVADAS].contains(&nome) {
+    if ["kanban.json", MARCAS, "perfis.json", ARQUIVADAS].contains(&nome) {
         return true;
     }
     match nome.split('/').collect::<Vec<_>>()[..] {
@@ -84,7 +84,7 @@ fn ler(caminho: &Path) -> Result<Option<Result<String, ()>>, String> {
 }
 
 pub fn retrato(base: &Path) -> Result<Retrato, String> {
-    let mut nomes: Vec<String> = vec!["kanban.json".into(), "perfis.json".into()];
+    let mut nomes: Vec<String> = vec!["kanban.json".into(), MARCAS.into(), "perfis.json".into()];
     for dir in ["daily", "notas", "skills", "quadros"] {
         nomes.extend(listar(&base.join(dir))?.into_iter().map(|n| format!("{dir}/{n}")));
     }
@@ -223,7 +223,7 @@ fn arquivar(base: &Path, lista: &str) -> Result<bool, String> {
 // ---------- O que é de cada conta ----------
 
 const EXCLUIDOS: &str = "excluidos";
-const DA_CONTA: [&str; 12] = [EXCLUIDOS, "kanban.json", "anexos-kanban", "daily", "notas", "skills", "quadros", "quadros-excluidos", "bots", "bots-excluidos", "perfis.json", "importados.txt"];
+const DA_CONTA: [&str; 13] = [EXCLUIDOS, "kanban.json", MARCAS, "anexos-kanban", "daily", "notas", "skills", "quadros", "quadros-excluidos", "bots", "bots-excluidos", "perfis.json", "importados.txt"];
 /// Pasta do que foi feito sem entrar em conta nenhuma.
 pub const SEM_CONTA: &str = "sem-conta";
 
@@ -276,7 +276,7 @@ mod tests {
 
     #[test]
     fn so_leva_o_que_e_do_usuario() {
-        for bom in ["kanban.json", "daily/2026-12-28.md", "notas/a1.md", "skills/revisão de PR.md", "bots/x1/bot.md", "bots/x1/historico.json", "quadros/q1.json", "preferencias/tema.json"] {
+        for bom in ["kanban.json", MARCAS, "daily/2026-12-28.md", "notas/a1.md", "skills/revisão de PR.md", "bots/x1/bot.md", "bots/x1/historico.json", "quadros/q1.json", "preferencias/tema.json"] {
             assert!(conhecido(bom), "{bom}");
         }
         for ruim in ["", "../x.md", "notas/../../x.md", "notas/a/b.md", "bots/x/estado.json", "bots/../bot.md", "bots/x/navegador/Cookies", "bots/x/anexos/1-0-foto.png", "skills/con.md", "claude-settings.json", "daily/x.md", "notas\\x.md", "quadros/q1.tmp", "quadros/a/b.json"] {

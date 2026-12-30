@@ -1584,6 +1584,7 @@ pub fn run() {
             board::note_save,
             board::note_archive,
             board::daily_delete,
+            board::duvidas_no_icone,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

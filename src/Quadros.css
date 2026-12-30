@@ -76,11 +76,26 @@
   overflow-y: auto;
 }
 
+/* Alguma tarefa espera uma resposta sua. Continua no HTML quando não há nenhuma, para o leitor
+   de tela anunciar a primeira que aparecer. */
+.kanban-aviso {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-dentro);
+  margin: 0;
+  padding: var(--esp-itens) var(--esp-cartao) 0;
+  color: var(--warning);
+}
+
+.kanban-aviso.vazio {
+  display: none;
+}
+
 .kanban {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: repeat(4, minmax(150px, 1fr));
+  grid-template-columns: repeat(5, minmax(150px, 1fr));
   gap: var(--esp-itens);
   padding: var(--esp-cartao);
   overflow-x: auto;
@@ -98,6 +113,11 @@
 
 .kb-column.over {
   outline: 2px solid var(--accent);
+}
+
+/* Com alguém esperando resposta, a contagem de Dúvidas sai na cor de atenção. */
+.kb-espera {
+  color: var(--warning);
 }
 
 .kb-head {
