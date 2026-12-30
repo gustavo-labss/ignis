@@ -960,9 +960,11 @@ fn git_push(repo: String, branch: Option<String>, state: State<AppState>) -> Res
 
 // ---------- Terminal (PTY com Claude Code) ----------
 
-/// Aceita só letras, números, hífen, ponto e sublinhado (ex.: claude-sonnet-5-6).
+/// Aceita só letras, números, hífen, ponto e sublinhado (ex.: claude-sonnet-5-6). Começar com hífen não vale:
+/// estes valores vão para a linha de comando do Claude Code (a conversa em `--resume <valor>`, por exemplo), e
+/// um valor começado por `-` viraria outra opção.
 fn safe_token(s: &str, max: usize) -> bool {
-    !s.is_empty() && s.len() <= max && s.chars().all(|c| c.is_ascii_alphanumeric() || "-._".contains(c))
+    !s.is_empty() && !s.starts_with('-') && s.len() <= max && s.chars().all(|c| c.is_ascii_alphanumeric() || "-._".contains(c))
 }
 
 /// Níveis aceitos por `claude --effort <nível>`.
@@ -1856,6 +1858,16 @@ mod tests {
         for ruim in ["../x", "a/b", "a\\b", "a b", "a;rm -rf", "$(id)", "a|b", "a\nb", "é", "a\0b"] {
             assert!(!safe_token(ruim, 64), "deveria recusar {ruim:?}");
         }
+    }
+
+    /// O valor vai para a linha de comando do Claude Code (a conversa entra em `--resume <valor>`): começando
+    /// com hífen, ele seria lido como outra opção, e não como o valor que devia ser.
+    #[test]
+    fn safe_token_recusa_valor_que_parece_opcao() {
+        for ruim in ["-", "--", "-p", "--resume", "--dangerously-skip-permissions", "-dir"] {
+            assert!(!safe_token(ruim, 64), "deveria recusar {ruim:?}");
+        }
+        assert!(safe_token("a-b", 64), "hífen no meio continua valendo");
     }
 
     #[test]
