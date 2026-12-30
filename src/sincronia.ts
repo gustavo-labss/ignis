@@ -180,10 +180,15 @@ const EM_PALAVRAS: Record<string, string> = {
 let emCurso: Promise<boolean> | null = null;
 let falhas = 0;
 let ultimaTentativa = 0;
+/** Trocas, saídas e exclusões de conta em curso. */
+let trocas = 0;
 
 /** Sincroniza agora. Devolve se deu certo; o motivo fica no estado. */
 export function sincronizar(): Promise<boolean> {
   if (!estado.info?.conta) return Promise.resolve(false);
+  // No meio de uma troca de conta as pastas estão sendo movidas: o que esta sincronização buscasse acabaria
+  // na pasta da outra conta. Quem troca sincroniza de novo no fim.
+  if (trocas) return Promise.resolve(false);
   return (emCurso ??= (async () => {
     mudar({ fase: "sincronizando" });
     ultimaTentativa = Date.now();
@@ -340,15 +345,20 @@ export const redefinirSenha = (email: string) => invoke<void>("conta_senha", { e
 
 /** Troca de conta com as telas paradas, e relê tudo depois. */
 async function trocando<T>(tarefa: () => Promise<{ prefs: Prefs | null; valor: T }>): Promise<T> {
-  if (emCurso) await emCurso;
-  const valor = await comTrava(async () => {
-    const r = await tarefa();
-    if (r.prefs) aplicarPrefs(r.prefs, true);
-    await reler("tudo");
-    return r.valor;
-  });
-  await lerConta();
-  return valor;
+  trocas++;
+  try {
+    if (emCurso) await emCurso;
+    const valor = await comTrava(async () => {
+      const r = await tarefa();
+      if (r.prefs) aplicarPrefs(r.prefs, true);
+      await reler("tudo");
+      return r.valor;
+    });
+    await lerConta();
+    return valor;
+  } finally {
+    trocas--;
+  }
 }
 
 /** Passa a usar a conta. Devolve `true` se antes é preciso escolher o que fazer com o que já está neste computador. */
@@ -358,7 +368,9 @@ export async function usarConta(levar: boolean | null): Promise<boolean> {
     return { prefs: r.prefs, valor: r.perguntar };
   });
   if (!perguntar) {
-    mudar({ entrar: false, avisos: [], ultima: null });
+    // Nada da conta anterior continua valendo nesta: nem a pergunta de saída e a resposta guardada para ela,
+    // nem os nomes do que ficou de fora, nem o erro da última tentativa.
+    limpar();
     void sincronizar();
   }
   return perguntar;

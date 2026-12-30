@@ -306,6 +306,17 @@ fn anotar_imagens(base: &Path, conta: &str, indice: &nuvem::Indice) {
     }
 }
 
+/// A conta de agora ainda é esta? Entre dois pedidos à nuvem a pessoa pode ter trocado, saído ou excluído a
+/// conta: as pastas já são de outra, e nada mais pode ser gravado aqui nem enviado para lá. `MUDOU` faz a
+/// sincronização recomeçar do zero, com a conta que estiver valendo.
+fn mesma_conta(base: &Path, id: &str) -> Result<(), String> {
+    if conta(base).map(|a| a.id).as_deref() == Some(id) {
+        Ok(())
+    } else {
+        Err(MUDOU.to_string())
+    }
+}
+
 fn comum(base: &Path, conta: &str) -> Arquivos {
     fs::read_to_string(arquivo_base(base, conta)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
 }
@@ -346,9 +357,7 @@ pub fn sync_buscar() -> Result<(), String> {
     let mut la = if faltam.is_empty() { Arquivos::new() } else { nuvem::baixar(&c.id, &t, &raiz, &faltam)? };
     la.extend(nomes.iter().filter(igual).filter_map(|n| Some(((*n).clone(), comum.get(*n)?.clone()))));
     // A conta pode ter saído enquanto a rede respondia: nada desta é gravado na pasta da seguinte.
-    if conta(&base).map(|a| a.id) != Some(c.id.clone()) {
-        return Err(MUDOU.to_string());
-    }
+    mesma_conta(&base, &c.id)?;
     anotar_imagens(&base, &c.id, &raiz.indice);
     memoria().nuvem = Some((c.id, raiz, la));
     Ok(())
@@ -413,6 +422,8 @@ pub fn sync_enviar() -> Result<Vec<String>, String> {
     let eu = platform::computador();
     // Os textos primeiro: é o que o usuário escreveu, e nenhuma imagem com problema os segura.
     let mut nova = if la == depois { raiz.clone() } else { nuvem::enviar(&c.id, &t, &raiz, &la, &depois, &eu)? };
+    // A conta pode ter trocado enquanto a nuvem respondia: a versão comum e as imagens iriam para a pasta de outra.
+    mesma_conta(&base, &c.id)?;
     // Só depois de a nuvem aceitar: um envio que parou no meio não pode dizer que já está tudo lá.
     guardar(&arquivo_base(&base, &c.id), &serde_json::to_string(&comum).map_err(|e| e.to_string())?)?;
     anotar_imagens(&base, &c.id, &nova.indice);
@@ -428,6 +439,8 @@ pub fn sync_enviar() -> Result<Vec<String>, String> {
     // pendente, com aviso, e vai na próxima sincronização.
     let vazio = Arquivos::new();
     for nome in imagens::falta_subir(&base, &do_texto, imagens::na_nuvem(&nova.indice).keys()) {
+        // Cada imagem é um pedido à nuvem, e a conta pode trocar entre um e outro.
+        mesma_conta(&base, &c.id)?;
         match imagens::pedacos(&base, &nome) {
             Ok(None) => {}
             Ok(Some(pedacos)) => {
@@ -527,6 +540,21 @@ mod tests {
         assert!(troca.perguntar);
         assert!(conta(&d).is_none());
         assert_eq!(fs::read_to_string(d.join("notas/1.md")).unwrap(), "sem conta");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// Entre dois pedidos à nuvem a pessoa pode trocar de conta, sair ou excluí-la. Daí em diante o envio para,
+    /// em vez de gravar a versão comum e as imagens de uma conta na pasta de outra.
+    #[test]
+    fn conta_que_troca_no_meio_do_envio_para_o_que_falta() {
+        let d = duas_contas("troca-no-envio");
+        assert!(mesma_conta(&d, "a").is_ok());
+        // Trocou de conta no meio.
+        poe(&d, "conta.json", r#"{"id":"b","email":"b@exemplo.test"}"#);
+        assert_eq!(mesma_conta(&d, "a").err().as_deref(), Some(MUDOU));
+        // Saiu da conta no meio.
+        fs::remove_file(d.join("conta.json")).unwrap();
+        assert_eq!(mesma_conta(&d, "a").err().as_deref(), Some(MUDOU));
         let _ = fs::remove_dir_all(&d);
     }
 
