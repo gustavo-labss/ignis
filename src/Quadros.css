@@ -278,13 +278,19 @@
   font-size: var(--ui-texto-p);
 }
 
-/* Coluna estreita: em vez de espremer os botões, eles descem para a linha de baixo. */
+/* Coluna estreita: em vez de espremer os botões, eles descem para a linha de baixo. O vão é
+   metade do de dentro de um controle: é o que faz os três caberem na coluna mais estreita. */
 .kb-novo-acoes {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: var(--esp-dentro);
+  gap: calc(var(--esp-dentro) / 2);
+}
+
+/* O anexo fica na esquerda e o resto na direita, sem um vão a mais entre eles. */
+.kb-novo-acoes > :first-child {
+  margin-right: auto;
 }
 
 /* Cancelar e Criar lado a lado até na coluna mais estreita: sem isto, Criar descia uma linha
@@ -293,8 +299,10 @@
   flex: none;
 }
 
+/* Folga menor dos lados: com ela maior, numa janela baixa o Criar passava da linha e sumia na
+   borda de baixo da coluna. Os três cabem lado a lado até na coluna mais estreita. */
 .kb-novo-acoes .ui-botao.ui-p {
-  padding: 0 var(--esp-itens);
+  padding: 0 var(--esp-dentro);
 }
 
 /* A coluna é estreita: as miniaturas ficam numa linha que rola de lado, para o campo não sumir. */

@@ -105,7 +105,6 @@ export function NovoCartao({ coluna, rotuloDaColuna, onCriar, onFechar, onConteu
       />
       <div className="kb-novo-acoes">
         <BotaoAnexarImagem chave={chave} desativado={rascunho.enviando} />
-        <span className="espaco" />
         <Botao tamanho="p" variante="fantasma" onClick={onFechar} desativado={rascunho.enviando}>
           Cancelar
         </Botao>
