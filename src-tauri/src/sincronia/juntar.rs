@@ -293,8 +293,14 @@ fn marcas(t: &Tres) -> String {
             juntas.push(junta);
         }
     }
-    // O resto do arquivo (a versão dele, e o que uma versão mais nova guardar) vem do lado que mudou.
-    let mut fora = if b.as_ref() == Some(&a) { l } else { a };
+    // O resto do arquivo (a versão dele, e o que uma versão mais nova guardar) também se junta
+    // campo a campo: com os dois lados mexidos, o que veio da nuvem não pode se perder.
+    let sem_cards = |v: &Value| {
+        let mut v = v.clone();
+        v.as_object_mut().map(|o| o.remove("cards"));
+        v
+    };
+    let mut fora = valor("", b.as_ref().map(sem_cards).as_ref(), &sem_cards(&a), &sem_cards(&l));
     let Some(campos) = fora.as_object_mut() else { return t.aqui.to_string() };
     campos.insert("cards".to_string(), Value::Array(juntas));
     format!("{}\n", serde_json::to_string_pretty(&fora).unwrap_or_default())
