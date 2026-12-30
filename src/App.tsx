@@ -868,7 +868,7 @@ export default function App() {
           {visivel("editor") && editor.problemas}
           <Nuvem onAbrir={() => abrirConfig("conta")} onStatus={setStatus} />
           {/* Atualizar segue as mesmas regras do fechar: o que mudou vai para a conta antes (RF-5). */}
-          <BotaoAtualizar antes={async () => (await liberarRef.current("janela")) && (await aoFecharRef.current().catch(() => true))} onStatus={setStatus} />
+          <BotaoAtualizar antes={async () => (await liberarRef.current("janela")) && (await aoFecharRef.current("atualizar").catch(() => true))} onStatus={setStatus} />
           <UsageRing />
         </div>
       </footer>

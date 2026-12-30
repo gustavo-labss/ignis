@@ -1,39 +1,28 @@
 // Ao fechar o IGNIS: o que ainda não foi para a conta. A ordem é a do spec 002 — arquivo não salvo
 // (ModalNaoSalvo), bots trabalhando, envio. Sem nada a enviar e sem bot rodando, fecha direto.
+// O mesmo fluxo vale para atualizar (RF-5); aí os botões falam em atualizar, que é o que acontece.
 import { useRef, useState } from "react";
 import { pararTudo, trabalhando, type Trabalhando } from "./aoFechar";
 import { adiarSaida, antesDeFechar, responderSaida, sincronia, sincronizar, useSincronia, verSaida, type Pergunta } from "./sincronia";
+import { frasesDaSaida, nomeDoTipo, oQueParaAgora, tituloDeQuemTrabalha, verbo, type Motivo } from "./textosDoEnvio";
 import { Botao, ItemLista, Lista, Modal } from "./ui";
 
-/** Nome de cada tipo no plural e no singular, para a lista do que sairia daqui. */
-const TIPOS: Record<string, [string, string]> = {
-  anotacao: ["anotação", "anotações"],
-  daily: ["daily", "dailies"],
-  skill: ["skill", "skills"],
-  quadro: ["automação", "automações"],
-  bot: ["bot", "bots"],
-  tarefa: ["tarefa", "tarefas"],
-  tipos: ["tipos de projeto", "tipos de projeto"],
-  imagem: ["imagem", "imagens"],
-};
-export const nomeDoTipo = (tipo: string, n: number) => TIPOS[tipo]?.[n === 1 ? 0 : 1] ?? (n === 1 ? "item" : "itens");
+const MOSTRAR = 4;
 
-const MOSTRAR = 5;
-
-/** A lista de um tipo: até cinco nomes e "e mais N". */
+/** A lista de um tipo: até quatro nomes e "e mais N". */
 function Grupo({ tipo, nomes }: { tipo: string; nomes: string[] }) {
   const sobra = nomes.length - MOSTRAR;
   return (
     <>
-      <p className="ui-nota">
+      <p className="envio-saida-tipo">
         {nomes.length} {nomeDoTipo(tipo, nomes.length)}
       </p>
       <Lista>
         {nomes.slice(0, MOSTRAR).map((n, i) => (
           <ItemLista key={`${n}-${i}`} titulo={n} textoCompleto={n} />
         ))}
-        {sobra > 0 && <ItemLista key="mais" titulo={`e mais ${sobra}`} />}
       </Lista>
+      {sobra > 0 && <p className="ui-nota">e mais {sobra}</p>}
     </>
   );
 }
@@ -55,11 +44,12 @@ export function ModalDeSaida({ pergunta, aoResponder }: { pergunta: Pergunta; ao
       onFechar={adiarSaida}
       rodape={
         <>
+          {/* Longe do botão principal: tirar daqui não se faz por engano. */}
+          <Botao className="envio-saida-longe" variante="perigo" desativado={indo} onClick={() => responder(false)}>
+            Tirar daqui
+          </Botao>
           <Botao variante="fantasma" data-autofocus desativado={indo} onClick={adiarSaida}>
             Decidir depois
-          </Botao>
-          <Botao variante="perigo" desativado={indo} onClick={() => responder(false)}>
-            Tirar daqui
           </Botao>
           <Botao variante="primario" desativado={indo} onClick={() => responder(true)}>
             Manter e reenviar
@@ -67,10 +57,14 @@ export function ModalDeSaida({ pergunta, aoResponder }: { pergunta: Pergunta; ao
         </>
       }
     >
-      <p>Eles não estão mais na sua conta. Se você não os apagou no outro computador, mantenha.</p>
-      {pergunta.grupos.map((g) => (
-        <Grupo key={g.tipo} tipo={g.tipo} nomes={g.nomes} />
-      ))}
+      <div className="envio-saida">
+        {frasesDaSaida(pergunta.total).map((f) => (
+          <p key={f}>{f}</p>
+        ))}
+        {pergunta.grupos.map((g) => (
+          <Grupo key={g.tipo} tipo={g.tipo} nomes={g.nomes} />
+        ))}
+      </div>
     </Modal>
   );
 }
@@ -88,6 +82,7 @@ type Situacao =
 export function useModalDeEnvio({ onConta }: { onConta: () => void }) {
   const { pergunta, adiada } = useSincronia();
   const [situacao, setSituacao] = useState<Situacao | null>(null);
+  const [motivo, setMotivo] = useState<Motivo>("fechar");
   const decidir = useRef<((fechar: boolean) => void) | null>(null);
 
   const responder = (fechar: boolean) => {
@@ -110,9 +105,10 @@ export function useModalDeEnvio({ onConta }: { onConta: () => void }) {
     });
   };
 
-  const aoFechar = async (): Promise<boolean> => {
+  const aoFechar = async (porque: Motivo = "fechar"): Promise<boolean> => {
     // Uma segunda tentativa de fechar com a janela aberta não faz nada.
     if (decidir.current) return false;
+    setMotivo(porque);
     const ocupados = trabalhando();
     const plano = await antesDeFechar();
     if (plano === "fechar" && !ocupados.length) return true;
@@ -134,13 +130,16 @@ export function useModalDeEnvio({ onConta }: { onConta: () => void }) {
     });
   };
 
+  // `key`: cada tela é um modal novo. Sem isso o React reaproveita o anterior, e o foco fica no botão
+  // que ocupava aquele lugar — um segundo Enter fecharia sem enviar.
   let modal = null;
   if (situacao?.tela === "bots") {
     const { itens } = situacao;
     modal = (
       <Modal
+        key="bots"
         aberto
-        titulo="Há bots trabalhando"
+        titulo={tituloDeQuemTrabalha(itens.map((i) => i.tipo))}
         onFechar={() => responder(false)}
         rodape={
           <>
@@ -148,12 +147,12 @@ export function useModalDeEnvio({ onConta }: { onConta: () => void }) {
               Voltar ao IGNIS
             </Botao>
             <Botao variante="perigo" onClick={() => pararEFechar(itens)}>
-              Parar e fechar
+              Parar e {motivo === "atualizar" ? "atualizar" : "fechar"}
             </Botao>
           </>
         }
       >
-        <p>Se fechar, eles param e fica registrado como interrompido.</p>
+        <p>{oQueParaAgora(itens.length, motivo)}</p>
         <Lista>
           {itens.map((i) => (
             <ItemLista key={`${i.tipo}-${i.id}`} titulo={i.nome} sub={i.tipo === "bot" ? "Bot" : "Automação"} />
@@ -164,13 +163,14 @@ export function useModalDeEnvio({ onConta }: { onConta: () => void }) {
   } else if (situacao?.tela === "pergunta") {
     modal = (
       <Modal
+        key="pergunta"
         aberto
         titulo="Há uma pergunta antes de enviar"
         onFechar={() => responder(false)}
         rodape={
           <>
             <Botao variante="fantasma" onClick={() => responder(true)}>
-              Fechar e enviar depois
+              {verbo(motivo)} e responder depois
             </Botao>
             <Botao
               variante="primario"
@@ -185,12 +185,13 @@ export function useModalDeEnvio({ onConta }: { onConta: () => void }) {
           </>
         }
       >
-        <p>A sincronização tiraria itens deste computador e está esperando você decidir. Até lá, nada sai nem é enviado.</p>
+        <p>Alguns itens deste computador não estão mais na sua conta. Enquanto você não decidir, nada é apagado nem enviado.</p>
       </Modal>
     );
   } else if (situacao?.tela === "enviando") {
     modal = (
       <Modal
+        key="enviando"
         aberto
         titulo="Enviando para a conta…"
         onFechar={() => responder(false)}
@@ -199,7 +200,7 @@ export function useModalDeEnvio({ onConta }: { onConta: () => void }) {
             <Botao variante="fantasma" data-autofocus onClick={() => responder(false)}>
               Voltar ao IGNIS
             </Botao>
-            <Botao onClick={() => responder(true)}>Fechar e enviar depois</Botao>
+            <Botao onClick={() => responder(true)}>{verbo(motivo)} e enviar depois</Botao>
           </>
         }
       >
@@ -213,6 +214,7 @@ export function useModalDeEnvio({ onConta }: { onConta: () => void }) {
     const { mensagem, entrar } = situacao;
     modal = (
       <Modal
+        key="falha"
         aberto
         titulo="Não enviei para a conta"
         onFechar={() => responder(false)}
@@ -221,7 +223,7 @@ export function useModalDeEnvio({ onConta }: { onConta: () => void }) {
             <Botao variante="fantasma" data-autofocus onClick={() => responder(false)}>
               Voltar ao IGNIS
             </Botao>
-            <Botao onClick={() => responder(true)}>Fechar e enviar depois</Botao>
+            <Botao onClick={() => responder(true)}>{verbo(motivo)} e enviar depois</Botao>
             {entrar ? (
               <Botao
                 variante="primario"
