@@ -14,7 +14,7 @@
 }
 
 .barra-cima {
-  width: min(420px, 100%);
+  width: min(calc(420px + var(--barra-abas, 0) * var(--ui-alt-g)), 100%);
   height: 100%;
   margin: 0 auto;
 }
@@ -38,6 +38,62 @@
 
 .barra-vaga {
   display: inline-flex;
+}
+
+/* O risco separa os ícones fixos das abas das páginas abertas. */
+.barra-risco {
+  flex: none;
+  align-self: center;
+  background: var(--linha);
+}
+
+.barra-cima .barra-risco {
+  width: 1px;
+  height: var(--ig-esp-7);
+  margin: 0 var(--ig-esp-2);
+}
+
+.barra-esquerda .barra-risco,
+.barra-direita .barra-risco {
+  width: var(--ig-esp-7);
+  height: 1px;
+}
+
+/* Aba: uma página aberta no meio, que não tem ícone fixo. O x fecha a aba. */
+.barra-vaga-aba {
+  position: relative;
+}
+
+.barra-fechar.ui-botao.ui-botao-icone-so {
+  position: absolute;
+  z-index: 2; /* na aba aberta, o x fica sobre o disco da onda */
+  top: 0;
+  right: 0;
+  width: var(--ig-esp-6);
+  height: var(--ig-esp-6);
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--neo-fundo-ativo);
+  color: var(--neo-texto-2);
+  opacity: 0;
+  transition: opacity 0.18s;
+}
+
+.barra-fechar svg {
+  width: var(--ig-esp-5);
+  height: var(--ig-esp-5);
+}
+
+/* Na aba aberta o x fica sempre à vista; nas outras, aparece com o mouse ou com o foco. */
+.barra-vaga-aba.barra-vaga-ativa .barra-fechar,
+.barra-vaga-aba:hover .barra-fechar,
+.barra-vaga-aba:focus-within .barra-fechar {
+  opacity: 1;
+}
+
+.barra-fechar:hover {
+  color: var(--text-strong);
 }
 
 .barra-item {

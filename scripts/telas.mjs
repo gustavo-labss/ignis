@@ -8,6 +8,7 @@ const rodar = (comando) => {
   const { status } = spawnSync(comando, { cwd: raiz, stdio: "inherit", shell: true });
   if (status) process.exit(status);
 };
-const parte = (process.argv[2] ?? "").replace(/[^\p{L}\d-]/gu, "");
+// Dá para pedir mais de um filtro de uma vez, separados por vírgula.
+const parte = (process.argv[2] ?? "").replace(/[^\p{L}\d,-]/gu, "");
 rodar("npm run build");
 rodar(`node scripts/varrer-telas.mjs .provas/telas ${parte}`);

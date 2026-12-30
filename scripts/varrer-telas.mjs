@@ -388,6 +388,20 @@ try {
     await mouse("mouseReleased", x, 0);
     await sleep(350);
   };
+  // Põe o ponteiro de verdade em cima do elemento, para aparecer o que só o mouse revela.
+  const sobre = async (seletor, texto) => {
+    const p = await rodar(`(() => {
+      const re = new RegExp(${JSON.stringify(texto ?? "")});
+      const el = [...document.querySelectorAll(${JSON.stringify(seletor)})].find(
+        (e) => e.getClientRects().length && re.test(e.getAttribute("aria-label") || e.textContent.trim()));
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return [r.left + r.width / 2, r.top + r.height / 2];
+    })()`);
+    if (!p) return erros.push(`não achei: ${seletor} ${texto ?? ""}`);
+    await enviar("Input.dispatchMouseEvent", { type: "mouseMoved", x: p[0], y: p[1], buttons: 0 });
+    await sleep(350);
+  };
   let janela = 0;
 
   // Solta na conversa três imagens desenhadas na hora e um arquivo que não entra, para aparecer o aviso.
@@ -483,6 +497,19 @@ try {
     ["quadros-desenho", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^Rascunho"); await clicar("button", "^Lápis"); }],
     ["quadros-lista", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); }],
     ["claude", async () => aba("^Claude")],
+    // A tela da barra lateral vai para o meio com aba no dock; pela faixa, ela abre na coluna.
+    ["claude-na-coluna", async () => clicar("button", "^Abrir barra da direita$")],
+    ["abas-no-dock", async () => {
+      await clicar("button", "^Configurações$");
+      await aba("^Claude");
+      await aba("^Kanban");
+    }],
+    // O x de fechar a aba aparece com o mouse em cima dela.
+    ["abas-no-dock-fechar", async () => {
+      await clicar("button", "^Configurações$");
+      await aba("^Kanban");
+      await sobre(".menu-principal .barra-item", "^Configurações$");
+    }],
     ["conta", ajustes("Conta")],
     ["temas", ajustes("Temas")],
     ["layout", ajustes("Layout")],
@@ -490,7 +517,7 @@ try {
     ["exportar", ajustes("Exportar")],
     ["atalhos", ajustes("Atalhos")],
     ["coluna-esquerda-maxima", async () => { await abrirGit(); await arrastar(0, janela - 5); }],
-    ["coluna-direita-maxima", async () => { await abrirGit(); await aba("^Claude"); await arrastar(1, 5); }],
+    ["coluna-direita-maxima", async () => { await abrirGit(); await clicar("button", "^Abrir barra da direita$"); await arrastar(1, 5); }],
     ["git-sem-git", async () => abrirGit(), "sem-git"],
     ["boas-vindas", async () => {}, "vazio"],
     ["janela-editor", async () => {}, "", "tela-editor"],
@@ -503,9 +530,7 @@ try {
     }],
     ["barras-recolhidas", async () => {
       await aba("^Kanban");
-      await aba("^Claude");
       await clicar("button", "^Minimizar barra da esquerda$");
-      await clicar("button", "^Minimizar barra da direita$");
     }],
   ].filter(([nome]) => SO.split(",").some((parte) => nome.includes(parte)));
 

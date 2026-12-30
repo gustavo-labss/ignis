@@ -12,11 +12,13 @@ import type { TermInfo } from "./Terminals";
 import { EVENTO_DEVOLVIDOS, useTerminais } from "./useTerminais";
 import { useEditor, type Abertos } from "./useEditor";
 import { esquecerSimbolos } from "./autocompletar";
-import { Configuracoes, type Secao } from "./Configuracoes";
+import { ehSecao, type Secao } from "./Configuracoes";
 import { esquecerProblemas } from "./problemas";
 import { usePreferencias } from "./preferencias";
 import { Barra, type ItemDaBarra } from "./Barra";
 import { BARRAS, ITENS, abrirNoLado, barraDe, ehVisao, porNaBarra, restaurarBarras, useBarras, type BarraId, type ItemId, type LadoId, type VisaoId } from "./barras";
+import { aoAbrirDaBarra, comAba, ondeAparece, semAba, type Abas } from "./abasDoCentro";
+import { TELAS_DO_REGISTRO, ehTelaRegistrada, telaRegistrada, type ContextoDaTela, type TelaRegistradaId } from "./registroDeTelas";
 import { Logo } from "./Logo";
 import { Nuvem } from "./Nuvem";
 import { acompanharJanelas, gravarPendencias, participar, sincronizarAoFechar, sincronizarSozinho } from "./sincronia";
@@ -50,8 +52,8 @@ const temJanela = (id: ItemId): id is VisaoId => id === "terminals" || id === "b
 /** Comandos que levam uma tela para a janela dela. */
 const JANELA_DO_COMANDO = { newEditorWindow: "editor", newGraphWindow: "graph", newKanbanWindow: "kanban", newNotasWindow: "notas", newBotsWindow: "bots", newQuadrosWindow: "quadros" } as const;
 
-/** O que está no meio: uma tela, as configurações ou nada (menu principal sem telas). */
-type View = VisaoId | "config" | "vazio";
+/** O que está no meio: uma tela, uma tela do registro (as configurações) ou nada (menu principal sem telas). */
+type View = VisaoId | TelaRegistradaId | "vazio";
 
 // Colunas laterais: larguras em pixels, guardadas entre aberturas do app.
 const COL_LEFT_KEY = "ignis.colLeft";
@@ -117,6 +119,9 @@ export default function App() {
 
   const barras = useBarras();
   const [view, setView] = useState<View>(() => barras.itens.principal.find(ehVisao) ?? "vazio");
+  // Telas abertas no meio que não têm ícone fixo no menu: cada uma vira aba no dock, e dá para fechar.
+  const [abas, setAbas] = useState<Abas>([]);
+  const emAba = (id: string) => abas.includes(id);
   // As telas que estão na janela delas somem daqui até a janela fechar.
   const [terminaisFora, setTerminaisFora] = useState(false);
   const botsFora = useJanelaAberta("bots-window");
@@ -126,16 +131,24 @@ export default function App() {
   foraRef.current = foraDaqui;
   /** A primeira tela do menu principal que está aqui. */
   const primeiraTela = useCallback((menos?: VisaoId): View => barrasRef.current.itens.principal.find((i): i is VisaoId => ehVisao(i) && i !== menos && !foraRef.current(i)) ?? "vazio", []);
-  /** Abre uma tela onde ela está: na janela dela, na coluna do item dela ou no meio. */
+  /** Abre uma tela onde ela está: na janela dela, ou no meio, com aba própria se veio de uma barra lateral. */
   const mostrarFora = useRef<(id: VisaoId) => void>(() => {});
   const abrirVisao = useCallback((id: VisaoId) => {
+    // Quem já está numa janela separada volta para lá: nada de aba repetida aqui.
     if (foraRef.current(id)) return mostrarFora.current(id);
-    const barra = barraDe(id);
-    if (barra === "esquerda" || barra === "direita") abrirNoLado(barra, id);
-    else setView(id);
+    const { aba, recolher } = aoAbrirDaBarra(barraDe(id));
+    if (aba) setAbas((l) => comAba(l, id));
+    if (recolher) abrirNoLado(recolher, null);
+    setView(id);
   }, []);
   /** Tira uma tela do meio, se for a que está lá, e põe a primeira do menu no lugar. */
-  const sairDoMeio = useCallback((id: VisaoId) => setView((v) => (v === id ? primeiraTela(id) : v)), [primeiraTela]);
+  const sairDoMeio = useCallback(
+    (id: VisaoId) => {
+      setAbas((l) => semAba(l, id));
+      setView((v) => (v === id ? primeiraTela(id) : v));
+    },
+    [primeiraTela],
+  );
   const barrasRef = useRef(barras);
   barrasRef.current = barras;
   // Tela cheia do Git: esconde as duas barras só na tela do Git. Sai sozinha ao trocar de aba.
@@ -150,8 +163,8 @@ export default function App() {
   const pastaGit = repo ?? root;
   const [importadas, setImportadas] = useState(0);
   const [secao, setSecao] = useState<Secao>("temas");
-  // Para onde o "Voltar" das configurações leva.
-  const antesDaConfig = useRef<View>("editor");
+  // Para onde o "Voltar" de uma tela em aba leva.
+  const antesDaAba = useRef<View>("editor");
   const [palette, setPalette] = useState(false);
   const prefs = usePreferencias();
   const workspaceRef = useRef<HTMLDivElement>(null);
@@ -373,17 +386,27 @@ export default function App() {
     };
   }, [abrirBot]);
 
+  /** Abre uma tela do registro no meio, com aba própria no dock. */
+  const abrirTelaDoRegistro = (id: TelaRegistradaId) => {
+    if (view === id) return;
+    antesDaAba.current = view;
+    setAbas((l) => comAba(l, id));
+    setView(id);
+  };
   const abrirConfig = (s?: Secao) => {
     if (s) setSecao(s);
-    if (view === "config") return;
-    antesDaConfig.current = view;
-    setView("config");
+    abrirTelaDoRegistro("config");
   };
-  const fecharConfig = () => {
-    const antes = antesDaConfig.current;
-    const naLateral = antes !== "vazio" && antes !== "config" && !["principal", null].includes(barraDe(antes));
-    setView(naLateral || antes === "vazio" || antes === "config" || foraDaqui(antes) ? primeiraTela(antes === "config" || antes === "vazio" ? undefined : antes) : antes);
+  /** Dá para mostrar esta tela no meio agora? */
+  const noMeio = (v: View) => v !== "vazio" && (ehTelaRegistrada(v) ? emAba(v) : (emAba(v) || barraDe(v) === "principal") && !foraDaqui(v));
+  /** Fecha a aba. Se ela estava à frente, volta para a tela de antes, ou para a primeira do menu. */
+  const fecharAba = (id: string) => {
+    setAbas((l) => semAba(l, id));
+    if (view !== id) return;
+    const antes = antesDaAba.current;
+    setView(antes !== id && noMeio(antes) ? antes : primeiraTela());
   };
+  const fecharConfig = () => fecharAba("config");
 
   // A janela de terminais fechou: os que estavam nela continuam aqui, sem parar.
   useEffect(() => {
@@ -572,45 +595,84 @@ export default function App() {
     pasta: { rotulo: "Abrir pasta", icone: <Icone nome="pasta-aberta" /> },
     claude: { rotulo: "Claude", icone: <Icone nome="claude" /> },
   };
-  const itensDe = (b: BarraId): ItemDaBarra[] => (root ? barras.itens[b].filter((id) => !foraDaqui(id)).map((id) => ({ id, ...DADOS[id] })) : []);
+  const itensDe = (b: BarraId): ItemDaBarra[] =>
+    root ? barras.itens[b].filter((id) => !foraDaqui(id)).map((id) => ({ id, ...DADOS[id], acao: !ehVisao(id) || undefined })) : [];
+  /** As abas do dock: as telas do registro e as que vieram de uma barra lateral. */
+  const abasDoDock = (): ItemDaBarra[] =>
+    root
+      ? abas.flatMap((id) => {
+          const tela = telaRegistrada(id);
+          if (tela) return [{ id, rotulo: tela.titulo, icone: tela.icone, onFechar: () => fecharAba(id) }];
+          const dados = ITENS.includes(id as ItemId) ? DADOS[id as ItemId] : null;
+          if (!dados || foraDaqui(id as ItemId)) return [];
+          return [{ id, ...dados, onFechar: () => fecharAba(id) }];
+        })
+      : [];
   const noLado = (lado: LadoId) => {
     const id = barras.aberta[lado];
-    return id && !foraDaqui(id) ? id : null;
+    return id && !foraDaqui(id) && !emAba(id) ? id : null;
   };
   const aberta = { esquerda: noLado("esquerda"), direita: noLado("direita") };
   const lugarDe = (id: VisaoId): BarraId => {
     const b = BARRAS.find((x) => barras.itens[x.id].includes(id))?.id;
     return b ?? "principal";
   };
+  /** Onde a tela está agora: no meio (item do menu principal ou aba) ou na coluna da barra dela. */
+  const ondeEsta = (id: VisaoId): BarraId => ondeAparece(lugarDe(id), emAba(id));
   const visivel = (id: VisaoId) => {
-    const b = lugarDe(id);
+    const b = ondeEsta(id);
     return b === "principal" ? view === id : aberta[b] === id && !fullGraph;
   };
-  const abrirItem = (id: ItemId) => {
-    if (!ehVisao(id)) return void openFolder();
-    const b = lugarDe(id);
-    // Na lateral, clicar no item aberto recolhe a coluna.
-    if (b !== "principal" && aberta[b] === id) abrirNoLado(b, null);
-    else abrirVisao(id);
+  const abrirItem = (id: string) => {
+    if (ehTelaRegistrada(id)) return void setView(id);
+    if (!ITENS.includes(id as ItemId)) return;
+    const item = id as ItemId;
+    if (!ehVisao(item)) return void openFolder();
+    // Na lateral, clicar no item que está aberto na coluna recolhe a coluna.
+    if (lugarDe(item) !== "principal" && aberta[lugarDe(item) as LadoId] === item) abrirNoLado(lugarDe(item) as LadoId, null);
+    else abrirVisao(item);
   };
   const porItem = (id: ItemId, b: BarraId | null) => {
     porNaBarra(id, b);
     if (!ehVisao(id)) return;
     if (foraDaqui(id)) return;
+    setAbas((l) => semAba(l, id));
     if (b === "principal") setView(id);
     else sairDoMeio(id);
   };
-  const recolherOuAbrir = (lado: LadoId) => abrirNoLado(lado, aberta[lado] ? null : (itensDe(lado).map((i) => i.id).find(ehVisao) ?? null));
-  const [menuDaBarra, setMenuDaBarra] = useState<{ x: number; y: number; barra: BarraId; item: ItemId | null } | null>(null);
-  const abrirMenuDaBarra = (e: ReactMouseEvent, barra: BarraId, item: ItemId | null) => {
+  /** As telas que estão numa barra lateral e podem abrir na coluna dela. */
+  const telasDa = (lado: LadoId): VisaoId[] => barras.itens[lado].filter(ehVisao).filter((id) => !foraDaqui(id));
+  const recolherOuAbrir = (lado: LadoId) => {
+    const id = aberta[lado] ? null : (telasDa(lado)[0] ?? null);
+    // A tela volta para a coluna: a aba dela no dock sai.
+    if (id) setAbas((l) => semAba(l, id));
+    abrirNoLado(lado, id);
+  };
+  const [menuDaBarra, setMenuDaBarra] = useState<{ x: number; y: number; barra: BarraId; item: ItemId | null; pagina: string | null } | null>(null);
+  const abrirMenuDaBarra = (e: ReactMouseEvent, barra: BarraId, item: string | null) => {
     e.preventDefault();
-    if (root) setMenuDaBarra({ x: e.clientX, y: e.clientY, barra, item });
+    const daBarra = item && ITENS.includes(item as ItemId) ? (item as ItemId) : null;
+    if (root) setMenuDaBarra({ x: e.clientX, y: e.clientY, barra, item: daBarra, pagina: item && ehTelaRegistrada(item) ? item : null });
   };
   const nomeDe = (id: ItemId) => DADOS[id].rotulo.split(" · ")[0];
+  /** Fecha de uma vez as abas de todas as páginas (as telas do registro). */
+  const fecharAsPaginas = () => {
+    setAbas((l) => l.filter((a) => !ehTelaRegistrada(a)));
+    if (!ehTelaRegistrada(view)) return;
+    const antes = antesDaAba.current;
+    setView(!ehTelaRegistrada(antes) && noMeio(antes) ? antes : primeiraTela());
+  };
   const opcoesDaBarra = (): OpcaoDoMenu[] => {
-    const { barra, item } = menuDaBarra!;
+    const { barra, item, pagina } = menuDaBarra!;
+    // Aba de página: só fechar, que é o que dá para fazer com ela.
+    if (pagina)
+      return [
+        { texto: "Fechar", onEscolher: () => fecharAba(pagina) },
+        { texto: "Fechar todas as páginas", onEscolher: fecharAsPaginas },
+      ];
     const doItem: OpcaoDoMenu[] = item
       ? [
+          ...(emAba(item) ? [{ texto: "Fechar a aba", onEscolher: () => fecharAba(item) }, { tipo: "linha" } as const] : []),
           ...(temJanela(item) ? [{ texto: "Abrir em outra janela", onEscolher: () => emJanela(item) }, { tipo: "linha" } as const] : []),
           { texto: `Remover ${nomeDe(item)}`, onEscolher: () => porItem(item, null) },
           ...BARRAS.filter((b) => b.id !== barra).map((b) => ({ texto: `Mandar para: ${b.nome}`, onEscolher: () => porItem(item, b.id) })),
@@ -641,9 +703,9 @@ export default function App() {
   );
   // As barras podem mudar sem passar por aqui (vieram da conta): a tela do meio não fica presa numa que foi para o lado.
   useEffect(() => {
-    if (view === "config") return;
+    if (ehTelaRegistrada(view) || abas.includes(view)) return;
     if (view === "vazio" || !["principal", null].includes(barraDe(view))) setView(primeiraTela());
-  }, [barras, view, primeiraTela, terminaisFora, botsFora, soltas]);
+  }, [barras, view, abas, primeiraTela, terminaisFora, botsFora, soltas]);
 
   // As três áreas em que uma tela pode aparecer.
   const [meio, setMeio] = useState<HTMLElement | null>(null);
@@ -651,7 +713,7 @@ export default function App() {
   const [direita, setDireita] = useState<HTMLElement | null>(null);
   const area = { principal: meio, esquerda, direita };
   const vista = (id: VisaoId, conteudo: ReactNode) => (
-    <Vista key={id} destino={area[lugarDe(id)]} visivel={visivel(id)}>
+    <Vista key={id} destino={area[ondeEsta(id)]} visivel={visivel(id)}>
       {conteudo}
     </Vista>
   );
@@ -661,9 +723,19 @@ export default function App() {
       <RepoSelect root={root} repos={repos} valor={repo} onMudar={setRepo} onStatus={setStatus} />
     ) : null;
 
-  const configuracoes = (
-    <Configuracoes secao={secao} onSecao={setSecao} onFechar={fecharConfig} root={root} version={treeVersion} onPerfis={recarregar} onImportou={() => setImportadas((n) => n + 1)} />
-  );
+  // O que toda tela do registro recebe para funcionar.
+  const contextoDa = (id: string): ContextoDaTela => ({
+    root,
+    versao: treeVersion,
+    parte: secao,
+    onParte: (p) => {
+      if (ehSecao(p)) setSecao(p);
+    },
+    onStatus: setStatus,
+    onFechar: () => fecharAba(id),
+    recarregar,
+    onImportou: () => setImportadas((n) => n + 1),
+  });
   const menuNoLado = prefs.menu === "lado";
   const comBotoesDoMac = isMac && !telaCheiaDoMac;
   const menuPrincipal = (
@@ -671,7 +743,7 @@ export default function App() {
       id="principal"
       nome="Menu principal"
       borda={menuNoLado ? "esquerda" : "cima"}
-      itens={itensDe("principal")}
+      itens={[...itensDe("principal"), ...abasDoDock()]}
       valor={view}
       onAbrir={abrirItem}
       onMenu={abrirMenuDaBarra}
@@ -685,7 +757,7 @@ export default function App() {
             rotulo={`${aberta[lado] ? "Minimizar" : "Abrir"} barra da ${lado}`}
             icone={<Icone nome="painel" />}
             aria-expanded={!!aberta[lado]}
-            desativado={!aberta[lado] && !itensDe(lado).some((i) => ehVisao(i.id))}
+            desativado={!aberta[lado] && telasDa(lado).length === 0}
             onClick={() => recolherOuAbrir(lado)}
           />
         </span>
@@ -723,8 +795,8 @@ export default function App() {
       </div>
 
       <div className="pagina">
-        {!root && view === "config" && configuracoes}
-        {!root && view !== "config" && <Welcome onOpenFolder={openFolder} onOpenPalette={() => setPalette(true)} />}
+        {!root && ehTelaRegistrada(view) && telaRegistrada(view)!.montar(contextoDa(view))}
+        {!root && !ehTelaRegistrada(view) && <Welcome onOpenFolder={openFolder} onOpenPalette={() => setPalette(true)} />}
         <div
           className={`${root ? "workspace" : "workspace hidden"}${fullGraph ? " workspace-full" : ""}`}
           ref={workspaceRef}
@@ -742,11 +814,6 @@ export default function App() {
           />
           <main className="editor-area">
             <div className="view-body" ref={setMeio}>
-              {root && view === "config" && (
-                <div className="view">
-                  {configuracoes}
-                </div>
-              )}
               {view === "vazio" && (
                 <div className="view">
                   <div className="empty">
@@ -826,6 +893,12 @@ export default function App() {
             </>,
           )}
           {vista("claude", <PainelClaudeVista root={root} activeFile={arquivoAtivo} onStatus={setStatus} />)}
+          {/* As telas do registro ficam montadas enquanto a aba existir: trocar de aba não perde o que estava escrito. */}
+          {TELAS_DO_REGISTRO.filter((t) => abas.includes(t.id)).map((t) => (
+            <Vista key={t.id} destino={meio} visivel={view === t.id}>
+              {t.montar(contextoDa(t.id))}
+            </Vista>
+          ))}
         </>
       )}
 

@@ -17,7 +17,7 @@ import "./Configuracoes.css";
 export type Secao = "conta" | "temas" | "layout" | "editor" | "terminal" | "skills" | "troca" | "projetos" | "atalhos" | "sobre";
 
 /** Acrescentar uma seção é acrescentar um item aqui e a tela dela em `TELAS`. */
-const SECOES: { id: Secao; nome: string }[] = [
+export const SECOES: { id: Secao; nome: string }[] = [
   { id: "conta", nome: "Conta" },
   { id: "temas", nome: "Temas" },
   { id: "layout", nome: "Layout" },
@@ -29,6 +29,9 @@ const SECOES: { id: Secao; nome: string }[] = [
   { id: "atalhos", nome: "Atalhos" },
   { id: "sobre", nome: "Sobre" },
 ];
+
+/** O nome é mesmo de uma seção? */
+export const ehSecao = (id: string): id is Secao => SECOES.some((s) => s.id === id);
 
 type Props = {
   secao: Secao;
