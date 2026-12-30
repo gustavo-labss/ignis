@@ -279,7 +279,10 @@ pub fn gancho(programa: &std::path::Path, acesso: &str) -> serde_json::Value {
         "PreToolUse": [{
             "matcher": "Bash|PowerShell|Monitor",
             // Com `args`, roda sem passar por um shell: igual no Mac e no Windows.
-            "hooks": [{ "type": "command", "command": programa, "args": ["guarda", acesso], "timeout": 30 }],
+            // `onFailure` barra o comando quando a própria guarda falha: programa que não está lá, estouro
+            // dos 30 segundos ou saída diferente de 0 e 2. Sem ele, qualquer uma dessas deixava o comando passar.
+            // O campo existe no Claude Code a partir da 2.1.295.
+            "hooks": [{ "type": "command", "command": programa, "args": ["guarda", acesso], "timeout": 30, "onFailure": "block" }],
         }]
     })
 }
@@ -428,5 +431,15 @@ mod tests {
         assert!(motivo(&pedido("git push"), "comandos").is_some());
         assert!(motivo(&pedido("git push"), "").is_some(), "acesso desconhecido é o mais restrito");
         assert!(motivo("não é json", "tudo").is_some());
+    }
+
+    #[test]
+    fn guarda_que_nao_roda_barra_o_comando() {
+        for acesso in ["tudo", "travado"] {
+            let hook = gancho(std::path::Path::new("/ignis"), acesso)["PreToolUse"][0]["hooks"][0].clone();
+            // Sem `onFailure`, a guarda que não está lá, que estoura o tempo ou que quebra deixa o comando passar.
+            assert_eq!(hook["onFailure"], "block", "{acesso}");
+            assert_eq!(hook["timeout"], 30, "{acesso}");
+        }
     }
 }
