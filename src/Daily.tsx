@@ -16,6 +16,7 @@ import { ListaDeDias } from "./daily-dias";
 import { participar } from "./sincronia";
 import { Botao } from "./ui";
 import type { DailyDoc, SectionId } from "./board";
+import { useGravacaoDaTela } from "./gravacaoDaTela";
 
 type Props = { version: number; onStatus: (msg: string) => void; /** Botão que volta para a lista de anotações. */ voltar: ReactNode };
 
@@ -35,6 +36,7 @@ export function Daily({ version, onStatus, voltar }: Props) {
   // A lista de dias anotados. Sabe o que esta janela excluiu enquanto a leitura do disco que
   // estava a caminho ainda pode trazer o dia de volta.
   const lista = useRef(new ListaDeDias());
+  const { naoGravou, gravou, aoFechar } = useGravacaoDaTela(onStatus);
 
   const flush = useCallback(() => {
     window.clearTimeout(timer.current);
@@ -43,17 +45,18 @@ export function Daily({ version, onStatus, voltar }: Props) {
     pending.current = null;
     gravando.current = writeBoard(fileOf(work.date), formatDaily(work.date, work.doc))
       .then(() => {
+        gravou();
         // Gravou: o dia existe a partir de agora. Entra na lista aqui mesmo, senão "Excluir" e
         // "Dias anotados" só apareceriam na próxima troca de dia. O texto da tela não é tocado.
         setDays(lista.current.gravou(work.date));
       })
       .catch((e) => {
         pending.current ??= work;
-        onStatus(`Não consegui salvar a daily: ${e}`);
+        naoGravou(`Não consegui salvar a daily: ${e}`);
       });
     return gravando.current;
-  }, [onStatus]);
-  useEffect(() => participar({ assunto: "notas", gravar: flush, reler: () => setRelidas((n) => n + 1) }), [flush]);
+  }, [gravou, naoGravou]);
+  useEffect(() => participar({ assunto: "notas", gravar: aoFechar(flush), reler: () => setRelidas((n) => n + 1) }), [aoFechar, flush]);
 
   useEffect(() => {
     let stale = false;

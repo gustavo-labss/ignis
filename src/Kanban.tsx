@@ -7,6 +7,7 @@ import { juntando, participar } from "./sincronia";
 import { useColarESoltar } from "./AnexosNaTela";
 import { BotaoAnexarImagem, ImagensDaTarefa, chaveDaNova, chaveDoCard } from "./KanbanImagens";
 import { guardarAnexos, mudarRascunho, useRascunhoDoBot } from "./rascunhos";
+import { useGravacaoDaTela } from "./gravacaoDaTela";
 
 const FILE = "kanban.json";
 const FILTRO_KEY = "ignis.kanbanDoProjeto";
@@ -17,6 +18,7 @@ export function useKanban(projeto: string, version: number, onStatus: (msg: stri
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const cardsRef = useRef<Card[]>([]);
+  const { naoGravou, gravou, aoFechar } = useGravacaoDaTela(onStatus);
   // Conta as mudanças locais, para ignorar uma leitura que começou antes delas.
   const edits = useRef(0);
 
@@ -52,7 +54,7 @@ export function useKanban(projeto: string, version: number, onStatus: (msg: stri
     const seen = edits.current;
     await ler(() => seen === edits.current);
   }, [ler]);
-  useEffect(() => participar({ assunto: "kanban", gravar: () => gravando.current, reler }), [reler]);
+  useEffect(() => participar({ assunto: "kanban", gravar: aoFechar(() => gravando.current), reler }), [aoFechar, reler]);
 
   const update = (change: (cards: Card[]) => Card[]): boolean => {
     if (!ready) return false;
@@ -66,7 +68,7 @@ export function useKanban(projeto: string, version: number, onStatus: (msg: stri
     edits.current += 1;
     cardsRef.current = next;
     setCards(next);
-    gravando.current = writeBoard(FILE, formatKanban(next)).catch((e) => onStatus(`Não consegui salvar o kanban: ${e}`));
+    gravando.current = writeBoard(FILE, formatKanban(next)).then(gravou, (e) => naoGravou(`Não consegui salvar o kanban: ${e}`));
     return true;
   };
   const updateRef = useRef(update);

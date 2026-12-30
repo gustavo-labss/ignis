@@ -78,8 +78,11 @@ function travar(): () => void {
     soltar();
   };
 }
-/** Grava já o que ainda esperava, sem mandar para a conta. */
-export const gravarPendencias = () => Promise.all([...participantes].map((p) => p.gravar?.()));
+/** Grava já o que ainda esperava, sem mandar para a conta. Devolve o motivo do que não deu para gravar. */
+export async function gravarPendencias(): Promise<string[]> {
+  const feitas = await Promise.allSettled([...participantes].map((p) => p.gravar?.()));
+  return feitas.flatMap((f) => (f.status === "rejected" ? [f.reason instanceof Error ? f.reason.message : String(f.reason)] : []));
+}
 let releu = false;
 const reler = (arquivos: string[] | "tudo") => {
   releu = true;
@@ -268,7 +271,11 @@ export function sincronizarSozinho(): () => void {
 }
 
 /** O que precisa acontecer antes de o app fechar. */
-export type PlanoDeFechar = "fechar" | "pergunta" | "enviar";
+export type PlanoDeFechar = "fechar" | "pergunta" | "enviar" | "disco";
+
+let naoGravado: string[] = [];
+/** O motivo de cada gravação que não deu certo na última vez que o app foi fechar. */
+export const oQueNaoGravou = () => naoGravado;
 
 /**
  * Grava o que ainda esperava e diz o que falta antes de fechar. Quem chama é que mostra a janela
@@ -276,7 +283,9 @@ export type PlanoDeFechar = "fechar" | "pergunta" | "enviar";
  */
 export async function antesDeFechar(): Promise<PlanoDeFechar> {
   // Com ou sem conta: o que ainda esperava para ser gravado no disco vai agora.
-  await gravarPendencias();
+  naoGravado = await gravarPendencias();
+  // O disco recusou o que o usuário acabou de escrever. Fechar agora perderia o texto, então ele vê o motivo.
+  if (naoGravado.length) return "disco";
   if (!estado.info?.conta) return "fechar";
   if (estado.pergunta) return "pergunta";
   if (emCurso) return "enviar";

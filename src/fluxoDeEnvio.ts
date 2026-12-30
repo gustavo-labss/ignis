@@ -1,12 +1,16 @@
 // O envio de quando o app está fechando, sem tela nenhuma: ele repete enquanto o usuário escreve durante
 // o próprio envio. Quem mostra as janelas é ModalDeEnvio; aqui fica só a decisão, para poder ser provada.
-import { antesDeFechar, sincronia, sincronizar } from "./sincronia";
+import { antesDeFechar, oQueNaoGravou, sincronia, sincronizar } from "./sincronia";
 
 /** Quantas vezes o envio recomeça por causa do que foi escrito durante o próprio envio. */
 export const VEZES = 3;
 
 /** O que fazer quando o envio termina. `fechar`: pode fechar; as outras são janelas. */
-export type Passo = { tela: "fechar" } | { tela: "pergunta" } | { tela: "falha"; mensagem: string; entrar: boolean };
+export type Passo =
+  | { tela: "fechar" }
+  | { tela: "pergunta" }
+  | { tela: "falha"; mensagem: string; entrar: boolean }
+  | { tela: "disco"; motivos: string[] };
 
 /**
  * Envia e, se algo ficou de fora, envia de novo. Um envio que já estava em curso juntou os arquivos antes
@@ -25,6 +29,7 @@ export async function enviarAteAcabar(ativo: () => boolean, vez = 1): Promise<Pa
   if (vez >= VEZES) return { tela: "fechar" };
   const plano = await antesDeFechar();
   if (!ativo()) return null;
+  if (plano === "disco") return { tela: "disco", motivos: oQueNaoGravou() };
   if (plano === "pergunta") return { tela: "pergunta" };
   if (plano === "enviar") return enviarAteAcabar(ativo, vez + 1);
   return { tela: "fechar" };

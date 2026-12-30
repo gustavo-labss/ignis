@@ -181,6 +181,8 @@ function instalarSimulacao() {
       { tipo: "tarefa", nomes: ["Corrigir a agência que some ao salvar", "Gerar o relatório", "Página de login"] },
       { tipo: "bot", nomes: ["DBA projeto-de-demonstracao", "QA projeto-de-demonstracao"] },
     ] };
+  // ?cenario=conta-disco: o disco recusa o que o usuário escreve, e fechar precisa avisar antes.
+  if (cenario === "conta-disco") respostas.sync_pendente = false;
   // ?cenario=conta-atualizar: há versão nova, e o envio ao atualizar fala em atualizar, não em fechar.
   if (cenario === "conta-atualizar") {
     respostas.atualizacao_ver = 13;
@@ -217,6 +219,7 @@ function instalarSimulacao() {
       if (cmd === "sync_buscar" && (cenario === "conta-enviando" || cenario === "conta-atualizar")) return new Promise(() => {});
       if (cmd === "sync_buscar" && cenario === "conta-falha") throw "SEM_REDE";
       if (cmd === "sync_buscar" && cenario === "conta-sessao") throw "ENTRAR";
+      if (cmd === "note_save" && cenario === "conta-disco") throw "não há espaço no disco";
       if (cmd === "bot_stop") parar();
       return cmd in respostas ? respostas[cmd] : cmd.startsWith("plugin:event") ? 1 : null;
     },
@@ -548,6 +551,15 @@ try {
     // A pergunta às outras janelas espera 1,5 s por quem não responde, e só então vem o modal.
     // A barra do Git também põe um "Atualizar" aqui: o botão da versão nova é o primário.
     ["conta-atualizar-enviando", async () => { await clicar(".statusbar-fim .ui-botao-primario", "^Atualizar$"); await esperarPor(".envio-andamento, .ui-modal"); }, "conta-atualizar"],
+    // O disco recusou a anotação: fechar mostra o motivo, com voltar ou fechar mesmo assim.
+    ["conta-fechar-sem-disco", async () => {
+      await listaDeNotas();
+      await clicar(".nota-item", "Ideias");
+      await rodar(`document.querySelector(".nota textarea")?.focus()`);
+      await enviar("Input.insertText", { text: " e mais uma linha escrita agora." });
+      await sleep(900);
+      await fechar();
+    }, "conta-disco"],
     // Tela 3: o aviso fixo na barra de baixo, sem nenhum modal aberto.
     ["conta-barra-falta-enviar", async () => sleep(900), "conta-falha"],
     // As mesmas telas num tema claro: todos os embutidos são escuros, e o contraste muda tudo.

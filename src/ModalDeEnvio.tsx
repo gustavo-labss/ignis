@@ -4,8 +4,8 @@
 import { useRef, useState } from "react";
 import { pararTudo, trabalhando, type Trabalhando } from "./aoFechar";
 import { enviarAteAcabar } from "./fluxoDeEnvio";
-import { adiarSaida, antesDeFechar, responderSaida, useSincronia, verSaida, type Pergunta } from "./sincronia";
-import { frasesDaSaida, nomeDoTipo, oQueParaAgora, tituloDeQuemTrabalha, verbo, type Motivo } from "./textosDoEnvio";
+import { adiarSaida, antesDeFechar, oQueNaoGravou, responderSaida, useSincronia, verSaida, type Pergunta } from "./sincronia";
+import { frasesDaSaida, nomeDoTipo, oQueParaAgora, seVerbo, tituloDeQuemTrabalha, verbo, type Motivo } from "./textosDoEnvio";
 import { Botao, ItemLista, Lista, Modal } from "./ui";
 
 const MOSTRAR = 4;
@@ -74,7 +74,8 @@ type Situacao =
   | { tela: "bots"; itens: Trabalhando[] }
   | { tela: "pergunta" }
   | { tela: "enviando" }
-  | { tela: "falha"; mensagem: string; entrar: boolean };
+  | { tela: "falha"; mensagem: string; entrar: boolean }
+  | { tela: "disco"; motivos: string[] };
 
 /**
  * O fechamento do app, do ponto de vista da conta. `aoFechar` resolve `true` quando dá para fechar.
@@ -118,6 +119,8 @@ export function useModalDeEnvio({ onConta }: { onConta: () => void }) {
     if (plano === "fechar" && !ocupados.length) return true;
     return new Promise<boolean>((resolve) => {
       decidir.current = resolve;
+      // O que o usuário escreveu não chegou ao disco: isso vem antes de bot e de envio.
+      if (plano === "disco") return setSituacao({ tela: "disco", motivos: oQueNaoGravou() });
       if (ocupados.length) return setSituacao({ tela: "bots", itens: ocupados });
       if (plano === "pergunta") return setSituacao({ tela: "pergunta" });
       enviar();
@@ -133,6 +136,7 @@ export function useModalDeEnvio({ onConta }: { onConta: () => void }) {
       const plano = await antesDeFechar();
       if (minha !== tentativa.current || !decidir.current) return;
       if (plano === "fechar") return responder(true);
+      if (plano === "disco") return setSituacao({ tela: "disco", motivos: oQueNaoGravou() });
       if (plano === "pergunta") return setSituacao({ tela: "pergunta" });
       enviar();
     });
@@ -252,6 +256,34 @@ export function useModalDeEnvio({ onConta }: { onConta: () => void }) {
       >
         <p role="alert">{mensagem}</p>
         <p>Suas mudanças estão salvas neste computador.</p>
+      </Modal>
+    );
+  } else if (situacao?.tela === "disco") {
+    const { motivos } = situacao;
+    modal = (
+      <Modal
+        key="disco"
+        aberto
+        titulo="Não consegui salvar neste computador"
+        onFechar={() => responder(false)}
+        rodape={
+          <>
+            {/* Longe do botão principal: fechar assim perde o que foi escrito. */}
+            <Botao className="envio-saida-longe" variante="perigo" onClick={() => responder(true)}>
+              {verbo(motivo)} mesmo assim
+            </Botao>
+            <Botao variante="primario" data-autofocus onClick={() => responder(false)}>
+              Voltar ao IGNIS
+            </Botao>
+          </>
+        }
+      >
+        <p role="alert">Se {seVerbo(motivo)} agora, o que você escreveu depois da última gravação se perde.</p>
+        <Lista>
+          {motivos.map((m, i) => (
+            <ItemLista key={`${m}-${i}`} titulo={m} textoCompleto={m} />
+          ))}
+        </Lista>
       </Modal>
     );
   }

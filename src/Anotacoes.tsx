@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { newId, tituloDaNota } from "./board";
 import { Daily } from "./Daily";
+import { useGravacaoDaTela } from "./gravacaoDaTela";
 import { telaDaqui } from "./janelas";
 import { participar } from "./sincronia";
 import { Botao, BotaoNovaJanela, Dica } from "./ui";
@@ -33,17 +34,19 @@ export function Anotacoes({ version, importadas, onStatus, onNovaJanela }: Props
   const campo = useRef<HTMLTextAreaElement>(null);
   const gravando = useRef<Promise<unknown>>(Promise.resolve());
 
+  const { naoGravou, gravou, aoFechar } = useGravacaoDaTela(onStatus);
+
   const gravar = useCallback(() => {
     window.clearTimeout(timer.current);
     const nota = pendente.current;
     if (!nota) return gravando.current;
     pendente.current = null;
-    gravando.current = invoke("note_save", { id: nota.id, text: nota.text }).catch((e) => {
+    gravando.current = invoke("note_save", { id: nota.id, text: nota.text }).then(gravou, (e) => {
       pendente.current ??= nota;
-      onStatus(`Não consegui salvar a anotação: ${e}`);
+      naoGravou(`Não consegui salvar a anotação: ${e}`);
     });
     return gravando.current;
-  }, [onStatus]);
+  }, [gravou, naoGravou]);
 
   const ler = useCallback(async () => {
     try {
@@ -63,7 +66,7 @@ export function Anotacoes({ version, importadas, onStatus, onNovaJanela }: Props
     void gravar();
     void ler();
   }, [gravar, ler, importadas]);
-  useEffect(() => participar({ assunto: "notas", gravar, reler: ler }), [gravar, ler]);
+  useEffect(() => participar({ assunto: "notas", gravar: aoFechar(gravar), reler: ler }), [aoFechar, gravar, ler]);
 
   // Salva o que falta ao trocar de projeto ou sair da janela.
   useEffect(() => {
