@@ -16,6 +16,7 @@ mod agentes;
 mod ambientes;
 mod anexos;
 mod arquivos_md;
+mod automacoes;
 mod avanco;
 mod board;
 mod bot;
@@ -1545,6 +1546,8 @@ pub fn run() {
             quadros::quadro_save,
             quadros::quadro_trash,
             quadros::quadro_restore,
+            automacoes::automacao_copia,
+            automacoes::automacao_repos,
             bot::bots_list,
             bot::bot_write,
             anexos::bot_anexo_gravar,

@@ -25,8 +25,14 @@ export type Condicao = Base & { tipo: "condicao"; campo: string; operador: Opera
 export type Destino = "aviso" | "anotacao" | "tarefa";
 export type Saida = Base & { tipo: "saida"; destino: Destino; titulo: string; texto: string };
 
+/** Automações que já vêm prontas: rodam no próprio IGNIS, sem bot. */
+export const PRONTAS = ["resumo", "copia", "pendente", "chamado"] as const;
+export type Pronta = (typeof PRONTAS)[number];
+/** `pasta` é a das cópias, ou uma a mais para olhar no git; vazia usa o padrão. */
+export type BlocoPronto = Base & { tipo: "pronta"; qual: Pronta; pasta: string };
+
 export type Desenho = Traco | Forma | Seta | Texto | Nota;
-export type Bloco = Gatilho | Agente | Condicao | Saida;
+export type Bloco = Gatilho | Agente | Condicao | Saida | BlocoPronto;
 export type Item = Desenho | Bloco;
 
 export type Porta = "" | "sim" | "nao";
@@ -48,7 +54,7 @@ export type Quadro = {
 
 export const novoId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 
-const BLOCOS = ["gatilho", "agente", "condicao", "saida"] as const;
+const BLOCOS = ["gatilho", "agente", "condicao", "saida", "pronta"] as const;
 export type TipoDeBloco = (typeof BLOCOS)[number];
 export const ehBloco = (i: Item): i is Bloco => (BLOCOS as readonly string[]).includes(i.tipo);
 export const ehForma = (i: Item): i is Forma => (FORMAS as readonly string[]).includes(i.tipo);
@@ -61,6 +67,7 @@ export function novoBloco(tipo: TipoDeBloco, x: number, y: number): Bloco {
   if (tipo === "gatilho") return { ...base, tipo, quando: "manual", hora: "09:00", cada: 4 };
   if (tipo === "agente") return { ...base, tipo, bot: "", pedido: "" };
   if (tipo === "condicao") return { ...base, tipo, campo: "", operador: "contem", valor: "" };
+  if (tipo === "pronta") return { ...base, tipo, qual: "resumo", pasta: "" };
   return { ...base, tipo, destino: "aviso", titulo: "", texto: "{resultado}" };
 }
 
@@ -108,6 +115,7 @@ function lerItem(v: unknown): Item | null {
   }
   if (tipo === "agente") return { ...base, tipo, bot: texto(o.bot), pedido: texto(o.pedido) };
   if (tipo === "condicao") return { ...base, tipo, campo: texto(o.campo), operador: um(["contem", "nao-contem", "igual", "diferente"] as const, o.operador), valor: texto(o.valor) };
+  if (tipo === "pronta") return { ...base, tipo, qual: um(PRONTAS, o.qual), pasta: texto(o.pasta) };
   if (tipo === "saida") return { ...base, tipo, destino: um(["aviso", "anotacao", "tarefa"] as const, o.destino), titulo: texto(o.titulo), texto: texto(o.texto) };
   return null;
 }

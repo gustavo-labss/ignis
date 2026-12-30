@@ -1,6 +1,6 @@
 // Como uma automação roda. Quem fala com os bots, com as anotações e com o Kanban chega por `Maos`,
 // então estas regras são testadas sem o aplicativo (testes/fluxo.test.ts).
-import { alcance, ehBloco, type Agente, type Bloco, type Condicao, type Porta, type Quadro, type Saida } from "./modelo.ts";
+import { alcance, ehBloco, type Agente, type Bloco, type BlocoPronto, type Condicao, type Porta, type Quadro, type Saida } from "./modelo.ts";
 
 export type Resultado = {
   ok: boolean;
@@ -17,6 +17,8 @@ export type Resultados = Record<string, Resultado>;
 export type Maos = {
   perguntar: (bot: string, pedido: string) => Promise<{ ok: boolean; texto: string }>;
   entregar: (s: Saida, titulo: string, texto: string) => Promise<void>;
+  /** Uma automação pronta: o que ela achou e os dados para as próximas etapas. */
+  pronta: (b: BlocoPronto) => Promise<{ texto: string; campos?: Record<string, string> }>;
 };
 
 /** Linhas "nome: valor" da resposta: é assim que um bot devolve dados para as próximas etapas. */
@@ -136,6 +138,10 @@ export async function rodarFluxo(q: Quadro, maos: Maos, { so, de, resultados = {
     if (b.tipo === "agente") {
       const r = await maos.perguntar(b.bot, pedidoDo(q, b, recebido, campos));
       return pronto(r.texto, { ok: r.ok, campos: { ...campos, ...lerCampos(r.texto), ...lerPedidos(r.texto, camposPedidos(q, b)) } });
+    }
+    if (b.tipo === "pronta") {
+      const r = await maos.pronta(b);
+      return pronto(r.texto, { campos: { ...campos, ...r.campos } });
     }
     // A condição só escolhe o caminho: o que ela recebeu segue para a próxima etapa.
     if (b.tipo === "condicao" && b.campo.trim() && campos[chave(b.campo)] === undefined) return pronto(`A resposta não trouxe o campo "${b.campo.trim()}".`, { ok: false });

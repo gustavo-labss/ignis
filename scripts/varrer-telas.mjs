@@ -137,6 +137,11 @@ function instalarSimulacao() {
         { id: "p", tipo: "lapis", x: 60, y: 270, cor: "vermelho", pontos: [0, 0, 20, -14, 44, 8, 70, -12, 96, 10, 124, -8, 150, 6, 176, -4] }, { id: "m", tipo: "marca", x: 40, y: 42, cor: "amarelo", pontos: [0, 0, 130, 0] },
       ], ligacoes: [] }) },
     ].map((q) => q),
+    automacao_copia: { pasta: `${raiz}/copias/automacao/ignis-copia-2026-12-30_18-00-00`, arquivos: 42 },
+    automacao_repos: { repos: 3, falhas: [], feitos: [{ repo: "projeto-de-demonstracao", titulo: "Corrige a agência que some ao salvar" }], pendentes: [
+      { pasta: `${raiz}`, branch: "feature/relatorio-comparativo-com-nome-bem-comprido", alterados: 3, semEnvio: 0, semServidor: false },
+      { pasta: `${raiz}-worktree`, branch: "main", alterados: 0, semEnvio: 2, semServidor: false },
+    ] },
     kanban_anexo_gravar: `${raiz}/anexos-kanban/1767000000000-1-tela.png`,
     // Um quadrado de uma cor, no lugar da imagem guardada.
     kanban_anexo_ler: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Crect width='8' height='8' fill='teal'/%3E%3C/svg%3E",
@@ -868,6 +873,10 @@ try {
     ["quadros-tela-cheia", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^Pegar o próximo"); await clicar("button", "^Tela cheia$"); await clicar("button", "^Mostrar tudo"); }],
     ["quadros-desenho", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^Rascunho"); await clicar("button", "^Lápis"); }],
     ["quadros-lista", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); }],
+    // As automações prontas: criada pela lista e executada, e o menu de blocos com as quatro.
+    ["quadros-pronta-pendente", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^Trabalho sem commit"); await clicar("button", "^Executar automação"); await clicar("button", "^Mostrar tudo"); }],
+    ["quadros-pronta-copia", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^Cópia de segurança"); await clicar("button", "^Executar automação"); await clicar("button", "^Mostrar tudo"); }],
+    ["quadros-pronta-menu", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^Pegar o próximo"); await clicar("button", "^Adicionar bloco"); }],
     ["claude", async () => aba("^Claude")],
     // Claude é painel: com a coluna recolhida, o ícone dele reabre a coluna e não vira aba no dock.
     ["claude-na-coluna", async () => {

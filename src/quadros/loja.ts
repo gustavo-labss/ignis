@@ -7,8 +7,10 @@ import { botOcupado, botsAgora, inativo, pararBot, rodarBot, vencido, type Confi
 import { naJanelaPrincipal } from "../janelas";
 import { canal, naPrincipal } from "../ponte";
 import { juntando, participar } from "../sincronia";
+import { rodarPronta } from "./prontasMaos";
+import { quadroPronto, DAS_PRONTAS } from "./prontas";
 import { primeiroBot, rodarFluxo, type Maos, type Resultado, type Resultados } from "./fluxo";
-import { alcance, ehBloco, formatarQuadro, lerQuadro, novoQuadro, type Gatilho, type Quadro, type Saida } from "./modelo";
+import { alcance, ehBloco, formatarQuadro, lerQuadro, novoQuadro, type Gatilho, type Pronta, type Quadro, type Saida } from "./modelo";
 
 export type Execucao = { desde: number; /** Etapas rodando agora. */ blocos: string[] };
 export type Aviso = { id: number; quadro: string; titulo: string; texto: string };
@@ -229,13 +231,13 @@ export const refazer = (id: string) => voltar(id, "depois", "antes");
 
 // ---------- Criar e excluir ----------
 
-export async function criarQuadro(tipo: Quadro["tipo"]): Promise<string> {
+export async function criarQuadro(tipo: Quadro["tipo"], pronta?: Pronta): Promise<string> {
   await juntando();
-  const base = tipo === "automacao" ? "Nova automação" : "Novo desenho";
+  const base = pronta ? DAS_PRONTAS[pronta].nome : tipo === "automacao" ? "Nova automação" : "Novo desenho";
   const nomes = new Set(loja.quadros?.map((q) => q.nome));
   let nome = base;
   for (let n = 2; nomes.has(nome); n++) nome = `${base} ${n}`;
-  const q = novoQuadro(tipo, nome);
+  const q = pronta ? quadroPronto(pronta, nome) : novoQuadro(tipo, nome);
   mudar({ quadros: [q, ...(loja.quadros ?? [])] });
   gravar(q.id);
   return q.id;
@@ -305,6 +307,7 @@ const maosDe = (q: Quadro): Maos => ({
     }
   },
   entregar: (s, titulo, texto) => entregar(q, s, titulo, texto),
+  pronta: rodarPronta,
 });
 
 const porRodando = (id: string, e: Execucao | null) => {

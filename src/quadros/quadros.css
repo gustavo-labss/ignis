@@ -341,6 +341,13 @@ path.q-solta {
   color: var(--success);
 }
 
+.q-explica {
+  margin: 0;
+  color: var(--neo-texto-2);
+  font-size: var(--ui-texto-p);
+  overflow-wrap: anywhere;
+}
+
 .q-resposta {
   padding: var(--esp-itens) var(--esp-cartao) var(--esp-cartao);
   border-radius: var(--neo-r-chip-letra);

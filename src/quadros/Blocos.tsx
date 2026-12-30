@@ -4,6 +4,8 @@ import { inativo, type Bot } from "../robos";
 import { rostoDoBot } from "../rosto";
 import { Botao, BotaoIcone, Campo, Engrenagem, Icone, Liga, Seletor, type NomeDeIcone } from "../ui";
 import { falta, type Resultado } from "./fluxo";
+import { BlocoPronto } from "./BlocoPronto";
+import { DAS_PRONTAS } from "./prontas";
 import type { Parte } from "./loja";
 import type { Agente, Bloco, Condicao, Destino, Gatilho, Operador, Quando, Quadro, Saida, TipoDeBloco } from "./modelo";
 
@@ -12,6 +14,7 @@ export const NOMES: Record<TipoDeBloco, { nome: string; icone: NomeDeIcone }> = 
   agente: { nome: "Bot", icone: "aba-bots" },
   condicao: { nome: "Condição", icone: "ramo" },
   saida: { nome: "Saída", icone: "enviar" },
+  pronta: { nome: "Pronta", icone: "aplicar" },
 };
 const QUANDO: { valor: Quando; rotulo: string }[] = [
   { valor: "manual", rotulo: "Manual" },
@@ -44,12 +47,13 @@ export function resumir(b: Bloco, bots: Bot[]): { titulo: string; sub: string } 
   if (b.tipo === "gatilho") return { titulo: descrever(b), sub: "" };
   if (b.tipo === "agente") return { titulo: bots.find((x) => x.id === b.bot)?.config.nome ?? "Escolha o bot", sub: b.pedido || "Faz o que está na função dele" };
   if (b.tipo === "condicao") return { titulo: `${b.campo || "resposta"} ${OPERADOR.find((o) => o.valor === b.operador)!.rotulo} ${b.valor || "…"}`, sub: "" };
+  if (b.tipo === "pronta") return { titulo: DAS_PRONTAS[b.qual].nome, sub: DAS_PRONTAS[b.qual].explica };
   return { titulo: DESTINO.find((d) => d.valor === b.destino)!.rotulo, sub: b.titulo || b.texto };
 }
 
-type Estado = { resultado?: Resultado; rodando: boolean };
+export type Estado = { resultado?: Resultado; rodando: boolean };
 
-function Moldura({ tipo, estado, entra = true, sai = true, children }: { tipo: TipoDeBloco; estado: Estado; entra?: boolean; sai?: boolean; children: ReactNode }) {
+export function Moldura({ tipo, estado, entra = true, sai = true, children }: { tipo: TipoDeBloco; estado: Estado; entra?: boolean; sai?: boolean; children: ReactNode }) {
   const { nome, icone } = NOMES[tipo];
   const jeito = estado.rodando ? " q-rodando" : estado.resultado ? (estado.resultado.ok ? " q-certo" : " q-errado") : "";
   return (
@@ -83,7 +87,7 @@ export type AcoesDoBloco = {
   parar: () => void;
   ligar: (ligada: boolean) => void;
 };
-type Props = {
+export type Props = {
   bloco: Bloco;
   quadro: Pick<Quadro, "ligada" | "computador">;
   resultado?: Resultado;
@@ -100,11 +104,12 @@ export const BlocoNaTela = memo(function BlocoNaTela(p: Props) {
   if (p.bloco.tipo === "gatilho") return <BlocoGatilho {...p} b={p.bloco} estado={estado} />;
   if (p.bloco.tipo === "agente") return <BlocoAgente {...p} b={p.bloco} estado={estado} />;
   if (p.bloco.tipo === "condicao") return <BlocoCondicao {...p} b={p.bloco} estado={estado} />;
+  if (p.bloco.tipo === "pronta") return <BlocoPronto {...p} b={p.bloco} estado={estado} />;
   return <BlocoSaida {...p} b={p.bloco} estado={estado} />;
 });
 type De<B> = Props & { b: B; estado: Estado };
 
-function Etapa({ b, ocupada, rodando, desde, acoes }: Pick<Props, "ocupada" | "rodando" | "desde" | "acoes"> & { b: Bloco }) {
+export function Etapa({ b, ocupada, rodando, desde, acoes }: Pick<Props, "ocupada" | "rodando" | "desde" | "acoes"> & { b: Bloco }) {
   if (rodando)
     return (
       <Botao bloco tamanho="p" icone={<Icone nome="parar" />} onClick={acoes.parar}>
@@ -204,7 +209,7 @@ function BlocoSaida({ b, estado, resultado, ...resto }: De<Saida>) {
   );
 }
 
-function Resposta({ r }: { r: Resultado }) {
+export function Resposta({ r }: { r: Resultado }) {
   return (
     <div className={`q-resposta${r.ok ? "" : " q-resposta-erro"}`}>
       <div className="q-resposta-topo">
@@ -223,7 +228,7 @@ export function BlocoResumido({ bloco: b, bots, resultado, rodando }: { bloco: B
   const { titulo, sub } = resumir(b, bots);
   const bot = b.tipo === "agente" && bots.find((x) => x.id === b.bot);
   return (
-    <Moldura tipo={b.tipo} estado={{ resultado, rodando }} entra={b.tipo !== "gatilho"} sai={b.tipo === "gatilho" || b.tipo === "agente"}>
+    <Moldura tipo={b.tipo} estado={{ resultado, rodando }} entra={b.tipo !== "gatilho"} sai={b.tipo === "gatilho" || b.tipo === "agente" || b.tipo === "pronta"}>
       <div className="q-resumo">
         {bot && <Engrenagem {...rostoDoBot(bot.config)} estado={rodando ? "trabalhando" : "dormindo"} tamanho={24} ampliavel />}
         <span className="q-resumo-titulo ui-corte">{titulo}</span>

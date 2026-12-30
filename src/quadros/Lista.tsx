@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { Botao, Icone, ItemLista, Lista, Popover } from "../ui";
-import type { Quadro } from "./modelo";
+import { PRONTAS, type Pronta, type Quadro } from "./modelo";
+import { DAS_PRONTAS } from "./prontas";
 
 type Props = {
   quadros: Quadro[];
@@ -9,11 +10,12 @@ type Props = {
   aberto: string | null;
   onAbrir: (id: string | null) => void;
   onCriar: (tipo: Quadro["tipo"]) => void;
+  onCriarPronta: (qual: Pronta) => void;
   quantas: number;
 };
 
 /** O seletor do alto: todas as automações, cada quadro, e os botões de criar. */
-export function ListaDeQuadros({ quadros, rodando, aberto, onAbrir, onCriar, quantas }: Props) {
+export function ListaDeQuadros({ quadros, rodando, aberto, onAbrir, onCriar, onCriarPronta, quantas }: Props) {
   const botao = useRef<HTMLButtonElement>(null);
   const [visivel, setVisivel] = useState(false);
   const atual = quadros.find((q) => q.id === aberto);
@@ -53,6 +55,12 @@ export function ListaDeQuadros({ quadros, rodando, aberto, onAbrir, onCriar, qua
           </Lista>
           {grupo("automacao", "Automações")}
           {grupo("desenho", "Desenhos")}
+          <p className="q-grupo">Criar uma pronta</p>
+          <Lista>
+            {PRONTAS.map((p) => (
+              <ItemLista key={p} titulo={DAS_PRONTAS[p].nome} inicio={<Icone nome={DAS_PRONTAS[p].icone} />} onClick={() => (setVisivel(false), onCriarPronta(p))} />
+            ))}
+          </Lista>
           <div className="q-criar">
             <Botao bloco tamanho="p" icone={<Icone nome="mais" />} onClick={() => criar("automacao")}>Automação</Botao>
             <Botao bloco tamanho="p" icone={<Icone nome="mais" />} onClick={() => criar("desenho")}>Desenho</Botao>

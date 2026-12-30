@@ -5,7 +5,8 @@ import { Ferramentas } from "./Ferramentas";
 import { ListaDeQuadros } from "./Lista";
 import { alterar, carregarQuadros, criarQuadro, desfazer, excluirQuadro, executarFluxo, ligarAutomacao, marcar, pararFluxo, refazer, restaurarQuadro, useQuadros } from "./loja";
 import { useBots } from "../robos";
-import { ligar, novoBloco, organizar, type Bloco, type Camera, type Cor, type Porta, type Quadro, type TipoDeBloco } from "./modelo";
+import { ligar, novoBloco, organizar, PRONTAS, type Bloco, type Camera, type Cor, type Porta, type Pronta, type Quadro, type TipoDeBloco } from "./modelo";
+import { DAS_PRONTAS } from "./prontas";
 import { Tela, type Comandos, type Ferramenta } from "./Tela";
 import { agendados, donoDe, todasNumQuadro } from "./todas";
 import "./quadros.css";
@@ -76,8 +77,11 @@ export function Quadros({ onStatus, onAbrirBot, telaCheia, onTelaCheia, onNovaJa
   );
   const onAlterar = useCallback((f: (q: Quadro) => Quadro, passo?: boolean) => alterar(id, f, passo), [id]);
 
-  const porBloco = (tipo: TipoDeBloco, { onde, de, porta }: Menu) => {
-    const b = novoBloco(tipo, Math.round(onde.x), Math.round(onde.y));
+  const criarPronta = (qual: Pronta) => void criarQuadro("automacao", qual).then(abrir).catch((e) => onStatus(String(e)));
+
+  const porBloco = (tipo: TipoDeBloco, { onde, de, porta }: Menu, qual?: Pronta) => {
+    const novo = novoBloco(tipo, Math.round(onde.x), Math.round(onde.y));
+    const b = novo.tipo === "pronta" && qual ? { ...novo, qual } : novo;
     alterar(id, (q) => ({ ...q, itens: [...q.itens, b], ligacoes: de && tipo !== "gatilho" ? [...q.ligacoes, ligar(de, porta ?? "", b.id)] : q.ligacoes }));
   };
   const renomear = () => {
@@ -159,7 +163,7 @@ export function Quadros({ onStatus, onAbrirBot, telaCheia, onTelaCheia, onNovaJa
 
       <div className="q-alto">
         {nome === null ? (
-          <ListaDeQuadros quadros={quadros} rodando={Object.keys(rodando)} aberto={quadro?.id ?? null} onAbrir={abrir} onCriar={criar} quantas={automacoes.length + agendados(bots ?? []).length} />
+          <ListaDeQuadros quadros={quadros} rodando={Object.keys(rodando)} aberto={quadro?.id ?? null} onAbrir={abrir} onCriar={criar} onCriarPronta={criarPronta} quantas={automacoes.length + agendados(bots ?? []).length} />
         ) : (
           <Campo rotulo="Nome do quadro" rotuloOculto autoFocus value={nome} maxLength={80} onChange={(e) => setNome(e.target.value)} onBlur={renomear} onKeyDown={(e) => (e.key === "Enter" ? renomear() : e.key === "Escape" && setNome(null))} />
         )}
@@ -220,7 +224,10 @@ export function Quadros({ onStatus, onAbrirBot, telaCheia, onTelaCheia, onNovaJa
           y={menu.y}
           rotulo="Adicionar bloco"
           onFechar={() => setMenu(null)}
-          opcoes={(Object.keys(NOMES) as TipoDeBloco[]).filter((t) => !menu.de || t !== "gatilho").map((t) => ({ texto: NOMES[t].nome, onEscolher: () => porBloco(t, menu) }))}
+          opcoes={[
+            ...(Object.keys(NOMES) as TipoDeBloco[]).filter((t) => t !== "pronta" && (!menu.de || t !== "gatilho")).map((t) => ({ texto: NOMES[t].nome, onEscolher: () => porBloco(t, menu) })),
+            ...PRONTAS.map((p) => ({ texto: DAS_PRONTAS[p].nome, onEscolher: () => porBloco("pronta", menu, p) })),
+          ]}
         />
       )}
     </div>
