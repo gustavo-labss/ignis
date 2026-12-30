@@ -174,8 +174,14 @@ pub struct Troca {
 const PREFS: &str = "preferencias-guardadas.json";
 
 /// Troca o que está em uso pelo que é de `para`, guardando o de agora como de `de`.
-fn trocar(base: &Path, de: &str, para: &str, prefs: &Prefs) -> Result<Prefs, String> {
+/// `firmar` anota qual conta passa a valer e roda logo depois das pastas: fechar o app no meio não
+/// pode deixar o nome de uma conta sobre a pasta de outra. Se ela falhar, as pastas voltam.
+fn trocar(base: &Path, de: &str, para: &str, prefs: &Prefs, firmar: impl Fn() -> Result<(), String>) -> Result<Prefs, String> {
     dados::trocar_conta(base, de, para)?;
+    if let Err(e) = firmar() {
+        let _ = dados::trocar_conta(base, para, de);
+        return Err(e);
+    }
     guardar(&dados::guardado(base, de).join(PREFS), &serde_json::to_string(prefs).map_err(|e| e.to_string())?)?;
     Ok(fs::read_to_string(dados::guardado(base, para).join(PREFS)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default())
 }
@@ -197,21 +203,42 @@ pub fn conta_usar(levar: Option<bool>, prefs: Prefs) -> Result<Troca, String> {
     if !crate::safe_token(&nova.id, 128) {
         return Err("Resposta inesperada do servidor".into());
     }
-    let atual = conta(&base);
-    let conhecida = dados::guardado(&base, &nova.id).is_dir();
+    let troca = usar_com(&base, &nova, &renovar, levar, &prefs, cofre::guardar)?;
+    if !troca.perguntar {
+        // O token da entrada pode ser de antes da confirmação do email: o próximo pedido busca um novo.
+        *memoria() = Memoria::default();
+    }
+    Ok(troca)
+}
+
+/// O que `conta_usar` faz no disco. `no_cofre` entra por parâmetro para o teste não tocar no cofre real.
+fn usar_com(
+    base: &Path,
+    nova: &Conta,
+    renovar: &str,
+    levar: Option<bool>,
+    prefs: &Prefs,
+    no_cofre: impl Fn(&str, &str) -> Result<(), String>,
+) -> Result<Troca, String> {
+    let atual = conta(base);
+    let conhecida = dados::guardado(base, &nova.id).is_dir();
+    // Falta escolher se o que foi feito sem conta vai para ela: nada muda ainda, nem no cofre.
+    if atual.is_none() && !conhecida && levar.is_none() && dados::tem_dados(base) {
+        return Ok(Troca { perguntar: true, prefs: None });
+    }
+    // O cofre primeiro: recusado ou travado, as pastas ficam onde estão. Trocadas antes, a conta
+    // anotada em conta.json ficaria usando a pasta da outra, e o que é de uma subiria para a outra.
+    no_cofre(&nova.id, renovar)?;
+    let texto = serde_json::to_string(nova).map_err(|e| e.to_string())?;
+    let firmar = || guardar(&base.join("conta.json"), &texto);
     let mut troca = Troca::default();
     match &atual {
         // Só entrou de novo na mesma conta.
-        Some(c) if c.id == nova.id => {}
-        Some(c) => troca.prefs = Some(trocar(&base, &c.id, &nova.id, &prefs)?),
-        None if conhecida || levar == Some(false) => troca.prefs = Some(trocar(&base, dados::SEM_CONTA, &nova.id, &prefs)?),
-        None if levar.is_none() && dados::tem_dados(&base) => return Ok(Troca { perguntar: true, prefs: None }),
-        None => {}
+        Some(c) if c.id == nova.id => firmar()?,
+        Some(c) => troca.prefs = Some(trocar(base, &c.id, &nova.id, prefs, &firmar)?),
+        None if conhecida || levar == Some(false) => troca.prefs = Some(trocar(base, dados::SEM_CONTA, &nova.id, prefs, &firmar)?),
+        None => firmar()?,
     }
-    cofre::guardar(&nova.id, &renovar)?;
-    guardar(&base.join("conta.json"), &serde_json::to_string(&nova).map_err(|e| e.to_string())?)?;
-    // O token da entrada pode ser de antes da confirmação do email: o próximo pedido busca um novo.
-    *memoria() = Memoria::default();
     Ok(troca)
 }
 
@@ -221,8 +248,9 @@ pub fn conta_sair(prefs: Prefs) -> Result<Prefs, String> {
     let base = status_dir()?;
     parado()?;
     let c = conta(&base).ok_or("Nenhuma conta em uso")?;
-    let novas = trocar(&base, &c.id, dados::SEM_CONTA, &prefs)?;
-    fs::remove_file(base.join("conta.json")).map_err(|e| e.to_string())?;
+    // Tirar o nome da conta vai junto com as pastas: se ficasse para depois e falhasse, os dados sem
+    // conta ficariam em uso com o nome dela.
+    let novas = trocar(&base, &c.id, dados::SEM_CONTA, &prefs, || fs::remove_file(base.join("conta.json")).map_err(|e| e.to_string()))?;
     let _ = cofre::apagar(&c.id);
     *memoria() = Memoria::default();
     Ok(novas)
@@ -432,6 +460,72 @@ fn proteger(comum: &mut Arquivos, daqui: &Arquivos) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Uma pasta de dados só deste teste. O cofre, a nuvem e os dados de verdade não são tocados.
+    fn pasta(nome: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("ignis-conta-{nome}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn poe(base: &Path, nome: &str, texto: &str) {
+        guardar(&base.join(nome), texto).unwrap();
+    }
+
+    /// Conta "a" em uso, com uma anotação; conta "b" já conhecida, guardada ao lado.
+    fn duas_contas(nome: &str) -> PathBuf {
+        let d = pasta(nome);
+        poe(&d, "conta.json", r#"{"id":"a","email":"a@exemplo.test"}"#);
+        poe(&d, "notas/1.md", "do a");
+        poe(&dados::guardado(&d, "b"), "notas/2.md", "do b");
+        d
+    }
+
+    fn conta_b() -> Conta {
+        Conta { id: "b".into(), email: "b@exemplo.test".into() }
+    }
+
+    #[test]
+    fn cofre_que_recusa_na_troca_nao_move_as_pastas() {
+        let d = duas_contas("cofre-recusa");
+        let erro = usar_com(&d, &conta_b(), "renovar-b", None, &Prefs::new(), |_, _| Err("cofre travado".into())).err();
+        assert_eq!(erro.as_deref(), Some("cofre travado"));
+        assert_eq!(conta(&d).unwrap().id, "a", "a conta anotada mudou sem o cofre");
+        assert_eq!(fs::read_to_string(d.join("notas/1.md")).unwrap(), "do a", "a pasta em uso trocou sem o cofre");
+        assert!(!d.join("notas/2.md").exists(), "o que é de b entrou na pasta de a");
+        assert_eq!(fs::read_to_string(dados::guardado(&d, "b").join("notas/2.md")).unwrap(), "do b");
+        assert!(!dados::guardado(&d, "a").join("notas/1.md").exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn com_o_cofre_a_troca_vai_ate_o_fim() {
+        let d = duas_contas("cofre-aceita");
+        let guardado = Mutex::new(Vec::new());
+        usar_com(&d, &conta_b(), "renovar-b", None, &Prefs::new(), |c, s| {
+            guardado.lock().unwrap().push((c.to_string(), s.to_string()));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(*guardado.lock().unwrap(), vec![("b".to_string(), "renovar-b".to_string())]);
+        assert_eq!(conta(&d).unwrap().id, "b");
+        assert_eq!(fs::read_to_string(d.join("notas/2.md")).unwrap(), "do b");
+        assert_eq!(fs::read_to_string(dados::guardado(&d, "a").join("notas/1.md")).unwrap(), "do a");
+        assert!(!d.join("notas/1.md").exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn so_perguntar_nao_mexe_em_nada_nem_no_cofre() {
+        let d = pasta("perguntar");
+        poe(&d, "notas/1.md", "sem conta");
+        let troca = usar_com(&d, &conta_b(), "renovar-b", None, &Prefs::new(), |_, _| panic!("o cofre não entra em quem só pergunta")).unwrap();
+        assert!(troca.perguntar);
+        assert!(conta(&d).is_none());
+        assert_eq!(fs::read_to_string(d.join("notas/1.md")).unwrap(), "sem conta");
+        let _ = fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn senha_minima() {
