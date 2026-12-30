@@ -10,6 +10,7 @@ import "./ambiente.ts";
 let vite: ViteDevServer;
 let b: typeof import("../src/board");
 let d: typeof import("../src/duvidas");
+let m: typeof import("../src/marcas");
 before(async () => {
   vite = await createServer({
     configFile: false,
@@ -19,6 +20,7 @@ before(async () => {
   });
   b = (await vite.ssrLoadModule("/src/board.ts")) as typeof b;
   d = (await vite.ssrLoadModule("/src/duvidas.ts")) as typeof d;
+  m = (await vite.ssrLoadModule("/src/marcas.ts")) as typeof m;
 });
 after(() => vite.close());
 
@@ -50,16 +52,16 @@ test("uma versão que ignora a coluna abre e salva o quadro sem perder nem estra
 
   // O que vai para o disco: a marca não entra em kanban.json, só no arquivo irmão.
   const quadro = b.formatKanban(cards);
-  const arquivo = d.montarArquivo(cards, []);
+  const arquivo = m.montarArquivo(cards, []);
   assert.ok(!quadro.includes("duvida"), "a marca não pode estar em kanban.json");
-  assert.deepEqual(d.lerArquivo(arquivo), [{ id: parado.id, duvida: true }]);
+  assert.deepEqual(m.lerArquivo(arquivo), [{ id: parado.id, duvida: true }]);
 
   // A versão antiga abre, mostra e salva. Ela nunca abre o arquivo de marcas, que fica como estava.
   const depois = comoAVersaoAntiga(quadro);
   assert.equal(depois, quadro, "a versão antiga grava o mesmo arquivo, byte a byte");
 
   // O IGNIS novo abre de novo: a coluna Dúvidas volta inteira, no mesmo lugar e com tudo dentro.
-  const lidos = d.aplicar(b.parseKanban(depois), d.lerArquivo(arquivo));
+  const lidos = m.aplicar(b.parseKanban(depois), m.lerArquivo(arquivo));
   assert.deepEqual(lidos, cards);
   assert.equal(d.colunaDe(lidos[0]), d.DUVIDAS);
   assert.equal(lidos[0].column, "doing", "a coluna de origem continua guardada");
@@ -68,28 +70,26 @@ test("uma versão que ignora a coluna abre e salva o quadro sem perder nem estra
 });
 
 test("o arquivo de marcas não perde o que esta versão não conhece", () => {
-  const um = b.makeCard({ title: "Qual provedor?", duvida: true });
+  const um = b.makeCard({ title: "Qual provedor?" });
   const dois = b.makeCard({ title: "Arrumar o botão" });
-  // Veio de uma versão mais nova, que já grava prioridade e um campo que nem existe aqui.
-  const doDisco = d.lerArquivo(
-    JSON.stringify({ versao: 1, cards: [{ id: um.id, duvida: true, prioridade: "P1" }, { id: dois.id, prioridade: "P3", cor: "azul" }, { id: "sumiu", prioridade: "P2" }] }),
+  // Veio de uma versão mais nova, que grava campos que nem existem aqui.
+  const doDisco = m.lerArquivo(
+    JSON.stringify({ versao: 1, cards: [{ id: um.id, duvida: true, cor: "azul" }, { id: dois.id, lembrete: { em: "amanhã" } }, { id: "sumiu", cor: "verde" }] }),
   );
-  const cards = [um, { ...dois, duvida: true }];
-  const escrito = d.lerArquivo(d.montarArquivo(cards, doDisco));
+  // Como o IGNIS faz: lê o quadro, põe as marcas nos cartões e, ao mexer em um, regrava o arquivo.
+  const lidos = m.aplicar([um, dois], doDisco);
+  const escrito = m.lerArquivo(m.montarArquivo(lidos, doDisco));
   assert.deepEqual(escrito, [
-    { id: um.id, prioridade: "P1", duvida: true },
-    { id: dois.id, prioridade: "P3", cor: "azul", duvida: true },
+    { id: um.id, cor: "azul", duvida: true },
+    { id: dois.id, lembrete: { em: "amanhã" } },
   ]);
-  // Sair de Dúvidas tira só a marca desta versão; o resto continua.
-  assert.deepEqual(d.lerArquivo(d.montarArquivo([um, dois], escrito)), [
-    { id: um.id, prioridade: "P1", duvida: true },
-    { id: dois.id, prioridade: "P3", cor: "azul" },
-  ]);
+  // Sair de Dúvidas tira só a marca desta versão; o resto continua. A linha do cartão apagado sai.
+  assert.deepEqual(m.lerArquivo(m.montarArquivo([um, dois], escrito)), [{ id: um.id, cor: "azul" }, { id: dois.id, lembrete: { em: "amanhã" } }]);
   // Ida e volta sem mexer em nada devolve o mesmo arquivo.
-  const parado = d.montarArquivo(cards, doDisco);
-  assert.equal(d.montarArquivo(cards, d.lerArquivo(parado)), parado);
-  // Cartão sem marca nenhuma não ocupa linha, e o do cartão apagado sai.
-  assert.deepEqual(d.lerArquivo(d.montarArquivo([dois], [])), []);
+  const parado = m.montarArquivo(lidos, doDisco);
+  assert.equal(m.montarArquivo(lidos, m.lerArquivo(parado)), parado);
+  // Cartão sem marca nenhuma não ocupa linha.
+  assert.deepEqual(m.lerArquivo(m.montarArquivo([dois], [])), []);
 });
 
 test("entrar e sair da coluna: o cartão volta para onde estava", () => {
@@ -106,10 +106,10 @@ test("entrar e sair da coluna: o cartão volta para onde estava", () => {
 
 test("arquivo faltando, quebrado ou com lixo dentro vale como nenhuma dúvida", () => {
   for (const raw of [null, "", "{", "[]", '{"cards":"c1"}', '{"cards":[null,1,"",{},{"id":""}]}']) {
-    assert.deepEqual(d.lerArquivo(raw), [], JSON.stringify(raw));
+    assert.deepEqual(m.lerArquivo(raw), [], JSON.stringify(raw));
   }
-  assert.deepEqual(d.lerArquivo('{"cards":[{"id":"c1","duvida":true},{"id":"c2"}]}'), [{ id: "c1", duvida: true }, { id: "c2" }]);
-  assert.deepEqual(d.aplicar([b.makeCard({ title: "x" })], []).map((c) => c.duvida), [undefined]);
+  assert.deepEqual(m.lerArquivo('{"cards":[{"id":"c1","duvida":true},{"id":"c2"}]}'), [{ id: "c1", duvida: true }, { id: "c2" }]);
+  assert.deepEqual(m.aplicar([b.makeCard({ title: "x" })], []).map((c) => c.duvida), [undefined]);
 });
 
 test("a conta do ícone e o aviso na tela: arquivada não espera resposta", () => {
@@ -120,11 +120,11 @@ test("a conta do ícone e o aviso na tela: arquivada não espera resposta", () =
   assert.equal(d.aviso(1), "1 dúvida espera a sua resposta no Kanban.");
   assert.equal(d.aviso(3), "3 dúvidas esperam a sua resposta no Kanban.");
   // Mas a arquivada continua anotada, senão restaurá-la não a devolveria para Dúvidas.
-  assert.deepEqual(d.lerArquivo(d.montarArquivo(cards, [])).map((m) => m.id), [esperando.id, arquivada.id]);
+  assert.deepEqual(m.lerArquivo(m.montarArquivo(cards, [])).map((x) => x.id), [esperando.id, arquivada.id]);
   assert.equal(d.quantasEsperam([]), 0);
   // Arquivar ou desarquivar não regrava o arquivo de marcas: só entrar e sair de Dúvidas.
-  assert.equal(d.mudou(cards, [esperando, { ...arquivada, archived: false }, cards[2]]), false);
-  assert.equal(d.mudou(cards, [{ ...esperando, duvida: false }, arquivada, cards[2]]), true);
+  assert.equal(m.mudou(cards, [esperando, { ...arquivada, archived: false }, cards[2]]), false);
+  assert.equal(m.mudou(cards, [{ ...esperando, duvida: false }, arquivada, cards[2]]), true);
 });
 
 test("a pergunta do bot vira cartão e sai do texto da resposta", () => {

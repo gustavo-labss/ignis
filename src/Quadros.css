@@ -316,14 +316,9 @@
   gap: var(--esp-cartao);
 }
 
-.kb-tipo {
-  display: flex;
-  flex-direction: column;
-  gap: var(--esp-dentro);
-}
-
-.kb-tipo .seletor {
-  height: var(--ui-alt-m);
+/* Campo que ocupa as duas colunas da grade. */
+.kb-linha-toda {
+  grid-column: 1 / -1;
 }
 
 /* ----- Anotações ----- */

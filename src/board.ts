@@ -1,6 +1,7 @@
 // Kanban e daily: ficam na pasta do usuário e são os mesmos em qualquer projeto.
 import { invoke } from "@tauri-apps/api/core";
 import { toLf } from "./platform";
+import type { Prioridade } from "./prioridade";
 
 export const readBoard = (name: string) => invoke<string | null>("board_read", { name });
 export const writeBoard = (name: string, content: string) => invoke<void>("board_write", { name, content });
@@ -38,8 +39,10 @@ export type Card = {
   project: string;
   /** Caminho das imagens da tarefa, em ~/.config/ignis/anexos-kanban. Ausente quando não há nenhuma. */
   anexos?: string[];
-  /** Está na coluna Dúvidas, esperando resposta. Não vai para este arquivo: fica em `duvidas.json` (ver src/duvidas.ts). */
+  /** Está na coluna Dúvidas, esperando resposta. Fica em `kanban-marcas.json`, não aqui (ver src/marcas.ts). */
   duvida?: boolean;
+  /** P1, P2 ou P3. Ausente quando não foi escolhida. Também fica em `kanban-marcas.json`. */
+  prioridade?: Prioridade;
 };
 export type NewCard = Pick<Card, "title"> & Partial<Omit<Card, "id" | "title">>;
 
@@ -63,6 +66,7 @@ export const makeCard = (c: NewCard): Card => ({
   project: c.project ?? "",
   ...comImagens(c.anexos),
   ...(c.duvida ? { duvida: true } : {}),
+  ...(c.prioridade ? { prioridade: c.prioridade } : {}),
 });
 
 /** Falha se o arquivo estiver quebrado (ex.: conflito de merge), para não gravar por cima. */
@@ -83,9 +87,9 @@ export function parseKanban(raw: string | null): Card[] {
   }));
 }
 
-/** `duvida` fica fora: é a única marca do cartão que não mora aqui (ver src/duvidas.ts). */
+/** `duvida` e `prioridade` ficam fora: são as marcas do cartão que não moram aqui (ver src/marcas.ts). */
 export const formatKanban = (cards: Card[]) =>
-  JSON.stringify({ version: 1, cards: cards.map(({ duvida: _duvida, ...c }) => c) }, null, 2) + "\n";
+  JSON.stringify({ version: 1, cards: cards.map(({ duvida: _duvida, prioridade: _prioridade, ...c }) => c) }, null, 2) + "\n";
 
 /** Move o cartão, com a mudança que a coluna de destino pede, antes de `beforeId` ou no fim. */
 export function moveCard(cards: Card[], id: string, mudanca: Partial<Card>, beforeId?: string): Card[] {

@@ -100,8 +100,8 @@ function instalarSimulacao() {
     board_read: JSON.stringify({ version: 1, cards: ["Corrigir a agência que some ao salvar", "Gerar o relatório", "Página de login", "Qual provedor usar na entrada?"].map((title, i) => ({
       id: `c${i}`, title, description: "Descrição de exemplo", anexos: i ? undefined : [`${raiz}/anexos-kanban/1767000000000-0-tela-de-cadastro.png`], kind: ["bug", "feature", "docs", "feature"][i], branch: "", project: "projeto-de-demonstracao", column: ["todo", "doing", "done", "doing"][i],
     })) }),
-    // O c3 parou esperando resposta: a coluna Dúvidas mora num arquivo à parte (ver src/duvidas.ts).
-    duvidas_read: JSON.stringify({ versao: 1, cards: [{ id: "c3", duvida: true }] }),
+    // O c3 parou esperando resposta. Dúvida e prioridade moram num arquivo à parte (ver src/marcas.ts).
+    duvidas_read: JSON.stringify({ versao: 1, cards: [{ id: "c0", prioridade: "P1" }, { id: "c1", prioridade: "P3" }, { id: "c3", duvida: true, prioridade: "P2" }] }),
     bots_list: ["/Exemplo/bots", ["CTO", "Dev", "DBA", "QA"].map((n, i) => ({
       id: `b${i}`, memoria: "Usa tabulação no código.\nOs testes rodam com npm test.",
       bot: `---\nversao: 2\nnome: ${n} projeto-de-demonstracao\nacesso: tudo\npapel: ${["Orquestrador", "Desenvolvedor", "Banco de dados", "Revisor e auditor"][i]}\ngrupo: projeto-de-demonstracao\npasta: ${raiz}\norigem: projeto-de-demonstracao\n${i ? "" : "coordena: sim\n"}---\n\nConduz a equipe do projeto.\n`,

@@ -1,14 +1,9 @@
 // A coluna Dúvidas do Kanban: as tarefas que pararam esperando uma resposta do usuário.
 //
-// Por que num arquivo à parte: uma versão antiga do IGNIS não conhece esta coluna. Se a marca
-// fosse um campo ou um nome de coluna dentro de `kanban.json`, bastava ela abrir e salvar o
-// quadro para a marca sumir, porque ela só regrava os campos que conhece. Então o cartão continua
-// em `kanban.json` na coluna em que estava (A fazer, Fazendo...) e o que ela não conhece fica em
-// `kanban-marcas.json`, um arquivo que a versão antiga nunca abre. Ela mostra e grava os cartões
-// como sempre, e a coluna Dúvidas continua inteira quando o IGNIS novo abre de novo.
-//
-// Pelo mesmo motivo, este arquivo nunca perde o que ele próprio não conhece: ao regravá-lo, cada
-// marca sai com os campos que vieram do disco, mesmo os de uma versão mais nova.
+// O cartão continua em `kanban.json` na coluna em que estava (A fazer, Fazendo...) e a marca de que
+// ele está esperando resposta fica em `kanban-marcas.json` (ver src/marcas.ts), que uma versão antiga
+// do IGNIS nunca abre. Ela mostra e grava os cartões como sempre, e a coluna Dúvidas continua inteira
+// quando o IGNIS novo abre de novo.
 import { invoke } from "@tauri-apps/api/core";
 import { COLUMNS } from "./board";
 import type { Card, ColumnId } from "./board";
@@ -23,12 +18,6 @@ export const COLUNAS_DO_QUADRO: { id: ColunaDoQuadro; label: string }[] = [
   ...COLUMNS.slice(2),
 ];
 
-/** Nome do arquivo, ao lado de `kanban.json`, na pasta do usuário. */
-export const ARQUIVO = "kanban-marcas.json";
-
-/** Uma linha do arquivo: o id do cartão e as marcas dele, inclusive as que esta versão não conhece. */
-export type Marca = { id: string } & Record<string, unknown>;
-
 export const colunaDe = (c: Card): ColunaDoQuadro => (c.duvida ? DUVIDAS : c.column);
 
 /**
@@ -37,45 +26,6 @@ export const colunaDe = (c: Card): ColunaDoQuadro => (c.duvida ? DUVIDAS : c.col
  */
 export const mudarPara = (coluna: ColunaDoQuadro): Partial<Card> =>
   coluna === DUVIDAS ? { duvida: true } : { duvida: false, column: coluna };
-
-/** As marcas guardadas, como estão no disco. Arquivo faltando ou quebrado vale como nenhuma. */
-export function lerArquivo(raw: string | null): Marca[] {
-  if (!raw) return [];
-  try {
-    const lista = (JSON.parse(raw) as { cards?: unknown } | null)?.cards;
-    if (!Array.isArray(lista)) return [];
-    return lista
-      .filter((m: unknown): m is Marca => !!m && typeof m === "object" && typeof (m as Marca).id === "string" && !!(m as Marca).id)
-      .map((m) => ({ ...m }));
-  } catch {
-    return [];
-  }
-}
-
-/**
- * O arquivo pronto para gravar: o que os cartões dizem agora, por cima do que veio do disco.
- * Marca de cartão que não existe mais sai; campo desconhecido de quem continua fica.
- */
-export function montarArquivo(cards: Card[], lidas: Marca[]): string {
-  const antes = new Map(lidas.map((m) => [m.id, m]));
-  const marcas = cards
-    .map(({ id, duvida }) => {
-      const { duvida: _antigo, ...resto } = antes.get(id) ?? { id };
-      return { ...resto, id, ...(duvida ? { duvida: true } : {}) };
-    })
-    .filter((m) => Object.keys(m).length > 1);
-  return JSON.stringify({ versao: 1, cards: marcas }, null, 2) + "\n";
-}
-
-/** Marca, nos cartões lidos, os que estão na coluna Dúvidas. */
-export function aplicar(cards: Card[], marcas: Marca[]): Card[] {
-  const esperando = new Set(marcas.filter((m) => m.duvida === true).map((m) => m.id));
-  return esperando.size ? cards.map((c) => (esperando.has(c.id) ? { ...c, duvida: true } : c)) : cards;
-}
-
-/** Se o arquivo precisa ser regravado: compara só o que mudaria nele. */
-export const mudou = (antes: Card[], agora: Card[]) => resumo(antes) !== resumo(agora);
-const resumo = (cards: Card[]) => cards.filter((c) => c.duvida).map((c) => c.id).join("\n");
 
 /** Quantas esperam resposta agora, em qualquer projeto. Tarefa arquivada não conta. */
 export const quantasEsperam = (cards: Card[]) => cards.filter((c) => c.duvida && !c.archived).length;

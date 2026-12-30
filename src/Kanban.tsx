@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
-import { Botao, BotaoIcone, BotaoNovaJanela, Campo, ItemLista, Lista, MenuSegmentado, Modal, Icone } from "./ui";
+import { Botao, BotaoIcone, BotaoNovaJanela, Campo, Chip, ItemLista, Lista, MenuSegmentado, Modal, Icone, Seletor } from "./ui";
 import { KINDS, comImagens, formatKanban, gravarImagemDoCard, makeCard, moveCard, parseKanban, readBoard, writeBoard } from "./board";
 import type { Card, KindId, NewCard } from "./board";
 import * as duvidas from "./duvidas";
+import * as marcas from "./marcas";
+import * as prioridade from "./prioridade";
 import type { ColunaDoQuadro } from "./duvidas";
 import { naJanelaPrincipal } from "./janelas";
 import { juntando, participar } from "./sincronia";
@@ -26,14 +28,14 @@ export function useKanban(projeto: string, version: number, onStatus: (msg: stri
 
   const gravando = useRef<Promise<unknown>>(Promise.resolve());
   // O que veio do arquivo de marcas, para regravá-lo sem perder campo que esta versão não conhece.
-  const marcas = useRef<duvidas.Marca[]>([]);
+  const guardado = useRef<marcas.Marca[]>([]);
   const ler = useCallback(async (vale: () => boolean) => {
     try {
-      const [bruto, bruteMarcas] = await Promise.all([readBoard(FILE), readBoard(duvidas.ARQUIVO)]);
-      const guardadas = duvidas.lerArquivo(bruteMarcas);
-      const lidos = duvidas.aplicar(parseKanban(bruto), guardadas);
+      const [bruto, bruteMarcas] = await Promise.all([readBoard(FILE), readBoard(marcas.ARQUIVO)]);
+      const guardadas = marcas.lerArquivo(bruteMarcas);
+      const lidos = marcas.aplicar(parseKanban(bruto), guardadas);
       if (!vale()) return;
-      marcas.current = guardadas;
+      guardado.current = guardadas;
       cardsRef.current = lidos;
       setCards(lidos);
       setError(null);
@@ -77,10 +79,10 @@ export function useKanban(projeto: string, version: number, onStatus: (msg: stri
     cardsRef.current = next;
     setCards(next);
     // Quem espera resposta vai num arquivo à parte, e só quando muda: ver src/duvidas.ts.
-    const marcar = duvidas.mudou(antes, next) ? duvidas.montarArquivo(next, marcas.current) : "";
-    if (marcar) marcas.current = duvidas.lerArquivo(marcar);
+    const marcar = marcas.mudou(antes, next) ? marcas.montarArquivo(next, guardado.current) : "";
+    if (marcar) guardado.current = marcas.lerArquivo(marcar);
     gravando.current = writeBoard(FILE, formatKanban(next))
-      .then(() => (marcar ? writeBoard(duvidas.ARQUIVO, marcar) : undefined))
+      .then(() => (marcar ? writeBoard(marcas.ARQUIVO, marcar) : undefined))
       .catch((e) => onStatus(`Não consegui salvar o kanban: ${e}`));
     return true;
   };
@@ -236,8 +238,8 @@ export function Kanban({ board, onNovaJanela }: Props) {
                 <NovoCartao
                   coluna={col.id}
                   rotuloDaColuna={col.label}
-                  onCriar={(title, anexos) => {
-                    add([{ title, anexos, ...duvidas.mudarPara(col.id) }], true);
+                  onCriar={(title, anexos, qual) => {
+                    add([{ title, anexos, ...qual, ...duvidas.mudarPara(col.id) }], true);
                     setCriando(null);
                   }}
                   onFechar={() => setCriando(null)}
@@ -266,6 +268,7 @@ export function Kanban({ board, onNovaJanela }: Props) {
                 >
                   <button className="kb-open" onClick={() => setEditing(card)}>
                     <span className="kb-etiquetas">
+                      <EtiquetaDePrioridade card={card} />
                       <span className={`kb-kind ${card.kind}`}>{KINDS.find((k) => k.id === card.kind)?.label}</span>
                       {card.project && <span className="kb-projeto">{card.project}</span>}
                       {card.anexos && (
@@ -353,6 +356,12 @@ export function Kanban({ board, onNovaJanela }: Props) {
   );
 }
 
+/** A prioridade do cartão, primeira etiqueta dele. Sem prioridade, nada aparece. */
+function EtiquetaDePrioridade({ card }: { card: Card }) {
+  const qual = prioridade.de(card);
+  return qual ? <Chip texto={qual} tom={prioridade.TOM[qual]} /> : null;
+}
+
 function CardEditor({
   card,
   onCancel,
@@ -433,21 +442,24 @@ function CardEditor({
           />
         </div>
         <div className="kb-fields">
-          <label className="kb-tipo">
-            <span className="ui-rotulo">Tipo</span>
-            <select
-              className="seletor"
-              value={draft.kind}
-              onChange={(e) => setDraft({ ...draft, kind: e.target.value as KindId })}
-            >
-              {KINDS.map((k) => (
-                <option key={k.id} value={k.id}>
-                  {k.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <Campo rotulo="Branch" value={draft.branch} onChange={(e) => setDraft({ ...draft, branch: e.target.value })} />
+          <Seletor
+            rotulo="Tipo"
+            opcoes={KINDS.map((k) => ({ valor: k.id, rotulo: k.label }))}
+            value={draft.kind}
+            onChange={(e) => setDraft({ ...draft, kind: e.target.value as KindId })}
+          />
+          <Seletor
+            rotulo="Prioridade"
+            opcoes={prioridade.OPCOES}
+            value={draft.prioridade ?? prioridade.SEM}
+            onChange={(e) => setDraft({ ...draft, prioridade: undefined, ...prioridade.escolhida(e.target.value) })}
+          />
+          <Campo
+            className="kb-linha-toda"
+            rotulo="Branch"
+            value={draft.branch}
+            onChange={(e) => setDraft({ ...draft, branch: e.target.value })}
+          />
         </div>
         <Campo rotulo="Projeto" value={draft.project} onChange={(e) => setDraft({ ...draft, project: e.target.value })} />
       </form>

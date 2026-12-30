@@ -4,20 +4,23 @@
 import { useEffect, useRef, useState } from "react";
 import { useColarESoltar } from "./AnexosNaTela";
 import { gravarImagemDoCard } from "./board";
+import type { Card } from "./board";
 import { BotaoAnexarImagem, ImagensDaTarefa, chaveDaNova } from "./KanbanImagens";
+import * as prioridade from "./prioridade";
 import { guardarAnexos, mudarRascunho, useRascunhoDoBot } from "./rascunhos";
-import { Botao, Campo } from "./ui";
+import { Botao, Campo, Seletor } from "./ui";
 
 type Props = {
   /** A coluna em que o cartão vai nascer; também é a chave das imagens coladas. */
   coluna: string;
   rotuloDaColuna: string;
-  onCriar: (titulo: string, anexos: string[]) => void;
+  onCriar: (titulo: string, anexos: string[], prioridade: Pick<Card, "prioridade">) => void;
   onFechar: () => void;
 };
 
 export function NovoCartao({ coluna, rotuloDaColuna, onCriar, onFechar }: Props) {
   const [titulo, setTitulo] = useState("");
+  const [qual, setQual] = useState(prioridade.SEM);
   const chave = chaveDaNova(coluna);
   const rascunho = useRascunhoDoBot(chave);
   const { area, soltando } = useColarESoltar(chave, !rascunho.enviando);
@@ -43,7 +46,7 @@ export function NovoCartao({ coluna, rotuloDaColuna, onCriar, onFechar }: Props)
     // Primeiro as imagens: se uma falhar, o texto e as miniaturas continuam aqui.
     const anexos = await guardarAnexos(chave, gravarImagemDoCard);
     if (!anexos) return;
-    onCriar(titulo.trim(), anexos);
+    onCriar(titulo.trim(), anexos, prioridade.escolhida(qual));
   };
 
   return (
@@ -69,6 +72,14 @@ export function NovoCartao({ coluna, rotuloDaColuna, onCriar, onFechar }: Props)
         placeholder="Nova tarefa"
       />
       <ImagensDaTarefa chave={chave} rascunho={rascunho} />
+      <Seletor
+        rotulo="Prioridade"
+        rotuloOculto
+        opcoes={prioridade.OPCOES}
+        value={qual}
+        disabled={rascunho.enviando}
+        onChange={(e) => setQual(e.target.value)}
+      />
       <div className="kb-novo-acoes">
         <BotaoAnexarImagem chave={chave} desativado={rascunho.enviando} />
         <span className="espaco" />
