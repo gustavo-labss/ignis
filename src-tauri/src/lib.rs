@@ -20,6 +20,7 @@ mod board;
 mod bot;
 mod chrome;
 mod git;
+mod guarda;
 mod janelas;
 mod migracao;
 mod navegador;
@@ -929,14 +930,31 @@ fn repo_confirmado(state: &AppState, repo: &str) -> Result<PathBuf, String> {
     }
 }
 
-#[tauri::command(async)]
-fn git_commit(repo: String, message: String, paths: Vec<String>, all: bool, state: State<AppState>) -> Result<String, String> {
-    commit_at(&repo_confirmado(&state, &repo)?, &message, &paths, all)
+/// A branch também precisa ser a da confirmação: outra janela, um bot ou o terminal podem ter trocado
+/// enquanto ela estava aberta. `None` é o Git sem branch (HEAD solto).
+fn branch_confirmada(repo: &Path, branch: Option<&str>) -> Result<(), String> {
+    // Vale também antes do primeiro commit.
+    let atual = run_cmd(platform::background("git").arg("-C").arg(repo).args(["symbolic-ref", "-q", "--short", "HEAD"])).ok();
+    let atual = atual.as_deref().map(str::trim);
+    if atual == branch {
+        return Ok(());
+    }
+    let nome = |b: Option<&str>| b.unwrap_or("nenhuma").to_string();
+    Err(format!("A branch mudou: era {} e agora é {}. Confira e tente de novo.", nome(branch), nome(atual)))
 }
 
 #[tauri::command(async)]
-fn git_push(repo: String, state: State<AppState>) -> Result<(), String> {
-    push_at(&repo_confirmado(&state, &repo)?)
+fn git_commit(repo: String, branch: Option<String>, message: String, paths: Vec<String>, all: bool, state: State<AppState>) -> Result<String, String> {
+    let repo = repo_confirmado(&state, &repo)?;
+    branch_confirmada(&repo, branch.as_deref())?;
+    commit_at(&repo, &message, &paths, all)
+}
+
+#[tauri::command(async)]
+fn git_push(repo: String, branch: Option<String>, state: State<AppState>) -> Result<(), String> {
+    let repo = repo_confirmado(&state, &repo)?;
+    branch_confirmada(&repo, branch.as_deref())?;
+    push_at(&repo)
 }
 
 // ---------- Terminal (PTY com Claude Code) ----------
@@ -1410,6 +1428,11 @@ fn ao_escolher_menu(app: &AppHandle, event: MenuEvent) {
 /// `ignis term ...`, rodado de dentro de um terminal do app (ver agentes.rs).
 pub fn comando_term(args: &[String]) -> i32 {
     agentes::comando(args)
+}
+
+/// `ignis guarda ...`, chamado pelo Claude Code dos bots antes de cada comando (ver guarda.rs).
+pub fn comando_guarda(args: &[String]) -> i32 {
+    guarda::comando(args)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -2048,6 +2071,23 @@ mod git_painel_tests {
         assert_eq!((b.added, b.removed), (1, 0));
         assert_eq!(diffs.len(), 2);
 
+        let _ = fs::remove_dir_all(&repo);
+    }
+
+    #[test]
+    fn branch_trocada_com_a_confirmacao_aberta_e_recusada() {
+        let repo = temp_repo("branch-trocada");
+        assert!(branch_confirmada(&repo, Some("main")).is_ok(), "antes do primeiro commit");
+        fs::write(repo.join("a.txt"), "1").unwrap();
+        git_ok(&repo, &["add", "."]);
+        git_ok(&repo, &["commit", "-q", "-m", "inicial"]);
+        git_ok(&repo, &["checkout", "-q", "-b", "feat/x"]);
+        assert!(branch_confirmada(&repo, Some("feat/x")).is_ok());
+        let e = branch_confirmada(&repo, Some("main")).unwrap_err();
+        assert!(e.contains("era main e agora é feat/x"), "{e}");
+        git_ok(&repo, &["checkout", "-q", "--detach"]);
+        assert!(branch_confirmada(&repo, None).is_ok());
+        assert!(branch_confirmada(&repo, Some("feat/x")).unwrap_err().contains("nenhuma"));
         let _ = fs::remove_dir_all(&repo);
     }
 

@@ -96,7 +96,7 @@ export function ConversaBot({ bot, root, rodando, onEnviar, onStatus }: Props) {
         </div>
       </div>
       <FilaNaTela bot={bot} onStatus={onStatus} />
-      {parado ? <BotInativo bot={bot} root={root} onStatus={onStatus} /> : <Compositor bot={bot} rodando={!!rodando} onEnviar={onEnviar} onStatus={onStatus} />}
+      {parado ? <BotInativo bot={bot} root={root} onStatus={onStatus} /> : <Compositor bot={bot} rodando={rodando} onEnviar={onEnviar} onStatus={onStatus} />}
     </div>
   );
 }
@@ -194,11 +194,12 @@ function Andamento({ rodando }: { rodando: NonNullable<Rodando> }) {
   return (
     <p className="bots-rodando">
       <span role="status">{andamento(rodando)}</span> {duracao(Date.now() - rodando.desde)}
+      {rodando.esperando && rodando.gatilho === "continuação" && ". Pode continuar conversando."}
     </p>
   );
 }
 
-function Compositor({ bot, rodando, onEnviar, onStatus }: Omit<Props, "rodando" | "root"> & { rodando: boolean }) {
+function Compositor({ bot, rodando, onEnviar, onStatus }: Omit<Props, "root">) {
   const rascunho = useRascunhoDoBot(bot.id);
   const { texto, anexos, aviso, enviando } = rascunho;
   const campo = useRef<HTMLTextAreaElement>(null);
@@ -257,7 +258,7 @@ function Compositor({ bot, rodando, onEnviar, onStatus }: Omit<Props, "rodando" 
         </select>
         <span className="espaco" />
         {rodando && <BotaoIcone className="compositor-enviar" rotulo="Parar" icone={<Icone nome="parar" className="compositor-parar" />} onClick={() => void pararBot(bot.id)} />}
-        <BotaoIcone className="compositor-enviar" rotulo={rodando ? "Pôr na fila" : "Enviar"} desativado={!podeEnviar} icone={<Icone nome="enviar" />} onClick={enviar} />
+        <BotaoIcone className="compositor-enviar" rotulo={rodando && !rodando.esperando ? "Pôr na fila" : "Enviar"} desativado={!podeEnviar} icone={<Icone nome="enviar" />} onClick={enviar} />
       </div>
     </div>
   );

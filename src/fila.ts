@@ -84,3 +84,8 @@ export function avisoUrgente(item: Item, esperando = ""): string {
   const equipe = esperando ? ` ${esperando} continua trabalhando no que você pediu e o resultado chega depois: não peça de novo.` : "";
   return `Chegou uma mensagem urgente enquanto você trabalhava.\n\n${paraOAgente(item)}\n\nAtenda agora. Se ela não muda nem cancela a tarefa anterior, continue a tarefa depois de responder.${equipe}`;
 }
+
+/** Para quem só esperava a equipe quando a mensagem chegou: não há tarefa dele para retomar. */
+export function avisoNaEspera(item: Item, esperando: string): string {
+  return `${paraOAgente(item)}\n\n(Aviso do IGNIS: ${esperando} continua trabalhando no que você pediu e o resultado chega depois. Não peça de novo.)`;
+}

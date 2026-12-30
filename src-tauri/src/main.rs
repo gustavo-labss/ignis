@@ -7,5 +7,9 @@ fn main() {
     if args.first().is_some_and(|a| a == "term") {
         std::process::exit(ignis_lib::comando_term(&args[1..]));
     }
+    // `ignis guarda ...` é chamado antes de cada comando de um bot: diz se pode e sai.
+    if args.first().is_some_and(|a| a == "guarda") {
+        std::process::exit(ignis_lib::comando_guarda(&args[1..]));
+    }
     ignis_lib::run()
 }

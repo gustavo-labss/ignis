@@ -190,6 +190,7 @@ function Tela({ root, seletor, ativo, version, onStatus, onMudou, full = false, 
     await executar("commit", async () => {
       const feito = await invoke<string>("git_commit", {
         repo: root,
+        branch: situacao.atual,
         message: escrito.mensagem,
         paths: escolhidos.flatMap((f) => f.caminhos),
         all: escolhidos.length === situacao.files.length,
@@ -209,7 +210,7 @@ function Tela({ root, seletor, ativo, version, onStatus, onMudou, full = false, 
     });
     if (!sim) return;
     await executar("envio", async () => {
-      await invoke("git_push", { repo: root });
+      await invoke("git_push", { repo: root, branch: situacao.atual });
       onStatus("Enviado.");
     });
   };

@@ -4,7 +4,7 @@
 //
 // Uso:  npm run build && node scripts/varrer-telas.mjs [pasta-das-capturas] [parte-do-nome-da-tela]
 //       npm run telas            tira os prints em .provas/telas
-//       npm run telas -- bots    só as telas com "bots" no nome
+//       npm run telas -- bots    só as telas com "bots" no nome; várias partes: "bots,git"
 // Usa o Chrome ou o Edge já instalado (ou o de CHROME=/caminho); não instala nada.
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -178,6 +178,11 @@ function instalarSimulacao() {
       if (cmd === "plugin:event|listen") (ouvintes[args.event] ??= []).push(args.handler);
       if (semGit(cmd)) throw "fatal: not a git repository (or any of the parent directories): .git";
       if (cmd === "janela_recados") return respostas.janela_recados.splice(0);
+      // ?cenario=equipe: o CTO passa o trabalho ao Dev, que fica rodando; a conversa segue livre.
+      if (cmd === "bot_run" && cenario === "equipe") {
+        if (args.job.id !== "b0") return new Promise(() => {});
+        return { texto: `Passei a correção ao Dev.\n\n<delegar para="Dev projeto-de-demonstracao">Corrija a agência que some ao salvar.</delegar>`, sessao: "s1", negados: [] };
+      }
       if (cmd === "bot_run" && cenario === "fila") return new Promise((_, falhar) => (parar = () => falhar("Parado por você")));
       if (cmd === "bot_stop") parar();
       return cmd in respostas ? respostas[cmd] : cmd.startsWith("plugin:event") ? 1 : null;
@@ -467,6 +472,7 @@ try {
     ["bots", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); }],
     ["bots-com-anexo", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await anexarImagens(); }],
     ["bots-rodando-com-fila", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await mandar("Quando acabar, atualize o README."); }, "fila"],
+    ["bots-equipe-trabalhando", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await mandar("Corrija a agência que some ao salvar."); }, "equipe"],
     ["bots-fila-parada", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await clicar(".compositor button", "^Parar$"); }, "fila"],
     ["bots-configurar", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Configurar"); }],
     ["bots-rosto", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Configurar"); await rodar(`document.querySelector(".bots-rostos").scrollIntoView({ block: "center" })`); }],
@@ -501,7 +507,7 @@ try {
       await clicar("button", "^Minimizar barra da esquerda$");
       await clicar("button", "^Minimizar barra da direita$");
     }],
-  ].filter(([nome]) => nome.includes(SO));
+  ].filter(([nome]) => SO.split(",").some((parte) => nome.includes(parte)));
 
   mkdirSync(SAIDA, { recursive: true });
   const relatorio = [];

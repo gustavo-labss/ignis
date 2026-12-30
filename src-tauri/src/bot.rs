@@ -2,7 +2,7 @@
 //! Uma execução usa o Claude Code em modo não interativo (`claude -p`), com o login e o plano do usuário.
 //! O que é um bot e quando ele roda fica em src/robos.ts; aqui é o disco e o processo.
 
-use crate::{anexos, inside_root, navegador, platform, root_of, safe_token, status_dir, texto, valid_effort, AppState};
+use crate::{anexos, guarda, inside_root, navegador, platform, root_of, safe_token, status_dir, texto, valid_effort, AppState};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
@@ -217,9 +217,11 @@ fn tools(access: Access) -> Option<&'static str> {
 
 /// Permissões de uma execução sem ninguém olhando: o que não está liberado é negado.
 /// Enviar código só é possível no automático, e ali nunca reescrevendo o que já está no servidor.
-fn settings(access: Access) -> serde_json::Value {
+/// As regras daqui comparam só o texto; quem entende o comando é a guarda (`ignis` é o programa que ela roda).
+fn settings(access: Access, ignis: &Path) -> serde_json::Value {
     if access == Access::Tudo {
         return serde_json::json!({
+            "hooks": guarda::gancho(ignis, "tudo"),
             "permissions": {
                 "defaultMode": "auto",
                 // Olhar a página não muda nada; navegar, clicar e digitar passam pela avaliação do modo automático.
@@ -234,6 +236,7 @@ fn settings(access: Access) -> serde_json::Value {
         _ => &["Read", "Glob", "Grep", "Bash(git log:*)", "Bash(git show:*)", "Bash(git diff:*)", "Bash(git status:*)", "Bash(git blame:*)"],
     };
     serde_json::json!({
+        "hooks": guarda::gancho(ignis, "travado"),
         "permissions": {
             "defaultMode": if access == Access::Leitura { "dontAsk" } else { "acceptEdits" },
             "allow": allow,
@@ -278,6 +281,24 @@ fn write_locks(base: &Path) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
+/// Ajustes do Git, por variável de ambiente, de quem não pode enviar código: as travas e, para quando elas
+/// forem puladas (`--no-verify`), um assinador que não existe e um endereço de envio que não leva a lugar nenhum.
+fn ajustes_do_git(travas: &Path) -> Vec<(String, String)> {
+    let mut ajustes = vec![
+        ("core.hooksPath", platform::shown(travas)),
+        ("commit.gpgSign", "true".into()),
+        ("gpg.format", "openpgp".into()),
+        ("gpg.program", "bloqueado-pelo-ignis".into()),
+    ];
+    ajustes.extend(["https://", "http://", "ssh://", "git://", "git@", "file://", "/"].map(|inicio| ("url.bloqueado-pelo-ignis://.pushInsteadOf", inicio.to_string())));
+    let mut todos = vec![("GIT_CONFIG_COUNT".to_string(), ajustes.len().to_string())];
+    for (i, (chave, valor)) in ajustes.into_iter().enumerate() {
+        todos.push((format!("GIT_CONFIG_KEY_{i}"), chave.into()));
+        todos.push((format!("GIT_CONFIG_VALUE_{i}"), valor));
+    }
+    todos
+}
+
 fn parse_reply(stdout: &str, stderr: &str) -> Result<Reply, String> {
     let json = stdout.lines().rev().find_map(|l| serde_json::from_str::<serde_json::Value>(l.trim()).ok().filter(|j| j.is_object()));
     let Some(json) = json else {
@@ -304,7 +325,8 @@ fn describe_denial(denial: &serde_json::Value) -> String {
 fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
     let system = write(base, &job.id, "sistema.md", &job.sistema)?;
     let config = bot_dir(base, &job.id)?.join("permissoes.json");
-    fs::write(&config, settings(job.acesso).to_string()).map_err(|e| e.to_string())?;
+    let ignis = std::env::current_exe().map(|p| platform::plain(&p)).map_err(|e| e.to_string())?;
+    fs::write(&config, settings(job.acesso, &ignis).to_string()).map_err(|e| e.to_string())?;
 
     let line = platform::claude_command();
     let mut cmd = platform::background(&line[0]);
@@ -328,8 +350,7 @@ fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
     }
     cmd.args(args_da_conversa(job));
     if job.acesso != Access::Tudo {
-        cmd.envs([("GIT_CONFIG_COUNT", "1"), ("GIT_CONFIG_KEY_0", "core.hooksPath"), ("GH_TOKEN", "bloqueado"), ("GITHUB_TOKEN", "bloqueado")])
-            .env("GIT_CONFIG_VALUE_0", platform::shown(&write_locks(base)?));
+        cmd.envs([("GH_TOKEN", "bloqueado"), ("GITHUB_TOKEN", "bloqueado")]).envs(ajustes_do_git(&write_locks(base)?));
     }
     // O Node do projeto (.nvmrc) na frente: o Claude Code e o npx que ele abrir usam esse.
     // `cwd` vem de `folder`, já na forma simples.
@@ -581,17 +602,20 @@ mod tests {
     #[test]
     fn enviar_codigo_so_no_automatico() {
         for a in [Access::Leitura, Access::Editar, Access::Comandos] {
-            let config = settings(a);
+            let config = settings(a, Path::new("/ignis"));
             let deny = config["permissions"]["deny"].to_string();
             let allow = config["permissions"]["allow"].to_string();
             assert_eq!(allow.contains("\"Bash\""), a == Access::Comandos);
             assert!(deny.contains("git push") && deny.contains("git commit") && deny.contains("mcp__"));
         }
         assert!(!tools(Access::Leitura).unwrap().contains("Edit"));
-        assert_eq!(settings(Access::Leitura)["permissions"]["defaultMode"], "dontAsk");
-        let auto = settings(Access::Tudo);
+        assert_eq!(settings(Access::Leitura, Path::new("/ignis"))["permissions"]["defaultMode"], "dontAsk");
+        let auto = settings(Access::Tudo, Path::new("/ignis"));
         assert_eq!((auto["permissions"]["defaultMode"].as_str(), tools(Access::Tudo)), (Some("auto"), None));
         assert!(auto["permissions"]["deny"].to_string().contains("--force"));
+        // A guarda vale nos dois, cada um com o seu limite.
+        assert_eq!(auto["hooks"]["PreToolUse"][0]["hooks"][0]["args"], serde_json::json!(["guarda", "tudo"]));
+        assert_eq!(settings(Access::Comandos, Path::new("/ignis"))["hooks"]["PreToolUse"][0]["hooks"][0]["args"][1], "travado");
     }
 
     #[cfg(unix)]
@@ -602,13 +626,33 @@ mod tests {
         let repo = base.join("repo");
         fs::create_dir_all(&repo).unwrap();
         let locks = write_locks(&base).unwrap();
-        let git = |args: &[&str]| {
-            std::process::Command::new("git").arg("-C").arg(&repo).args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(args)
-                .env("GIT_CONFIG_COUNT", "1").env("GIT_CONFIG_KEY_0", "core.hooksPath").env("GIT_CONFIG_VALUE_0", &locks).output().unwrap()
+        let git = |pasta: &Path, travado: bool, args: &[&str]| {
+            let mut cmd = std::process::Command::new("git");
+            cmd.arg("-C").arg(pasta).args(["-c", "user.name=t", "-c", "user.email=t@t"]).args(args);
+            if travado {
+                cmd.envs(ajustes_do_git(&locks));
+            }
+            let out = cmd.output().unwrap();
+            (out.status.success(), String::from_utf8_lossy(&out.stderr).to_string())
         };
-        assert!(git(&["init"]).status.success());
-        let out = git(&["commit", "--allow-empty", "-m", "x"]);
-        assert!(!out.status.success() && String::from_utf8_lossy(&out.stderr).contains("Bloqueado"));
+        assert!(git(&repo, true, &["init", "-b", "main"]).0);
+        let commit = ["commit", "--allow-empty", "-m", "x"];
+        let (fez, erro) = git(&repo, true, &commit);
+        assert!(!fez && erro.contains("Bloqueado"), "{erro}");
+        // Pulando as travas, como um programa escrito pelo bot faria.
+        let (fez, erro) = git(&repo, true, &["commit", "--allow-empty", "--no-verify", "-m", "x"]);
+        assert!(!fez && erro.contains("bloqueado-pelo-ignis"), "{erro}");
+        assert!(!git(&repo, true, &["-c", "core.hooksPath=/dev/null", "commit", "--allow-empty", "-m", "x"]).0);
+
+        let servidor = base.join("servidor.git");
+        assert!(git(&base, false, &["init", "--bare", "servidor.git"]).0);
+        assert!(git(&repo, false, &["-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "x"]).0);
+        assert!(git(&repo, false, &["remote", "add", "origin", servidor.to_str().unwrap()]).0);
+        assert!(!git(&repo, true, &["push", "origin", "main"]).0);
+        let (fez, erro) = git(&repo, true, &["push", "--no-verify", "origin", "main"]);
+        assert!(!fez && erro.contains("bloqueado-pelo-ignis"), "{erro}");
+        assert!(git(&repo, true, &["fetch", "origin"]).0, "ler do servidor continua valendo");
+        assert!(git(&repo, false, &["push", "origin", "main"]).0);
         let _ = fs::remove_dir_all(&base);
     }
 }

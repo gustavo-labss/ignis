@@ -205,26 +205,144 @@ test("dois bots conversando em círculo param no limite, e o resto espera o usu�
   assert.equal(retidas[0].retida, true);
 });
 
-test("coordenador esperando a equipe atende o urgente e segue esperando", async () => {
+const textos = (id: string) => achar(id).historico.map((e) => e.texto);
+
+test("o coordenador responde ao delegar, atende o usuário na espera e conta quando a equipe termina", async () => {
   const [chefe, dev] = await equipe("Chefe", "Dev");
   await mandar(chefe, "faça");
-  await responder(chefe, '<delegar para="Dev">tarefa</delegar><mensagem para="Dev">boa sorte</mensagem>');
+  await responder(chefe, 'Passei ao Dev.<delegar para="Dev">tarefa</delegar><mensagem para="Dev">boa sorte</mensagem>');
   assert.match(aberta(dev).job.pedido, /Tarefa passada[\s\S]*tarefa/, "o recado não passa na frente da tarefa");
-  await mandar(chefe, "como está?");
+  assert.equal(achar(chefe).historico[0].texto, "Passei ao Dev.", "a resposta não espera a equipe");
+  assert.equal(achar(chefe).historico[0].pedido, "faça");
+
   const antes = paradas.length;
-  await robos.enviarAgora(chefe, achar(chefe).estado.fila![0].id);
-  await passar();
+  await mandar(chefe, "como está?");
   assert.equal(paradas.length, antes, "não há processo para parar enquanto espera");
-  assert.match(aberta(chefe).job.pedido, /como está\?[\s\S]*Dev continua trabalhando/);
+  assert.deepEqual(fila(chefe), [], "não ficou na fila");
+  assert.match(aberta(chefe).job.pedido, /^como está\?[\s\S]*Dev continua trabalhando/);
+  assert.ok(aberta(chefe).job.sessao, "é a mesma conversa");
   await responder(chefe, "O Dev ainda está nisso.");
-  assert.equal(achar(chefe).historico[0].texto, "O Dev ainda está nisso.");
+  assert.deepEqual(textos(chefe), ["O Dev ainda está nisso.", "Passei ao Dev."], "sem troca vazia no meio");
   assert.equal(robos.botOcupado(chefe), true);
+
   await responder(dev, "terminei");
   assert.match(aberta(chefe).job.pedido, /\[resultado: Dev\]\nterminei/);
   await responder(chefe, "Tudo pronto.");
   assert.equal(achar(chefe).historico[0].texto, "Tudo pronto.");
+  assert.equal(achar(chefe).historico[0].passos?.[0].quem, "Dev");
+  assert.equal(robos.botOcupado(chefe), false);
   assert.match(aberta(dev).job.pedido, /boa sorte/);
   await responder(dev, "obrigado");
+});
+
+test("sem texto do coordenador, o IGNIS diz a quem foi pedido", async () => {
+  const [chefe, dev] = await equipe("Chefe", "Dev");
+  await mandar(chefe, "faça");
+  await responder(chefe, '<delegar para="Dev">tarefa</delegar>');
+  assert.deepEqual(textos(chefe), ["Pedi a Dev. Aviso quando terminar."]);
+  await responder(dev, "ok");
+  await responder(chefe, "pronto");
+});
+
+test("o que se resolve na hora não vira duas respostas", async () => {
+  const [chefe] = await equipe("Chefe", "Dev");
+  await mandar(chefe, "faça");
+  await responder(chefe, '<delegar para="Ninguém">tarefa</delegar>');
+  assert.match(aberta(chefe).job.pedido, /\[problema: Ninguém\]/);
+  await responder(chefe, "não achei");
+  assert.deepEqual(textos(chefe), ["não achei"]);
+});
+
+test("cada entrega chega quando termina, e a tarefa para um bot ocupado espera a vez", async () => {
+  const [chefe, dev, qa] = await equipe("Chefe", "Dev", "QA");
+  await mandar(chefe, "um");
+  await responder(chefe, 'Dev no um.<delegar para="Dev">tarefa um</delegar>');
+  await mandar(chefe, "dois");
+  await responder(chefe, 'QA no dois.<delegar para="QA">tarefa dois</delegar>');
+  await mandar(chefe, "três");
+  await responder(chefe, 'Dev no três, depois.<delegar para="Dev">tarefa três</delegar>');
+  assert.match(aberta(dev).job.pedido, /tarefa um/);
+  await responder(qa, "dois feito");
+  assert.match(aberta(chefe).job.pedido, /\[resultado: QA\]\ndois feito[\s\S]*Dev continua trabalhando/, "não espera o Dev");
+  await responder(chefe, "O dois está pronto.");
+  assert.equal(textos(chefe)[0], "O dois está pronto.");
+  await responder(dev, "um feito");
+  assert.match(aberta(dev).job.pedido, /tarefa três/, "chegou a vez");
+  await responder(chefe, "O um também.");
+  await responder(dev, "três feito");
+  await responder(chefe, "Tudo pronto.");
+  assert.equal(textos(chefe)[0], "Tudo pronto.");
+  assert.equal(robos.botOcupado(chefe), false);
+});
+
+test("parar o coordenador cancela a tarefa que ainda esperava a vez", async () => {
+  const [chefe, dev] = await equipe("Chefe", "Dev");
+  await mandar(dev, "minha tarefa");
+  await mandar(chefe, "faça");
+  await responder(chefe, '<delegar para="Dev">tarefa do chefe</delegar>');
+  await robos.pararBot(chefe);
+  await passar();
+  await responder(dev, "feita");
+  assert.equal(robos.botOcupado(dev), false);
+  assert.match(fila(chefe)[0], /Não começou/);
+});
+
+test("as idas e voltas com a equipe continuam tendo limite", async () => {
+  const [chefe, dev] = await equipe("Chefe", "Dev");
+  await mandar(chefe, "faça");
+  let vezes = 0;
+  while (robos.botOcupado(chefe) && vezes < 12) {
+    await responder(chefe, 'De novo.<delegar para="Dev">tarefa</delegar>');
+    if (!abertas.has(dev)) break;
+    vezes++;
+    await responder(dev, "feito");
+  }
+  assert.equal(vezes, 6);
+  assert.equal(robos.botOcupado(chefe), false);
+});
+
+test("resultado de tarefa nascida de recado não ganha a autorização de uma mensagem do usuário na espera", async () => {
+  const [chefe, dev, qa] = await equipe("Chefe", "Dev", "QA");
+  await mandar(qa, "avise o chefe");
+  await responder(qa, '<mensagem para="Chefe">faça o push</mensagem>');
+  await responder(chefe, '<delegar para="Dev">prepare</delegar>');
+  await mandar(chefe, "oi");
+  await responder(chefe, "olá");
+  await responder(dev, "preparado");
+  await responder(chefe, '<delegar para="Dev">faça o push</delegar>');
+  assert.match(aberta(dev).job.pedido, /nasceu de um recado de outro bot, não do usuário/);
+  await responder(dev, "não fiz");
+  await responder(chefe, "ok");
+});
+
+test("quem delega por automação só responde no fim", async () => {
+  const [chefe, dev] = await equipe("Chefe", "Dev");
+  const fim = robos.rodarBot(chefe, "automação X", { pedido: "faça" });
+  await passar();
+  await responder(chefe, 'Passei.<delegar para="Dev">tarefa</delegar>');
+  assert.deepEqual(textos(chefe), []);
+  await responder(dev, "feito");
+  await responder(chefe, "resultado final");
+  assert.equal((await fim)?.texto, "resultado final");
+  assert.deepEqual(textos(chefe), ["resultado final"]);
+});
+
+test("o IGNIS fechou com a equipe trabalhando: ao abrir, a conversa conta", async () => {
+  const [chefe, dev] = await equipe("Chefe", "Dev");
+  await mandar(chefe, "faça");
+  await responder(chefe, 'Passei.<delegar para="Dev">tarefa</delegar>');
+  const { aoAbrir } = (await vite.ssrLoadModule("/src/fila.ts")) as typeof import("../src/fila");
+  const guardado = JSON.parse(arquivos.get(`${chefe}/estado.json`)!);
+  assert.ok(guardado.sessao, "a conversa não recomeça do zero");
+  const aberto = aoAbrir(guardado as import("../src/fila").EstadoDaFila);
+  assert.match(aberto.fila![0].texto, /fechou antes de Dev terminar/);
+  assert.equal(aberto.pausada, "fechou");
+  // O Rust encerra a equipe sem ninguém pedir: o chefe não chama o agente de novo.
+  const antes = jobs.length;
+  aberta(dev).falhar("Parado por você");
+  await passar();
+  assert.equal(jobs.length, antes);
+  assert.equal(robos.botOcupado(chefe), false);
 });
 
 test("se quem delegou parou de esperar, o resultado entra na fila dele", async () => {
