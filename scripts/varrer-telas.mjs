@@ -232,6 +232,11 @@ function instalarSimulacao() {
       // caso de quem acabou de esbarrar no limite.
       if (cmd === "bot_run" && cenario === "limite") throw `Claude AI usage limit reached|${Math.floor(Date.now() / 1000) + 7200}`;
       if (cmd === "bot_stop") parar();
+      // ?cenario=contas-ilegiveis: o contas.json está no disco e não abre. A lista não vem, e a
+      // seção precisa dizer o que houve em vez de parecer uma instalação nova.
+      if (cmd === "contas_claude_listar" && cenario === "contas-ilegiveis") {
+        throw "Não consegui ler a lista de contas do Claude. Confira quem pode ler o arquivo contas.json, dentro de contas-claude na pasta de dados do IGNIS, e tente de novo.";
+      }
       // O login de uma conta do Claude só termina no navegador: aqui ele fica esperando, como de verdade.
       if (cmd === "contas_claude_entrar") {
         setTimeout(() => window.__emitir("contas-claude-endereco", "https://claude.ai/oauth/authorize?code=1&client_id=ignis-exemplo"), 200);
@@ -550,6 +555,8 @@ try {
     ["contas-claude", ajustes("Contas do Claude")],
     ["contas-claude-uma", ajustes("Contas do Claude"), "uma-conta"],
     ["contas-claude-chave", ajustes("Contas do Claude"), "chave-por-cima"],
+    // O contas.json não abre: a seção diz o que houve e onde olhar, em vez de ficar vazia.
+    ["contas-claude-ilegivel", ajustes("Contas do Claude"), "contas-ilegiveis"],
     // O login não termina sozinho: fica mostrando o endereço, o código e o cancelar.
     ["contas-claude-entrando", async () => {
       await ajustes("Contas do Claude")();

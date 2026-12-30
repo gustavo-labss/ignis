@@ -173,7 +173,8 @@ fn ler(base: &Path) -> Result<Registro, String> {
         Ok(t) => t,
         // Nunca houve arquivo: instalação nova, e a lista nasce só com a principal.
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(format!("Não consegui ler as contas do Claude: {e}")),
+        // O motivo do sistema vem em inglês e não diz o que fazer: quem lê é a pessoa.
+        Err(_) => return Err(SEM_O_ARQUIVO.to_string()),
     };
     let mut r = if texto.trim().is_empty() {
         Registro::default()
@@ -217,8 +218,13 @@ const SEM_O_ARQUIVO: &str =
 /// `arrumar`, então a conta em uso fica vazia e quem for usá-la para valer para em `ambiente`.
 /// Quem vai gravar passa por `mudar`, e lá a leitura que falha para tudo.
 fn agora() -> Registro {
+    ler_agora().unwrap_or_default()
+}
+
+/// O mesmo, dizendo por que não deu, para quem tem onde mostrar.
+fn ler_agora() -> Result<Registro, String> {
     let _trava = TRAVA.lock().unwrap_or_else(|e| e.into_inner());
-    base().and_then(|b| ler(&b)).unwrap_or_default()
+    base().and_then(|b| ler(&b))
 }
 
 /// O `settings.json` da pessoa e o ambiente em que o IGNIS abriu valem na conta principal. Se
@@ -460,8 +466,11 @@ pub fn contas_claude_listar(conferir: bool, app: AppHandle) -> Result<Estado, St
 
 /// O mesmo, sem depender da tela: é por aqui que os testes entram.
 fn listar(conferir: bool, app: Option<&AppHandle>) -> Result<Estado, String> {
+    // Sem conseguir ler o cadastro, a tela não mostra lista vazia como se não houvesse conta
+    // nenhuma: ela diz o que houve e onde olhar.
+    let r = ler_agora()?;
     if !conferir {
-        return Ok(estado(&agora()));
+        return Ok(estado(&r));
     }
     // Abrir a tela é a hora de limpar o login que sobrou de uma tentativa interrompida.
     let mut recados: Vec<String> = limpar_pendentes(app);
@@ -1016,6 +1025,25 @@ mod tests {
         let erro = ambiente("").unwrap_err();
         assert_eq!(erro, SEM_O_ARQUIVO);
         assert!(erro.contains("contas.json"), "o recado não diz qual arquivo: {erro}");
+    }
+
+    /// O arquivo está lá e não abre. O que a leitura devolve é o mesmo recado que a tela mostra:
+    /// em português e dizendo onde olhar. O motivo do sistema vem em inglês e não serve para quem
+    /// lê. Instalação nova, sem arquivo nenhum, continua nascendo com a lista de sempre.
+    #[cfg(unix)]
+    #[test]
+    fn contas_que_nao_abrem_dizem_o_que_fazer_em_portugues() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = rascunho("ilegivel");
+        assert!(ler(&base).is_ok(), "sem arquivo nenhum a lista nasce vazia, sem erro");
+
+        let arquivo = base.join(ARQUIVO);
+        fs::write(&arquivo, "{}").unwrap();
+        fs::set_permissions(&arquivo, fs::Permissions::from_mode(0o000)).unwrap();
+        let erro = ler(&base).unwrap_err();
+        // Devolver a leitura, senão a pasta do teste não sai do disco.
+        let _ = fs::set_permissions(&arquivo, fs::Permissions::from_mode(0o600));
+        assert_eq!(erro, SEM_O_ARQUIVO, "o recado não é o que a tela mostra: {erro}");
     }
 
     /// `auth logout` sai bem mesmo sem ter conseguido revogar o login lá fora. Só a mensagem dele

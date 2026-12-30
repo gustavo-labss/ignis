@@ -67,6 +67,13 @@ export function TelaContasClaude() {
    *  pode ter acabado de nascer. */
   const focarDepois = useRef<(() => HTMLElement | null | undefined) | null>(null);
 
+  // Ao abrir a seção, o cadastro é lido de novo. Quando ele está no disco e não abre, a lista
+  // chegaria vazia e a seção pareceria uma instalação nova, com as contas sumidas: em vez disso a
+  // pessoa lê o que houve e onde olhar.
+  useEffect(() => {
+    void carregarContas().catch((e: unknown) => setErro(String(e)));
+  }, []);
+
   // O botão que receberia o foco ainda está desativado enquanto `ocupada` vale: pedir o foco
   // ali não faz nada e o teclado volta para o começo da página. Então ele é pedido depois.
   useEffect(() => {
