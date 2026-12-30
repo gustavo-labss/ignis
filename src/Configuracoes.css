@@ -173,6 +173,11 @@
     mask-image: none;
   }
 
+  /* Uma embaixo da outra: não há largura de lista para ajustar. */
+  .themes-body > .ui-divisoria {
+    display: none;
+  }
+
   .themes-body .theme-group {
     grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
   }

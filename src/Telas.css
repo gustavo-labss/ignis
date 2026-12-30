@@ -229,11 +229,14 @@
   mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent);
 }
 
+/* Cada uma na sua coluna: a alça da largura mora na primeira célula, por cima da borda. */
 .theme-list {
+  grid-area: 1 / 1;
   gap: 14px;
 }
 
 .theme-detail {
+  grid-area: 1 / 2;
   gap: 10px;
 }
 
