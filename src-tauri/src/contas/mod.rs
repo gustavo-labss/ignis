@@ -55,6 +55,10 @@ pub struct Registro {
     /// Conta fixada em cada bot. Sem entrada, o bot usa a que estiver em uso.
     pub bots: BTreeMap<String, String>,
     pub contas: Vec<Conta>,
+    /// Contas em que o login começou e não terminou em conta cadastrada. Enquanto um id está
+    /// aqui, a pasta dele pode ter login dentro sem nada na tela — é o caso de o IGNIS ter
+    /// fechado no meio do login. A próxima abertura limpa.
+    pub pendentes: Vec<String>,
 }
 
 /// Uma conta como a tela a mostra.
@@ -78,6 +82,10 @@ pub struct Estado {
     /// Nomes (nunca valores) do que está no `settings.json` de todas as contas e passaria na
     /// frente da conta escolhida. Vazio é o normal.
     pub avisos: Vec<String>,
+    /// Recado de uma vez só sobre o que acabou de acontecer, para a tela mostrar e esquecer.
+    /// Não é estado: não vale para quem só estava ouvindo as mudanças.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recado: Option<String>,
 }
 
 /// Uma gravação por vez: duas janelas podem mexer nas contas ao mesmo tempo.
@@ -134,6 +142,10 @@ fn arrumar(r: &mut Registro) {
         r.em_uso = PRINCIPAL.into();
     }
     r.bots.retain(|_, conta| existe.contains(conta));
+    // A principal nunca fica pendente: o login dela é o do Claude Code deste computador.
+    r.pendentes.retain(|p| id_valido(p) && p != PRINCIPAL);
+    r.pendentes.sort();
+    r.pendentes.dedup();
 }
 
 fn ler(base: &Path) -> Registro {
@@ -192,6 +204,7 @@ fn estado(r: &Registro) -> Estado {
         em_uso: r.em_uso.clone(),
         bots: r.bots.clone(),
         avisos: avisos(),
+        recado: None,
         contas: r
             .contas
             .iter()
@@ -322,11 +335,14 @@ pub fn contas_claude_listar(conferir: bool, app: AppHandle) -> Result<Estado, St
     if !conferir {
         return Ok(estado(&agora()));
     }
-    let (_, estado) = mudar(|_, r| {
+    // Abrir a tela é a hora de limpar o login que sobrou de uma tentativa interrompida.
+    let recado = limpar_pendentes();
+    let (_, mut estado) = mudar(|_, r| {
         conferir_todas(r);
         Ok(())
     })?;
     avisar(&app, &estado);
+    estado.recado = recado;
     Ok(estado)
 }
 
@@ -419,20 +435,68 @@ pub fn contas_claude_entrar(id: Option<String>, email: Option<String>, app: AppH
         }
         None => (proximo_id(&agora()), true),
     };
-    let feito = entrar_de_fato(&app, &id, email.as_deref());
-    // Cancelou, passou do tempo ou era a conta que já existe: a pasta não pode ficar com login
-    // dentro, senão sobraria uma conta conectada que a tela nem mostra. Numa conta que já estava
-    // cadastrada não se mexe: o login antigo dela continua valendo.
-    if feito.is_err() && nova {
-        limpar_login_que_sobrou(&id);
+    // A pasta pode ficar com login dentro antes de haver conta na tela. Marcada assim, uma queda
+    // do IGNIS no meio do caminho é limpa na próxima abertura.
+    if id != PRINCIPAL {
+        marcar_pendente(&id, true);
     }
-    feito
+    let mut trocou_o_login = false;
+    let feito = entrar_de_fato(&app, &id, email.as_deref(), &mut trocou_o_login);
+    let Err(erro) = feito else { return feito };
+    match o_que_fazer_com_a_sobra(&id, nova, trocou_o_login) {
+        Sobra::Nada => {
+            marcar_pendente(&id, false);
+            Err(erro)
+        }
+        Sobra::DeixarComoEsta => Err(erro),
+        Sobra::Tirar => {
+            let recado = limpar_login_que_sobrou(&id);
+            // A conta já estava na lista e acabou de perder o login que tinha: a tela não pode
+            // continuar mostrando ela como conectada.
+            if !nova {
+                avisar_sem_login(&app, &id);
+            }
+            Err(match recado {
+                Some(r) => format!("{erro} {r}"),
+                None => erro,
+            })
+        }
+    }
+}
+
+/// O que fazer com a pasta quando a tentativa de login termina em erro.
+#[derive(Debug, PartialEq)]
+enum Sobra {
+    /// O login nem chegou a rodar numa conta que já estava cadastrada: a pasta está como estava.
+    Nada,
+    /// Tirar o login que ficou dentro da pasta: ou a conta é nova e não existe na tela, ou o
+    /// login da conta que já existia acabou de ser trocado por este, que não dá para usar.
+    Tirar,
+    /// A principal fica como está: o login dela é o do Claude Code deste computador, de antes do
+    /// IGNIS, e tirá-lo seria deslogar a pessoa de onde ela já estava.
+    DeixarComoEsta,
+}
+
+fn o_que_fazer_com_a_sobra(id: &str, nova: bool, trocou_o_login: bool) -> Sobra {
+    if id == PRINCIPAL {
+        return Sobra::DeixarComoEsta;
+    }
+    if nova || trocou_o_login { Sobra::Tirar } else { Sobra::Nada }
+}
+
+/// A conta perdeu o login que tinha: a tela precisa parar de mostrá-la como conectada.
+fn avisar_sem_login(app: &AppHandle, id: &str) {
+    CONECTADAS.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string(), false);
+    avisar(app, &estado(&agora()));
 }
 
 /// O login em si, da pasta pronta até a conta cadastrada.
-fn entrar_de_fato(app: &AppHandle, id: &str, email: Option<&str>) -> Result<ContaNaTela, String> {
+/// `trocou_o_login` sai verdadeiro quando o `claude auth login` chegou ao fim: daí em diante a
+/// pasta tem um login novo dentro, mesmo que a conta não possa ser cadastrada.
+fn entrar_de_fato(app: &AppHandle, id: &str, email: Option<&str>, trocou_o_login: &mut bool) -> Result<ContaNaTela, String> {
     let ambiente = ambiente(id)?;
     entrar::entrar(app, &ambiente, email)?;
+    *trocou_o_login = true;
 
     let Some((conectada, email, plano, org)) = conferir_uma(id) else {
         return Err("O login terminou, mas não consegui conferir a conta. Tente conferir de novo na lista.".into());
@@ -440,31 +504,72 @@ fn entrar_de_fato(app: &AppHandle, id: &str, email: Option<&str>) -> Result<Cont
     if !conectada {
         return Err("O login terminou sem conectar a conta. Tente de novo.".into());
     }
-    let (conta, estado) = mudar(|_, r| {
-        if let Some(outra) = mesma_de_outra(r, id, &email, &org) {
-            return Err(format!("O navegador entrou na mesma conta que o IGNIS já tem ({outra}). Saia dela no navegador, entre na outra assinatura e tente de novo."));
+    let ((conta, repetida), estado) = mudar(|_, r| {
+        let repetida = mesma_de_outra(r, id, &email, &org);
+        // Na principal o login novo já está valendo e desfazer seria deslogar o Claude Code deste
+        // computador: a lista grava o que está em pé, e o aviso vai junto na resposta. Nas outras,
+        // nada é gravado — quem chamou tira o login que sobrou.
+        if repetida.is_some() && id != PRINCIPAL {
+            return Err(format!("O navegador entrou na mesma conta que o IGNIS já tem ({}). Saia dela no navegador, entre na outra assinatura e tente de novo.", repetida.unwrap_or_default()));
         }
         let conta = Conta { id: id.to_string(), email, plano, org };
         match r.contas.iter_mut().find(|c| c.id == id) {
             Some(antiga) => *antiga = conta.clone(),
             None => r.contas.push(conta.clone()),
         }
-        Ok(conta)
+        r.pendentes.retain(|p| p != id);
+        Ok((conta, repetida))
     })?;
     CONECTADAS.lock().unwrap_or_else(|e| e.into_inner()).insert(conta.id.clone(), true);
     avisar(app, &estado);
+    if let Some(outra) = repetida {
+        return Err(format!("A conta principal agora está no login que você acabou de fazer, e ele é o mesmo da conta {outra} que o IGNIS já tem. Para a principal voltar ao login de antes, entre nela de novo."));
+    }
     Ok(ContaNaTela { id: conta.id, email: conta.email, plano: conta.plano, conectada: Some(true) })
 }
 
+/// Marca (ou desmarca) que o login desta conta começou e ainda não deu em conta cadastrada.
+fn marcar_pendente(id: &str, pendente: bool) {
+    let _ = mudar(|_, r| {
+        r.pendentes.retain(|p| p != id);
+        if pendente {
+            r.pendentes.push(id.to_string());
+        }
+        Ok(())
+    });
+}
+
 /// Tentativa que não virou conta: sai dela e tira a credencial. A pasta fica, vazia de login,
-/// para a próxima tentativa reaproveitar.
-fn limpar_login_que_sobrou(id: &str) {
-    if let Err(e) = sair_da_conta(id) {
-        eprintln!("{e}");
-    }
+/// para a próxima tentativa reaproveitar. Devolve o recado para a pessoa, se houver.
+/// Enquanto o logout não der certo, a conta continua pendente: a próxima abertura tenta de novo,
+/// porque uma credencial que sobrou é um login em pé que a tela não mostra.
+fn limpar_login_que_sobrou(id: &str) -> Option<String> {
+    let saiu = sair_da_conta(id);
     if let Ok(Some(pasta)) = base().and_then(|b| pasta_da_conta(&b, id)) {
         let _ = apagar_credencial(&pasta);
     }
+    marcar_pendente(id, saiu.is_err());
+    match saiu {
+        Ok(recado) => recado,
+        Err(e) => {
+            eprintln!("{e}");
+            Some(format!("{e} Enquanto isso, essa conta continua conectada no Claude Code."))
+        }
+    }
+}
+
+/// Logins que ficaram pela metade: o IGNIS fechou entre o login e o cadastro da conta, e a pasta
+/// ficou com credencial sem nada na tela. Roda ao abrir a tela das contas.
+/// Nunca com a trava na mão: cada limpeza grava sozinha.
+fn limpar_pendentes() -> Option<String> {
+    let r = agora();
+    let (sobrou, cadastrada): (Vec<String>, Vec<String>) = r.pendentes.into_iter().partition(|p| !r.contas.iter().any(|c| &c.id == p));
+    // Id que já virou conta não é pendência: a marca sai sem mexer no login dele.
+    for id in cadastrada {
+        marcar_pendente(&id, false);
+    }
+    let recados: Vec<String> = sobrou.iter().filter_map(|id| limpar_login_que_sobrou(id)).collect();
+    (!recados.is_empty()).then(|| recados.join(" "))
 }
 
 #[tauri::command]
@@ -488,22 +593,39 @@ fn apagar_credencial(pasta: &Path) -> Result<(), String> {
     }
 }
 
-/// Sai da conta no Claude Code e confere que saiu mesmo.
+/// O `claude auth logout` sai bem quando tira o login daqui, mesmo sem a Anthropic ter confirmado
+/// que ele foi revogado. Nesse caso o login continua valendo lá fora e só a pessoa pode encerrá-lo.
+const NAO_CONFIRMOU: &str = "confirm the login was revoked";
+const REVOGAR: &str = "O login saiu deste computador, mas a Anthropic não confirmou que ele foi revogado: ele pode continuar valendo. Para encerrá-lo de vez, entre em claude.ai/settings/claude-code e revogue por lá.";
+
+/// O que o `logout` disse, quando vale um recado. Ele escreve isso em inglês, e sair bem não
+/// quer dizer que o login lá fora acabou.
+fn recado_do_logout(stdout: &str, stderr: &str) -> Option<String> {
+    let texto = format!("{stdout}{stderr}");
+    texto.contains(NAO_CONFIRMOU).then(|| REVOGAR.to_string())
+}
+
+/// Sai da conta no Claude Code e confere que saiu mesmo. Devolve o recado para a pessoa quando
+/// sair daqui não bastou.
 /// No Mac o login fica no Chaveiro, fora da pasta: só o `logout` tira. Se ele falhar e a conta
 /// continuar conectada, isso é erro — ninguém pode guardar a pasta achando que o login saiu.
-fn sair_da_conta(id: &str) -> Result<(), String> {
+fn sair_da_conta(id: &str) -> Result<Option<String>, String> {
     let ambiente = ambiente(id)?;
     let linha = platform::claude_command();
     let mut cmd = platform::background(&linha[0]);
     cmd.args(&linha[1..]).args(["auth", "logout"]);
     ambiente.aplicar(&mut cmd);
     let saida = cmd.output();
+    let recado = saida
+        .as_ref()
+        .ok()
+        .and_then(|s| recado_do_logout(&String::from_utf8_lossy(&s.stdout), &String::from_utf8_lossy(&s.stderr)));
     if saida.as_ref().is_ok_and(|s| s.status.success()) {
-        return Ok(());
+        return Ok(recado);
     }
     // Ele reclama em casos bobos (já estava fora, por exemplo). O que vale é o resultado.
     match conferir_uma(id) {
-        Some((false, ..)) => Ok(()),
+        Some((false, ..)) => Ok(recado),
         _ => Err("Não consegui sair dessa conta no Claude Code, então a conta continua conectada e nada foi mexido. Tente de novo.".into()),
     }
 }
@@ -520,8 +642,8 @@ pub fn contas_claude_remover(id: String, app: AppHandle) -> Result<Estado, Strin
     if crate::terminal_aberto_na_conta(&app, &id) {
         return Err("Há terminal do Claude aberto nessa conta. Feche esse terminal antes de remover a conta.".into());
     }
-    sair_da_conta(&id)?;
-    let (_, estado) = mudar(|base, r| {
+    let recado = sair_da_conta(&id)?;
+    let (_, mut estado) = mudar(|base, r| {
         if !r.contas.iter().any(|c| c.id == id) {
             return Err("Essa conta não existe mais.".into());
         }
@@ -540,6 +662,7 @@ pub fn contas_claude_remover(id: String, app: AppHandle) -> Result<Estado, Strin
     })?;
     CONECTADAS.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
     avisar(&app, &estado);
+    estado.recado = recado;
     Ok(estado)
 }
 
@@ -558,16 +681,56 @@ mod tests {
         Conta { id: id.into(), email: email.into(), plano: "Pro".into(), org: "org-1".into() }
     }
 
+    /// Um login que começou e não virou conta deixa credencial na pasta sem nada na tela. A marca
+    /// de pendente é o que faz a abertura seguinte achar essa sobra; ela só vale para conta que
+    /// existe de verdade, e nunca para a principal, cujo login não é do IGNIS.
+    #[test]
+    fn a_marca_de_pendente_so_vale_para_conta_de_verdade() {
+        let mut r = Registro {
+            pendentes: vec!["c2".into(), "c2".into(), PRINCIPAL.into(), "../fora".into(), "".into(), "c3".into()],
+            ..Registro::default()
+        };
+        arrumar(&mut r);
+        assert_eq!(r.pendentes, ["c2", "c3"]);
+    }
+
+    /// Quando o login não vira conta, o que decide é se a pasta ficou com login novo dentro.
+    /// A conta que já existe e não chegou a logar de novo não pode perder o login que tinha.
+    #[test]
+    fn o_login_que_sobra_sai_ate_da_conta_que_ja_existia() {
+        // Conta nova: nunca fica login na pasta, tenha o login rodado ou não (cancelou antes).
+        assert_eq!(o_que_fazer_com_a_sobra("c2", true, false), Sobra::Tirar);
+        assert_eq!(o_que_fazer_com_a_sobra("c2", true, true), Sobra::Tirar);
+        // "Entrar de novo" que chegou ao fim e deu erro (conta repetida): o login novo sai, senão
+        // a lista mostraria uma conta e o gasto iria para a assinatura da outra.
+        assert_eq!(o_que_fazer_com_a_sobra("c2", false, true), Sobra::Tirar);
+        // Cancelou antes de o login rodar: o login antigo dela continua valendo.
+        assert_eq!(o_que_fazer_com_a_sobra("c2", false, false), Sobra::Nada);
+        // A principal é a do Claude Code deste computador: o IGNIS não a desloga nunca.
+        assert_eq!(o_que_fazer_com_a_sobra(PRINCIPAL, false, true), Sobra::DeixarComoEsta);
+    }
+
+    /// `auth logout` sai bem mesmo sem ter conseguido revogar o login lá fora. Só a mensagem dele
+    /// conta isso, e a pessoa precisa saber para encerrar o login por conta própria.
+    #[test]
+    fn o_logout_que_nao_revogou_vira_recado() {
+        let aviso = "Logged out on this computer, but Anthropic didn't confirm the login was revoked. It may still work until you revoke it at claude.ai/settings/claude-code";
+        assert!(recado_do_logout(aviso, "").unwrap().contains("claude.ai/settings/claude-code"));
+        assert_eq!(recado_do_logout("", aviso), recado_do_logout(aviso, ""));
+        assert_eq!(recado_do_logout("Logged out", ""), None);
+        assert_eq!(recado_do_logout("", ""), None);
+    }
+
     #[test]
     fn a_principal_existe_sempre_e_vem_na_frente() {
-        let mut r = Registro { em_uso: "c9".into(), bots: BTreeMap::new(), contas: vec![conta("c2", "a@b.c")] };
+        let mut r = Registro { em_uso: "c9".into(), contas: vec![conta("c2", "a@b.c")], ..Registro::default() };
         arrumar(&mut r);
         assert_eq!(r.contas.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), [PRINCIPAL, "c2"]);
         // Em uso numa conta que não existe: volta para a principal.
         assert_eq!(r.em_uso, PRINCIPAL);
 
         // Já na lista, mas fora de ordem: sobe para a frente sem perder o que tem.
-        let mut r = Registro { em_uso: "c2".into(), bots: BTreeMap::new(), contas: vec![conta("c2", "a@b.c"), conta(PRINCIPAL, "p@b.c")] };
+        let mut r = Registro { em_uso: "c2".into(), contas: vec![conta("c2", "a@b.c"), conta(PRINCIPAL, "p@b.c")], ..Registro::default() };
         arrumar(&mut r);
         assert_eq!(r.contas.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), [PRINCIPAL, "c2"]);
         assert_eq!((r.em_uso.as_str(), r.contas[0].email.as_str()), ("c2", "p@b.c"));
@@ -579,6 +742,7 @@ mod tests {
             em_uso: PRINCIPAL.into(),
             bots: BTreeMap::from([("b1".into(), "c2".into()), ("b2".into(), "sumiu".into())]),
             contas: vec![conta("c2", "a@b.c"), conta("../fora", "x@b.c"), conta("com.ponto", "y@b.c")],
+            ..Registro::default()
         };
         arrumar(&mut r);
         assert_eq!(r.contas.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), [PRINCIPAL, "c2"]);
@@ -618,7 +782,7 @@ mod tests {
 
     #[test]
     fn so_o_mesmo_email_na_mesma_organizacao_conta_como_repetido() {
-        let r = Registro { em_uso: PRINCIPAL.into(), bots: BTreeMap::new(), contas: vec![conta(PRINCIPAL, "eu@exemplo.com")] };
+        let r = Registro { em_uso: PRINCIPAL.into(), contas: vec![conta(PRINCIPAL, "eu@exemplo.com")], ..Registro::default() };
         assert_eq!(mesma_de_outra(&r, "c2", "eu@exemplo.com", "org-1"), Some("eu@exemplo.com".into()));
         assert_eq!(mesma_de_outra(&r, "c2", "EU@exemplo.com", "org-1"), Some("eu@exemplo.com".into()));
         // Mesmo email noutra organização é outra assinatura.
@@ -630,7 +794,7 @@ mod tests {
 
     #[test]
     fn o_id_novo_nao_pisa_numa_conta_que_ja_existe() {
-        let r = Registro { em_uso: PRINCIPAL.into(), bots: BTreeMap::new(), contas: vec![conta(PRINCIPAL, ""), conta("c2", "a@b.c")] };
+        let r = Registro { em_uso: PRINCIPAL.into(), contas: vec![conta(PRINCIPAL, ""), conta("c2", "a@b.c")], ..Registro::default() };
         assert_eq!(proximo_id(&r), "c3");
         assert!(id_valido(&proximo_id(&Registro::default())));
     }

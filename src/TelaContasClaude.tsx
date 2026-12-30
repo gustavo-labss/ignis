@@ -73,7 +73,10 @@ export function TelaContasClaude() {
     setRecado("");
     setConferindo(true);
     try {
-      await carregarContas(true);
+      // Abrir e conferir é também quando o IGNIS limpa o login que sobrou de uma tentativa que
+      // não terminou. Quando sobrar algo para a pessoa fazer, o recado vem junto.
+      const { recado } = await carregarContas(true);
+      if (recado) setRecado(recado);
     } catch (e) {
       avisar(e);
     } finally {
@@ -93,7 +96,8 @@ export function TelaContasClaude() {
     setRecado("");
     setOcupada(c.id);
     try {
-      await removerConta(c.id);
+      const { recado } = await removerConta(c.id);
+      if (recado) setRecado(recado);
     } catch (e) {
       avisar(e);
     } finally {
@@ -167,8 +171,9 @@ export function TelaContasClaude() {
       </p>
       {!!contas.avisos?.length && (
         <p className="ui-nota ui-nota-erro" role="alert">
-          O arquivo settings.json do Claude vale para todas as contas e traz {contas.avisos.join(", ")}. Enquanto
-          estiver ali, o Claude usa isso em vez da conta escolhida aqui, e o gasto não vai para a assinatura dela.
+          O arquivo settings.json do Claude vale para todas as contas e traz {contas.avisos.join(", ")}. Nas contas
+          que você criou aqui o IGNIS não deixa isso passar na frente; na conta principal continua valendo, e com
+          ele o gasto pode não ir para a assinatura dela.
         </p>
       )}
       {erro && (

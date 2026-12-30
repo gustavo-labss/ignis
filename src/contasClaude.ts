@@ -33,6 +33,12 @@ export type Contas = {
    * da conta escolhida: `apiKeyHelper`, chave de API, outro provedor. Vazio é o normal.
    */
   avisos?: string[];
+  /**
+   * Recado de uma vez só sobre o que acabou de acontecer (um login que sobrou de uma tentativa
+   * interrompida, um logout que a Anthropic não confirmou). Chega só a quem pediu a mudança e
+   * nunca fica guardado: quem só acompanha as contas não tem o que fazer com ele.
+   */
+  recado?: string;
 };
 
 /** O que a tela mostra antes da primeira leitura: só a conta de sempre. */
@@ -87,8 +93,10 @@ const assinar = (f: () => void) => {
   return () => void ouvintes.delete(f);
 };
 const guardar = (c: Contas) => {
-  atual = c;
+  const { recado: _recado, ...estado } = c;
+  atual = estado;
   for (const f of [...ouvintes]) f();
+  // O recado volta para quem pediu, e só para ele.
   return c;
 };
 
