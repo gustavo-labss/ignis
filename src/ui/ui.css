@@ -292,8 +292,9 @@
 /* ----- Avisos (pilha do canto de cima, à direita) ----- */
 .ui-avisos {
   position: fixed;
-  /* No alto: embaixo a pilha cobria o campo de escrever, o enviar/parar e a fila do bot. */
-  top: calc(var(--alt-faixa, 44px) + var(--esp-folga));
+  /* No alto: embaixo a pilha cobria o campo de escrever, o enviar/parar e a fila do bot. Abaixo das abas do
+     bot, da barra do Git e do filtro do Kanban: mais acima, a pilha tapava o nome do bot e as abas dele. */
+  top: calc(var(--alt-faixa, 44px) + var(--alt-abaixo-da-faixa, 128px));
   right: var(--esp-folga);
   z-index: 40;
   display: flex;

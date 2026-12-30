@@ -11,15 +11,15 @@ import { gravarAjustes } from "./vigia/ajustes";
 import { MAX_CARTOES, ROTULOS, avisosDoVigia, type AcaoDoAviso, type AvisoDoVigia } from "./vigia/avisos";
 import { pendencias } from "./vigia/pendencias";
 
-/** Quantos cartões cabem sem tapar a tela: em janela baixa, um só, e o resto vira "e mais N". */
+/** Quantos cartões cabem sem tapar a tela: em janela baixa ou estreita, um só, e o resto vira "e mais N". */
 function cabemNaTela() {
-  const [altura, setAltura] = useState(() => window.innerHeight);
+  const [tela, setTela] = useState(() => ({ altura: window.innerHeight, largura: window.innerWidth }));
   useEffect(() => {
-    const aoMudar = () => setAltura(window.innerHeight);
+    const aoMudar = () => setTela({ altura: window.innerHeight, largura: window.innerWidth });
     window.addEventListener("resize", aoMudar);
     return () => window.removeEventListener("resize", aoMudar);
   }, []);
-  return altura < 700 ? 1 : MAX_CARTOES;
+  return tela.altura <= 700 || tela.largura < 1200 ? 1 : MAX_CARTOES;
 }
 
 export function PilhaDeAvisos() {
@@ -28,7 +28,7 @@ export function PilhaDeAvisos() {
   const [fechados, setFechados] = useState<ReadonlySet<string>>(new Set());
   const [erros, setErros] = useState<ReadonlyMap<string, string>>(new Map());
   const cabem = cabemNaTela();
-  const lista = pendencias((bots ?? []).map((b) => ({ id: b.id, nome: b.config.nome, inativo: !!inativo(b), estado: b.estado, rodando: rodando[b.id] })));
+  const lista = pendencias((bots ?? []).map((b) => ({ id: b.id, nome: b.config.nome, inativo: !!inativo(b), estado: b.estado, rodando: rodando[b.id], ultimoPedido: b.historico[0]?.pedido })));
   const doVigia = avisosDoVigia(lista, Date.now(), fechados);
   const ultimo = avisos[avisos.length - 1]?.id ?? doVigia[0]?.id;
   useEffect(() => {

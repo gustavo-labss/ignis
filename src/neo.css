@@ -55,6 +55,9 @@
 
   /* Altura da faixa de cima da janela principal (App.css): a pilha de avisos começa abaixo dela. */
   --alt-faixa: 44px;
+  /* O que vem logo abaixo da faixa em cada tela (nome e abas do bot, barra do Git, filtro do Kanban):
+     a pilha de avisos desce isto tudo para não tapar nada disso. */
+  --alt-abaixo-da-faixa: 128px;
 
   /* Barra de rolagem (rolagem.css): a área que se clica e o traço que se vê. */
   --rolagem-area: 7px;
