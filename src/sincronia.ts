@@ -277,7 +277,13 @@ export function sincronizarSozinho(): () => void {
   window.addEventListener("focus", voltou);
   window.addEventListener("online", voltou);
   const t = window.setInterval(() => void conferir(), VOLTA);
-  void lerConta().then(() => conferir());
+  // Ao abrir, o que ficou da última vez já conta como "falta enviar": enquanto o envio não termina, a barra
+  // diz o que está acontecendo, em vez de um "Sincronizando…" que não explica a demora.
+  void lerConta()
+    .then(async () => {
+      if (estado.info?.conta && !estado.faltaEnviar && (await temPendencia())) mudar({ faltaEnviar: true });
+    })
+    .then(() => conferir());
   return () => {
     fim = true;
     window.clearInterval(t);

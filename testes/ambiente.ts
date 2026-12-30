@@ -57,6 +57,10 @@ g.window = {
   dispatchEvent: alvo.dispatchEvent.bind(alvo),
   setTimeout: (...a: Parameters<typeof setTimeout>) => setTimeout(...a),
   clearTimeout: (...a: Parameters<typeof clearTimeout>) => clearTimeout(...a),
+  // O relógio que a sincronização usa para olhar a nuvem de tempos em tempos. `unref` para o teste
+  // terminar mesmo com ele de pé.
+  setInterval: (...a: Parameters<typeof setInterval>) => setInterval(...a).unref(),
+  clearInterval: (...a: Parameters<typeof clearInterval>) => clearInterval(...a),
 };
 g.document = {
   documentElement: {
