@@ -1,0 +1,89 @@
+// As regras das contas do Claude, sem tela e sem Rust: qual conta vale para quem.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import "./ambiente.ts";
+import {
+  PRINCIPAL,
+  SO_A_PRINCIPAL,
+  contaDoBot,
+  contaFixa,
+  emUso,
+  emailValido,
+  limiteDoPlano,
+  nomeDaConta,
+  proximaConta,
+  varias,
+  type Conta,
+  type Contas,
+} from "../src/contasClaude.ts";
+
+const conta = (id: string, email = "", plano = ""): Conta => ({ id, email, plano, conectada: true });
+const duas = (extra: Partial<Contas> = {}): Contas => ({
+  emUso: PRINCIPAL,
+  contas: [conta(PRINCIPAL, "primeira@exemplo.com", "Max"), conta("c2", "segunda@exemplo.com", "Pro")],
+  bots: {},
+  ...extra,
+});
+
+test("a conta em uso cai na principal quando o id não existe mais", () => {
+  assert.equal(emUso(duas()).id, PRINCIPAL);
+  assert.equal(emUso(duas({ emUso: "c2" })).id, "c2");
+  assert.equal(emUso(duas({ emUso: "apagada" })).id, PRINCIPAL);
+  // Sem nenhuma conta na lista, ainda há o que mostrar.
+  assert.equal(emUso({ emUso: "x", contas: [], bots: {} }).id, PRINCIPAL);
+  assert.equal(emUso(SO_A_PRINCIPAL).id, PRINCIPAL);
+});
+
+test("o bot usa a conta fixada nele, e volta à em uso quando ela some", () => {
+  const c = duas({ emUso: "c2", bots: { b1: PRINCIPAL, b2: "apagada" } });
+  assert.equal(contaFixa(c, "b1"), PRINCIPAL);
+  assert.equal(contaDoBot(c, "b1").id, PRINCIPAL);
+  // Fixada numa conta que foi removida: vale a que está em uso, e a tela não mostra mais a fixa.
+  assert.equal(contaFixa(c, "b2"), "");
+  assert.equal(contaDoBot(c, "b2").id, "c2");
+  // Sem escolha nenhuma: a que estiver em uso.
+  assert.equal(contaFixa(c, "b3"), "");
+  assert.equal(contaDoBot(c, "b3").id, "c2");
+});
+
+test("as escolhas de conta só aparecem com mais de uma", () => {
+  assert.equal(varias(SO_A_PRINCIPAL), false);
+  assert.equal(varias(duas()), true);
+});
+
+test("o nome na tela é o email, e sem ele dá para saber qual é", () => {
+  assert.equal(nomeDaConta(conta(PRINCIPAL, "eu@exemplo.com")), "eu@exemplo.com");
+  assert.equal(nomeDaConta(conta(PRINCIPAL)), "Conta principal");
+  assert.equal(nomeDaConta(conta("c2")), "Conta sem login");
+  assert.equal(nomeDaConta(null), "Conta sem login");
+});
+
+test("a conta oferecida quando o plano acaba é a seguinte, dando a volta", () => {
+  assert.equal(proximaConta(duas(), PRINCIPAL)?.id, "c2");
+  assert.equal(proximaConta(duas(), "c2")?.id, PRINCIPAL);
+  // Uma conta só: não há o que oferecer.
+  assert.equal(proximaConta(SO_A_PRINCIPAL, PRINCIPAL), null);
+  // Conta que já não existe: oferece a primeira seguinte.
+  assert.equal(proximaConta(duas(), "apagada")?.id, "c2");
+});
+
+test("reconhece o fim do plano e não confunde com outro erro", () => {
+  for (const erro of [
+    "Claude AI usage limit reached|1767000000",
+    "You have reached your 5-hour limit. Resets at 14:00",
+    "Rate limit exceeded",
+    "Your weekly limit will reset on Monday",
+    "Quota exhausted for this organization",
+    "Limite de uso do plano atingido",
+  ]) {
+    assert.equal(limiteDoPlano(erro), true, erro);
+  }
+  for (const erro of ["Parado por você", "Passou de 2 horas e foi interrompido", "O Claude Code não respondeu", "Erro de conexão: timeout"]) {
+    assert.equal(limiteDoPlano(erro), false, erro);
+  }
+});
+
+test("o email do login é opcional, mas quando vem precisa ser um email", () => {
+  for (const bom of ["", "  ", "pessoa@exemplo.com", "nome.sobrenome+teste@empresa.com.br"]) assert.equal(emailValido(bom), true, bom);
+  for (const ruim of ["pessoa", "pessoa@", "@exemplo.com", "a b@exemplo.com", "pessoa@exemplo"]) assert.equal(emailValido(ruim), false, ruim);
+});

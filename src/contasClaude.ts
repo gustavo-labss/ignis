@@ -1,0 +1,126 @@
+// Contas do Claude: o que as telas sabem das assinaturas e as regras que não dependem de tela.
+// As pastas, o login e o consumo de cada conta ficam em `src-tauri/src/contas`.
+// Quem troca de conta é o usuário, com um clique: o IGNIS nunca troca sozinho para fugir do limite.
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { useSyncExternalStore } from "react";
+
+/** O Rust avisa todas as janelas de uma vez, então aqui não há alvo: cada uma ouve o mesmo recado. */
+const ouvir = <T,>(evento: string, f: (dado: T) => unknown) => listen<T>(evento, (e) => void f(e.payload));
+
+/** A conta de sempre, a que está em `~/.claude`. Não pode ser removida. */
+export const PRINCIPAL = "principal";
+
+export type Conta = {
+  id: string;
+  /** Vazio enquanto o login não foi conferido. */
+  email: string;
+  /** "Max", "Pro", "Console"… Vazio enquanto não foi conferido. */
+  plano: string;
+  /** `null` enquanto o login ainda não foi conferido. */
+  conectada: boolean | null;
+};
+
+export type Contas = {
+  /** Conta usada nos próximos pedidos. */
+  emUso: string;
+  contas: Conta[];
+  /** Conta fixada em cada bot. Sem entrada, o bot usa a que estiver em uso. */
+  bots: Record<string, string>;
+};
+
+/** O que a tela mostra antes da primeira leitura: só a conta de sempre. */
+export const SO_A_PRINCIPAL: Contas = { emUso: PRINCIPAL, contas: [{ id: PRINCIPAL, email: "", plano: "", conectada: null }], bots: {} };
+
+// ---------- Regras ----------
+
+export const achar = (c: Contas, id: string): Conta | null => c.contas.find((x) => x.id === id) ?? null;
+
+/** A conta em uso. Um id que não existe mais (conta removida) vale a principal. */
+export const emUso = (c: Contas): Conta => achar(c, c.emUso) ?? achar(c, PRINCIPAL) ?? c.contas[0] ?? SO_A_PRINCIPAL.contas[0];
+
+/** Como chamar a conta na tela. */
+export const nomeDaConta = (conta: Conta | null): string => conta?.email || (conta?.id === PRINCIPAL ? "Conta principal" : "Conta sem login");
+
+/** Só com mais de uma conta as escolhas de conta aparecem. */
+export const varias = (c: Contas): boolean => c.contas.length > 1;
+
+/** Conta fixada no bot; "" quando ele usa a que estiver em uso. Uma conta que sumiu não prende mais o bot. */
+export const contaFixa = (c: Contas, bot: string): string => {
+  const id = c.bots[bot] ?? "";
+  return id && achar(c, id) ? id : "";
+};
+
+/** A conta com que o bot vai rodar: a fixada nele ou a que estiver em uso. */
+export const contaDoBot = (c: Contas, bot: string): Conta => achar(c, contaFixa(c, bot)) ?? emUso(c);
+
+/** A próxima conta a oferecer quando o plano acabou: a seguinte da lista, dando a volta. */
+export const proximaConta = (c: Contas, atual: string): Conta | null => {
+  if (c.contas.length < 2) return null;
+  const i = c.contas.findIndex((x) => x.id === atual);
+  return c.contas[(Math.max(i, 0) + 1) % c.contas.length] ?? null;
+};
+
+/**
+ * O trabalho parou porque o plano acabou? O Claude Code responde em inglês, e a mensagem
+ * muda com a versão: vale qualquer uma que fale de limite de uso, de cota ou de esperar a redefinição.
+ */
+export function limiteDoPlano(erro: string): boolean {
+  const t = erro.toLowerCase();
+  if (/\b(rate[- ]?limit|usage limit|limit reached|quota|out of (usage|credit)|limite de uso|limite do plano)\b/.test(t)) return true;
+  return /\b(5-?hour|five[- ]?hour|weekly)\b/.test(t) && /\b(limit|reset)\b/.test(t);
+}
+
+// ---------- Estado, para todas as telas ----------
+
+let atual: Contas = SO_A_PRINCIPAL;
+const ouvintes = new Set<() => void>();
+const assinar = (f: () => void) => {
+  ouvintes.add(f);
+  return () => void ouvintes.delete(f);
+};
+const guardar = (c: Contas) => {
+  atual = c;
+  for (const f of [...ouvintes]) f();
+  return c;
+};
+
+export const contasAgora = (): Contas => atual;
+export const useContas = (): Contas => useSyncExternalStore(assinar, contasAgora);
+
+/** Lê o que está no disco. Com `conferir`, pergunta o login de todas as contas antes (demora alguns segundos). */
+export const carregarContas = async (conferir = false): Promise<Contas> => guardar(await invoke<Contas>("contas_claude_listar", { conferir }));
+
+/** Uma mudança feita em qualquer janela chega a todas. */
+export const ouvirContas = () => ouvir<Contas>("contas-claude", guardar);
+
+export const usarConta = async (id: string): Promise<Contas> => guardar(await invoke<Contas>("contas_claude_usar", { id }));
+
+/** Fixa a conta de um bot; `""` volta a usar a que estiver em uso. */
+export const fixarContaDoBot = async (bot: string, conta: string): Promise<Contas> =>
+  guardar(await invoke<Contas>("contas_claude_do_bot", { bot, conta: conta || null }));
+
+export const removerConta = async (id: string): Promise<Contas> => guardar(await invoke<Contas>("contas_claude_remover", { id }));
+
+/** Começa o login no navegador. `id` vazio cria uma conta nova. Responde com a conta quando ele termina. */
+export const entrarNaConta = (id: string, email: string): Promise<Conta> =>
+  invoke<Conta>("contas_claude_entrar", { id: id || null, email: email.trim() || null });
+
+/** O código que o navegador mostrou, quando ele pede para colar. */
+export const mandarCodigo = (codigo: string): Promise<void> => invoke("contas_claude_codigo", { codigo });
+
+export const cancelarEntrada = (): Promise<void> => invoke("contas_claude_cancelar");
+
+/** O endereço para abrir no navegador, avisado assim que o login começa. */
+export const ouvirEndereco = (f: (endereco: string) => void) => ouvir<string>("contas-claude-endereco", f);
+
+/** Um endereço de e-mail serve para o campo opcional do login? */
+export const emailValido = (email: string): boolean => email.trim() === "" || /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim());
+
+// ---------- Consumo, por conta ----------
+
+/** Último uso do plano gravado para a conta (vazio: a que estiver em uso). */
+export const usoDaConta = (conta = ""): Promise<string> => invoke<string>("claude_usage", { conta: conta || null });
+
+/** Histórico de amostras da conta (vazio: a que estiver em uso). */
+export const historicoDaConta = (conta = ""): Promise<string> => invoke<string>("claude_usage_history", { conta: conta || null });
