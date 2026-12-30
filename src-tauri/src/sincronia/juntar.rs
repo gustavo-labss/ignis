@@ -196,6 +196,8 @@ fn valor(chave: &str, base: Option<&Value>, aqui: &Value, la: &Value) -> Value {
             }
             Value::Object(out)
         }
+        // Os anexos de uma tarefa: cada computador pode ter posto o seu na mesma tarefa, e ficam os dois.
+        (Value::Array(a), Value::Array(l)) if chave == "anexos" => Value::Array(anexos(base, a, l)),
         (Value::Array(a), Value::Array(l)) if a.iter().chain(l).all(|v| id(v).is_some()) => {
             let vazio = Vec::new();
             Value::Array(por_id(base.and_then(Value::as_array).unwrap_or(&vazio), a, l))
@@ -206,6 +208,22 @@ fn valor(chave: &str, base: Option<&Value>, aqui: &Value, la: &Value) -> Value {
         }
         _ => aqui.clone(),
     }
+}
+
+/// Lista sem `id`, item por item: fica o que está nos dois lados e o que entrou em qualquer um deles.
+/// Sai o que saiu de um lado e o outro não tocou. A ordem é a daqui, com os de lá no fim.
+fn anexos(base: Option<&Value>, aqui: &[Value], la: &[Value]) -> Vec<Value> {
+    let vazio = Vec::new();
+    let b = base.and_then(Value::as_array).unwrap_or(&vazio);
+    let tem = |l: &[Value], v: &Value| l.contains(v);
+    let fica = |v: &Value| (tem(aqui, v) && tem(la, v)) || !tem(b, v);
+    let mut out: Vec<Value> = aqui.iter().filter(|v| fica(v)).cloned().collect();
+    for v in la.iter().filter(|v| fica(v)) {
+        if !out.contains(v) {
+            out.push(v.clone());
+        }
+    }
+    out
 }
 
 /// Um item que pode existir ou não em cada lado. Apagado de um lado só some se o outro não mexeu nele.
@@ -393,6 +411,25 @@ mod tests {
         assert_eq!(c.iter().find(|x| id(x) == Some("3")).unwrap()["column"], "done");
         // Quebrado de um lado: vale o outro.
         assert_eq!(faz(&[("kanban.json", &base)], &[("kanban.json", "{<<<")], &[("kanban.json", &la)]).arquivos["kanban.json"], la);
+    }
+
+    #[test]
+    fn imagem_posta_nos_dois_computadores_na_mesma_tarefa_fica_inteira() {
+        let q = |anexos: &str| format!(r#"{{"version":1,"cards":[{{"id":"1","title":"a","column":"todo","anexos":[{anexos}]}}]}}"#);
+        let foto = |n: &str| format!(r#""anexos-kanban/{n}.png""#);
+        let base = q(&foto("velha"));
+        let aqui = q(&format!("{},{}", foto("velha"), foto("do-mac")));
+        let la = q(&format!("{},{}", foto("velha"), foto("do-windows")));
+        let r = faz(&[("kanban.json", &base)], &[("kanban.json", &aqui)], &[("kanban.json", &la)]);
+        let v: Value = serde_json::from_str(&r.arquivos["kanban.json"]).unwrap();
+        let anexos: Vec<&str> = v["cards"][0]["anexos"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+        assert_eq!(anexos, ["anexos-kanban/velha.png", "anexos-kanban/do-mac.png", "anexos-kanban/do-windows.png"]);
+
+        // Tirada de um lado, sem o outro mexer, ela sai mesmo; e a nova do outro lado continua.
+        let r = faz(&[("kanban.json", &base)], &[("kanban.json", &q(""))], &[("kanban.json", &la)]);
+        let v: Value = serde_json::from_str(&r.arquivos["kanban.json"]).unwrap();
+        let anexos: Vec<&str> = v["cards"][0]["anexos"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+        assert_eq!(anexos, ["anexos-kanban/do-windows.png"]);
     }
 
     #[test]

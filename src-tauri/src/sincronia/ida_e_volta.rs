@@ -440,3 +440,41 @@ fn imagem_recusada_pela_conta_nao_segura_o_texto() {
     assert_eq!(win.sincronizar(&mut nuvem, None), None);
     assert_eq!(fs::read(win.base.join(PNG)).unwrap(), png);
 }
+
+#[test]
+fn imagem_posta_no_mesmo_cartao_nos_dois_computadores_nao_some() {
+    let (mut mac, mut win, mut nuvem) = (Pc::novo("mac-2-fotos"), Pc::novo("win-2-fotos"), Nuvem::default());
+    let caminho = |base: &Path, nome: &str| crate::platform::shown(&base.join(nome)).replace('\\', r"\\");
+    let com = |base: &Path, fotos: &[&str]| {
+        let lista: Vec<String> = fotos.iter().map(|n| format!(r#""{}""#, caminho(base, n))).collect();
+        quadro(&[format!(r#"{{"id":"a","title":"Tarefa a","column":"todo","archived":false,"anexos":[{}]}}"#, lista.join(","))])
+    };
+    let anexos_de = |pc: &Pc| -> Vec<String> {
+        let v: serde_json::Value = serde_json::from_str(&pc.le("kanban.json")).unwrap();
+        v["cards"][0]["anexos"].as_array().unwrap().iter().filter_map(|x| x.as_str().map(String::from)).collect()
+    };
+
+    mac.poe("kanban.json", &com(&mac.base, &[]));
+    mac.sincronizar(&mut nuvem, None);
+    win.sincronizar(&mut nuvem, None);
+
+    // Cada um anexa a sua imagem à mesma tarefa, sem ver o outro.
+    let (do_mac, do_win) = ("anexos-kanban/1-0-do-mac.png", "anexos-kanban/1-1-do-windows.png");
+    let (bytes_mac, bytes_win) = (bytes_de_png(20_000), bytes_de_png(30_000));
+    imagem(&mac.base, do_mac, &bytes_mac);
+    mac.poe("kanban.json", &com(&mac.base, &[do_mac]));
+    imagem(&win.base, do_win, &bytes_win);
+    win.poe("kanban.json", &com(&win.base, &[do_win]));
+
+    win.sincronizar(&mut nuvem, None);
+    mac.sincronizar(&mut nuvem, None);
+    win.sincronizar(&mut nuvem, None);
+
+    // As duas continuam no cartão, nos dois computadores, com o caminho de cada um.
+    for pc in [&mac, &win] {
+        let esperado: Vec<String> = [do_mac, do_win].iter().map(|n| caminho(&pc.base, n)).collect();
+        assert_eq!(anexos_de(pc), esperado, "{}", pc.le("kanban.json"));
+    }
+    assert_eq!(fs::read(mac.base.join(do_win)).unwrap(), bytes_win);
+    assert_eq!(fs::read(win.base.join(do_mac)).unwrap(), bytes_mac);
+}
