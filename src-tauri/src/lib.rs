@@ -19,6 +19,7 @@ mod arquivos_md;
 mod board;
 mod bot;
 mod chrome;
+mod espelho;
 mod git;
 mod guarda;
 mod janelas;
@@ -1501,6 +1502,9 @@ pub fn run() {
             git::comandos::git_resumo,
             git::comandos::git_refs,
             git::comandos::git_historico,
+            espelho::comandos::espelho_exportar,
+            espelho::comandos::espelho_liberar,
+            espelho::comandos::espelho_restaurar,
             git_branch_diffs,
             git_worktrees,
             git_worktree_add,

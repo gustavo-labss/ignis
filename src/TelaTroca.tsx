@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { COLECOES, type Colecao, type ItemMd } from "./colecoes";
+import { TelaEspelho } from "./TelaEspelho";
 import { Botao, Cartao, ItemLista, Lista, useMais } from "./ui";
 import { useTroca } from "./useTroca";
 
@@ -7,6 +8,8 @@ import { useTroca } from "./useTroca";
 export function TelaTroca({ onMudou }: { onMudou: () => void }) {
   return (
     <>
+      <TelaEspelho onMudou={onMudou} />
+      <h3 className="section-title">Anotações e daily</h3>
       <p className="ui-nota">
         Tudo em arquivos .md. Exportar cria uma pasta nova. Importar soma ao que você já tem, sem apagar: um dia da daily que já existe é
         juntado, e um texto igual não entra de novo.

@@ -6,6 +6,8 @@
 
 mod cofre;
 mod dados;
+/// O espelho em `.md` tira a pasta do bot do mesmo jeito que a nuvem.
+pub(crate) use dados::sem_pasta;
 /// Ida e volta com a versão 0.7.0, que ainda se chama Icarus.
 #[cfg(test)]
 mod entre_versoes;
@@ -61,6 +63,15 @@ fn memoria() -> std::sync::MutexGuard<'static, Memoria> {
 
 fn conta(base: &Path) -> Option<Conta> {
     serde_json::from_str(&fs::read_to_string(base.join("conta.json")).ok()?).ok()
+}
+
+/// A conta em uso, para o espelho em `.md`: o id dela ou "sem conta".
+pub(crate) fn conta_em_uso(base: &Path) -> Result<String, String> {
+    match conta(base) {
+        Some(c) => Ok(c.id),
+        None if base.join("conta.json").exists() => Err("Não consegui ler qual é a conta em uso".into()),
+        None => Ok(dados::SEM_CONTA.into()),
+    }
 }
 
 fn guardar(arquivo: &Path, texto: &str) -> Result<(), String> {

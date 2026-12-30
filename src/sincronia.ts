@@ -86,6 +86,17 @@ async function comTrava<T>(tarefa: () => Promise<T>): Promise<T> {
   }
 }
 
+/** Para quem grava os dados do usuário por fora (restaurar do repositório): ninguém escreve no meio, e tudo é relido. */
+export const mexerNosDados = <T,>(tarefa: () => Promise<T>) =>
+  comTrava(async () => {
+    try {
+      return await tarefa();
+    } finally {
+      // Mesmo com erro, parte pode ter sido gravada.
+      await reler("tudo");
+    }
+  });
+
 // ---------- Do lado das janelas separadas ----------
 
 /** A principal sumiu no meio (fechou, travou): a janela não fica presa. */

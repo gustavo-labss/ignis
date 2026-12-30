@@ -120,7 +120,7 @@ pub fn retrato(base: &Path) -> Result<Retrato, String> {
 }
 
 /// O bot como os outros computadores veem: sem a pasta daqui, mas com o nome do projeto dela.
-fn sem_pasta(bot: &str) -> String {
+pub fn sem_pasta(bot: &str) -> String {
     let (mut campos, funcao) = partes_do_bot(bot);
     if campos.is_empty() {
         return bot.to_string();

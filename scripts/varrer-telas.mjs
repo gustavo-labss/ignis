@@ -72,6 +72,16 @@ function instalarSimulacao() {
   const respostas = {
     startup_folder: raiz,
     current_workspace: raiz,
+    // Repositório dos dados: o relatório traz o que ficou de fora, com nomes compridos.
+    espelho_exportar: {
+      pasta: "/Exemplo/usuario/.config/ignis/repo-dados", arquivos: 214, removidos: 2, commit: true, aviso: null,
+      barrados: [
+        { arquivo: "bots/b1/memoria.md", linha: 12, tipo: "senha ou chave", trecho: "a senha do ambiente de testes é ••••", marca: "m1" },
+        { arquivo: "notas/anotacao-com-um-nome-bem-comprido-sobre-a-reuniao-de-alinhamento.md", linha: 0, tipo: "documento", trecho: "••••", marca: "m2" },
+      ],
+      fora: [{ arquivo: "bots/b2/memoria.md", motivo: "não consegui ler: o arquivo está aberto em outro programa" }],
+    },
+    espelho_restaurar: { arquivos: 3, fora: [], preferencias: null },
     janela_recados: [],
     open_workspace: raiz,
     "plugin:dialog|open": raiz,
@@ -762,6 +772,9 @@ try {
     ["skills", ajustes("Skills")],
     ["skills-lista-larga", async () => { await ajustes("Skills")(); await clicar(".skills-lista button", "^revisar"); await arrastarAlca(".skills > .ui-divisoria", 0, janela - 420); }, "", "", "1440x900"],
     ["exportar", ajustes("Exportar")],
+    ["exportar-repositorio", async () => { await ajustes("Exportar")(); await clicar(".config-corpo button", "^Criar o repositório$"); }],
+    ["exportar-liberar", async () => { await ajustes("Exportar")(); await clicar(".config-corpo button", "^Criar o repositório$"); await clicar(".config-corpo button", "^Não é segredo$"); }],
+    ["exportar-restaurar", async () => { await ajustes("Exportar")(); await clicar(".config-corpo button", "^Restaurar de uma pasta$"); }],
     ["atalhos", ajustes("Atalhos")],
     ["coluna-esquerda-maxima", async () => { await abrirGit(); await arrastar(0, janela - 5); }],
     ["coluna-direita-maxima", async () => { await abrirGit(); await clicar("button", "^Abrir barra da direita$"); await arrastar(1, 5); }],
