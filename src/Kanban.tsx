@@ -1,17 +1,29 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
-import { Botao, BotaoNovaJanela, Campo, ItemLista, Lista, MenuSegmentado, Modal, Icone } from "./ui";
-import { COLUMNS, KINDS, comImagens, formatKanban, gravarImagemDoCard, makeCard, moveCard, parseKanban, readBoard, writeBoard } from "./board";
-import type { Card, ColumnId, KindId, NewCard } from "./board";
+import { Botao, BotaoIcone, BotaoNovaJanela, Campo, Chip, Divisoria, ItemLista, Lista, Modal, Icone, Seletor } from "./ui";
+import { KINDS, comImagens, formatKanban, gravarImagemDoCard, makeCard, moveCard, parseKanban, readBoard, writeBoard } from "./board";
+import type { Card, KindId, NewCard } from "./board";
+import * as duvidas from "./duvidas";
+import { TODOS, acertarFiltro, filtroValido, gravarFiltro, projetosDe } from "./kanban-filtro";
+import * as marcas from "./marcas";
+import * as prioridade from "./prioridade";
+import type { ColunaDoQuadro } from "./duvidas";
+import { naJanelaPrincipal } from "./janelas";
 import { juntando, participar } from "./sincronia";
 import { useColarESoltar } from "./AnexosNaTela";
-import { BotaoAnexarImagem, ImagensDaTarefa, chaveDaNova, chaveDoCard } from "./KanbanImagens";
+import { BotaoAnexarImagem, ImagensDaTarefa, chaveDoCard } from "./KanbanImagens";
+import { NovoCartao, aoApertarOMais } from "./KanbanNovoCartao";
+import { colunasDaGrade, useLarguras } from "./larguras";
 import { guardarAnexos, mudarRascunho, useRascunhoDoBot } from "./rascunhos";
 
 const FILE = "kanban.json";
 const FILTRO_KEY = "ignis.kanbanDoProjeto";
+/** Limites da largura de cada coluna, em px. */
+const MIN_COLUNA = 160;
+const MAX_COLUNA = 480;
+const IDS_DAS_COLUNAS = duvidas.COLUNAS_DO_QUADRO.map((c) => c.id);
 
-/** Quadro único, igual em qualquer projeto. Tarefas novas levam o nome do projeto aberto. */
+/** Quadro único, igual em qualquer projeto. Tarefa nova sem projeto leva o nome do que está aberto. */
 export function useKanban(projeto: string, version: number, onStatus: (msg: string) => void) {
   const [cards, setCards] = useState<Card[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -21,10 +33,27 @@ export function useKanban(projeto: string, version: number, onStatus: (msg: stri
   const edits = useRef(0);
 
   const gravando = useRef<Promise<unknown>>(Promise.resolve());
+  // O que veio do arquivo de marcas, para regravá-lo sem perder campo que esta versão não conhece.
+  const guardado = useRef<marcas.Marca[]>([]);
+  // A última versão do arquivo de marcas que chegou ao disco. É com ela que a próxima mudança se
+  // compara: se a gravação falhar, a mudança seguinte tenta de novo, qualquer que ela seja.
+  const noDisco = useRef("");
+  // Arquivo de marcas que não deu para ler nunca é regravado: o que está nele não se perde.
+  const [avisoDasMarcas, setAvisoDasMarcas] = useState<string | null>(null);
+  const podeGravarMarcas = useRef(true);
+  // Mexer no quadro nesta janela não pede atenção: quem moveu o cartão está olhando para a tela.
+  const mexiAqui = useRef(false);
   const ler = useCallback(async (vale: () => boolean) => {
     try {
-      const lidos = parseKanban(await readBoard(FILE));
+      // O quadro não depende do arquivo de marcas: um problema nele vira aviso, não tela vazia.
+      const [bruto, doDisco] = await Promise.all([readBoard(FILE), marcas.lerDoDisco(readBoard)]);
+      const lidos = marcas.aplicar(parseKanban(bruto), doDisco.marcas);
       if (!vale()) return;
+      guardado.current = doDisco.marcas;
+      podeGravarMarcas.current = !doDisco.aviso;
+      noDisco.current = doDisco.aviso ? "" : marcas.montarArquivo(lidos, doDisco.marcas);
+      mexiAqui.current = false;
+      setAvisoDasMarcas(doDisco.aviso);
       cardsRef.current = lidos;
       setCards(lidos);
       setError(null);
@@ -61,20 +90,52 @@ export function useKanban(projeto: string, version: number, onStatus: (msg: stri
       void espera.then(() => updateRef.current(change));
       return true;
     }
-    const next = change(cardsRef.current);
-    if (next === cardsRef.current) return true;
+    const antes = cardsRef.current;
+    const next = change(antes);
+    if (next === antes) return true;
     edits.current += 1;
+    mexiAqui.current = true;
     cardsRef.current = next;
     setCards(next);
-    gravando.current = writeBoard(FILE, formatKanban(next)).catch((e) => onStatus(`Não consegui salvar o kanban: ${e}`));
+    // Quem espera resposta vai num arquivo à parte: ver src/duvidas.ts. Ele só é regravado quando
+    // o que está no disco ficou diferente — e nunca quando não deu para ler o que havia lá.
+    // Uma gravação de cada vez, e a comparação só na vez dela: a anterior já deu certo ou já falhou.
+    gravando.current = gravando.current
+      .then(async () => {
+        await writeBoard(FILE, formatKanban(next));
+        const marcar = podeGravarMarcas.current ? marcas.montarArquivo(next, guardado.current) : "";
+        if (!marcar || marcar === noDisco.current) return;
+        await writeBoard(marcas.ARQUIVO, marcar);
+        noDisco.current = marcar;
+        guardado.current = marcas.lerArquivo(marcar);
+      })
+      .catch((e) => onStatus(`Não consegui salvar o kanban: ${e}`));
     return true;
   };
   const updateRef = useRef(update);
   updateRef.current = update;
 
-  const add = (list: NewCard[]) => update((prev) => [...prev, ...list.map((c) => makeCard({ ...c, project: projeto }))]);
+  // noTopo: a tarefa que você acabou de escrever aparece em cima, onde você estava olhando.
+  const add = (list: NewCard[], noTopo = false) =>
+    update((prev) => {
+      const novos = list.map((c) => makeCard({ ...c, project: c.project ?? projeto }));
+      return noTopo ? [...novos, ...prev] : [...prev, ...novos];
+    });
+  // Dúvida pendente: número no ícone do aplicativo e um aviso na tela quando aparece uma nova.
+  // A primeira leitura só mostra o número: dúvida que já estava aqui antes de abrir não pede atenção,
+  // e mover um cartão para Dúvidas aqui também não — quem o moveu está olhando para a tela.
+  const esperando = duvidas.quantasEsperam(cards);
+  const avisadas = useRef<number | null>(null);
+  useEffect(() => {
+    if (!ready || !naJanelaPrincipal) return;
+    const subiu = avisadas.current !== null && esperando > avisadas.current && !mexiAqui.current;
+    avisadas.current = esperando;
+    mexiAqui.current = false;
+    duvidas.avisarNoIcone(esperando, subiu);
+    if (subiu) onStatus(duvidas.aviso(esperando));
+  }, [esperando, ready, onStatus]);
 
-  return { cards, error, ready, update, add, projeto };
+  return { cards, error, ready, esperando, avisoDasMarcas, update, add, projeto };
 }
 
 type Props = {
@@ -82,14 +143,66 @@ type Props = {
   onNovaJanela?: () => void;
 };
 
+/**
+ * Qual das duas setas do cartão fica com o foco depois de ele andar: a mesma que foi apertada,
+ * para andar de novo sem procurar nada, ou a do outro lado quando o cartão chegou à ponta do
+ * quadro e aquela seta acabou de ficar desligada.
+ */
+/**
+ * A seta de um cartão, procurada comparando o texto em vez de montar um seletor com o id dentro.
+ * O id vem do `kanban.json` e pode ter aspas, colchetes ou uma barra invertida: dentro de um
+ * seletor isso derrubava a tela inteira, porque `querySelector` lança e ninguém apara o erro.
+ */
+export const acharSeta = (id: string, delta: number, onde: ParentNode = document): HTMLButtonElement | undefined =>
+  [...onde.querySelectorAll<HTMLButtonElement>("[data-seta]")].find((b) => b.dataset.seta === `${id} ${delta}`);
+
+export const setaComFoco = (coluna: number, delta: number, colunas: number): number => {
+  const adiante = coluna + delta;
+  return adiante >= 0 && adiante < colunas ? delta : -delta;
+};
+
 export function Kanban({ board, onNovaJanela }: Props) {
-  const { cards: todos, error, ready, update, add, projeto } = board;
-  const [soDeste, setSoDeste] = useState(() => localStorage.getItem(FILTRO_KEY) === "1");
-  const cards = soDeste ? todos.filter((c) => c.project === projeto) : todos;
+  const { cards: todos, error, ready, esperando, avisoDasMarcas, update, add, projeto } = board;
+  const [gravado, setGravado] = useState(() => localStorage.getItem(FILTRO_KEY));
+  const projetos = projetosDe(todos);
+  const filtro = filtroValido(gravado, projeto, projetos);
+  const cards = filtro ? todos.filter((c) => c.project === filtro) : todos;
+  const filtrar = (valor: string) => {
+    setGravado(valor);
+    localStorage.setItem(FILTRO_KEY, valor);
+  };
+  // Valor antigo, ou projeto que sumiu dos cartões: regrava, mas só com o quadro já lido.
+  useEffect(() => {
+    const certo = ready ? acertarFiltro(gravado, projeto, projetos) : null;
+    if (certo !== null) filtrar(certo);
+  });
   const [dragging, setDragging] = useState<string | null>(null);
-  const [over, setOver] = useState<ColumnId | null>(null);
+  const [over, setOver] = useState<ColunaDoQuadro | null>(null);
   const [editing, setEditing] = useState<Card | null>(null);
   const [showArchived, setShowArchived] = useState(false);
+  // Em que coluna está o cartão em digitação. Um por vez.
+  const [criando, setCriando] = useState<ColunaDoQuadro | null>(null);
+  // O + de outra coluna não joga fora o que já estava escrito: ele devolve o cursor ao cartão aberto.
+  const [rascunhoCheio, setRascunhoCheio] = useState(false);
+  const [pedirFoco, setPedirFoco] = useState(0);
+  const abrirNovo = (coluna: ColunaDoQuadro) => {
+    if (aoApertarOMais(criando, coluna, rascunhoCheio) === "focar") setPedirFoco((n) => n + 1);
+    else setCriando(coluna);
+  };
+  const largura = useLarguras("kanban", IDS_DAS_COLUNAS, MIN_COLUNA, MAX_COLUNA);
+  // Quem move o cartão pela seta continua na seta: o cartão troca de coluna e o foco vai junto
+  // com ele, em vez de voltar para o começo da página a cada passo.
+  const setaPedida = useRef<{ id: string; delta: number } | null>(null);
+  useEffect(() => {
+    const pedida = setaPedida.current;
+    if (!pedida) return;
+    setaPedida.current = null;
+    const card = todos.find((c) => c.id === pedida.id);
+    if (!card) return;
+    const coluna = duvidas.COLUNAS_DO_QUADRO.findIndex((c) => c.id === duvidas.colunaDe(card));
+    const delta = setaComFoco(coluna, pedida.delta, duvidas.COLUNAS_DO_QUADRO.length);
+    acharSeta(card.id, delta)?.focus();
+  }, [todos]);
 
   if (error) {
     return (
@@ -103,15 +216,19 @@ export function Kanban({ board, onNovaJanela }: Props) {
   }
   if (!ready) return null;
 
-  const drop = (column: ColumnId, beforeId?: string) => {
-    if (dragging) update((prev) => moveCard(prev, dragging, column, beforeId));
+  const drop = (coluna: ColunaDoQuadro, beforeId?: string) => {
+    if (dragging) update((prev) => moveCard(prev, dragging, duvidas.mudarPara(coluna), beforeId));
     setDragging(null);
     setOver(null);
   };
 
+  // As setas andam pelas cinco colunas em ordem, nos dois sentidos, como arrastar faz.
   const step = (card: Card, delta: number) => {
-    const next = COLUMNS[COLUMNS.findIndex((c) => c.id === card.column) + delta];
-    if (next) update((prev) => moveCard(prev, card.id, next.id));
+    const agora = duvidas.colunaDe(card);
+    const next = duvidas.COLUNAS_DO_QUADRO[duvidas.COLUNAS_DO_QUADRO.findIndex((c) => c.id === agora) + delta];
+    if (!next) return;
+    setaPedida.current = { id: card.id, delta };
+    update((prev) => moveCard(prev, card.id, duvidas.mudarPara(next.id)));
   };
 
   const archive = (card: Card, archived: boolean) =>
@@ -129,17 +246,12 @@ export function Kanban({ board, onNovaJanela }: Props) {
     <div className="kanban-tela">
     <div className="kanban-topo">
       <div className="kanban-filtro">
-        <MenuSegmentado
+        <Seletor
           rotulo="Projetos"
-          itens={[
-            { id: "todos", rotulo: "Todos os projetos" },
-            { id: "este", rotulo: projeto },
-          ]}
-          valor={soDeste ? "este" : "todos"}
-          onMudar={(v) => {
-            setSoDeste(v === "este");
-            localStorage.setItem(FILTRO_KEY, v === "este" ? "1" : "0");
-          }}
+          rotuloOculto
+          opcoes={[{ valor: TODOS, rotulo: "Todos os projetos" }, ...projetos.map((p) => ({ valor: p, rotulo: p }))]}
+          value={filtro}
+          onChange={(e) => filtrar(gravarFiltro(e.target.value))}
         />
       </div>
       <div className="kanban-topo-fim">
@@ -151,9 +263,28 @@ export function Kanban({ board, onNovaJanela }: Props) {
         <BotaoNovaJanela onClick={onNovaJanela} />
       </div>
     </div>
-    <div className="kanban">
-      {COLUMNS.map((col, colIndex) => {
-        const mine = cards.filter((c) => c.column === col.id && !c.archived);
+    {/* O arquivo das marcas não deu para ler: o quadro abre, mas as dúvidas e as prioridades não. */}
+    {avisoDasMarcas && (
+      <p className="kanban-aviso erro" role="status">
+        <Icone nome="aviso" />
+        {avisoDasMarcas}
+      </p>
+    )}
+    {/* Aviso na tela enquanto alguma tarefa espera uma resposta sua. */}
+    <p className={`kanban-aviso${esperando ? "" : " vazio"}`} role="status">
+      {esperando > 0 && (
+        <>
+          <Icone nome="aviso" />
+          {duvidas.aviso(esperando)}
+        </>
+      )}
+    </p>
+    <div
+      className="kanban"
+      style={{ gridTemplateColumns: colunasDaGrade(IDS_DAS_COLUNAS, largura.larguras, "var(--kb-coluna-automatica)") }}
+    >
+      {duvidas.COLUNAS_DO_QUADRO.map((col, colIndex) => {
+        const mine = cards.filter((c) => duvidas.colunaDe(c) === col.id && !c.archived);
         return (
           <section
             key={col.id}
@@ -172,9 +303,33 @@ export function Kanban({ board, onNovaJanela }: Props) {
           >
             <header className="kb-head">
               <strong>{col.label}</strong>
-              <span className="muted">{mine.length}</span>
+              <span className={col.id === duvidas.DUVIDAS && mine.length ? "kb-espera" : "muted"}>{mine.length}</span>
+              <span className="espaco" />
+              <BotaoIcone
+                tamanho="p"
+                rotulo={`Nova tarefa em ${col.label}`}
+                icone={<Icone nome="mais" />}
+                onClick={() => abrirNovo(col.id)}
+              />
             </header>
             <div className="kb-cards">
+              {criando === col.id && (
+                <NovoCartao
+                  coluna={col.id}
+                  rotuloDaColuna={col.label}
+                  foco={pedirFoco}
+                  onConteudo={setRascunhoCheio}
+                  onCriar={(title, anexos, qual) => {
+                    // Com um projeto filtrado, a tarefa nasce nele: senão sumiria da tela ao ser criada.
+                    add([{ title, anexos, ...qual, ...(filtro && { project: filtro }), ...duvidas.mudarPara(col.id) }], true);
+                    setCriando(null);
+                  }}
+                  onFechar={() => setCriando(null)}
+                />
+              )}
+              {col.id === duvidas.DUVIDAS && !mine.length && criando !== col.id && (
+                <p className="muted">{duvidas.nadaEsperando(esperando - duvidas.quantasEsperam(cards))}</p>
+              )}
               {mine.map((card) => (
                 <article
                   key={card.id}
@@ -197,6 +352,7 @@ export function Kanban({ board, onNovaJanela }: Props) {
                 >
                   <button className="kb-open" onClick={() => setEditing(card)}>
                     <span className="kb-etiquetas">
+                      <EtiquetaDePrioridade card={card} />
                       <span className={`kb-kind ${card.kind}`}>{KINDS.find((k) => k.id === card.kind)?.label}</span>
                       {card.project && <span className="kb-projeto">{card.project}</span>}
                       {card.anexos && (
@@ -212,6 +368,7 @@ export function Kanban({ board, onNovaJanela }: Props) {
                   </button>
                   <div className="kb-actions">
                     <button
+                      data-seta={`${card.id} -1`}
                       disabled={colIndex === 0}
                       onClick={() => step(card, -1)}
                       aria-label={`Mover "${card.title}" para a coluna anterior`}
@@ -219,7 +376,8 @@ export function Kanban({ board, onNovaJanela }: Props) {
                       ←
                     </button>
                     <button
-                      disabled={colIndex === COLUMNS.length - 1}
+                      data-seta={`${card.id} 1`}
+                      disabled={colIndex === duvidas.COLUNAS_DO_QUADRO.length - 1}
                       onClick={() => step(card, 1)}
                       aria-label={`Mover "${card.title}" para a próxima coluna`}
                     >
@@ -241,7 +399,17 @@ export function Kanban({ board, onNovaJanela }: Props) {
                 </article>
               ))}
             </div>
-            <QuickAdd id={col.id} column={col.label} onAdd={(title, anexos) => add([{ title, column: col.id, anexos }])} />
+            {/* Todas as colunas têm alça, a última também: o quadro rola de lado quando precisa. */}
+            <Divisoria
+              rotulo={`Largura da coluna ${col.label}`}
+              largura={largura.larguras[col.id]}
+              min={MIN_COLUNA}
+              max={MAX_COLUNA}
+              mede="pai"
+              onMudar={(px) => largura.ajustar(col.id, px)}
+              onSoltar={(px) => largura.guardar(col.id, px)}
+              onAuto={() => largura.automatico(col.id)}
+            />
           </section>
         );
       })}
@@ -251,7 +419,7 @@ export function Kanban({ board, onNovaJanela }: Props) {
           onCancel={() => setEditing(null)}
           onSave={(card) => {
             // O cartão pode ter mudado de coluna enquanto a janela estava aberta.
-            update((prev) => prev.map((c) => (c.id === card.id ? { ...card, column: c.column } : c)));
+            update((prev) => prev.map((c) => (c.id === card.id ? { ...card, column: c.column, duvida: c.duvida } : c)));
             setEditing(null);
           }}
           onDelete={async () => {
@@ -265,7 +433,7 @@ export function Kanban({ board, onNovaJanela }: Props) {
             <ItemLista
               key={card.id}
               titulo={card.title}
-              sub={[COLUMNS.find((c) => c.id === card.column)?.label, card.project].filter(Boolean).join(" · ")}
+              sub={[duvidas.COLUNAS_DO_QUADRO.find((c) => c.id === duvidas.colunaDe(card))?.label, card.project].filter(Boolean).join(" · ")}
               fim={
                 <>
                   <Botao tamanho="p" onClick={() => archive(card, false)}>
@@ -285,45 +453,10 @@ export function Kanban({ board, onNovaJanela }: Props) {
   );
 }
 
-function QuickAdd({ id, column, onAdd }: { id: ColumnId; column: string; onAdd: (title: string, anexos: string[]) => void }) {
-  const [title, setTitle] = useState("");
-  const chave = chaveDaNova(id);
-  const rascunho = useRascunhoDoBot(chave);
-  const { area, soltando } = useColarESoltar(chave, !rascunho.enviando);
-  const criar = async () => {
-    if (!title.trim()) {
-      if (rascunho.anexos.length) mudarRascunho(chave, { aviso: "Escreva o nome da tarefa e aperte Enter." });
-      return;
-    }
-    // Primeiro as imagens: se uma falhar, o texto e as miniaturas continuam aqui.
-    const anexos = await guardarAnexos(chave, gravarImagemDoCard);
-    if (!anexos) return;
-    onAdd(title, anexos);
-    setTitle("");
-  };
-  return (
-    <form
-      className={`kb-add${soltando ? " soltando" : ""}`}
-      {...area}
-      onSubmit={(e) => {
-        e.preventDefault();
-        void criar();
-      }}
-    >
-      <ImagensDaTarefa chave={chave} rascunho={rascunho} />
-      <div className="kb-add-linha">
-        <Campo
-          rotulo={`Nova tarefa em ${column}`}
-          rotuloOculto
-          value={title}
-          readOnly={rascunho.enviando}
-          onChange={(e) => setTitle(e.target.value)}
-          placeholder="Nova tarefa"
-        />
-        <BotaoAnexarImagem chave={chave} desativado={rascunho.enviando} />
-      </div>
-    </form>
-  );
+/** A prioridade do cartão, primeira etiqueta dele. Sem prioridade, nada aparece. */
+function EtiquetaDePrioridade({ card }: { card: Card }) {
+  const qual = prioridade.de(card);
+  return qual ? <Chip texto={qual} tom={prioridade.TOM[qual]} /> : null;
 }
 
 function CardEditor({
@@ -406,21 +539,24 @@ function CardEditor({
           />
         </div>
         <div className="kb-fields">
-          <label className="kb-tipo">
-            <span className="ui-rotulo">Tipo</span>
-            <select
-              className="seletor"
-              value={draft.kind}
-              onChange={(e) => setDraft({ ...draft, kind: e.target.value as KindId })}
-            >
-              {KINDS.map((k) => (
-                <option key={k.id} value={k.id}>
-                  {k.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <Campo rotulo="Branch" value={draft.branch} onChange={(e) => setDraft({ ...draft, branch: e.target.value })} />
+          <Seletor
+            rotulo="Tipo"
+            opcoes={KINDS.map((k) => ({ valor: k.id, rotulo: k.label }))}
+            value={draft.kind}
+            onChange={(e) => setDraft({ ...draft, kind: e.target.value as KindId })}
+          />
+          <Seletor
+            rotulo="Prioridade"
+            opcoes={prioridade.opcoesPara(draft)}
+            value={draft.prioridade ?? prioridade.SEM}
+            onChange={(e) => setDraft({ ...draft, prioridade: undefined, ...prioridade.escolhida(e.target.value) })}
+          />
+          <Campo
+            className="kb-linha-toda"
+            rotulo="Branch"
+            value={draft.branch}
+            onChange={(e) => setDraft({ ...draft, branch: e.target.value })}
+          />
         </div>
         <Campo rotulo="Projeto" value={draft.project} onChange={(e) => setDraft({ ...draft, project: e.target.value })} />
       </form>

@@ -17,7 +17,7 @@
     "src/ConversaBot.tsx::controle-cru": 2,
     "src/Daily.tsx::controle-cru": 3,
     "src/editorTheme.ts::medida-fora-da-escala": 1,
-    "src/Kanban.tsx::controle-cru": 6,
+    "src/Kanban.tsx::controle-cru": 5,
     "src/Logo.tsx::controle-cru": 1,
     "src/Marcado.css::medida-fora-da-escala": 3,
     "src/NavegadorDoBot.css::cor-na-mao": 2,

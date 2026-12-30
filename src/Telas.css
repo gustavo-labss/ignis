@@ -207,8 +207,10 @@
 /* ----- Temas ----- */
 
 .themes-body {
+  /* A lista sem largura escolhida; quem arrasta a alça recebe o valor em px pela própria tela. */
+  --temas-lista: minmax(200px, 240px);
   display: grid;
-  grid-template-columns: minmax(200px, 240px) minmax(0, 1fr);
+  grid-template-columns: var(--temas-lista) minmax(0, 1fr);
   gap: 14px;
   height: min(520px, calc(100vh - 170px));
   margin-top: 8px;
@@ -227,11 +229,14 @@
   mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent);
 }
 
+/* Cada uma na sua coluna: a alça da largura mora na primeira célula, por cima da borda. */
 .theme-list {
+  grid-area: 1 / 1;
   gap: 14px;
 }
 
 .theme-detail {
+  grid-area: 1 / 2;
   gap: 10px;
 }
 

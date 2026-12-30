@@ -161,6 +161,12 @@
   white-space: nowrap;
 }
 
+/* A alça de largura fica por cima da linha entre as colunas, sem abrir vão entre elas. */
+.git-tela .ui-divisoria {
+  flex: none;
+  margin: 0 calc(var(--neo-vao) / -2);
+}
+
 /* ----- Lista ----- */
 
 .git-lista {

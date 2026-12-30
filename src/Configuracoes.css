@@ -7,7 +7,9 @@
 .config {
   display: grid;
   flex: 1;
-  grid-template-columns: 200px minmax(0, 1fr);
+  /* O menu sem largura escolhida. Quem escolhe a sua recebe o valor em px pela própria tela. */
+  --config-menu: 200px;
+  grid-template-columns: var(--config-menu) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
@@ -140,9 +142,24 @@
 
 .skills {
   display: grid;
-  grid-template-columns: minmax(220px, 1fr) minmax(0, 2fr);
+  /* A lista sem largura escolhida. Quem escolhe a sua recebe o valor em px pela própria tela. */
+  --skills-lista: minmax(220px, 0.5fr);
+  grid-template-columns: var(--skills-lista) minmax(0, 1fr);
   align-items: start;
   gap: var(--esp-blocos);
+}
+
+.skills-lista {
+  grid-area: 1 / 1;
+}
+
+.skills-editor,
+.skills > .ui-nota {
+  grid-area: 1 / 2;
+}
+
+.skills > .ui-divisoria {
+  align-self: stretch;
 }
 
 .skills-editor {
@@ -171,6 +188,11 @@
     mask-image: none;
   }
 
+  /* Uma embaixo da outra: não há largura de lista para ajustar. */
+  .themes-body > .ui-divisoria {
+    display: none;
+  }
+
   .themes-body .theme-group {
     grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
   }
@@ -179,8 +201,13 @@
     grid-column: 1 / -1;
   }
 
-  .skills {
-    grid-template-columns: minmax(0, 1fr);
+  .skills > * {
+    grid-area: auto;
+    grid-column: 1 / -1;
+  }
+
+  .skills > .ui-divisoria {
+    display: none;
   }
 }
 
@@ -208,7 +235,8 @@
     overflow-y: auto;
   }
 
-  .config::before {
+  .config::before,
+  .config > .ui-divisoria {
     display: none;
   }
 

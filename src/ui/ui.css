@@ -548,3 +548,56 @@
 .ui-contexto .ui-nota {
   padding: 4px 8px;
 }
+
+/* ----- Divisória entre colunas ----- */
+
+/* O vão entre as colunas é a área de arrastar; a linha fica no meio dela. */
+.ui-divisoria {
+  position: relative;
+  z-index: 3;
+  width: var(--neo-vao);
+  cursor: col-resize;
+}
+
+/* Dentro da coluna que ela ajusta, por cima da borda direita. */
+.ui-divisoria-dentro {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: calc(-1 * var(--neo-vao) / 2);
+}
+
+/* Logo depois da coluna, na primeira célula de uma grade de duas colunas. */
+.ui-divisoria-grade {
+  grid-area: 1 / 1;
+  justify-self: end;
+  margin-right: calc(-1 * var(--neo-vao) / 2);
+}
+
+.ui-divisoria-dentro::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  background: var(--linha);
+}
+
+.ui-divisoria:hover::after,
+.ui-divisoria:active::after,
+.ui-divisoria:focus-visible::after {
+  content: "";
+  position: absolute;
+  top: var(--neo-r-coluna);
+  bottom: var(--neo-r-coluna);
+  left: calc(50% - 1px);
+  width: 2px;
+  border-radius: var(--neo-r-chip-letra);
+  background: var(--accent);
+  opacity: 0.6;
+}
+
+.ui-divisoria:focus-visible {
+  outline: none;
+}

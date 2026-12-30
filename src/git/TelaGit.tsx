@@ -1,9 +1,9 @@
 // A tela de Git, única: barra, lista, grafo e Detalhe. Aqui fica o que está escolhido e o que as partes dividem.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { abrirPrDaBranch } from "./abrirPr";
 import { semGit } from "../semGit";
-import { Botao, useConfirmacao, type OpcaoDoMenu } from "../ui";
+import { Botao, Divisoria, useConfirmacao, type OpcaoDoMenu } from "../ui";
 import { BarraDoGit } from "./BarraDoGit";
 import { DetalheAlteracoes, type Commit as CommitEscrito } from "./DetalheAlteracoes";
 import { DetalheBranch } from "./DetalheBranch";
@@ -12,7 +12,8 @@ import { DetalhePr } from "./DetalhePr";
 import { DetalheWorktree } from "./DetalheWorktree";
 import { Grafo } from "./Grafo";
 import { SEM_COMMIT, achar, comAlteracoes, desenhar, filtrarBranches, pontaDe, type Commit, type Etiqueta } from "./historico";
-import { largurasDaTela } from "./larguras";
+import { LIMITES, largurasDaTela } from "./larguras";
+import { LISTA, useLarguras } from "../larguras";
 import { ListaDoGit } from "./ListaDoGit";
 import type { Selecao } from "./tipos";
 import { useDadosDoGit } from "./useDadosDoGit";
@@ -71,7 +72,14 @@ function Tela({ root, seletor, ativo, version, onStatus, onMudou, full = false, 
     o.observe(el);
     return () => o.disconnect();
   }, [semRepositorio]);
-  const l = largurasDaTela(largura, detalheEscolhido);
+  // A largura da lista e a do Detalhe são da pessoa, e ficam lembradas.
+  const daLista = useLarguras("git-lista", [LISTA], ...LIMITES.lista);
+  const doDetalhe = useLarguras("git-detalhe", [LISTA], ...LIMITES.detalhe);
+  const l = largurasDaTela(largura, detalheEscolhido, { lista: daLista.larguras[LISTA], detalhe: doDetalhe.larguras[LISTA] });
+  const medidas = {
+    ...(l.larguraDaLista && { "--git-lista": `${l.larguraDaLista}px` }),
+    ...(doDetalhe.larguras[LISTA] && { "--git-detalhe": `${l.larguraDoDetalhe}px` }),
+  } as CSSProperties;
   const lista = listaEscolhida ?? !l.listaPorCima;
 
   const gatilho = `${version}|${dados.recarga}`;
@@ -310,7 +318,7 @@ function Tela({ root, seletor, ativo, version, onStatus, onMudou, full = false, 
   };
 
   return (
-    <div className={`git-tela${l.listaPorCima ? " lista-por-cima" : ""}${l.detalhePorCima ? " detalhe-por-cima" : ""}`} ref={caixa} onKeyDown={teclas}>
+    <div className={`git-tela${l.listaPorCima ? " lista-por-cima" : ""}${l.detalhePorCima ? " detalhe-por-cima" : ""}`} ref={caixa} style={medidas} onKeyDown={teclas}>
       <section className="git-centro" aria-label="Git">
         <BarraDoGit
           seletor={seletor}
@@ -353,6 +361,17 @@ function Tela({ root, seletor, ativo, version, onStatus, onMudou, full = false, 
               corDe={corDe}
             />
           )}
+          {lista && !l.listaPorCima && (
+            <Divisoria
+              rotulo="Largura da lista do Git"
+              largura={l.larguraDaLista}
+              min={LIMITES.lista[0]}
+              max={LIMITES.lista[1]}
+              onMudar={(px) => daLista.ajustar(LISTA, px)}
+              onSoltar={(px) => daLista.guardar(LISTA, px)}
+              onAuto={() => daLista.automatico(LISTA)}
+            />
+          )}
           {dados.carregando ? (
             <p className="ui-nota git-lendo">Lendo o repositório…</p>
           ) : (
@@ -376,6 +395,18 @@ function Tela({ root, seletor, ativo, version, onStatus, onMudou, full = false, 
           )}
         </div>
       </section>
+      {l.detalhe && !l.detalhePorCima && (
+        <Divisoria
+          mede="seguinte"
+          rotulo="Largura do Detalhe"
+          largura={doDetalhe.larguras[LISTA] && l.larguraDoDetalhe}
+          min={LIMITES.detalhe[0]}
+          max={LIMITES.detalhe[1]}
+          onMudar={(px) => doDetalhe.ajustar(LISTA, px)}
+          onSoltar={(px) => doDetalhe.guardar(LISTA, px)}
+          onAuto={() => doDetalhe.automatico(LISTA)}
+        />
+      )}
       {l.detalhe && detalhe()}
       {dialogo}
     </div>

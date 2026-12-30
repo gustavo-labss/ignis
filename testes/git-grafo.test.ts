@@ -108,3 +108,16 @@ test("com pouca largura somem colunas, textos da barra e o Detalhe passa a abrir
   assert.equal(colunasDoGrafo(400, 4).etiquetas, 104);
   assert.equal(colunasDoGrafo(1200, 40).passo < 22, true);
 });
+
+test("a largura escolhida da lista e do Detalhe vale enquanto o grafo couber", () => {
+  const folgada = largurasDaTela(1400, undefined, { lista: 360, detalhe: 480 });
+  assert.deepEqual([folgada.larguraDaLista, folgada.larguraDoDetalhe, folgada.centro], [360, 480, 920]);
+  // Tela menor: o Detalhe encolhe até o grafo caber, sem passar por cima.
+  const menor = largurasDaTela(760, true, { detalhe: 480 });
+  assert.deepEqual([menor.larguraDoDetalhe, menor.detalhePorCima, menor.centro], [360, false, 400]);
+  // Onde a lista já estava ao lado, alargar o Detalhe a encolhe em vez de escondê-la.
+  const comLista = largurasDaTela(1027, undefined, { detalhe: 520 });
+  assert.deepEqual([comLista.larguraDoDetalhe, comLista.larguraDaLista, comLista.listaPorCima], [447, 180, false]);
+  // Sem escolha, nada muda.
+  assert.deepEqual([largurasDaTela(1022).larguraDaLista, largurasDaTela(1022).larguraDoDetalhe], [undefined, 316]);
+});

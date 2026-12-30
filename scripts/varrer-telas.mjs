@@ -10,6 +10,7 @@
 // Usa o Chrome ou o Edge já instalado (ou o de CHROME=/caminho); não instala nada.
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -98,9 +99,11 @@ function instalarSimulacao() {
       id: `n${i}`, text: `${t}\n\n- primeiro item\n- segundo item, que segue por mais de uma linha para mostrar a quebra`, archived: false, changed: usoEm(-i) * 1000,
     })),
     daily_dates: [0, 1, 2, 3, 4, 5].map((d) => new Date(Date.now() - d * 86400000).toLocaleDateString("sv")),
-    board_read: JSON.stringify({ version: 1, cards: ["Corrigir a agência que some ao salvar", "Gerar o relatório", "Página de login"].map((title, i) => ({
-      id: `c${i}`, title, description: "Descrição de exemplo", anexos: i ? undefined : [`${raiz}/anexos-kanban/1767000000000-0-tela-de-cadastro.png`], kind: ["bug", "feature", "task"][i], branch: "", project: "projeto-de-demonstracao", column: ["todo", "doing", "done"][i],
+    board_read: JSON.stringify({ version: 1, cards: ["Corrigir a agência que some ao salvar", "Gerar o relatório", "Página de login", "Qual provedor usar na entrada?"].map((title, i) => ({
+      id: `c${i}`, title, description: "Descrição de exemplo", anexos: i ? undefined : [`${raiz}/anexos-kanban/1767000000000-0-tela-de-cadastro.png`], kind: ["bug", "feature", "docs", "feature"][i], branch: "", project: "projeto-de-demonstracao", column: ["todo", "doing", "done", "doing"][i],
     })) }),
+    // O c3 parou esperando resposta. Dúvida e prioridade moram num arquivo à parte (ver src/marcas.ts).
+    duvidas_read: JSON.stringify({ versao: 1, cards: [{ id: "c0", prioridade: "P1" }, { id: "c1", prioridade: "P3" }, { id: "c3", duvida: true, prioridade: "P2" }] }),
     bots_list: ["/Exemplo/bots", ["CTO", "Dev", "DBA", "QA"].map((n, i) => ({
       id: `b${i}`, memoria: "Usa tabulação no código.\nOs testes rodam com npm test.",
       bot: `---\nversao: 2\nnome: ${n} projeto-de-demonstracao\nacesso: tudo\npapel: ${["Orquestrador", "Desenvolvedor", "Banco de dados", "Revisor e auditor"][i]}\ngrupo: projeto-de-demonstracao\npasta: ${raiz}\norigem: projeto-de-demonstracao\n${i ? "" : "coordena: sim\n"}---\n\nConduz a equipe do projeto.\n`,
@@ -223,6 +226,15 @@ function instalarSimulacao() {
       };
     }),
   });
+  // ?cenario=marcas-quebradas: o arquivo de marcas acabou no meio. O quadro abre, com aviso.
+  if (cenario === "marcas-quebradas") respostas.duvidas_read = respostas.duvidas_read.slice(0, 60);
+  // ?cenario=duvida-de-outro-projeto: a única dúvida esperando é de outro projeto.
+  if (cenario === "duvida-de-outro-projeto") {
+    const quadro = JSON.parse(respostas.board_read);
+    // Os outros cartões são do projeto aberto, para o filtro deixar só a dúvida de fora.
+    for (const c of quadro.cards) c.project = c.id === "c3" ? "site-da-agencia" : raiz.split("/").pop();
+    respostas.board_read = JSON.stringify(quadro);
+  }
   let parar = () => {};
   const semGit = (cmd) => cenario("sem-git") && /^git_/.test(cmd);
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
@@ -248,6 +260,7 @@ function instalarSimulacao() {
       if (cmd === "janela_recados") return respostas.janela_recados.splice(0);
       // Toda pasta de bot existe aqui, quantos bots forem.
       if (cmd === "pastas_existem") return args.pastas.map(() => true);
+      if (cmd === "board_read" && args.name === "kanban-marcas.json") return respostas.duvidas_read;
       // ?cenario=equipe: o CTO passa o trabalho ao Dev, que fica rodando; a conversa segue livre.
       if (cmd === "bot_run" && cenario("equipe")) {
         if (args.job.id !== "b0") return new Promise(() => {});
@@ -375,8 +388,35 @@ function varrer() {
 }
 
 // ---------- roteiro ----------
+// Outra cópia do projeto varrendo ao mesmo tempo usaria as mesmas portas, e as fotos sairiam
+// do app e do Chrome dela. Então: conferir antes e mandar trocar a porta.
+//
+// Conferir só em 127.0.0.1 não bastava: "localhost" tem dois endereços, e o vite preview da outra cópia
+// costuma atender no de IPv6 (::1). A porta parecia livre aqui, o preview de lá continuava de pé, e o
+// "localhost" das fotos caía nele. Então: conferir os dois endereços, prender este preview em 127.0.0.1 e
+// falar com ele por 127.0.0.1, nunca por "localhost".
+const livre = (porta, endereco) =>
+  new Promise((pronto) => {
+    const teste = createServer();
+    teste.once("error", (e) => pronto(e.code === "EAFNOSUPPORT" || e.code === "EADDRNOTAVAIL"));
+    teste.once("listening", () => teste.close(() => pronto(true)));
+    teste.listen(porta, endereco);
+  });
+for (const porta of [PORTA_APP, PORTA_CDP]) {
+  for (const endereco of ["127.0.0.1", "::1"]) {
+    if (!(await livre(porta, endereco))) {
+      console.error(`A porta ${porta} está ocupada em ${endereco} (outra varredura?). Rode com PORTA=<outra> para não misturar as telas.`);
+      process.exit(1);
+    }
+  }
+}
+
 // O Vite direto, e não pelo npx: assim encerrar() fecha o servidor, e não só quem o chamou.
-const preview = spawn(process.execPath, [join(RAIZ, "node_modules", "vite", "bin", "vite.js"), "preview", "--port", String(PORTA_APP), "--strictPort", ...(process.env.DIST ? ["--outDir", process.env.DIST] : [])], { cwd: RAIZ, stdio: "ignore" });
+const preview = spawn(process.execPath, [join(RAIZ, "node_modules", "vite", "bin", "vite.js"), "preview", "--host", "127.0.0.1", "--port", String(PORTA_APP), "--strictPort", ...(process.env.DIST ? ["--outDir", process.env.DIST] : [])], { cwd: RAIZ, stdio: "ignore" });
+// Com a porta ocupada por outra cópia, o --strictPort derruba este servidor e as fotos sairiam
+// do app alheio que já estava na porta. Melhor parar na hora e dizer qual porta trocar.
+let previewCaiu = false;
+preview.on("exit", () => (previewCaiu = true));
 const perfil = mkdtempSync(join(tmpdir(), "ignis-chrome-"));
 const chrome = spawn(CHROME, ["--headless=new", `--remote-debugging-port=${PORTA_CDP}`, `--user-data-dir=${perfil}`, ...(process.getuid?.() === 0 ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore" });
 const encerrar = () => {
@@ -389,10 +429,11 @@ try {
   let pagina;
   for (let i = 0; i < 50 && !pagina; i++) {
     await sleep(200);
+    if (previewCaiu) throw new Error(`O vite preview caiu (porta ${PORTA_APP}). Rode com PORTA=<outra>.`);
     try {
       const alvos = await (await fetch(`http://127.0.0.1:${PORTA_CDP}/json/list`)).json();
       pagina = alvos.find((t) => t.type === "page");
-      await fetch(`http://localhost:${PORTA_APP}/`);
+      await fetch(`http://127.0.0.1:${PORTA_APP}/`);
     } catch {
       pagina = undefined;
     }
@@ -453,9 +494,13 @@ try {
     if (!(await rodar(`(() => { const e = ${achar}; e?.scrollIntoView({ block: "center" }); return !!e; })()`))) erros.push(`não achei: ${seletor} ${texto ?? ""}`);
     await sleep(200);
   };
-  // Arrasta uma divisória (0 = esquerda, 1 = direita) até a posição x, com o ponteiro de verdade.
-  const arrastar = async (qual, x) => {
-    const p = await rodar(`(() => { const r = document.querySelectorAll(".col-split")[${qual}].getBoundingClientRect(); return [r.left + r.width / 2, r.top + 200]; })()`);
+  // Arrasta a alça `qual` dentre as de `seletor` até a posição x, com o ponteiro de verdade.
+  const arrastarAlca = async (seletor, qual, x) => {
+    const p = await rodar(`(() => { const r = document.querySelectorAll(${JSON.stringify(seletor)})[${qual}]?.getBoundingClientRect(); return r && [r.left + r.width / 2, r.top + 200]; })()`);
+    if (!p) {
+      erros.push(`não achei: ${seletor} [${qual}]`);
+      return;
+    }
     const mouse = (type, px, buttons) => enviar("Input.dispatchMouseEvent", { type, x: px, y: p[1], button: "left", buttons, clickCount: 1 });
     await mouse("mousePressed", p[0], 1);
     await mouse("mouseMoved", (p[0] + x) / 2, 1);
@@ -477,10 +522,17 @@ try {
     await enviar("Input.dispatchMouseEvent", { type: "mouseMoved", x: p[0], y: p[1], buttons: 0 });
     await sleep(350);
   };
+  // As divisórias das três colunas da janela: 0 = esquerda, 1 = direita.
+  const arrastar = (qual, x) => arrastarAlca(".col-split", qual, x);
   let janela = 0;
 
   // Solta na conversa três imagens desenhadas na hora e um arquivo que não entra, para aparecer o aviso.
   const anexarImagens = async (alvo = ".conversa") => {
+    // Sem o alvo não há onde soltar: um aviso na varredura, não uma parada no meio dela.
+    if (!(await rodar(`!!document.querySelector(${JSON.stringify(alvo)})`))) {
+      erros.push(`não achei: ${alvo}`);
+      return;
+    }
     await rodar(`(async () => {
       const dados = new DataTransfer();
       for (const [nome, cor] of [["tela.png", "teal"], ["erro.png", "firebrick"], ["esboco.png", "slateblue"]]) {
@@ -535,6 +587,19 @@ try {
     await clicar(".config-menu button", `^${secao}`);
   };
   // Põe o menu das visões na lateral, pela própria página de configurações.
+  // O seletor é um <select> do sistema: muda o valor como a pessoa faria, avisando o React.
+  const escolherProjeto = async (texto) => {
+    const ok = await rodar(`(() => {
+      const s = document.querySelector(".kanban-filtro select");
+      const o = [...(s?.options ?? [])].find((x) => new RegExp(${JSON.stringify(texto)}).test(x.textContent));
+      if (!o) return false;
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(s, o.value);
+      s.dispatchEvent(new Event("change", { bubbles: true }));
+      return true;
+    })()`);
+    if (!ok) erros.push(`não achei o projeto: ${texto}`);
+    await sleep(350);
+  };
   const botaoDireito = async (seletor) => {
     const ok = await rodar(`(() => { const e = document.querySelector(${JSON.stringify(seletor)}); if (!e) return false; const r = e.getBoundingClientRect(); e.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.bottom })); return true; })()`);
     if (!ok) erros.push(`não achei: ${seletor}`);
@@ -587,6 +652,8 @@ try {
       await sleep(700);
     }],
     ["git", async () => abrirGit()],
+    // As alças de largura: a lista e o Detalhe alargados.
+    ["git-larguras", async () => { await abrirGit(); await mostrarLista(); await arrastarAlca(".git-corpo .ui-divisoria", 0, 420); await arrastarAlca(".git-tela > .ui-divisoria", 0, janela - 520); }, "", "", "1440x900"],
     ["git-branch", async () => { await abrirGit(); await mostrarLista(); await clicar(".git-lista button", "^feat/autenticacao"); }],
     ["git-commit", async () => { await abrirGit(); await clicar(".gg-linha", "Renova a sess"); }],
     ["git-pr", async () => { await abrirGit(); await mostrarLista(); await clicar(".git-lista button", "^#14"); }],
@@ -597,8 +664,19 @@ try {
     ["git-busca", async () => { await abrirGit(); await rodar(`document.querySelector(".git-busca input").focus()`); await enviar("Input.insertText", { text: "porta" }); await sleep(300); }],
     ["git-nova-worktree", async () => { await abrirGit(); await mostrarLista(); await clicar(".git-lista button", "^Nova worktree$"); }],
     ["kanban", async () => aba("^Kanban")],
-    ["kanban-nova-com-anexo", async () => { await aba("^Kanban"); await anexarImagens(".kb-add"); }],
+    ["kanban-nova", async () => { await aba("^Kanban"); await clicar(".kb-head button", "^Nova tarefa em Fazendo$"); }],
+    ["kanban-nova-com-anexo", async () => { await aba("^Kanban"); await clicar(".kb-head button", "^Nova tarefa em A fazer$"); await anexarImagens(".kb-novo"); }],
     ["kanban-editar-com-anexo", async () => { await aba("^Kanban"); await clicar(".kb-open", "Corrigir"); await anexarImagens(".kb-form"); }],
+    // A primeira coluna puxada para a direita: larga, e as outras dividindo o que sobrou.
+    ["kanban-coluna-larga", async () => { await aba("^Kanban"); await arrastarAlca(".kanban .ui-divisoria", 0, 760); }],
+    // A última coluna também tem alça: puxada para a esquerda, ela fica estreita.
+    ["kanban-coluna-estreita", async () => { await aba("^Kanban"); await arrastarAlca(".kanban .ui-divisoria", 4, janela - 260); }],
+    // O arquivo de marcas quebrado: os cartões aparecem e o aviso diz o nome do arquivo.
+    ["kanban-marcas-quebradas", async () => aba("^Kanban"), "marcas-quebradas"],
+    // Com o filtro num projeto só, a coluna Dúvidas vazia conta o que ficou de fora.
+    ["kanban-duvida-de-outro-projeto", async () => { await aba("^Kanban"); await escolherProjeto("projeto-de-demonstracao"); }, "duvida-de-outro-projeto"],
+    // Um projeto filtrado, escolhido no seletor, com o cartão novo aberto nele.
+    ["kanban-um-projeto", async () => { await aba("^Kanban"); await escolherProjeto("projeto-de-demonstracao"); await clicar(".kb-head button", "^Nova tarefa em Fazendo$"); }, "duvida-de-outro-projeto"],
     ["anotacoes", async () => { await listaDeNotas(); await clicar(".nota-item", "Ideias"); }],
     ["daily", async () => { await listaDeNotas(); await clicar(".nota-item", "Daily"); }],
     ["bots-ignis", async () => { await aba("^Bots"); await clicar(".bots-fixado", "^Ignis"); }],
@@ -608,6 +686,8 @@ try {
     // Um grupo recolhido: fica só o nome dele. (Com a conversa aberta, a coluna estreita já esconde a lista.)
     ["bots-grupo-recolhido", async () => { await aba("^Bots"); await clicar(".bots-grupo button", "^Recolher"); }],
     ["bots-com-anexo", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await anexarImagens(); }],
+    // A lista de bots alargada pela alça, com o bot aberto no que sobrou.
+    ["bots-lista-larga", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await arrastarAlca(".bots > .ui-divisoria", 0, 760); }],
     ["bots-rodando-com-fila", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await mandar("Quando acabar, atualize o README."); }, "fila"],
     ["bots-equipe-trabalhando", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await mandar("Corrija a agência que some ao salvar."); }, "equipe"],
     ["bots-fila-parada", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await clicar(".compositor button", "^Parar$"); }, "fila"],
@@ -680,6 +760,7 @@ try {
     ["temas", ajustes("Temas")],
     ["layout", ajustes("Layout")],
     ["skills", ajustes("Skills")],
+    ["skills-lista-larga", async () => { await ajustes("Skills")(); await clicar(".skills-lista button", "^revisar"); await arrastarAlca(".skills > .ui-divisoria", 0, janela - 420); }, "", "", "1440x900"],
     ["exportar", ajustes("Exportar")],
     ["atalhos", ajustes("Atalhos")],
     ["coluna-esquerda-maxima", async () => { await abrirGit(); await arrastar(0, janela - 5); }],
@@ -756,13 +837,31 @@ try {
     ["janela-anotacoes", async () => {}, "", "tela-notas"],
     ["janela-quadros", async () => { await sleep(1500); await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^Pegar o próximo"); await clicar("button", "^Mostrar tudo"); }, "", "tela-quadros"],
     ["menu-do-item", async () => {
-      await rodar(`(() => { const e = document.querySelector('.menu-principal [aria-label="Kanban"]'); const r = e.getBoundingClientRect(); e.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.bottom })); })()`);
+      // O menu da barra é um só para todos os itens: errando o item, ele abre do mesmo jeito, só que sem as
+      // opções dele, e a foto parece certa. Então achar o item pelo rótulo e, depois, conferir que o menu que
+      // abriu é mesmo o dele — só o do item traz "Remover <nome>".
+      const achou = await rodar(`(() => {
+        const e = document.querySelector('.menu-principal [aria-label="Kanban"]');
+        if (!e) return false;
+        const r = e.getBoundingClientRect();
+        e.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.bottom }));
+        return true;
+      })()`);
+      if (!achou) return erros.push("menu-do-item: não achei o item Kanban na barra");
+      await sleep(300);
+      const opcoes = await rodar(`(() => { const m = document.querySelector('[role=menu]'); return m && [...m.querySelectorAll('[role^="menuitem"]')].map((o) => o.textContent.trim()); })()`);
+      if (!opcoes) erros.push("menu-do-item: nenhum menu abriu");
+      else if (!opcoes.some((t) => t.startsWith("Remover Kanban"))) erros.push(`menu-do-item: abriu um menu que não é o do item (${opcoes.join(" | ")})`);
     }],
     ["barras-recolhidas", async () => {
       await aba("^Kanban");
       await clicar("button", "^Minimizar barra da esquerda$");
     }],
   ].filter(([nome]) => SO.split(",").some((parte) => nome.includes(parte)));
+
+  // O preview pode ter caído depois que o Chrome subiu (a outra cópia pegou a porta no meio). Conferir de novo
+  // aqui: a primeira foto só sai com a certeza de que o app da porta é este.
+  if (previewCaiu) throw new Error(`O vite preview caiu (porta ${PORTA_APP}). Rode com PORTA=<outra>.`);
 
   mkdirSync(SAIDA, { recursive: true });
   const relatorio = [];
@@ -773,7 +872,7 @@ try {
       // Há tela que só existe num tamanho de janela (o "+N" aparece quando a barra enche).
       if (so && !so.split(" ").includes(`${largura}x${altura}`)) continue;
       erros.length = 0;
-      await enviar("Page.navigate", { url: `http://localhost:${PORTA_APP}/?${new URLSearchParams({ ...(cenario && { cenario }), ...(qual && { janela: qual }) })}` });
+      await enviar("Page.navigate", { url: `http://127.0.0.1:${PORTA_APP}/?${new URLSearchParams({ ...(cenario && { cenario }), ...(qual && { janela: qual }) })}` });
       await sleep(900);
       await abrir();
       await sleep(500);

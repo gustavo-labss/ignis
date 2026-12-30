@@ -7,6 +7,7 @@ export { Campo } from "./Campo";
 export { Cartao } from "./Cartao";
 export { Chip } from "./Chip";
 export { Dica, TextoCortavel, estaCortado } from "./Dica";
+export { Divisoria } from "./Divisoria";
 export { ItemLista, Lista } from "./ItemLista";
 export { MenuDeContexto, type OpcaoDoMenu } from "./MenuDeContexto";
 export { MenuSegmentado, type ItemMenu } from "./MenuSegmentado";

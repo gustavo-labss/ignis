@@ -150,7 +150,7 @@ test("as imagens do cartão sobrevivem a ler e gravar o kanban.json", async () =
   const sem = b.makeCard({ title: "sem", anexos: [] });
   const lidos = b.parseKanban(b.formatKanban([com, sem]));
   assert.deepEqual(lidos, [com, sem]);
-  assert.deepEqual(b.moveCard(lidos, com.id, "done").find((c) => c.id === com.id)?.anexos, com.anexos);
+  assert.deepEqual(b.moveCard(lidos, com.id, { column: "done" }).find((c) => c.id === com.id)?.anexos, com.anexos);
   // Sem imagem, o arquivo continua como antes.
   assert.ok(!("anexos" in lidos[1]));
   assert.deepEqual(b.parseKanban('{"cards":[{"id":"1","anexos":["a",2,""]}]}')[0].anexos, ["a"]);

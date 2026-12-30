@@ -42,6 +42,7 @@ import { EscolhaDaConta } from "./EscolhaDaConta";
 import { Botao, BotaoIcone, BotaoNovaJanela, Campo, Dica, Engrenagem, MenuSegmentado, Icone, TextoCortavel } from "./ui";
 import { useGruposFechados } from "./gruposFechados";
 import { useTroca } from "./useTroca";
+import { useLarguraDaLista } from "./LarguraDaLista";
 import "./Bots.css";
 
 type Aba = "conversa" | "configurar" | "memoria";
@@ -85,6 +86,7 @@ export function Bots({ root, semPasta, onAbrirPasta, onAbrirArquivo, onTerminal,
   const [aba, setAba] = useState<Aba>("conversa");
   const [formularioDaConta, setFormularioDaConta] = useState(false);
   const { botoes, nota, exportarUm } = useTroca(COLECOES.bots, () => void carregarBots());
+  const lista = useLarguraDaLista("bots", 220, 420, "var(--bots-lista)", "da lista de bots");
   const bot = bots?.find((b) => b.id === aberto) ?? null;
 
   const abrir = (id: string, nova: Aba = "conversa") => {
@@ -148,7 +150,7 @@ export function Bots({ root, semPasta, onAbrirPasta, onAbrirArquivo, onTerminal,
   const grupos = [...new Set(soltos.map((b) => b.config.grupo))].sort((a, b) => parado(a) - parado(b) || Number(!a) - Number(!b) || a.localeCompare(b));
 
   return (
-    <div className={bot ? "bots divide-tela com-aberto" : "bots divide-tela"}>
+    <div className={bot ? "bots divide-tela com-aberto" : "bots divide-tela"} style={lista.estilo}>
       <nav className="bots-lista" aria-label="Bots">
         {/* Sem pasta, abrir uma é a primeira coisa da lista, e ela fica à vista mesmo com a lista rolada. */}
         {semPasta && onAbrirPasta && onAbrirArquivo && (
@@ -220,6 +222,7 @@ export function Bots({ root, semPasta, onAbrirPasta, onAbrirArquivo, onTerminal,
         <div className="bots-troca">{botoes}</div>
         {nota}
       </nav>
+      {lista.alca}
       {bot ? (
         <Detalhe
           key={bot.id}

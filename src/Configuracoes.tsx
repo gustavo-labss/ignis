@@ -13,6 +13,7 @@ import { TelaSkills } from "./TelaSkills";
 import { TelaTroca } from "./TelaTroca";
 import { Temas } from "./ThemesScreen";
 import { Botao, BotaoIcone, Campo, Cartao, ItemLista, Lista, Icone } from "./ui";
+import { useLarguraDaLista } from "./LarguraDaLista";
 import "./Configuracoes.css";
 
 export type Secao = "conta" | "temas" | "layout" | "editor" | "terminal" | "skills" | "troca" | "projetos" | "atalhos" | "sobre";
@@ -54,6 +55,7 @@ type Props = {
 export function Configuracoes({ secao, onSecao, onVoltar, root, version, onPerfis, onImportou, onNaoSalvo }: Props) {
   // A página inteira fechou (o × da aba, o Delete, "Fechar todas as páginas"): o rascunho vai junto.
   useEffect(() => () => limparRascunho(), []);
+  const lista = useLarguraDaLista("config", 160, 320, "var(--config-menu)", "do menu das configurações");
   const TELAS: Record<Secao, () => ReactNode> = {
     conta: () => <TelaConta />,
     temas: () => <Temas />,
@@ -67,7 +69,7 @@ export function Configuracoes({ secao, onSecao, onVoltar, root, version, onPerfi
     sobre: () => <TelaSobre root={root} />,
   };
   return (
-    <section className="config divide-tela" aria-label="Configurações">
+    <section className="config divide-tela" aria-label="Configurações" style={lista.estilo}>
       <nav className="config-menu" aria-label="Seções das configurações">
         <h2 className="ui-titulo">Configurações</h2>
         <Lista>
@@ -79,6 +81,7 @@ export function Configuracoes({ secao, onSecao, onVoltar, root, version, onPerfi
           Voltar
         </Botao>
       </nav>
+      {lista.alca}
       <div className="config-corpo" key={secao}>
         <h2 className="ui-titulo">{SECOES.find((s) => s.id === secao)!.nome}</h2>
         {TELAS[secao]()}
