@@ -374,6 +374,12 @@ fn caminhos_do_shell(saida: &str) -> Option<OsString> {
 /// Tempo que um processo educado tem para fechar o que abriu antes de ser forçado.
 pub const ESPERA_PARA_SAIR: Duration = Duration::from_millis(800);
 
+/// Esse processo ainda está de pé? Para os testes de quem encerra processos.
+#[cfg(all(test, unix))]
+pub fn vivo(pid: u32) -> bool {
+    unix::vivo(pid)
+}
+
 /// Encerra um processo e os filhos dele: pede para sair, espera pouco e força quem ficar.
 pub fn kill_tree(pid: u32) {
     pedir_saida(&[pid], false).forcar_em_ate(ESPERA_PARA_SAIR);
