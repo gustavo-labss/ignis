@@ -94,6 +94,25 @@ export const carregarContas = async (conferir = false): Promise<Contas> => guard
 /** Uma mudança feita em qualquer janela chega a todas. */
 export const ouvirContas = () => ouvir<Contas>("contas-claude", guardar);
 
+/**
+ * Toda janela acompanha as contas desde o começo: a conta em uso é uma só, e trocar numa
+ * janela muda as outras na hora. Fora do app (vitrine, teste) fica só a conta principal.
+ */
+export function acompanharContas(): () => void {
+  let parar: (() => void) | null = null;
+  let saiu = false;
+  void ouvirContas().then(
+    (f) => (saiu ? f() : (parar = f)),
+    () => {},
+  );
+  void carregarContas().catch(() => {});
+  return () => {
+    saiu = true;
+    parar?.();
+    parar = null;
+  };
+}
+
 export const usarConta = async (id: string): Promise<Contas> => guardar(await invoke<Contas>("contas_claude_usar", { id }));
 
 /** Fixa a conta de um bot; `""` volta a usar a que estiver em uso. */
