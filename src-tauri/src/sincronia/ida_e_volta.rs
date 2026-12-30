@@ -464,6 +464,20 @@ fn varios_bots_excluidos_perguntam_uma_vez_so() {
     assert_eq!(win.le("bots/b6/memoria.md"), "lembra\n");
 }
 
+/// Excluir de propósito o único bot que existe: ele não pode voltar da conta na sincronização seguinte.
+#[test]
+fn excluir_o_unico_bot_continua_valendo() {
+    let (mut mac, mut win, mut nuvem) = (Pc::novo("bot-unico"), Pc::novo("bot-unico-w"), Nuvem::default());
+    bot_cheio(&mac, "b1");
+    mac.poe("notas/n.md", "# N\n");
+    mac.sincronizar(&mut nuvem, None);
+    win.sincronizar(&mut nuvem, None);
+    fs::remove_dir_all(win.base.join("bots/b1")).unwrap();
+    win.sincronizar(&mut nuvem, None);
+    mac.sincronizar(&mut nuvem, None);
+    assert!(!win.base.join("bots/b1").exists() && !mac.base.join("bots/b1").exists(), "o único bot excluído voltou");
+}
+
 /// Os dois computadores mexem em tudo ao mesmo tempo, imagem inclusive: nada se perde de nenhum lado.
 #[test]
 fn os_dois_mexem_em_tudo_ao_mesmo_tempo_e_nada_some() {

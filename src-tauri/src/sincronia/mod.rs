@@ -453,7 +453,7 @@ fn comum_com(nuvem_existe: bool, comum: Arquivos) -> Arquivos {
 fn proteger(comum: &mut Arquivos, daqui: &Arquivos) {
     comum.retain(|k, _| !k.starts_with("preferencias/") || daqui.contains_key(k));
     for tipo in ["daily/", "notas/", "skills/", "quadros/", "bots/", "kanban.json"] {
-        let tinha = comum.keys().filter(|k| k.starts_with(tipo)).count();
+        let tinha = comum.keys().filter(|k| k.starts_with(tipo) && (tipo != "bots/" || k.ends_with("/bot.md"))).count();
         if (tinha >= 3 || (tipo == "kanban.json" && tinha > 0)) && !daqui.keys().any(|k| k.starts_with(tipo)) {
             comum.retain(|k, _| !k.starts_with(tipo));
         }
