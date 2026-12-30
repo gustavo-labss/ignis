@@ -45,13 +45,32 @@ fn gravar(arquivo: &Path, daqui: &Arquivos) -> Result<(), String> {
     fs::rename(&tmp, arquivo).map_err(|e| format!("{}: {e}", arquivo.display()))
 }
 
-/// Deixa só as `QUANTAS` mais novas. O nome começa pela data, então a ordem alfabética é a do tempo.
+/// A cópia de antes de tirar tem a hora no nome; a do dia tem só a data.
+fn de_antes_de_tirar(arquivo: &Path) -> bool {
+    arquivo.file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.contains(' '))
+}
+
+/// Deixa só as `QUANTAS` mais novas de cada tipo. O nome começa pela data, então a ordem alfabética é a do
+/// tempo. Os dois tipos contam separado: um dia de muitas mudanças vindas de fora enche a lista de cópias
+/// de antes de tirar, e as do dia, que guardam o estado de dias atrás, sumiriam todas junto.
 fn limpar(dir: &Path) {
-    let mut velhas: Vec<PathBuf> = fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "json")).collect();
-    velhas.sort();
-    for v in velhas.iter().rev().skip(QUANTAS) {
-        let _ = fs::remove_file(v);
+    let todas: Vec<PathBuf> = fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "json")).collect();
+    for tipo in [false, true] {
+        let mut velhas: Vec<&PathBuf> = todas.iter().filter(|p| de_antes_de_tirar(p) == tipo).collect();
+        velhas.sort();
+        for v in velhas.iter().rev().skip(QUANTAS) {
+            let _ = fs::remove_file(v);
+        }
     }
+}
+
+/// Um nome que ainda não existe: duas cópias feitas no mesmo segundo são duas, e nenhuma apaga a outra.
+fn livre(dir: &Path, nome: &str) -> PathBuf {
+    let primeiro = dir.join(format!("{nome}.json"));
+    if !primeiro.exists() {
+        return primeiro;
+    }
+    (2..100).map(|i| dir.join(format!("{nome}-{i}.json"))).find(|p| !p.exists()).unwrap_or(primeiro)
 }
 
 /// Uma cópia por dia, antes da primeira mudança que vem de fora.
@@ -74,7 +93,7 @@ pub fn antes_de_tirar(base: &Path, conta: &str, daqui: &Arquivos) -> Result<(), 
     let dir = pasta(base, conta);
     let s = agora();
     let (h, m, seg) = (s % 86_400 / 3600, s % 3600 / 60, s % 60);
-    gravar(&dir.join(format!("{} {h:02}-{m:02}-{seg:02}.json", data(s / 86_400))), daqui)?;
+    gravar(&livre(&dir, &format!("{} {h:02}-{m:02}-{seg:02}", data(s / 86_400))), daqui)?;
     limpar(&dir);
     Ok(())
 }
@@ -104,6 +123,34 @@ mod tests {
         // Sem nada aqui, não grava cópia vazia por cima.
         assert!(antes_de_tirar(&base, "ana", &Arquivos::new()).is_ok());
         assert_eq!(fs::read_dir(pasta(&base, "ana")).unwrap().count(), QUANTAS);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn as_de_antes_de_tirar_nao_empurram_as_do_dia_e_duas_no_mesmo_segundo_sao_duas() {
+        let base = std::env::temp_dir().join(format!("ignis-copias-tipos-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let dir = pasta(&base, "ana");
+        let daqui: Arquivos = [("notas/a.md".to_string(), "o que estava aqui".to_string())].into();
+        // Quinze dias de uso, cada um com a sua cópia do dia.
+        for i in 0..QUANTAS {
+            gravar(&dir.join(format!("2026-01-{:02}.json", i + 1)), &daqui).unwrap();
+        }
+        // E um dia em que a nuvem tirou coisas daqui muitas vezes.
+        for _ in 0..20 {
+            antes_de_tirar(&base, "ana", &daqui).unwrap();
+        }
+        let nomes = |t: bool| {
+            let mut v: Vec<String> = fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().into_string().unwrap()).filter(|n| n.contains(' ') == t).collect();
+            v.sort();
+            v
+        };
+        assert_eq!(nomes(false).len(), QUANTAS, "as cópias do dia continuam todas: {:?}", nomes(false));
+        assert_eq!(nomes(false)[0], "2026-01-01.json");
+        assert_eq!(nomes(true).len(), QUANTAS, "{:?}", nomes(true));
+        // Mesmo no mesmo segundo, uma cópia não apaga a outra: cada uma guarda o que havia na sua hora.
+        let primeira = fs::read_to_string(dir.join(&nomes(true)[0])).unwrap();
+        assert!(primeira.contains("o que estava aqui"), "{primeira}");
         let _ = fs::remove_dir_all(&base);
     }
 
