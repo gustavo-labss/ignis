@@ -66,6 +66,15 @@ function instalarSimulacao() {
   const status = [`## ${longa}...origin/${longa} [ahead 2]`, ` M ${arquivos[0]}`, `A  ${arquivos[1]}`, "?? notas-de-reuniao-sobre-o-fluxo-de-entrada.md", " D antigo.js"].join("\n");
   const diff = `diff --git a/${arquivos[0]} b/${arquivos[0]}\n--- a/${arquivos[0]}\n+++ b/${arquivos[0]}\n@@ -1,3 +1,4 @@\n import React from "react";\n-const antigo = true;\n+const novoValorComUmNomeBemExplicativoParaVerComoALinhaSeComporta = "entrada por provedor externo";\n+export default novoValorComUmNomeBemExplicativoParaVerComoALinhaSeComporta;\n`;
   const usoEm = (dias) => Math.floor(Date.now() / 1000) + dias * 86400;
+  // Duas contas do Claude, com o bot b1 fixado na segunda. ?cenario=uma-conta deixa só a principal.
+  const contas = {
+    emUso: "principal",
+    contas: [
+      { id: "principal", email: "pessoa.de.exemplo.com.nome.comprido@exemplo.com.br", plano: "Max 20x", conectada: true },
+      { id: "c2", email: "segunda.conta.de.exemplo@exemplo.com.br", plano: "Pro", conectada: false },
+    ],
+    bots: { b1: "c2" },
+  };
   const respostas = {
     startup_folder: raiz,
     current_workspace: raiz,
@@ -131,6 +140,10 @@ function instalarSimulacao() {
     claude_version: "2.1.0 (Claude Code)",
     claude_usage: JSON.stringify({ five_hour: { used_percentage: 38, resets_at: usoEm(0.1) }, seven_day: { used_percentage: 71, resets_at: usoEm(3) }, updated_at: usoEm(0) }),
     claude_usage_history: JSON.stringify([0, 1, 2, 3, 4, 5].map((i) => ({ at: usoEm(i - 6), five_hour: 10 + i * 9, seven_day: 20 + i * 8 }))),
+    contas_claude_listar: contas,
+    contas_claude_usar: contas,
+    contas_claude_do_bot: contas,
+    contas_claude_remover: contas,
     list_dir: [
       { name: "componentes-de-interface-compartilhados-entre-as-telas", path: `${raiz}/componentes`, is_dir: true },
       { name: "FormularioDeEntradaComProvedorExternoERenovacaoDeSessao.tsx", path: `${raiz}/Formulario.tsx`, is_dir: false },
@@ -152,6 +165,12 @@ function instalarSimulacao() {
   // Cenários pela URL: ?cenario=sem-git (pasta sem repositório) e ?cenario=vazio (boas-vindas).
   const cenario = new URLSearchParams(location.search).get("cenario");
   if (cenario === "vazio") respostas.startup_folder = null;
+  // ?cenario=uma-conta: como fica antes de o usuário acrescentar a segunda conta do Claude.
+  if (cenario === "uma-conta") {
+    for (const cmd of ["contas_claude_listar", "contas_claude_usar", "contas_claude_do_bot", "contas_claude_remover"]) {
+      respostas[cmd] = { emUso: "principal", contas: [contas.contas[0]], bots: {} };
+    }
+  }
   // ?cenario=fila: o CTO com mensagens esperando. A primeira sai sozinha e fica rodando, sem resposta.
   if (cenario === "fila") {
     const imagem = `\n\nImagens anexadas a esta mensagem (abra cada uma com a ferramenta Read):\n${raiz}/anexos/1767000000000-0-erro.png`;
@@ -185,6 +204,11 @@ function instalarSimulacao() {
       }
       if (cmd === "bot_run" && cenario === "fila") return new Promise((_, falhar) => (parar = () => falhar("Parado por você")));
       if (cmd === "bot_stop") parar();
+      // O login de uma conta do Claude só termina no navegador: aqui ele fica esperando, como de verdade.
+      if (cmd === "contas_claude_entrar") {
+        setTimeout(() => window.__emitir("contas-claude-endereco", "https://claude.ai/oauth/authorize?code=1&client_id=ignis-exemplo"), 200);
+        return new Promise(() => {});
+      }
       return cmd in respostas ? respostas[cmd] : cmd.startsWith("plugin:event") ? 1 : null;
     },
   };
