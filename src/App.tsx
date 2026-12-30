@@ -7,6 +7,7 @@ import { PainelClaudeVista } from "./PaineisLaterais";
 import { UsageRing } from "./UsagePanel";
 import { TelaGit } from "./git/TelaGit";
 import { BotaoAtualizar } from "./BotaoAtualizar";
+import { Pendencias } from "./vigia/PendenciasNaTela";
 import type { TermInfo } from "./Terminals";
 import { EVENTO_DEVOLVIDOS, useTerminais } from "./useTerminais";
 import { useEditor, type Abertos } from "./useEditor";
@@ -36,10 +37,11 @@ import { trazerConteudoAntigo } from "./board";
 import { Bots } from "./Bots";
 import { EVENTO_BOT_NO_TERMINAL } from "./JanelaBots";
 import { contarAsJanelas, liberarJanelas, useDadosDeFora } from "./entreJanelas";
-import { EVENTO_ARQUIVOS_DEVOLVIDOS, EVENTO_ARQUIVO_ATIVO, EVENTO_MOSTRAR_BOT, type ArquivoAtivo, type RecadoDoEditor } from "./JanelaDeTela";
+import { EVENTO_ARQUIVOS_DEVOLVIDOS, EVENTO_ARQUIVO_ATIVO, type ArquivoAtivo, type RecadoDoEditor } from "./JanelaDeTela";
 import { ehTelaSolta, mostrarEstaJanela, soltarTela, useEvento, useJanelaAberta, useTelasSoltas, type TelaSolta } from "./janelas";
+import { EVENTO_MOSTRAR_BOT, abrirJanelaDosBots, pedirBotNaJanela, type PedidoDeBot } from "./pedidoDeBot";
 import { carregarBots, conferirGatilhos, type Bot } from "./robos";
-import { AvisosDasAutomacoes } from "./quadros/Avisos";
+import { PilhaDeAvisos } from "./PilhaDeAvisos";
 import { carregarQuadros, conferirAutomacoes, ligarVizinhos } from "./quadros/loja";
 import { Quadros } from "./quadros/Quadros";
 import { Anotacoes } from "./Anotacoes";
@@ -397,11 +399,22 @@ export default function App() {
       levando.current.delete(id);
     }
   };
-  const levarBots = () => void invoke("bots_window_open").catch((e) => setStatus(`Não abri a janela dos bots: ${e}`));
+  /**
+   * Leva os bots para a janela deles, com o pedido de mostrar um, se houver. Quem pediu precisa saber se
+   * deu certo: o cartão de aviso só some depois de o pedido chegar.
+   */
+  const levarBots = async (pedido?: PedidoDeBot) => {
+    try {
+      await (pedido ? pedirBotNaJanela(pedido) : abrirJanelaDosBots());
+    } catch (e) {
+      setStatus(`Não abri a janela dos bots: ${e}`);
+      throw e;
+    }
+  };
   /** Leva para a janela dela ou, se já está lá, traz a janela para a frente. */
   const emJanela = (id: VisaoId) => {
     if (id === "terminals") terminais.levarParaJanela(!terminaisFora);
-    else if (id === "bots") levarBots();
+    else if (id === "bots") void levarBots();
     else if (ehTelaSolta(id)) void levar(id);
   };
   mostrarFora.current = emJanela;
@@ -477,14 +490,19 @@ export default function App() {
 
   // O que uma automação faz fora do quadro dela.
   useEffect(() => ligarVizinhos({ onStatus: setStatus, novaTarefa: (title, description) => quadro.add([{ title, description }]), onAnotou: () => setImportadas((n) => n + 1) }));
-  const [botPedido, setBotPedido] = useState<{ id: string } | null>(null);
-  const mostrarBot = (id: string) => {
-    if (!botsFora) setBotPedido({ id });
+  const [botPedido, setBotPedido] = useState<PedidoDeBot | null>(null);
+  // O pedido leva a aba: quem vem das pendências quer responder, quem vem do bloco de bot do quadro quer ajustar.
+  // Com os bots em janela própria o pedido vai junto: trazê-la para a frente sem ele deixava você procurando
+  // o bot na mão. Devolve quando o pedido chegou, para quem pediu só então dar o assunto por encerrado.
+  const mostrarBot = (id: string, aba: PedidoDeBot["aba"] = "conversa") => {
+    if (botsFora) return levarBots({ id, aba });
+    setBotPedido({ id, aba });
     abrirVisao("bots");
+    return Promise.resolve();
   };
-  useEvento<string>(EVENTO_MOSTRAR_BOT, (id) => {
+  useEvento<PedidoDeBot>(EVENTO_MOSTRAR_BOT, (p) => {
     if (!botsFora) void mostrarEstaJanela();
-    mostrarBot(id);
+    return mostrarBot(p.id, p.aba);
   });
 
   // Conta: sincroniza sozinho. Os tipos de projeto que vierem de outro computador valem na hora.
@@ -926,7 +944,7 @@ export default function App() {
           semPasta={!root && inicioResolvido}
           onAbrirPasta={openFolder}
           onAbrirArquivo={openAnyFile}
-          onNovaJanela={levarBots}
+          onNovaJanela={() => void levarBots()}
           onStatus={setStatus}
           onTerminal={terminais.abrirBot}
         />,
@@ -964,7 +982,7 @@ export default function App() {
               "quadros",
               <Quadros
                 onStatus={setStatus}
-                onAbrirBot={mostrarBot}
+                onAbrirBot={(id) => void mostrarBot(id, "configurar")}
                 telaCheia={fullGraph}
                 onTelaCheia={view === "quadros" ? () => setGraphFull((v) => !v) : undefined}
                 onNovaJanela={() => emJanela("quadros")}
@@ -996,7 +1014,7 @@ export default function App() {
         </>
       )}
 
-      <AvisosDasAutomacoes />
+      <PilhaDeAvisos />
       {menuDaBarra && <MenuDeContexto x={menuDaBarra.x} y={menuDaBarra.y} rotulo="Itens da barra" opcoes={opcoesDaBarra()} onFechar={() => setMenuDaBarra(null)} />}
       {palette && <CommandPalette onRun={runCommand} onClose={() => setPalette(false)} />}
       {dialogo}
@@ -1028,6 +1046,7 @@ export default function App() {
         <Logo projeto={root ? { pasta: root, branch, repositorios: repos.length } : null} recarregando={recarregando} onRecarregar={recarregar} />
         <div className="statusbar-lado statusbar-fim">
           {visivel("editor") && editor.problemas}
+          <Pendencias onStatus={setStatus} onAbrirBot={mostrarBot} />
           <Nuvem onAbrir={() => abrirConfig("conta")} onStatus={setStatus} />
           <BotaoAtualizar antes={() => liberarRef.current("janela")} onStatus={setStatus} />
           <UsageRing />

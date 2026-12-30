@@ -369,6 +369,170 @@ fn caminhos_do_shell(saida: &str) -> Option<OsString> {
     if dirs.is_empty() { None } else { std::env::join_paths(&dirs).ok() }
 }
 
+// ---------- Processador gasto pelos filhos de um processo ----------
+
+/// Enquanto existir, o vigia consegue medir tudo o que o processo abrir. No Mac não precisa de nada.
+pub struct Medicao(#[cfg(windows)] u32);
+
+/// Chame logo depois de criar o processo, antes que ele abra os filhos.
+pub fn medir_filhos(filho: &std::process::Child) -> Medicao {
+    #[cfg(windows)]
+    {
+        windows::marcar(filho);
+        Medicao(filho.id())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = filho;
+        Medicao()
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Medicao {
+    fn drop(&mut self) {
+        windows::soltar(self.0);
+    }
+}
+
+/// Segundos de processador dos filhos (e netos) de um processo. None: não dá para medir neste sistema.
+#[cfg(unix)]
+pub fn cpu_dos_filhos(pid: u32) -> Option<f64> {
+    let saida = background("ps").args(["-axo", "pid=,ppid=,time="]).output().ok()?;
+    saida.status.success().then(|| somar_filhos(&String::from_utf8_lossy(&saida.stdout), pid))
+}
+
+/// Segundos de processador de tudo o que o processo abriu. None: não deu para medir.
+/// Vale o "Job" do Windows, e não a lista de pais: o Git Bash troca de processo no meio de um
+/// `npm run` e a corrente se perde.
+#[cfg(windows)]
+pub fn cpu_dos_filhos(pid: u32) -> Option<f64> {
+    windows::medir(pid)
+}
+
+#[cfg(windows)]
+mod windows {
+    use std::collections::HashMap;
+    use std::ffi::c_void;
+    use std::os::windows::io::AsRawHandle;
+    use std::sync::{Mutex, MutexGuard};
+
+    type Handle = *mut c_void;
+
+    /// JOBOBJECT_BASIC_ACCOUNTING_INFORMATION. Tempos em intervalos de 100 ns, somando quem já saiu.
+    #[repr(C)]
+    #[derive(Default)]
+    struct Conta {
+        usuario: u64,
+        nucleo: u64,
+        usuario_no_periodo: u64,
+        nucleo_no_periodo: u64,
+        faltas: u32,
+        processos: u32,
+        ativos: u32,
+        encerrados: u32,
+    }
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn CreateJobObjectW(atributos: *const c_void, nome: *const u16) -> Handle;
+        fn AssignProcessToJobObject(job: Handle, processo: Handle) -> i32;
+        fn QueryInformationJobObject(job: Handle, classe: i32, saida: *mut Conta, tamanho: u32, lido: *mut u32) -> i32;
+        fn GetProcessTimes(processo: Handle, criado: *mut u64, saiu: *mut u64, nucleo: *mut u64, usuario: *mut u64) -> i32;
+        fn DuplicateHandle(de: Handle, objeto: Handle, para: Handle, novo: *mut Handle, acesso: u32, herdar: i32, opcoes: u32) -> i32;
+        fn GetCurrentProcess() -> Handle;
+        fn CloseHandle(objeto: Handle) -> i32;
+    }
+
+    const CONTA_BASICA: i32 = 1;
+    const MESMO_ACESSO: u32 = 2;
+
+    /// Pid do processo para (job, processo), como números para poderem ficar num `static`.
+    static JOBS: Mutex<Option<HashMap<u32, (usize, usize)>>> = Mutex::new(None);
+
+    fn jobs() -> MutexGuard<'static, Option<HashMap<u32, (usize, usize)>>> {
+        JOBS.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Falhou em qualquer passo: fica sem medida, e o vigia pergunta em vez de parar.
+    pub fn marcar(filho: &std::process::Child) {
+        let processo = filho.as_raw_handle() as Handle;
+        // SAFETY: o identificador do processo é válido enquanto `filho` existe; o que é criado aqui é
+        // fechado aqui mesmo na falha, ou em `soltar`.
+        unsafe {
+            let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if job.is_null() {
+                return;
+            }
+            let mut copia: Handle = std::ptr::null_mut();
+            let eu = GetCurrentProcess();
+            if AssignProcessToJobObject(job, processo) == 0 || DuplicateHandle(eu, processo, eu, &mut copia, 0, 0, MESMO_ACESSO) == 0 {
+                CloseHandle(job);
+                return;
+            }
+            jobs().get_or_insert_default().insert(filho.id(), (job as usize, copia as usize));
+        }
+    }
+
+    pub fn soltar(pid: u32) {
+        if let Some((job, processo)) = jobs().as_mut().and_then(|j| j.remove(&pid)) {
+            // SAFETY: os dois foram criados em `marcar` e saíram do mapa: ninguém mais os usa.
+            unsafe {
+                CloseHandle(job as Handle);
+                CloseHandle(processo as Handle);
+            }
+        }
+    }
+
+    pub fn medir(pid: u32) -> Option<f64> {
+        let guard = jobs();
+        let (job, processo) = *guard.as_ref()?.get(&pid)?;
+        let mut conta = Conta::default();
+        let [mut criado, mut saiu, mut nucleo, mut usuario] = [0u64; 4];
+        // SAFETY: os identificadores ficam abertos enquanto a trava está tomada; os ponteiros valem na chamada.
+        let ok = unsafe {
+            QueryInformationJobObject(job as Handle, CONTA_BASICA, &mut conta, size_of::<Conta>() as u32, std::ptr::null_mut()) != 0
+                && GetProcessTimes(processo as Handle, &mut criado, &mut saiu, &mut nucleo, &mut usuario) != 0
+        };
+        // Sem o próprio processo: o Claude Code gasta um pouco mesmo com o comando parado.
+        ok.then(|| (conta.usuario + conta.nucleo).saturating_sub(nucleo + usuario) as f64 / 1e7)
+    }
+}
+
+/// Soma a coluna de tempo (`[[dias-]horas:]min:seg`) de quem descende de `pai`.
+#[cfg(unix)]
+fn somar_filhos(lista: &str, pai: u32) -> f64 {
+    let linhas: Vec<(u32, u32, f64)> = lista
+        .lines()
+        .filter_map(|l| {
+            let mut c = l.split_whitespace();
+            let (pid, ppid, tempo) = (c.next()?.parse().ok()?, c.next()?.parse().ok()?, c.next()?);
+            let (dias, resto) = tempo.split_once('-').unwrap_or(("0", tempo));
+            let relogio = resto.split(':').try_fold(0.0, |s, p| p.parse::<f64>().ok().map(|p| s * 60.0 + p))?;
+            Some((pid, ppid, dias.parse::<f64>().ok()? * 86_400.0 + relogio))
+        })
+        .collect();
+    let mut pais = vec![pai];
+    let mut soma = 0.0;
+    while let Some(p) = pais.pop() {
+        for (pid, _, tempo) in linhas.iter().filter(|(pid, ppid, _)| *ppid == p && *pid != p) {
+            soma += tempo;
+            pais.push(*pid);
+        }
+    }
+    soma
+}
+
+#[cfg(all(test, unix))]
+mod testes_do_processador {
+    #[test]
+    fn soma_filhos_e_netos_sem_o_proprio() {
+        let lista = "  10 1 9:00.00\n 11 10 0:01.50\n 12 11 1:00:02\n 13 10 1-00:00:00\n 20 1 5:00.00\n";
+        assert_eq!(super::somar_filhos(lista, 10), 1.5 + 3602.0 + 86_400.0);
+        assert_eq!(super::somar_filhos(lista, 99), 0.0);
+    }
+}
+
 // ---------- Encerrar um processo e os filhos dele ----------
 
 /// Tempo que um processo educado tem para fechar o que abriu antes de ser forçado.
@@ -1143,5 +1307,34 @@ mod tests {
         // Em fila, cada um esperaria o seu limite; juntos, o limite é um só.
         assert!(levou < limite + Duration::from_millis(300), "fechar cinco terminais levou {levou:?}");
         assert!(esperar_morrer(&pids), "alguém continuou vivo depois de fechar os cinco");
+    }
+}
+
+#[cfg(all(test, windows))]
+mod testes_do_processador_no_windows {
+    use std::os::windows::process::CommandExt;
+    use std::process::Stdio;
+    use std::time::Duration;
+
+    #[test]
+    fn mede_o_neto_cujo_pai_ja_saiu() {
+        // Como no `npm run` pelo Git Bash: quem abriu o comando sai e a corrente de pais se perde.
+        let ocupado = r#"powershell -NoProfile -NonInteractive -Command "$f=(Get-Date).AddSeconds(12); while((Get-Date) -lt $f){}""#;
+        let mut filho = super::background("cmd")
+            .raw_arg(format!(r#"/s /c "cmd /c start /b {ocupado} & ping -n 10 127.0.0.1 >nul""#))
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let marca = super::medir_filhos(&filho);
+        std::thread::sleep(Duration::from_secs(3));
+        let antes = super::cpu_dos_filhos(filho.id());
+        std::thread::sleep(Duration::from_secs(3));
+        let depois = super::cpu_dos_filhos(filho.id());
+        let _ = filho.kill();
+        let _ = filho.wait();
+        assert!(depois.unwrap() - antes.unwrap() > 0.5, "{antes:?} -> {depois:?}");
+        drop(marca);
+        assert_eq!(super::cpu_dos_filhos(filho.id()), None);
     }
 }

@@ -376,8 +376,37 @@ fn bot(t: &Tres) -> (String, bool) {
     (montar_bot(&campos, if brigou { &fa } else { &junto }), brigou)
 }
 
-/// Conversas guardadas por bot, como em src/robos.ts.
+/// Conversas guardadas por bot, como em src/historico.ts.
 const MAX_CONVERSAS: usize = 50;
+
+/// Teto duro: nem com muitas continuações o arquivo cresce sem parar. Igual a src/historico.ts.
+const TETO_CONVERSAS: usize = 2 * MAX_CONVERSAS;
+
+/// Gatilho da troca que continua a resposta anterior, como em src/historico.ts.
+const CONTINUACAO: &str = "continuação";
+
+/// O mesmo corte de `cortarHistorico` (src/historico.ts): a continuação não gasta vaga, ela conta junto
+/// com o pedido que a originou, que vem logo depois dela na lista.
+fn cortar(todas: &mut Vec<Value>) {
+    let continuacao = |v: &Value| v["gatilho"].as_str() == Some(CONTINUACAO);
+    let mut pedidos = 0;
+    for i in 0..todas.len().min(TETO_CONVERSAS) {
+        if continuacao(&todas[i]) {
+            continue;
+        }
+        pedidos += 1;
+        // Passou do limite: sai este pedido e as continuações dele, que estão logo antes.
+        if pedidos > MAX_CONVERSAS {
+            let mut corte = i;
+            while corte > 0 && continuacao(&todas[corte - 1]) {
+                corte -= 1;
+            }
+            todas.truncate(corte);
+            return;
+        }
+    }
+    todas.truncate(TETO_CONVERSAS);
+}
 
 /// As conversas dos dois computadores, da mais nova para a mais antiga. Cada uma é reconhecida pela hora.
 fn conversas(t: &Tres) -> String {
@@ -390,7 +419,7 @@ fn conversas(t: &Tres) -> String {
         }
     }
     todas.sort_by_key(|v| std::cmp::Reverse(hora(v)));
-    todas.truncate(MAX_CONVERSAS);
+    cortar(&mut todas);
     serde_json::to_string(&todas).unwrap_or_default()
 }
 
@@ -539,6 +568,35 @@ mod tests {
         let v: Vec<Value> = serde_json::from_str(&r.arquivos["bots/x/historico.json"]).unwrap();
         assert_eq!(v.iter().map(|x| x["em"].as_i64().unwrap()).collect::<Vec<_>>(), [3, 2, 1]);
         assert_eq!(v[0]["texto"], "aqui");
+    }
+
+    #[test]
+    fn historico_dos_dois_lados_guarda_50_pedidos_com_as_continuacoes() {
+        // 60 pedidos; as dez mais novas e a de número 51 têm uma continuação, que é mais nova que o pedido.
+        let mut itens: Vec<Value> = Vec::new();
+        for i in 0..60i64 {
+            let em = (60 - i) * 10;
+            if i < 10 || i == 50 {
+                itens.push(serde_json::json!({"em": em + 1, "gatilho": "continuação"}));
+            }
+            itens.push(serde_json::json!({"em": em}));
+        }
+        let lado = |resto: usize| {
+            let meu: Vec<&Value> = itens.iter().enumerate().filter(|(i, _)| i % 2 == resto).map(|(_, v)| v).collect();
+            serde_json::to_string(&meu).unwrap()
+        };
+        let (aqui, la) = (lado(0), lado(1));
+        let r = faz(
+            &[("bots/x/bot.md", "b"), ("bots/x/historico.json", "[]")],
+            &[("bots/x/bot.md", "b"), ("bots/x/historico.json", &aqui)],
+            &[("bots/x/bot.md", "b"), ("bots/x/historico.json", &la)],
+        );
+        let v: Vec<Value> = serde_json::from_str(&r.arquivos["bots/x/historico.json"]).unwrap();
+        let pedidos = v.iter().filter(|x| x["gatilho"].as_str() != Some("continuação")).count();
+        assert_eq!((pedidos, v.len()), (50, 60));
+        // O pedido mais antigo que ficou é o quinquagésimo; a continuação do seguinte saiu junto com ele.
+        assert_eq!(v.last().unwrap()["em"], 110);
+        assert!(!v.iter().any(|x| x["em"] == 101));
     }
 
     #[test]

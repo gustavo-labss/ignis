@@ -19,8 +19,16 @@ import { acharChrome } from "./lib/chrome.mjs";
 const RAIZ = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SAIDA = resolve(process.argv[2] ?? join(tmpdir(), "ignis-capturas"));
 const SO = process.argv[3] ?? "";
-const PORTA_APP = Number(process.env.PORTA ?? 4178);
-const PORTA_CDP = PORTA_APP + 5155;
+/** A primeira porta livre a partir desta: uma varredura anterior que não saiu limpa não atrapalha esta. */
+const portaLivre = (porta) =>
+  new Promise((pronto) => {
+    const tomada = createServer();
+    tomada.once("error", () => pronto(portaLivre(porta + 1)));
+    tomada.once("listening", () => tomada.close(() => pronto(porta)));
+    tomada.listen(porta, "127.0.0.1");
+  });
+const PORTA_APP = await portaLivre(Number(process.env.PORTA ?? 4178));
+const PORTA_CDP = await portaLivre(PORTA_APP + 5155);
 const CHROME = acharChrome();
 const TAMANHOS = [
   [1440, 900],
@@ -227,13 +235,40 @@ function instalarSimulacao() {
     }),
   });
   // ?cenario=marcas-quebradas: o arquivo de marcas acabou no meio. O quadro abre, com aviso.
-  if (cenario === "marcas-quebradas") respostas.duvidas_read = respostas.duvidas_read.slice(0, 60);
+  if (cenario("marcas-quebradas")) respostas.duvidas_read = respostas.duvidas_read.slice(0, 60);
   // ?cenario=duvida-de-outro-projeto: a única dúvida esperando é de outro projeto.
-  if (cenario === "duvida-de-outro-projeto") {
+  if (cenario("duvida-de-outro-projeto")) {
     const quadro = JSON.parse(respostas.board_read);
     // Os outros cartões são do projeto aberto, para o filtro deixar só a dúvida de fora.
     for (const c of quadro.cards) c.project = c.id === "c3" ? "site-da-agencia" : raiz.split("/").pop();
     respostas.board_read = JSON.stringify(quadro);
+  }
+  // ?cenario=fila-erro e fila-desistida: a que falhou, antes e depois de o IGNIS parar de tentar.
+  // ?cenario=fila-plano: a mesma fila parada pelo limite do plano, que não tenta de novo sozinha.
+  if (cenario("fila-erro") || cenario("fila-desistida") || cenario("fila-plano")) {
+    const vezes = cenario("fila-desistida") ? 3 : 1;
+    respostas.bots_list[1][0].estado = JSON.stringify({ pausada: cenario("fila-plano") ? "plano" : "erro", pergunta: vezes === 3 ? { em: 5, texto: "Posso fazer o push da branch de correção?" } : undefined, fila: [
+      { id: "f0", em: 1, texto: "Corrija a agência que some ao salvar", interrompida: true, falhas: { erro: cenario("fila-plano") ? "limite do plano" : "sem rede", iguais: cenario("fila-plano") ? 0 : vezes, total: vezes, em: Date.now() } },
+      ...(vezes === 3 ? [{ id: "f3", em: 4, texto: "Revisão pronta.", retida: true, cadeia: { id: "x", n: 81 }, de: { id: "b3", nome: "QA projeto-de-demonstracao" } }] : []),
+    ] });
+  }
+  // ?cenario=vigia: o CTO travado e retomado pelo vigia, o Dev esperando você e mais três paradas.
+  // vigia-parado é o mesmo com o "Parar tudo" ligado; vigia-vazio, nada pendente e o vigia parado.
+  if (cenario("vigia") || cenario("vigia-parado") || cenario("vigia-vazio")) {
+    // Intervalo curto para a conferência do vigia caber na foto; o resto é o padrão.
+    localStorage.setItem("ignis.vigia", JSON.stringify({ ligado: true, intervaloMin: 0.3, suspenso: !cenario("vigia") }));
+    const hora = 3600000;
+    if (!cenario("vigia-vazio")) {
+      respostas.bots_list[1][0].estado = JSON.stringify({ fila: [{ id: "f0", em: Date.now() - 14 * 60000, texto: "Corrija a agência que some ao salvar" }] });
+      respostas.bots_list[1][1].estado = JSON.stringify({ pergunta: { em: Date.now() - 6 * 60000, texto: "Posso fazer o push da branch de correção?" } });
+      respostas.bots_list[1][2].estado = JSON.stringify({ pausada: "fechou", fila: [
+        { id: "f1", em: Date.now() - 30 * hora, texto: "Reindexe as tabelas de atendimento", interrompida: true },
+        { id: "f2", em: Date.now() - 28 * hora, texto: "Confira o plano de consulta do relatório de horas" },
+      ] });
+      respostas.bots_list[1][3].estado = JSON.stringify({ pausada: "plano", fila: [{ id: "f3", em: Date.now() - 2 * hora, texto: "Revise o relatório de horas e aponte os erros", de: { id: "b0", nome: "CTO projeto-de-demonstracao" } }] });
+    }
+    // O sinal que o Rust daria: o CTO está há 12 minutos sem avançar, no mesmo passo.
+    respostas.bot_sinais = { b0: { semAvanco: 12 * 60000, passo: "Bash: npm run build" } };
   }
   let parar = () => {};
   const semGit = (cmd) => cenario("sem-git") && /^git_/.test(cmd);
@@ -266,7 +301,7 @@ function instalarSimulacao() {
         if (args.job.id !== "b0") return new Promise(() => {});
         return { texto: `Passei a correção ao Dev.\n\n<delegar para="Dev projeto-de-demonstracao">Corrija a agência que some ao salvar.</delegar>`, sessao: "s1", negados: [] };
       }
-      if (cmd === "bot_run" && cenario("fila")) return new Promise((_, falhar) => (parar = () => falhar("Parado por você")));
+      if (cmd === "bot_run" && (cenario("fila") || ["vigia", "vigia-parado", "vigia-vazio"].some(cenario))) return new Promise((_, falhar) => (parar = () => falhar("Parado por você")));
       if (cmd === "bot_stop") parar();
       return cmd in respostas ? respostas[cmd] : cmd.startsWith("plugin:event") ? 1 : null;
     },
@@ -420,10 +455,20 @@ preview.on("exit", () => (previewCaiu = true));
 const perfil = mkdtempSync(join(tmpdir(), "ignis-chrome-"));
 const chrome = spawn(CHROME, ["--headless=new", `--remote-debugging-port=${PORTA_CDP}`, `--user-data-dir=${perfil}`, ...(process.getuid?.() === 0 ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore" });
 const encerrar = () => {
-  preview.kill();
-  chrome.kill();
-  setTimeout(() => rmSync(perfil, { recursive: true, force: true }), 300);
+  // Pelo nome só: um Chrome sem janela que fica vivo depois de uma varredura interrompida responde
+  // na porta e a varredura seguinte acaba fotografando a tela dele.
+  for (const quem of [preview, chrome]) {
+    quem.kill();
+    quem.kill("SIGKILL");
+  }
+  try {
+    rmSync(perfil, { recursive: true, force: true });
+  } catch {
+    /* o perfil é temporário: se ainda estiver preso, o sistema o apaga depois. */
+  }
 };
+process.on("exit", encerrar);
+process.on("SIGINT", () => process.exit(130));
 
 try {
   let pagina;
@@ -444,6 +489,8 @@ try {
   let id = 0;
   const espera = new Map();
   const erros = [];
+  /** O que o cenário quer contar na varredura sem ser um erro (o caminho do foco, por exemplo). */
+  const notas = [];
   ws.onmessage = (ev) => {
     const m = JSON.parse(ev.data);
     if (m.method === "Runtime.exceptionThrown") erros.push(m.params.exceptionDetails.exception?.description?.slice(0, 200));
@@ -467,9 +514,21 @@ try {
   await enviar("Page.enable");
   await enviar("Page.addScriptToEvaluateOnNewDocument", { source: `(${instalarSimulacao})()` });
 
+  /**
+   * Repete até a página dizer que sim. A lista de bots, os quadros e o Kanban chegam do disco depois
+   * da primeira pintura: sem esperar por eles, a varredura parava no meio por causa do relógio.
+   */
+  const ate = async (expressao, quanto = 4000) => {
+    for (const fim = Date.now() + quanto; ; ) {
+      if (await rodar(expressao)) return true;
+      if (Date.now() >= fim) return false;
+      await sleep(150);
+    }
+  };
+
   // Clica no primeiro elemento visível do seletor cujo texto, aria-label ou título casa.
   const clicar = async (seletor, texto) => {
-    const ok = await rodar(`(() => {
+    const ok = await ate(`(() => {
       const re = new RegExp(${JSON.stringify(texto ?? "")});
       const el = [...document.querySelectorAll(${JSON.stringify(seletor)})].find(
         (e) => e.getClientRects().length && re.test(e.getAttribute("aria-label") || e.textContent.trim()));
@@ -487,11 +546,54 @@ try {
   };
   const esc = () => tecla("Escape", 27);
   const aba = (texto) => clicar("[role=tab]", texto);
+  /** Espera a pilha de avisos nascer: ela depende da conferência do vigia, não da pintura da tela. */
+  const temCartao = async () => {
+    if (await ate(`!!document.querySelector(".ui-avisos .ui-aviso")`, 45000)) return void (await sleep(300));
+    const onde = await rodar(`(document.querySelector(".statusbar")?.textContent || "sem barra de baixo").slice(0, 120)`);
+    erros.push(`a pilha de avisos não apareceu; barra de baixo: ${onde}`);
+  };
+
+  /** Anda de Tab em Tab e anota por onde o foco passou até entrar (ou não) no seletor. */
+  const tabearAte = async (seletor, voltas = 40) => {
+    const caminho = [];
+    for (let i = 0; i < voltas; i++) {
+      for (const type of ["rawKeyDown", "keyUp"]) await enviar("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+      const onde = await rodar(`(() => {
+        const a = document.activeElement;
+        if (!a || a === document.body) return null;
+        const nome = (a.getAttribute("aria-label") || a.textContent || "").trim().slice(0, 40);
+        // O elemento focado já responde por :focus-visible: ler o pseudo-elemento devolveria vazio.
+        const estilo = getComputedStyle(a);
+        const contorno = estilo.outlineStyle === "none" ? estilo.boxShadow : \`\${estilo.outlineWidth} \${estilo.outlineColor}\`;
+        return { nome, dentro: !!a.closest(${JSON.stringify(seletor)}), contorno };
+      })()`);
+      if (!onde) continue;
+      caminho.push(onde.nome);
+      if (onde.dentro) {
+        notas.push(`foco pelo teclado chega em "${onde.nome}" com ${caminho.length} Tabs, contorno ${onde.contorno}`);
+        return true;
+      }
+    }
+    erros.push(`foco pelo teclado não chega em ${seletor}: ${caminho.join(" › ")}`);
+    return false;
+  };
+  // O menu do botão direito, no canto de baixo do elemento.
+  const menuDe = async (seletor) => {
+    const achou = await ate(`(() => {
+      const e = document.querySelector(${JSON.stringify(seletor)});
+      if (!e) return false;
+      const r = e.getBoundingClientRect();
+      e.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.bottom }));
+      return true;
+    })()`);
+    if (!achou) erros.push(`não achei: ${seletor}`);
+    await sleep(300);
+  };
   const rolarAte = async (seletor, texto) => {
     const achar = texto
       ? `[...document.querySelectorAll(${JSON.stringify(seletor)})].find((x) => x.getClientRects().length && new RegExp(${JSON.stringify(texto)}).test(x.getAttribute("aria-label") || x.textContent.trim()))`
       : `document.querySelector(${JSON.stringify(seletor)})`;
-    if (!(await rodar(`(() => { const e = ${achar}; e?.scrollIntoView({ block: "center" }); return !!e; })()`))) erros.push(`não achei: ${seletor} ${texto ?? ""}`);
+    if (!(await ate(`(() => { const e = ${achar}; e?.scrollIntoView({ block: "center" }); return !!e; })()`))) erros.push(`não achei: ${seletor} ${texto ?? ""}`);
     await sleep(200);
   };
   // Arrasta a alça `qual` dentre as de `seletor` até a posição x, com o ponteiro de verdade.
@@ -528,8 +630,8 @@ try {
 
   // Solta na conversa três imagens desenhadas na hora e um arquivo que não entra, para aparecer o aviso.
   const anexarImagens = async (alvo = ".conversa") => {
-    // Sem o alvo não há onde soltar: um aviso na varredura, não uma parada no meio dela.
-    if (!(await rodar(`!!document.querySelector(${JSON.stringify(alvo)})`))) {
+    // Sem o alvo não há o que anexar: um aviso na varredura, não uma parada no meio dela.
+    if (!(await ate(`!!document.querySelector(${JSON.stringify(alvo)})`))) {
       erros.push(`não achei: ${alvo}`);
       return;
     }
@@ -564,7 +666,7 @@ try {
   };
   // Põe o foco no elemento, pelo teclado, e devolve se achou.
   const focar = async (seletor, texto) => {
-    const ok = await rodar(`(() => {
+    const ok = await ate(`(() => {
       const re = new RegExp(${JSON.stringify(texto ?? "")});
       const el = [...document.querySelectorAll(${JSON.stringify(seletor)})].find(
         (e) => e.getClientRects().length && re.test(e.getAttribute("aria-label") || e.textContent.trim()));
@@ -598,11 +700,6 @@ try {
       return true;
     })()`);
     if (!ok) erros.push(`não achei o projeto: ${texto}`);
-    await sleep(350);
-  };
-  const botaoDireito = async (seletor) => {
-    const ok = await rodar(`(() => { const e = document.querySelector(${JSON.stringify(seletor)}); if (!e) return false; const r = e.getBoundingClientRect(); e.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.bottom })); return true; })()`);
-    if (!ok) erros.push(`não achei: ${seletor}`);
     await sleep(350);
   };
   const menuNoLado = async () => {
@@ -661,7 +758,7 @@ try {
     ["git-etiquetas", async () => { await abrirGit(); await clicar(".gg-mais", "^Mais"); }],
     ["git-ambiente", async () => { await abrirGit(); await clicar(".git-barra button", "^Ambiente"); }],
     ["git-enviar", async () => { await abrirGit(); await clicar(".git-barra button", "^Push"); }],
-    ["git-busca", async () => { await abrirGit(); await rodar(`document.querySelector(".git-busca input").focus()`); await enviar("Input.insertText", { text: "porta" }); await sleep(300); }],
+    ["git-busca", async () => { await abrirGit(); await focar(".git-busca input"); await enviar("Input.insertText", { text: "porta" }); await sleep(300); }],
     ["git-nova-worktree", async () => { await abrirGit(); await mostrarLista(); await clicar(".git-lista button", "^Nova worktree$"); }],
     ["kanban", async () => aba("^Kanban")],
     ["kanban-nova", async () => { await aba("^Kanban"); await clicar(".kb-head button", "^Nova tarefa em Fazendo$"); }],
@@ -691,8 +788,23 @@ try {
     ["bots-rodando-com-fila", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await mandar("Quando acabar, atualize o README."); }, "fila"],
     ["bots-equipe-trabalhando", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await mandar("Corrija a agência que some ao salvar."); }, "equipe"],
     ["bots-fila-parada", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await clicar(".compositor button", "^Parar$"); }, "fila"],
+    ["bots-fila-erro", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); }, "fila-erro"],
+    ["bots-fila-desistida", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); }, "fila-desistida"],
+    ["bots-fila-plano", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); }, "fila-plano"],
+    ["pendencias", async () => clicar(".statusbar button", "pendências$"), "fila-desistida"],
+    // O vigia confere a cada 20 segundos: a espera é pela travada, que só aparece na conferência.
+    ["pendencias-vigia", async () => { await temCartao(); await clicar(".statusbar button", "pendência"); }, "vigia"],
+    ["avisos-do-vigia", async () => temCartao(), "vigia"],
+    // A mesma pilha, agora só pelo teclado: a foto mostra onde o contorno do foco para.
+    ["avisos-do-vigia-foco", async () => { await temCartao(); await tabearAte(".ui-avisos"); }, "vigia"],
+    // "Responder" nas pendências leva à conversa do bot, com a pergunta à vista, não à aba de configurar.
+    ["pendencias-responder", async () => { await temCartao(); await clicar(".statusbar button", "pendência"); await clicar(".pend-botoes button", "^Responder$"); }, "vigia"],
+    // A pendência parada pelo limite do plano, no fim da lista: o botão diz "Enviar agora" e o "Falta" cabe inteiro.
+    ["pendencias-plano", async () => { await temCartao(); await clicar(".statusbar button", "pendência"); await rolarAte(".pend-lista li:last-child"); }, "vigia"],
+    ["pendencias-suspensa", async () => clicar(".statusbar button", "Vigia parada"), "vigia-parado"],
+    ["pendencias-vazia", async () => clicar(".statusbar button", "Vigia parada"), "vigia-vazio"],
     ["bots-configurar", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Configurar"); }],
-    ["bots-rosto", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Configurar"); await rodar(`document.querySelector(".bots-rostos").scrollIntoView({ block: "center" })`); }],
+    ["bots-rosto", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Configurar"); await rolarAte(".bots-rostos"); }],
     ["bots-memoria", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Memória"); }],
     ["quadros-todas", async () => aba("^Quadros")],
     ["quadros-automacao", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^Pegar o próximo"); await clicar("button", "^Mostrar tudo"); }],
@@ -730,14 +842,14 @@ try {
     }],
     // "Mandar para" uma lateral: o ícone muda de barra e a página vai para o meio, com aba.
     ["abas-mandar-para", async () => {
-      await botaoDireito('.menu-principal [aria-label^="Kanban"]');
+      await menuDe('.menu-principal [aria-label^="Kanban"]');
       await clicar("button", "^Mandar para: Barra da direita$");
     }],
     // "Abrir barra" numa lateral só com página: ela vai para o meio, e a coluna não abre.
     ["abas-abrir-barra", async () => {
-      await botaoDireito('[aria-label^="Claude"]');
+      await menuDe('[aria-label^="Claude"]');
       await clicar("button", "^Remover Claude");
-      await botaoDireito('.menu-principal [aria-label^="Kanban"]');
+      await menuDe('.menu-principal [aria-label^="Kanban"]');
       await clicar("button", "^Mandar para: Barra da direita$");
       await clicar(".menu-principal .barra-fechar", "^Fechar Kanban$");
       await clicar("button", "^Abrir barra da direita$");
@@ -759,6 +871,7 @@ try {
     ["conta", ajustes("Conta")],
     ["temas", ajustes("Temas")],
     ["layout", ajustes("Layout")],
+    ["vigia", ajustes("Vigia")],
     ["skills", ajustes("Skills")],
     ["skills-lista-larga", async () => { await ajustes("Skills")(); await clicar(".skills-lista button", "^revisar"); await arrastarAlca(".skills > .ui-divisoria", 0, janela - 420); }, "", "", "1440x900"],
     ["exportar", ajustes("Exportar")],
@@ -840,7 +953,7 @@ try {
       // O menu da barra é um só para todos os itens: errando o item, ele abre do mesmo jeito, só que sem as
       // opções dele, e a foto parece certa. Então achar o item pelo rótulo e, depois, conferir que o menu que
       // abriu é mesmo o dele — só o do item traz "Remover <nome>".
-      const achou = await rodar(`(() => {
+      const achou = await ate(`(() => {
         const e = document.querySelector('.menu-principal [aria-label="Kanban"]');
         if (!e) return false;
         const r = e.getBoundingClientRect();
@@ -872,6 +985,7 @@ try {
       // Há tela que só existe num tamanho de janela (o "+N" aparece quando a barra enche).
       if (so && !so.split(" ").includes(`${largura}x${altura}`)) continue;
       erros.length = 0;
+      notas.length = 0;
       await enviar("Page.navigate", { url: `http://127.0.0.1:${PORTA_APP}/?${new URLSearchParams({ ...(cenario && { cenario }), ...(qual && { janela: qual }) })}` });
       await sleep(900);
       await abrir();
@@ -879,7 +993,7 @@ try {
       const foto = await enviar("Page.captureScreenshot", { format: "png" });
       writeFileSync(join(SAIDA, `${nome}-${largura}x${altura}.png`), Buffer.from(foto.result.data, "base64"));
       const achados = await rodar(`(${varrer})()`);
-      relatorio.push(`\n## ${nome} ${largura}x${altura}`, ...achados, ...erros.map((e) => `ERRO  ${e}`));
+      relatorio.push(`\n## ${nome} ${largura}x${altura}`, ...achados, ...notas.map((n) => `nota  ${n}`), ...erros.map((e) => `ERRO  ${e}`));
       await esc();
     }
   }

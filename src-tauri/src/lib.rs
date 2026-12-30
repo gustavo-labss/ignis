@@ -16,6 +16,7 @@ mod agentes;
 mod ambientes;
 mod anexos;
 mod arquivos_md;
+mod avanco;
 mod board;
 mod bot;
 mod chrome;
@@ -959,9 +960,11 @@ fn git_push(repo: String, branch: Option<String>, state: State<AppState>) -> Res
 
 // ---------- Terminal (PTY com Claude Code) ----------
 
-/// Aceita só letras, números, hífen, ponto e sublinhado (ex.: claude-sonnet-5-6).
+/// Aceita só letras, números, hífen, ponto e sublinhado (ex.: claude-sonnet-5-6). Começar com hífen não vale:
+/// estes valores vão para a linha de comando do Claude Code (a conversa em `--resume <valor>`, por exemplo), e
+/// um valor começado por `-` viraria outra opção.
 fn safe_token(s: &str, max: usize) -> bool {
-    !s.is_empty() && s.len() <= max && s.chars().all(|c| c.is_ascii_alphanumeric() || "-._".contains(c))
+    !s.is_empty() && !s.starts_with('-') && s.len() <= max && s.chars().all(|c| c.is_ascii_alphanumeric() || "-._".contains(c))
 }
 
 /// Níveis aceitos por `claude --effort <nível>`.
@@ -1373,11 +1376,18 @@ async fn term_window_open(message: serde_json::Value, app: AppHandle) -> Result<
 const BOTS_WINDOW: &str = "bots";
 
 /// Janela só dos bots. Também `async`, pelo mesmo motivo da de terminais.
+/// O pedido diz que bot mostrar e em que aba. Ele fica guardado antes de a janela existir: uma recém-criada
+/// ainda não está ouvindo, e busca o que a esperava assim que nasce.
 #[tauri::command]
-async fn bots_window_open(app: AppHandle) -> Result<(), String> {
+async fn bots_window_open(pedido: Option<serde_json::Value>, app: AppHandle) -> Result<(), String> {
+    if let Some(p) = pedido {
+        janelas::guardar_recado(BOTS_WINDOW, p);
+    }
     if let Some(window) = app.get_webview_window(BOTS_WINDOW) {
         let _ = window.unminimize();
-        return window.set_focus().map_err(|e| e.to_string());
+        window.set_focus().map_err(|e| e.to_string())?;
+        // Já aberta, ela não vai nascer de novo para buscar o pedido: é avisada agora.
+        return app.emit_to(BOTS_WINDOW, "recado", ()).map_err(|e| e.to_string());
     }
     tauri::WebviewWindowBuilder::new(&app, BOTS_WINDOW, tauri::WebviewUrl::App("index.html".into()))
         .title("IGNIS - Bots")
@@ -1558,6 +1568,7 @@ pub fn run() {
             bot::bot_head,
             bot::bot_run,
             bot::bot_stop,
+            bot::bot_sinais,
             arquivos_md::skills_list,
             arquivos_md::skill_save,
             arquivos_md::skill_rename,
@@ -1855,6 +1866,16 @@ mod tests {
         for ruim in ["../x", "a/b", "a\\b", "a b", "a;rm -rf", "$(id)", "a|b", "a\nb", "é", "a\0b"] {
             assert!(!safe_token(ruim, 64), "deveria recusar {ruim:?}");
         }
+    }
+
+    /// O valor vai para a linha de comando do Claude Code (a conversa entra em `--resume <valor>`): começando
+    /// com hífen, ele seria lido como outra opção, e não como o valor que devia ser.
+    #[test]
+    fn safe_token_recusa_valor_que_parece_opcao() {
+        for ruim in ["-", "--", "-p", "--resume", "--dangerously-skip-permissions", "-dir"] {
+            assert!(!safe_token(ruim, 64), "deveria recusar {ruim:?}");
+        }
+        assert!(safe_token("a-b", 64), "hífen no meio continua valendo");
     }
 
     #[test]

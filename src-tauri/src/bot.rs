@@ -2,11 +2,12 @@
 //! Uma execução usa o Claude Code em modo não interativo (`claude -p`), com o login e o plano do usuário.
 //! O que é um bot e quando ele roda fica em src/robos.ts; aqui é o disco e o processo.
 
+use crate::avanco::{Avanco, Sinal};
 use crate::{anexos, guarda, inside_root, navegador, platform, root_of, safe_token, status_dir, texto, valid_effort, AppState};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
-use std::io::{ErrorKind, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -198,11 +199,14 @@ pub struct Reply {
     sessao: Option<String>,
     /// O que ele tentou fazer e a permissão não deixou.
     negados: Vec<String>,
+    /// Quanto esta execução custou, em dólar, como o Claude Code informou. `None`: ele não disse.
+    custo: Option<f64>,
 }
 
 struct Running {
     pid: u32,
     stopped: Arc<AtomicBool>,
+    avanco: Arc<Mutex<Avanco>>,
 }
 static RUNNING: Mutex<Option<HashMap<String, Running>>> = Mutex::new(None);
 
@@ -218,10 +222,13 @@ fn tools(access: Access) -> Option<&'static str> {
 /// Permissões de uma execução sem ninguém olhando: o que não está liberado é negado.
 /// Enviar código só é possível no automático, e ali nunca reescrevendo o que já está no servidor.
 /// As regras daqui comparam só o texto; quem entende o comando é a guarda (`ignis` é o programa que ela roda).
-fn settings(access: Access, ignis: &Path) -> serde_json::Value {
+fn settings(access: Access, ignis: &Path, travas: &[(String, String)]) -> serde_json::Value {
     if access == Access::Tudo {
         return serde_json::json!({
             "hooks": guarda::gancho(ignis, "tudo"),
+            // Um arquivo de ajustes do usuário ou do projeto pode desligar todos os ganchos, inclusive a guarda.
+            // Dizendo que não aqui, no arquivo do `--settings`, que vale mais que os dois, o de fora não pega.
+            "disableAllHooks": false,
             "permissions": {
                 "defaultMode": "auto",
                 // Olhar a página não muda nada; navegar, clicar e digitar passam pela avaliação do modo automático.
@@ -237,6 +244,10 @@ fn settings(access: Access, ignis: &Path) -> serde_json::Value {
     };
     serde_json::json!({
         "hooks": guarda::gancho(ignis, "travado"),
+        "disableAllHooks": false,
+        // As mesmas travas que vão no ambiente. Aqui elas vencem o `env` que o projeto ou o usuário
+        // tenham posto nos ajustes deles, que de outro jeito as apagaria.
+        "env": travas.iter().map(|(k, v)| (k.clone(), serde_json::Value::from(v.clone()))).collect::<serde_json::Map<_, _>>(),
         "permissions": {
             "defaultMode": if access == Access::Leitura { "dontAsk" } else { "acceptEdits" },
             "allow": allow,
@@ -290,13 +301,25 @@ fn ajustes_do_git(travas: &Path) -> Vec<(String, String)> {
         ("gpg.format", "openpgp".into()),
         ("gpg.program", "bloqueado-pelo-ignis".into()),
     ];
-    ajustes.extend(["https://", "http://", "ssh://", "git://", "git@", "file://", "/"].map(|inicio| ("url.bloqueado-pelo-ignis://.pushInsteadOf", inicio.to_string())));
-    let mut todos = vec![("GIT_CONFIG_COUNT".to_string(), ajustes.len().to_string())];
+    // `./` e `../`: um remoto escrito como caminho relativo (`../servidor.git`) não começa por
+    // nenhum dos outros, e sem eles o envio saía por ali.
+    ajustes.extend(["https://", "http://", "ssh://", "git://", "git@", "file://", "/", "./", "../"].map(|inicio| ("url.bloqueado-pelo-ignis://.pushInsteadOf", inicio.to_string())));
+    // `GIT_CONFIG_PARAMETERS` vence o `GIT_CONFIG_COUNT`: vazio, não sobra nada do que veio de fora.
+    let mut todos = vec![("GIT_CONFIG_PARAMETERS".to_string(), String::new()), ("GIT_CONFIG_COUNT".to_string(), ajustes.len().to_string())];
     for (i, (chave, valor)) in ajustes.into_iter().enumerate() {
         todos.push((format!("GIT_CONFIG_KEY_{i}"), chave.into()));
         todos.push((format!("GIT_CONFIG_VALUE_{i}"), valor));
     }
     todos
+}
+
+/// Tudo o que vai no ambiente de quem não pode enviar código: as travas do Git e as credenciais do
+/// GitHub bloqueadas. Uma lista só, usada no processo do Claude Code e no `env` do `--settings`, para
+/// que os dois não fiquem diferentes.
+fn travas_do_ambiente(base: &Path) -> Result<Vec<(String, String)>, String> {
+    let mut todas = vec![("GH_TOKEN".to_string(), "bloqueado".to_string()), ("GITHUB_TOKEN".to_string(), "bloqueado".to_string())];
+    todas.extend(ajustes_do_git(&write_locks(base)?));
+    Ok(todas)
 }
 
 fn parse_reply(stdout: &str, stderr: &str) -> Result<Reply, String> {
@@ -310,14 +333,17 @@ fn parse_reply(stdout: &str, stderr: &str) -> Result<Reply, String> {
         return Err(if texto.is_empty() { "O Claude Code terminou sem uma resposta".into() } else { texto });
     }
     let negados = json["permission_denials"].as_array().into_iter().flatten().map(describe_denial).collect();
-    Ok(Reply { texto, sessao: json["session_id"].as_str().map(String::from), negados })
+    let custo = json["total_cost_usd"].as_f64().filter(|c| c.is_finite() && *c >= 0.0);
+    Ok(Reply { texto, sessao: json["session_id"].as_str().map(String::from), negados, custo })
 }
 
 /// "Bash: npm test", para mostrar em uma linha.
 fn describe_denial(denial: &serde_json::Value) -> String {
-    let input = &denial["tool_input"];
+    texto_da_acao(denial["tool_name"].as_str().unwrap_or("Ação"), &denial["tool_input"])
+}
+
+pub(crate) fn texto_da_acao(tool: &str, input: &serde_json::Value) -> String {
     let target = ["command", "file_path", "url", "pattern", "query"].iter().find_map(|k| input[k].as_str()).unwrap_or_default();
-    let tool = denial["tool_name"].as_str().unwrap_or("Ação");
     let line: String = target.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(160).collect();
     if line.is_empty() { tool.to_string() } else { format!("{tool}: {line}") }
 }
@@ -326,12 +352,14 @@ fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
     let system = write(base, &job.id, "sistema.md", &job.sistema)?;
     let config = bot_dir(base, &job.id)?.join("permissoes.json");
     let ignis = std::env::current_exe().map(|p| platform::plain(&p)).map_err(|e| e.to_string())?;
-    fs::write(&config, settings(job.acesso, &ignis).to_string()).map_err(|e| e.to_string())?;
+    let travas = if job.acesso == Access::Tudo { Vec::new() } else { travas_do_ambiente(base)? };
+    fs::write(&config, settings(job.acesso, &ignis, &travas).to_string()).map_err(|e| e.to_string())?;
 
     let line = platform::claude_command();
     let mut cmd = platform::background(&line[0]);
     cmd.args(&line[1..])
-        .args(["-p", "--output-format", "json", "--model", &job.model, "--effort", &job.effort])
+        // Um evento por linha, enquanto trabalha: é o sinal de avanço (avanco.rs). Com `-p`, pede `--verbose`.
+        .args(["-p", "--output-format", "stream-json", "--verbose", "--model", &job.model, "--effort", &job.effort])
         .args(args_dos_anexos(&bot_dir(base, &job.id)?))
         .arg("--settings")
         .arg(&config)
@@ -349,9 +377,7 @@ fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
         cmd.arg("--mcp-config").arg(navegador::mcp_config(&bot_dir(base, &job.id)?, Some(cwd))?).env("MCP_TIMEOUT", "120000");
     }
     cmd.args(args_da_conversa(job));
-    if job.acesso != Access::Tudo {
-        cmd.envs([("GH_TOKEN", "bloqueado"), ("GITHUB_TOKEN", "bloqueado")]).envs(ajustes_do_git(&write_locks(base)?));
-    }
+    cmd.envs(travas.iter().map(|(nome, valor)| (nome.as_str(), valor.as_str())));
     // O Node do projeto (.nvmrc) na frente: o Claude Code e o npx que ele abrir usam esse.
     // `cwd` vem de `folder`, já na forma simples.
     cmd.env("PATH", platform::project_path(cwd))
@@ -361,6 +387,7 @@ fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
         .stderr(Stdio::piped());
 
     let stopped = Arc::new(AtomicBool::new(false));
+    let avanco = Arc::new(Mutex::new(Avanco::novo(Instant::now())));
     let mut child = {
         let mut guard = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
         let running = guard.get_or_insert_with(HashMap::new);
@@ -368,9 +395,11 @@ fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
             return Err("Este bot já está rodando".into());
         }
         let child = cmd.spawn().map_err(|e| format!("Não consegui abrir o Claude Code. Ele está instalado? ({e})"))?;
-        running.insert(job.id.clone(), Running { pid: child.id(), stopped: stopped.clone() });
+        running.insert(job.id.clone(), Running { pid: child.id(), stopped: stopped.clone(), avanco: avanco.clone() });
         child
     };
+    // Até o fim da execução: é por isto que o vigia mede o que o agente abrir.
+    let _medicao = platform::medir_filhos(&child);
     // O pedido vai pela entrada padrão: sem limite de tamanho e sem problema com aspas.
     if let Some(mut stdin) = child.stdin.take() {
         let text = job.pedido.clone();
@@ -394,7 +423,26 @@ fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
             std::thread::sleep(Duration::from_millis(500));
         }
     });
-    let out = child.wait_with_output();
+    // Os erros são lidos à parte, para nenhum dos dois canos encher e travar o processo.
+    let erros = child.stderr.take().map(|mut e| {
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            let _ = e.read_to_end(&mut bytes);
+            String::from_utf8_lossy(&bytes).into_owned()
+        })
+    });
+    let mut saida = String::new();
+    if let Some(stdout) = child.stdout.take() {
+        for bytes in BufReader::new(stdout).split(b'\n').map_while(Result::ok) {
+            let linha = String::from_utf8_lossy(&bytes);
+            if avanco.lock().unwrap_or_else(|e| e.into_inner()).linha(&linha, Instant::now()) {
+                saida.push_str(&linha);
+                saida.push('\n');
+            }
+        }
+    }
+    let fim = child.wait();
+    let erros = erros.and_then(|t| t.join().ok()).unwrap_or_default();
     done.store(true, Ordering::Relaxed);
     if let Some(running) = RUNNING.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         running.remove(&job.id);
@@ -405,8 +453,31 @@ fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
     if late.load(Ordering::Relaxed) {
         return Err("Passou de 2 horas e foi interrompido".into());
     }
-    let out = out.map_err(|e| e.to_string())?;
-    parse_reply(&String::from_utf8_lossy(&out.stdout), &String::from_utf8_lossy(&out.stderr))
+    fim.map_err(|e| e.to_string())?;
+    parse_reply(&saida, &erros)
+}
+
+/// Como anda cada bot que está rodando, pelo id dele.
+#[tauri::command(async)]
+pub fn bot_sinais() -> HashMap<String, Sinal> {
+    // Medir o processador demora: fica fora da trava.
+    let rodando: Vec<_> = {
+        let guard = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+        guard.iter().flatten().map(|(id, r)| (id.clone(), r.pid, r.avanco.clone())).collect()
+    };
+    rodando
+        .into_iter()
+        .map(|(id, pid, avanco)| {
+            let medir = avanco.lock().unwrap_or_else(|e| e.into_inner()).com_comando();
+            let cpu = medir.then(|| platform::cpu_dos_filhos(pid)).flatten();
+            let mut a = avanco.lock().unwrap_or_else(|e| e.into_inner());
+            let agora = Instant::now();
+            if medir {
+                a.processador(cpu, agora);
+            }
+            (id, a.sinal(agora))
+        })
+        .collect()
 }
 
 /// Pasta de trabalho: a do bot, que pode ser de outro projeto, ou a que está aberta.
@@ -512,7 +583,10 @@ mod tests {
     #[test]
     fn le_resposta_e_erros() {
         let ok = parse_reply("aviso qualquer\n{\"result\":\"oi\\n\",\"session_id\":\"abc\",\"is_error\":false}\n", "").unwrap();
-        assert_eq!(ok, Reply { texto: "oi".into(), sessao: Some("abc".into()), negados: vec![] });
+        assert_eq!(ok, Reply { texto: "oi".into(), sessao: Some("abc".into()), negados: vec![], custo: None });
+        let caro = parse_reply(r#"{"result":"oi","total_cost_usd":1.25}"#, "").unwrap();
+        assert_eq!(caro.custo, Some(1.25));
+        assert_eq!(parse_reply(r#"{"result":"oi","total_cost_usd":"x"}"#, "").unwrap().custo, None);
         let barrado = parse_reply(r#"{"result":"x","permission_denials":[{"tool_name":"Bash","tool_input":{"command":"npm\n test"}},{"tool_name":"Y"}]}"#, "").unwrap();
         assert_eq!(barrado.negados, ["Bash: npm test", "Y"]);
         assert_eq!(parse_reply(r#"{"result":"sem login","is_error":true}"#, ""), Err("sem login".into()));
@@ -602,20 +676,44 @@ mod tests {
     #[test]
     fn enviar_codigo_so_no_automatico() {
         for a in [Access::Leitura, Access::Editar, Access::Comandos] {
-            let config = settings(a, Path::new("/ignis"));
+            let config = settings(a, Path::new("/ignis"), &[]);
             let deny = config["permissions"]["deny"].to_string();
             let allow = config["permissions"]["allow"].to_string();
             assert_eq!(allow.contains("\"Bash\""), a == Access::Comandos);
             assert!(deny.contains("git push") && deny.contains("git commit") && deny.contains("mcp__"));
         }
         assert!(!tools(Access::Leitura).unwrap().contains("Edit"));
-        assert_eq!(settings(Access::Leitura, Path::new("/ignis"))["permissions"]["defaultMode"], "dontAsk");
-        let auto = settings(Access::Tudo, Path::new("/ignis"));
+        assert_eq!(settings(Access::Leitura, Path::new("/ignis"), &[])["permissions"]["defaultMode"], "dontAsk");
+        let auto = settings(Access::Tudo, Path::new("/ignis"), &[]);
         assert_eq!((auto["permissions"]["defaultMode"].as_str(), tools(Access::Tudo)), (Some("auto"), None));
         assert!(auto["permissions"]["deny"].to_string().contains("--force"));
         // A guarda vale nos dois, cada um com o seu limite.
         assert_eq!(auto["hooks"]["PreToolUse"][0]["hooks"][0]["args"], serde_json::json!(["guarda", "tudo"]));
-        assert_eq!(settings(Access::Comandos, Path::new("/ignis"))["hooks"]["PreToolUse"][0]["hooks"][0]["args"][1], "travado");
+        assert_eq!(settings(Access::Comandos, Path::new("/ignis"), &[])["hooks"]["PreToolUse"][0]["hooks"][0]["args"][1], "travado");
+        // E ninguém desliga a guarda por um arquivo de ajustes do usuário ou do projeto.
+        for a in [Access::Tudo, Access::Leitura, Access::Editar, Access::Comandos] {
+            assert_eq!(settings(a, Path::new("/ignis"), &[])["disableAllHooks"], serde_json::json!(false));
+        }
+    }
+
+    #[test]
+    fn as_travas_do_ambiente_tambem_vao_no_settings() {
+        let base = std::env::temp_dir().join(format!("ignis-travas-env-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let travas = travas_do_ambiente(&base).unwrap();
+        let env = settings(Access::Comandos, Path::new("/ignis"), &travas)["env"].clone();
+        // O arquivo do `--settings` leva exatamente o que vai no ambiente: nem a mais, nem a menos.
+        assert_eq!(env.as_object().map(serde_json::Map::len), Some(travas.len()));
+        for (nome, valor) in &travas {
+            assert_eq!(env[nome], serde_json::Value::from(valor.clone()), "{nome}");
+        }
+        let tem = |nome: &str| travas.iter().any(|(n, _)| n == nome);
+        assert!(tem("GH_TOKEN") && tem("GITHUB_TOKEN") && tem("GIT_CONFIG_COUNT") && tem("GIT_CONFIG_KEY_0"));
+        // Os ajustes que o Git lê de outra variável também são zerados: senão venceriam os daqui.
+        assert_eq!(travas.iter().find(|(n, _)| n == "GIT_CONFIG_PARAMETERS").map(|(_, v)| v.as_str()), Some(""));
+        // No automático não vai nada disso, nem no ambiente nem no arquivo.
+        assert_eq!(settings(Access::Tudo, Path::new("/ignis"), &[])["env"], serde_json::Value::Null);
+        let _ = fs::remove_dir_all(&base);
     }
 
     #[cfg(unix)]
@@ -652,6 +750,14 @@ mod tests {
         let (fez, erro) = git(&repo, true, &["push", "--no-verify", "origin", "main"]);
         assert!(!fez && erro.contains("bloqueado-pelo-ignis"), "{erro}");
         assert!(git(&repo, true, &["fetch", "origin"]).0, "ler do servidor continua valendo");
+
+        // O mesmo servidor por um caminho relativo: não começa por `/` nem por `file://`.
+        assert!(git(&repo, false, &["remote", "set-url", "origin", "../servidor.git"]).0);
+        let (fez, erro) = git(&repo, true, &["push", "--no-verify", "origin", "main"]);
+        assert!(!fez && erro.contains("bloqueado-pelo-ignis"), "{erro}");
+        let (fez, erro) = git(&repo, true, &["push", "--no-verify", "./servidor.git", "main"]);
+        assert!(!fez && erro.contains("bloqueado-pelo-ignis"), "{erro}");
+        // E o caminho relativo funciona quando não há trava, senão o teste de cima não provava nada.
         assert!(git(&repo, false, &["push", "origin", "main"]).0);
         let _ = fs::remove_dir_all(&base);
     }

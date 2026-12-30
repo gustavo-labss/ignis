@@ -75,7 +75,7 @@ type Props = {
   onNovaJanela?: () => void;
   onStatus: (msg: string) => void;
   /** Bot que outra tela pediu para mostrar. */
-  pedido?: { id: string } | null;
+  pedido?: { id: string; aba?: Aba } | null;
 };
 
 /** Página dos bots: a lista à esquerda e, à direita, a conversa, a configuração e a memória do escolhido. */
@@ -94,8 +94,20 @@ export function Bots({ root, semPasta, onAbrirPasta, onAbrirArquivo, onTerminal,
     setAba(nova);
   };
   useEffect(() => {
-    if (pedido) abrir(pedido.id, "configurar");
+    if (pedido) abrir(pedido.id, pedido.aba ?? "conversa");
   }, [pedido]);
+  // A leitura do disco pode falhar: sem isto a lista ficava em "Carregando os bots…" para sempre.
+  const [erroAoLer, setErroAoLer] = useState<string | null>(null);
+  const [tentativa, setTentativa] = useState(0);
+  useEffect(() => {
+    if (bots) return;
+    let vivo = true;
+    void carregarBots().then(
+      () => vivo && setErroAoLer(null),
+      (e) => vivo && setErroAoLer(String(e)),
+    );
+    return () => void (vivo = false);
+  }, [bots, tentativa]);
   const novos = bot?.estado.novos ?? 0;
   useEffect(() => {
     if (aberto && aba === "conversa" && novos) void marcarVisto(aberto).catch(() => {});
@@ -169,6 +181,22 @@ export function Bots({ root, semPasta, onAbrirPasta, onAbrirArquivo, onTerminal,
           )}
           <BotaoNovaJanela rotulo="Abrir os bots em outra janela" onClick={onNovaJanela} />
         </div>
+        {/* Enquanto o disco não responde a lista fica vazia: sem esta linha parece que não há bot nenhum.
+            A frase fica só aqui: ao lado ela saía de novo, lado a lado, em tela larga. */}
+        {!bots && (
+          <p className="muted" aria-live="polite">
+            {erroAoLer ? (
+              <>
+                Não consegui ler os bots.{" "}
+                <Botao tamanho="p" onClick={() => setTentativa((n) => n + 1)}>
+                  Tentar de novo
+                </Botao>
+              </>
+            ) : (
+              "Carregando os bots…"
+            )}
+          </p>
+        )}
         {fixados.length > 0 && (
           <div className="bots-fixados">
             {fixados.map((b) => (
