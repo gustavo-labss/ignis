@@ -1,6 +1,6 @@
 // O vigia: o que fazer com cada tarefa passada aos bots. Sem tela, sem disco e sem chamar modelo: recebe as
 // tarefas, o sinal de quem está rodando e a hora, e devolve as tarefas atualizadas e o que fazer.
-import { ANTIGA, MAX_FALHAS_IGUAIS, ehSemRede, type Falhas } from "../fila.ts";
+import { ANTIGA, MAX_FALHAS, MAX_FALHAS_IGUAIS, ehSemRede, type Falhas } from "../fila.ts";
 import { ehLimiteDoPlano } from "../limiteDoPlano.ts";
 import { comFalha } from "../filaAutomatica.ts";
 
@@ -27,6 +27,8 @@ export type Tarefa = {
   peloVigia?: boolean;
   /** O usuário mandou parar: nem ela nem o que saiu dela volta. */
   parada?: boolean;
+  /** O teto que ela já atingiu, quando atingiu algum. */
+  teto?: Teto;
   /** Antiga que o usuário mandou retomar. */
   confirmada?: boolean;
   /** Já há uma pergunta aberta por este motivo. */
@@ -41,11 +43,18 @@ export type Ajustes = { ligado: boolean; intervaloMin: number; travadoMin: numbe
 export const PADRAO: Ajustes = { ligado: true, intervaloMin: 1, travadoMin: 10, desistir: true };
 
 export const TETOS = { retomadas: 3, execucoes: 30, gasto: 10 };
+export type Teto = keyof typeof TETOS;
+/** Como cada teto aparece para quem lê. */
+export const NOME_DO_TETO: Record<Teto, string> = {
+  retomadas: `de ${TETOS.retomadas} retomadas`,
+  execucoes: `de ${TETOS.execucoes} execuções`,
+  gasto: `de US$ ${TETOS.gasto}`,
+};
 export const COMANDO_LONGO = 30 * 60_000;
 export { ANTIGA };
 export const AO_MESMO_TEMPO = 3;
 
-export type Motivo = "comando" | "sem-sinal" | "teto" | "antiga" | "desistida";
+export type Motivo = "comando" | "sem-sinal" | "teto" | "antiga" | "desistida" | "parada";
 export type Acao =
   /** `parar`: está travada e o processo precisa sair antes. */
   | { tipo: "retomar"; tarefa: string; parar: boolean }
@@ -63,13 +72,17 @@ export function parada(t: Tarefa, todas: Map<string, Tarefa>): boolean {
 
 /** Uma tarefa terminou mal: soma a falha e diz se ainda vale tentar. */
 export function falhou(t: Tarefa, erro: string, agora: number, desistir: boolean): Tarefa {
-  // Sem rede, espera e tenta depois; no limite do plano, para e espera você: não conta falha nem retomada.
+  // No limite do plano, para e espera você: não conta tentativa nem retomada.
   if (ehLimiteDoPlano(erro)) return { ...t, estado: "voce", mudou: agora, peloVigia: false };
-  if (ehSemRede(erro)) return { ...t, estado: "interrompida", mudou: agora, peloVigia: false };
   const { falhas } = comFalha({ id: t.id, texto: "", em: 0, falhas: t.falhas }, erro, agora);
-  const chega = desistir && falhas!.iguais >= MAX_FALHAS_IGUAIS;
-  return { ...t, falhas, estado: chega ? "desistida" : "erro", mudou: agora, peloVigia: false };
+  // Sem rede ela espera e tenta depois, mas a tentativa conta: o total tem teto também para isso.
+  const chega = desistir && (falhas!.iguais >= MAX_FALHAS_IGUAIS || falhas!.total >= MAX_FALHAS);
+  const estado = chega ? "desistida" : ehSemRede(erro) ? "interrompida" : "erro";
+  return { ...t, falhas, estado, mudou: agora, peloVigia: false };
 }
+
+/** O que cada pedido original já gastou em execuções do vigia e em dólar fora das tarefas desta volta. */
+export type JaFeito = ReadonlyMap<string, { execucoes: number; gasto: number }>;
 
 export function conferir(
   tarefas: Tarefa[],
@@ -77,15 +90,17 @@ export function conferir(
   agora: number,
   ajustes: Ajustes = PADRAO,
   suspenso = false,
+  jaFeito: JaFeito = new Map(),
 ): { tarefas: Tarefa[]; acoes: Acao[] } {
   if (!ajustes.ligado) return { tarefas, acoes: [] };
   const todas = new Map(tarefas.map((t) => [t.id, t]));
   const acoes: Acao[] = [];
   let rodando = tarefas.filter((t) => t.peloVigia && t.estado === "trabalhando").length;
-  // Execuções do vigia e gasto, somados por pedido original.
+  // Execuções do vigia e gasto, somados por pedido original, com o que ele já gastou antes desta volta.
   const contas = new Map<string, { execucoes: number; gasto: number }>();
   for (const t of tarefas) {
-    const c = contas.get(t.raiz) ?? { execucoes: 0, gasto: 0 };
+    const antes = jaFeito.get(t.raiz);
+    const c = contas.get(t.raiz) ?? { execucoes: antes?.execucoes ?? 0, gasto: antes?.gasto ?? 0 };
     contas.set(t.raiz, { execucoes: c.execucoes + t.retomadas, gasto: c.gasto + t.gasto });
   }
 
@@ -94,10 +109,16 @@ export function conferir(
     acoes.push({ tipo: "perguntar", tarefa: t.id, motivo });
     return { ...t, perguntou: motivo };
   };
+  /** Há vaga para mais uma retomada agora? Sem vaga, a tarefa espera a vez em vez de contar falha. */
+  const temVaga = () => !suspenso && rodando < AO_MESMO_TEMPO;
   const retomar = (t: Tarefa, parar: boolean): Tarefa => {
+    // Saiu de uma que o usuário parou: não volta sozinha, pergunta.
+    if (parada(t, todas)) return perguntar(t, "parada");
     const c = contas.get(t.raiz)!;
-    if (t.retomadas >= TETOS.retomadas || c.execucoes >= TETOS.execucoes || c.gasto >= TETOS.gasto) return perguntar(t, "teto");
-    if (suspenso || rodando >= AO_MESMO_TEMPO) return t;
+    const teto: Teto | undefined =
+      t.retomadas >= TETOS.retomadas ? "retomadas" : c.execucoes >= TETOS.execucoes ? "execucoes" : c.gasto >= TETOS.gasto ? "gasto" : undefined;
+    if (teto) return perguntar({ ...t, teto }, "teto");
+    if (!temVaga()) return t;
     rodando++;
     c.execucoes++;
     acoes.push({ tipo: "retomar", tarefa: t.id, parar });
@@ -105,7 +126,8 @@ export function conferir(
   };
 
   const novas = tarefas.map((t): Tarefa => {
-    if (parada(t, todas)) return t;
+    // Parada pelo usuário e já fora do ar: fica como está. A que ainda roda passa pelo vigia, que pergunta.
+    if (parada(t, todas) && t.estado !== "trabalhando") return t;
     if (t.estado === "trabalhando") {
       const s = sinais[t.id];
       if (!s) return t;
@@ -114,6 +136,10 @@ export function conferir(
       if (s.semAvanco === null) return s.comando != null && s.comando < ajustes.travadoMin * 60_000 ? com : perguntar(com, "sem-sinal");
       if ((s.comando ?? 0) >= COMANDO_LONGO) return perguntar(com, "comando");
       if (s.semAvanco < ajustes.travadoMin * 60_000) return com.perguntou ? { ...com, perguntou: undefined } : com;
+      // Saiu de uma que o usuário parou: não volta sozinha, pergunta.
+      if (parada(t, todas)) return perguntar(com, "parada");
+      // Sem vaga agora (Parar tudo, ou três retomadas ao mesmo tempo): ela espera a vez, sem contar falha.
+      if (!temVaga()) return { ...com, estado: "travada" };
       const travada = falhou(com, `travou em ${com.passo ?? "?"}`, agora, ajustes.desistir);
       if (travada.estado === "desistida") {
         // Para o processo e avisa; não começa de novo.

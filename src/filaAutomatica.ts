@@ -10,9 +10,12 @@ export const ESPERAS = [60_000, 5 * 60_000];
 export function comFalha(item: Item, erro: string, agora: number): Item {
   const resumo = erro.replace(/\d+/g, "#").replace(/\s+/g, " ").trim().slice(0, 200);
   const antes = item.falhas;
-  // A rede caída e o limite do plano não são culpa do bot: não somam na conta de falhas.
-  if (ehSemRede(erro) || ehLimiteDoPlano(erro)) return { ...item, interrompida: true, falhas: { erro: resumo, iguais: antes?.iguais ?? 0, total: antes?.total ?? 0, em: agora } };
-  return { ...item, interrompida: true, falhas: { erro: resumo, iguais: antes?.erro === resumo ? antes.iguais + 1 : 1, total: (antes?.total ?? 0) + 1, em: agora } };
+  // O limite do plano não é tentativa: a fila para e espera você, sem gastar a conta.
+  if (ehLimiteDoPlano(erro)) return { ...item, interrompida: true, falhas: { erro: resumo, iguais: antes?.iguais ?? 0, total: antes?.total ?? 0, em: agora } };
+  // A rede caída não é culpa do bot e não soma falhas iguais, mas toda tentativa conta no total: com ela
+  // também há um teto, e a mensagem não fica repetindo para sempre.
+  const iguais = ehSemRede(erro) ? (antes?.iguais ?? 0) : antes?.erro === resumo ? antes.iguais + 1 : 1;
+  return { ...item, interrompida: true, falhas: { erro: resumo, iguais, total: (antes?.total ?? 0) + 1, em: agora } };
 }
 
 /** O que muda na fila nesta volta, ou null. `soltar` diz até que bloco cada cadeia já pode ir. */

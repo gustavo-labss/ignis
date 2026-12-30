@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MAX_CARTOES, avisosDoVigia, idDoAviso } from "../src/vigia/avisos.ts";
 import { pendencias } from "../src/vigia/pendencias.ts";
-import { ANTIGA, PADRAO, conferir, falhou, type Sinal, type Tarefa } from "../src/vigia/regras.ts";
+import { ANTIGA, NOME_DO_TETO, PADRAO, TETOS, conferir, falhou, type Sinal, type Tarefa } from "../src/vigia/regras.ts";
 
 const MIN = 60_000;
 const tarefa = (id: string, extra: Partial<Tarefa> = {}): Tarefa => ({ id, raiz: id, bot: id, texto: id, estado: "trabalhando", mudou: 0, retomadas: 0, gasto: 0, ...extra });
@@ -46,6 +46,53 @@ test("no máximo três retomadas ao mesmo tempo, e nenhuma com o Parar tudo", ()
   assert.equal(conferir(cinco, {}, MIN, PADRAO, true).acoes.length, 0);
 });
 
+test("filha de uma tarefa que você parou não volta sozinha: o vigia pergunta", () => {
+  const pai = tarefa("pai", { estado: "interrompida", parada: true });
+  const filha = tarefa("filha", { origem: "pai", raiz: "pai" });
+  const r = conferir([pai, filha], { filha: parado(11) }, MIN);
+  assert.deepEqual(r.acoes, [{ tipo: "perguntar", tarefa: "filha", motivo: "parada" }]);
+  assert.deepEqual([r.tarefas[1].retomadas, r.tarefas[1].falhas], [0, undefined], "não gasta tentativa nem conta falha");
+  assert.deepEqual(conferir(r.tarefas, { filha: parado(12) }, 2 * MIN).acoes, [], "pergunta uma vez só");
+  // A própria execução marcada vale igual, mesmo sem o pai na lista.
+  const marcada = tarefa("sozinha", { parada: true });
+  assert.deepEqual(conferir([marcada], { sozinha: parado(11) }, MIN).acoes, [{ tipo: "perguntar", tarefa: "sozinha", motivo: "parada" }]);
+});
+
+test("no teto a tarefa para, e o vigia diz qual teto foi", () => {
+  const caso = (t: Tarefa, jaFeito?: Map<string, { execucoes: number; gasto: number }>) => {
+    const r = conferir([t], { [t.id]: parado(11) }, MIN, PADRAO, false, jaFeito);
+    assert.deepEqual(r.acoes, [{ tipo: "perguntar", tarefa: t.id, motivo: "teto" }], t.id);
+    return r.tarefas[0].teto;
+  };
+  assert.equal(caso(tarefa("a", { retomadas: TETOS.retomadas })), "retomadas");
+  assert.equal(caso(tarefa("b", { gasto: TETOS.gasto })), "gasto");
+  assert.equal(caso(tarefa("c"), new Map([["c", { execucoes: TETOS.execucoes, gasto: 0 }]])), "execucoes");
+});
+
+test("o que a cadeia já gastou fora desta volta também conta no teto", () => {
+  const t = tarefa("a", { raiz: "pedido", estado: "erro" });
+  assert.deepEqual(conferir([t], {}, MIN).acoes, [{ tipo: "retomar", tarefa: "a", parar: false }]);
+  const r = conferir([t], {}, MIN, PADRAO, false, new Map([["pedido", { execucoes: 0, gasto: TETOS.gasto }]]));
+  assert.deepEqual(r.acoes, [{ tipo: "perguntar", tarefa: "a", motivo: "teto" }]);
+  assert.equal(r.tarefas[0].teto, "gasto");
+});
+
+test("sem vaga agora, a travada espera a vez em vez de virar desistida sem tentativa", () => {
+  const ids = ["a", "b", "c", "d", "e"];
+  const sinais = Object.fromEntries(ids.map((id, i) => [id, parado(11 + i)]));
+  let atual = ids.map((id) => tarefa(id));
+  for (let volta = 1; volta <= 12; volta++) atual = conferir(atual, sinais, volta * MIN).tarefas;
+  assert.deepEqual(atual.filter((t) => t.retomadas === 0).map((t) => t.id), [], "todas chegaram a ser tentadas");
+  assert.ok(atual.every((t) => (t.falhas?.total ?? 0) <= t.retomadas), "falha só conta quando houve tentativa");
+  const sem = atual.filter((t) => t.estado === "desistida" && (t.falhas?.iguais ?? 0) < 3);
+  assert.deepEqual(sem.map((t) => t.id), [], "nenhuma é dada como desistida sem as tentativas dela");
+});
+
+test("quem o vigia já retomou ocupa a vaga também nas voltas seguintes", () => {
+  const retomadas = ["x", "y", "z"].map((id) => tarefa(id, { peloVigia: true }));
+  assert.deepEqual(conferir([...retomadas, tarefa("w", { estado: "interrompida" })], {}, MIN).acoes, []);
+});
+
 test("interrompida há mais de 24 horas só volta com o usuário confirmando", () => {
   const velha = tarefa("a", { estado: "interrompida" });
   assert.deepEqual(conferir([velha], {}, ANTIGA).acoes, [{ tipo: "perguntar", tarefa: "a", motivo: "antiga" }]);
@@ -69,10 +116,17 @@ test("os tetos somam a equipe toda do mesmo pedido", () => {
   assert.deepEqual(conferir([caro, membro], {}, MIN).acoes, [{ tipo: "perguntar", tarefa: "b", motivo: "teto" }]);
 });
 
-test("sem internet não conta falha e volta sozinha; no limite do plano, para e espera você", () => {
-  const rede = falhou(tarefa("a"), "getaddrinfo ENOTFOUND api.anthropic.com", MIN, true);
-  assert.deepEqual([rede.estado, rede.falhas, rede.retomadas], ["interrompida", undefined, 0]);
+test("sem internet volta sozinha, mas cada tentativa conta e no teto ela para", () => {
+  const SEM_REDE = "getaddrinfo ENOTFOUND api.anthropic.com";
+  let rede = falhou(tarefa("a"), SEM_REDE, MIN, true);
+  assert.deepEqual([rede.estado, rede.falhas!.iguais, rede.falhas!.total], ["interrompida", 0, 1]);
   assert.deepEqual(conferir([rede], {}, 2 * MIN).acoes, [{ tipo: "retomar", tarefa: "a", parar: false }]);
+  for (let n = 2; n <= 6; n++) rede = falhou({ ...rede, falhas: rede.falhas }, SEM_REDE, n * MIN, true);
+  assert.deepEqual([rede.estado, rede.falhas!.total], ["desistida", 6]);
+  assert.deepEqual(conferir([rede], {}, 7 * MIN).acoes, [{ tipo: "perguntar", tarefa: "a", motivo: "desistida" }]);
+});
+
+test("no limite do plano, para e espera você", () => {
   const plano = falhou(tarefa("a"), "API Error: 429 You have hit your usage limit", MIN, true);
   assert.deepEqual([plano.estado, plano.falhas, plano.retomadas], ["voce", undefined, 0]);
   assert.deepEqual(conferir([plano], {}, 2 * MIN).acoes, [], "não insiste em laço nem troca de conta sozinho");
@@ -152,6 +206,22 @@ test("teto, falhas iguais e sem sinal têm cartão; esperar a vez ou a sua decis
     ["Cheguei ao limite do plano nesta tarefa.", ["continuar", "parar-aqui"]],
     ["Parei de tentar: Teimoso falhou 3 vezes do mesmo jeito.", ["ver"]],
   ]);
+});
+
+test("o cartão do teto diz qual foi, e o da filha parada não oferece retomar sozinho", () => {
+  const bot = (id: string, estado: object, rodando?: object) => ({ id, nome: id, inativo: false, estado, rodando });
+  const lista = pendencias([
+    bot("Caro", {}, { desde: 1, pedido: "subir", aviso: "teto", teto: "gasto" }),
+    bot("Filha", {}, { desde: 2, pedido: "testar", aviso: "parada" }),
+  ]);
+  assert.equal(lista[0].falta, `Sua decisão: cheguei ao limite ${NOME_DO_TETO.gasto} nesta tarefa.`);
+  assert.deepEqual(avisosDoVigia(lista, 10 * MIN).map((a) => [a.titulo, a.texto, a.acoes]), [
+    ["Caro", `Cheguei ao limite ${NOME_DO_TETO.gasto} nesta tarefa.`, ["continuar", "parar-aqui"]],
+    ["Filha", "Filha saiu de uma tarefa que você parou e travou. Não retomo sozinho.", ["parar", "retomar"]],
+  ]);
+  // Sem o vigia dizer qual, a retomada continua sendo o teto da execução de agora.
+  const semTeto = pendencias([bot("Outro", {}, { desde: 1, pedido: "x", aviso: "teto" })]);
+  assert.equal(semTeto[0].teto, NOME_DO_TETO.retomadas);
 });
 
 test("desligado ou sem tarefas, não faz nada", () => {

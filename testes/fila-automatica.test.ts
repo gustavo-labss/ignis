@@ -38,13 +38,27 @@ test("com um erro diferente a cada vez, para na sexta", () => {
   assert.equal(desistida(comFalha(a, "f", 1)), true);
 });
 
-test("sem internet ou sem limite do plano, espera o quanto for e não desiste", () => {
+test("sem internet espera mais, mas cada tentativa conta e há um teto", () => {
   let i = item("a");
-  for (let n = 1; n <= 10; n++) i = comFalha(i, "getaddrinfo ENOTFOUND api.anthropic.com", n);
+  const rede = "getaddrinfo ENOTFOUND api.anthropic.com";
+  for (let n = 1; n <= 5; n++) i = comFalha(i, rede, n);
+  // O erro é sempre o mesmo e não é culpa do bot: não soma falhas iguais, mas soma no total.
+  assert.deepEqual([i.falhas!.iguais, i.falhas!.total, desistida(i)], [0, 5, false]);
+  const quinta = { fila: [i], pausada: "erro" as const };
+  assert.equal(destravar(quinta, 5 + ESPERAS[1] - 1), null, "a espera da rede é sempre a maior");
+  assert.equal(destravar(quinta, 5 + ESPERAS[1])!.mudanca.pausada, undefined);
+  i = comFalha(i, rede, 6);
+  assert.deepEqual([i.falhas!.total, desistida(i)], [6, true]);
+  assert.equal(destravar({ fila: [i], pausada: "erro" }, 1e12), null, "no teto, não repete mais sozinha");
+  assert.match(avisoDaFila({ fila: [i], pausada: "erro" }), /Parei de tentar depois de 6 falhas/);
+});
+
+test("o limite do plano não gasta a conta de tentativas: a fila espera você", () => {
+  let i = item("a");
+  for (let n = 1; n <= 10; n++) i = comFalha(i, "API Error: 429 You have hit your usage limit", n);
   assert.deepEqual([i.falhas!.total, desistida(i)], [0, false]);
-  const estado = { fila: [i], pausada: "erro" as const };
-  assert.equal(destravar(estado, 10 + ESPERAS[1] - 1), null);
-  assert.equal(destravar(estado, 10 + ESPERAS[1])!.mudanca.pausada, undefined);
+  assert.ok(ehLimiteDoPlano(i.falhas!.erro));
+  assert.equal(destravar({ fila: [i], pausada: "plano" }, 1e12), null);
 });
 
 test("interrompida há mais de 24 horas espera o usuário", () => {

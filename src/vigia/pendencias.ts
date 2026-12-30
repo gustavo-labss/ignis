@@ -2,7 +2,7 @@
 // Sem tela, sem disco e sem chamar modelo: só monta as quatro linhas de cada tarefa (pedido, feito, falta
 // e responsável) a partir do que já está guardado. Nada aqui inventa resumo.
 import { desistida, type EstadoDaFila, type Item } from "../fila.ts";
-import { TETOS } from "./regras.ts";
+import { NOME_DO_TETO, TETOS, type Teto } from "./regras.ts";
 
 export type BotComFila = {
   id: string;
@@ -15,7 +15,8 @@ export type BotComFila = {
     pedido: string;
     de?: { nome: string };
     esperando?: string;
-    aviso?: "comando" | "sem-sinal" | "teto" | "desistida";
+    aviso?: "comando" | "sem-sinal" | "teto" | "desistida" | "parada";
+    teto?: Teto;
     travada?: boolean;
     retomadas?: number;
     passo?: string;
@@ -25,7 +26,7 @@ export type BotComFila = {
 };
 
 /** Por que a tarefa está pendente. É isto que escolhe o chip, o tom e a frase do "Falta". */
-export type Motivo = "travada" | "retomando" | "comando" | "sem-sinal" | "voce" | "teto" | "desistida" | "erro" | "fechou" | "parado" | "retida" | "inativo";
+export type Motivo = "travada" | "retomando" | "comando" | "sem-sinal" | "voce" | "teto" | "desistida" | "erro" | "fechou" | "parado" | "parada" | "retida" | "inativo";
 export type Tom = "neutro" | "destaque" | "erro";
 
 /** Uma linha da lista: o pedido (`item`), o responsável, o que já foi feito, o que falta e o motivo. */
@@ -45,6 +46,8 @@ export type Pendencia = {
   falta: string;
   /** Desde quando ela está assim. */
   desde: number;
+  /** Só no motivo "teto": qual teto foi atingido, por extenso. */
+  teto?: string;
   /** Só na execução de agora: há quanto tempo sem avançar e há quanto tempo no mesmo comando. */
   semAvanco?: number;
   comando?: number;
@@ -64,6 +67,7 @@ const CHIPS: Record<Motivo, readonly [string, Tom]> = {
   voce: ["Esperando você", "destaque"],
   teto: ["Teto atingido", "erro"],
   desistida: ["3 falhas iguais", "erro"],
+  parada: ["Saiu de uma tarefa que você parou", "destaque"],
   erro: ["Terminou com erro", "neutro"],
   fechou: ["Interrompida ao fechar", "neutro"],
   parado: ["Parada por você", "neutro"],
@@ -92,6 +96,8 @@ function faltaDe(m: Motivo, d: { semAvanco: number; comando: number; retomadas: 
       return `Sua decisão: cheguei ao limite ${d.teto} nesta tarefa.`;
     case "desistida":
       return "Sua decisão: parei de tentar.";
+    case "parada":
+      return "Sua decisão: ela saiu de uma tarefa que você parou. Não retomo sozinho.";
     case "retida":
       return "Passou do limite de recados entre bots. Falta você soltar o recado.";
     case "inativo":
@@ -129,6 +135,8 @@ function motivoDe(item: Item, { inativo, estado }: BotComFila): Motivo | undefin
 function linha(b: BotComFila, item: Item, motivo: Motivo, extra: Partial<Pendencia> = {}): Pendencia {
   const [rotulo, tom] = CHIPS[motivo];
   const agora = !!extra.rodando;
+  // Na execução de agora o teto é o do vigia; na fila parada, o único que para a fila é o do plano.
+  const teto = agora ? NOME_DO_TETO[b.rodando?.teto ?? "retomadas"] : "do plano";
   const quem = (agora ? b.rodando?.de?.nome : item.de?.nome) ?? "você";
   return {
     bot: b.id,
@@ -143,10 +151,11 @@ function linha(b: BotComFila, item: Item, motivo: Motivo, extra: Partial<Pendenc
       semAvanco: b.rodando?.semAvanco ?? 0,
       comando: b.rodando?.comando ?? 0,
       retomadas: b.rodando?.retomadas ?? 0,
-      teto: agora ? "de retomadas" : "do plano",
+      teto,
       pergunta: extra.pergunta?.texto,
     }),
     desde: item.em,
+    ...(motivo === "teto" && { teto }),
     ...(agora && { semAvanco: b.rodando?.semAvanco ?? undefined, comando: b.rodando?.comando }),
     podeRetomar: !b.inativo,
     ...extra,

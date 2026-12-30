@@ -49,7 +49,9 @@ function cartao(p: Pendencia, agora: number): Pick<AvisoDoVigia, "texto" | "acoe
     case "voce":
       return { texto: `${p.nome} precisa de você: ${p.pergunta?.texto ?? p.item.texto}`, acoes: ["responder"] };
     case "teto":
-      return { texto: `Cheguei ao limite ${p.rodando ? "de retomadas" : "do plano"} nesta tarefa.`, acoes: ["continuar", "parar-aqui"] };
+      return { texto: `Cheguei ao limite ${p.teto ?? "do plano"} nesta tarefa.`, acoes: ["continuar", "parar-aqui"] };
+    case "parada":
+      return { texto: `${p.nome} saiu de uma tarefa que você parou e travou. Não retomo sozinho.`, acoes: ["parar", "retomar"] };
     case "desistida":
       return { texto: `Parei de tentar: ${p.nome} falhou 3 vezes do mesmo jeito.`, acoes: ["ver"] };
     case "fechou":
