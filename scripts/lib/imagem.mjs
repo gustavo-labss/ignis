@@ -176,22 +176,6 @@ export function recortar(img, x0, y0, w, h) {
   return out;
 }
 
-/** Usa o alfa de `mascara` (mesmo tamanho) como recorte de `img`. */
-export function aplicarMascara(img, mascara) {
-  for (let i = 3; i < img.px.length; i += 4) img.px[i] = Math.round((img.px[i] * mascara.px[i]) / 255);
-  return img;
-}
-
-/** Deixa a borda da máscara de novo nítida depois de ampliar: leva o alfa para 0 ou 255 mais rápido. */
-export function firmarAlfa(img, dureza = 3) {
-  for (let i = 3; i < img.px.length; i += 4) {
-    const a = img.px[i] / 255;
-    const v = a <= 0.5 ? 0.5 * Math.pow(2 * a, dureza) : 1 - 0.5 * Math.pow(2 * (1 - a), dureza);
-    img.px[i] = Math.round(v * 255);
-  }
-  return img;
-}
-
 /**
  * Esmaece o alfa num anel, para a imagem não terminar num corte reto.
  * `inicio` e `fim` são frações do lado da caixa, medidas do centro: até `inicio` nada muda,
@@ -212,14 +196,6 @@ export function esmaecerBorda(img, inicio, fim) {
       const i = (y * img.w + x) * 4 + 3;
       img.px[i] = Math.round(img.px[i] * fator);
     }
-  }
-  return img;
-}
-
-/** Contraste em torno do cinza médio; o alfa não muda. */
-export function contraste(img, fator) {
-  for (let i = 0; i < img.px.length; i += 4) {
-    for (let c = 0; c < 3; c++) img.px[i + c] = Math.max(0, Math.min(255, Math.round(128 + (img.px[i + c] - 128) * fator)));
   }
   return img;
 }

@@ -2,14 +2,14 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ACESSOS, gravarAnexo, inativo, pararBot, restaurarBot, salvarConfig, sessaoDe, useBots, type Acesso, type Bot, type Execucao } from "./robos";
 import type { Remetente } from "./fila";
 import { FilaNaTela } from "./FilaNaTela";
-import { BotAvatar } from "./BotAvatar";
+import { rostoDoBot } from "./rosto";
 import { BotInativo } from "./BotInativo";
 import { Marcado } from "./Marcado";
 import { tempoRelativo } from "./tempo";
 import { separarAnexos, TIPOS_ACEITOS } from "./anexos";
 import { anexar, enviarRascunho, mudarRascunho, podeSair, useRascunhoDoBot } from "./rascunhos";
 import { AnexosDaMensagem, Miniaturas, useColarESoltar } from "./AnexosNaTela";
-import { Botao, BotaoDeArquivo, BotaoIcone, Icone } from "./ui";
+import { Botao, BotaoDeArquivo, BotaoIcone, Engrenagem, Icone } from "./ui";
 import "./ConversaBot.css";
 
 export type Rodando = ReturnType<typeof useBots>["rodando"][string] | undefined;
@@ -69,7 +69,7 @@ export function ConversaBot({ bot, root, rodando, onEnviar, onStatus }: Props) {
         <div className="conversa-meio">
           {!ultima && !rodando && (
             <div className="conversa-vazia">
-              <BotAvatar {...config} tamanho={56} />
+              <Engrenagem {...rostoDoBot(config)} estado="dormindo" tamanho={56} />
               <p className="muted">{config.papel ? `${config.nome}, ${config.papel.toLowerCase()}.` : config.nome} O que você precisa?</p>
               {config.funcao.trim() && !parado && <Botao onClick={() => void onEnviar("")}>Fazer a função dele agora</Botao>}
             </div>

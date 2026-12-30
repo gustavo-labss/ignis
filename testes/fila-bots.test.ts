@@ -263,3 +263,11 @@ test("o IGNIS fechou no meio: ao abrir, a mensagem volta para a fila parada", as
   assert.match(arquivos.get("velho/estado.json")!, /"pausada":"fechou"/);
   assert.equal(robos.botOcupado("velho"), false);
 });
+
+test("a forma e a cor salvas no arquivo do bot voltam iguais", () => {
+  for (const forma of ["nuvem", "quadrado-grafite", "lua", "triangulo"] as const) {
+    const lido = robos.lerBot(robos.formatarBot({ ...robos.configNova("Salvo"), forma, cor: 4 }), "Salvo");
+    assert.equal(lido.forma, forma);
+    assert.equal(lido.cor, 4);
+  }
+});

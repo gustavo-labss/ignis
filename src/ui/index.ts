@@ -24,6 +24,7 @@ export type { ItemDaLista } from "./ListaDetalhe";
 export { EstadoDaTela } from "./EstadoDaTela";
 export { Confirmacao } from "./Confirmacao";
 export { useConfirmacao } from "./useConfirmacao";
+export { Engrenagem } from "./Engrenagem";
 export type { PedidoDeConfirmacao } from "./useConfirmacao";
 export { Seletor } from "./Seletor";
 export type { OpcaoDoSeletor } from "./Seletor";

@@ -7,30 +7,18 @@
 //       npm run telas -- bots    só as telas com "bots" no nome
 // Usa o Chrome ou o Edge já instalado (ou o de CHROME=/caminho); não instala nada.
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { acharChrome } from "./lib/chrome.mjs";
 
 const RAIZ = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SAIDA = resolve(process.argv[2] ?? join(tmpdir(), "ignis-capturas"));
 const SO = process.argv[3] ?? "";
 const PORTA_APP = Number(process.env.PORTA ?? 4178);
 const PORTA_CDP = PORTA_APP + 5155;
-const PROGRAMAS = [process.env.PROGRAMFILES, process.env["PROGRAMFILES(X86)"], process.env.LOCALAPPDATA].filter(Boolean);
-const CHROME = [
-  process.env.CHROME,
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-  ...PROGRAMAS.map((p) => join(p, "Google", "Chrome", "Application", "chrome.exe")),
-  ...PROGRAMAS.map((p) => join(p, "Microsoft", "Edge", "Application", "msedge.exe")),
-  "/usr/bin/google-chrome",
-  "/usr/bin/chromium",
-].find((c) => c && existsSync(c));
-if (!CHROME) {
-  console.error("Não achei o Chrome nem o Edge. Diga onde está com CHROME=/caminho/do/chrome.");
-  process.exit(1);
-}
+const CHROME = acharChrome();
 const TAMANHOS = [
   [1440, 900],
   [1100, 700],
@@ -178,11 +166,16 @@ function instalarSimulacao() {
   let parar = () => {};
   const semGit = (cmd) => cenario === "sem-git" && /^git_/.test(cmd);
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
+  // Os avisos do Rust: __emitir("term-data", ...) entrega a quem estiver ouvindo, como o app faria.
+  const chamadas = [];
+  const ouvintes = {};
+  window.__emitir = (event, payload) => (ouvintes[event] ?? []).forEach((n) => chamadas[n - 1]({ event, id: n, payload }));
   window.__TAURI_INTERNALS__ = {
     metadata: { currentWindow: { label: janela }, currentWebview: { label: janela } },
-    transformCallback: () => 1,
+    transformCallback: (f) => chamadas.push(f),
     unregisterCallback: () => {},
-    invoke: async (cmd) => {
+    invoke: async (cmd, args) => {
+      if (cmd === "plugin:event|listen") (ouvintes[args.event] ??= []).push(args.handler);
       if (semGit(cmd)) throw "fatal: not a git repository (or any of the parent directories): .git";
       if (cmd === "janela_recados") return respostas.janela_recados.splice(0);
       if (cmd === "bot_run" && cenario === "fila") return new Promise((_, falhar) => (parar = () => falhar("Parado por você")));
@@ -263,7 +256,7 @@ function varrer() {
     achados.push(`eixo  ${rotulo}  dif=${dif.toFixed(1)}  ${vistos.map(([n, y]) => `${n}=${y.toFixed(1)}`).join(" ")}`);
   };
   linhaDe("faixa", [
-    ["logo", ".topbar .marca-planeta"], ["IGNIS", ".topbar .brand"], ["abrirPasta", ".topbar-inicio .ui-botao"],
+    ["logo", ".topbar ignis-engrenagem"], ["IGNIS", ".topbar .brand"], ["abrirPasta", ".topbar-inicio .ui-botao"],
     ["pasta", ".root-name"], ["branch", ".root-branch .ui-chip, .root-branch-icone"], ["menu", ".view-switch [role=tablist]"],
   ]);
   linhaDe("cabecalhos", [
@@ -271,7 +264,7 @@ function varrer() {
     ["abasArquivo", ".view:not(.hidden) .abas-trilho"], ["abasTerminal", ".view:not(.hidden) .term-bar [role=tablist]"],
     ["menuDireita", ".panel-top [role=tablist]"], ["recolherDir", ".panel-top button[aria-expanded]"],
   ]);
-  const naFaixa = [...document.querySelectorAll(".topbar .marca-planeta, .brand, .topbar-inicio .ui-botao, .root-name, .root-branch, .view-switch [role=tablist]")]
+  const naFaixa = [...document.querySelectorAll(".topbar ignis-engrenagem, .brand, .topbar-inicio .ui-botao, .root-name, .root-branch, .view-switch [role=tablist]")]
     .filter((e) => e.getClientRects().length && !e.matches(".brand"))
     .map((e) => e.getBoundingClientRect())
     .sort((a, b) => a.left - b.left);
@@ -436,6 +429,19 @@ try {
       for (const n of ["Formulario", "server", "README"]) await clicar(".tree-row", n);
     }],
     ["terminais", async () => aba("^Terminais")],
+    // Quatro terminais, um em cada estado: pronto, trabalhando, com erro e parado.
+    ["terminais-abertos", async () => {
+      await aba("^Terminais");
+      const saida = (id) => rodar(`__emitir("term-data", { id: "${id}", data: [111, 107, 13, 10], start: 0 })`);
+      for (const [id, model, nome] of [["t-pronto", "opus", "Relatórios"], ["t-trabalha", "sonnet", "Testes"], ["t-erro", "shell", "Servidor"], ["t-parado", "opus", "Login"]])
+        await rodar(`__emitir("term-agente-abriu", ${JSON.stringify({ id, model, effort: "high", pasta: "/Exemplo/projeto", nome })})`);
+      await sleep(600);
+      await saida("t-pronto");
+      await sleep(3600);
+      await saida("t-trabalha");
+      await rodar(`__emitir("term-status", { id: "t-erro", ok: false }); __emitir("term-exit", "t-erro")`);
+      await sleep(700);
+    }],
     ["git", async () => abrirGit()],
     ["git-branch", async () => { await abrirGit(); await mostrarLista(); await clicar(".git-lista button", "^feat/autenticacao"); }],
     ["git-commit", async () => { await abrirGit(); await clicar(".gg-linha", "Renova a sess"); }],
@@ -456,6 +462,7 @@ try {
     ["bots-rodando-com-fila", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await mandar("Quando acabar, atualize o README."); }, "fila"],
     ["bots-fila-parada", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await clicar(".compositor button", "^Parar$"); }, "fila"],
     ["bots-configurar", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Configurar"); }],
+    ["bots-rosto", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Configurar"); await rodar(`document.querySelector(".bots-rostos").scrollIntoView({ block: "center" })`); }],
     ["bots-memoria", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Memória"); }],
     ["quadros-todas", async () => aba("^Quadros")],
     ["quadros-automacao", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^Pegar o próximo"); await clicar("button", "^Mostrar tudo"); }],

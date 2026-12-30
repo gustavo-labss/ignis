@@ -4,7 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { SHELL_MODEL, effortName, isShell, modelName } from "./claudeOptions";
 import { isShortcut } from "./commands";
-import { formaPadrao } from "./Mascote";
+import { rostoDoBot, rostoDoTerminal } from "./rosto";
 import type { Recado } from "./JanelaTerminais";
 import { suporRascunho } from "./contexto";
 import { useJanelaAberta } from "./janelas";
@@ -66,7 +66,7 @@ export function useTerminais({ root, onStatus, naJanela = false, onMostrar, onVa
     try {
       await invoke("term_open", { id, model, effort, cwd: pasta });
       lembrar(c);
-      setTerms((prev) => [...prev, { id, model, effort, comando, ended: false, forma: formaPadrao(isShell(model) ? "shell" : "claude"), pasta }]);
+      setTerms((prev) => [...prev, { id, model, effort, comando, ended: false, rosto: rostoDoTerminal(id, comando ? "comando" : isShell(model) ? "shell" : "claude"), pasta }]);
       // A aba nova vira a ativa e o TerminalPane pega o foco ao montar.
       setActiveTermId(id);
       mostrarRef.current?.();
@@ -95,7 +95,7 @@ export function useTerminais({ root, onStatus, naJanela = false, onMostrar, onVa
       const [pastaDosBots] = await invoke<[string, unknown]>("bots_list");
       await invoke("bot_write", { id: b.id, file: "sistema.md", text: await montarSistema(b, "terminal", pastaDosBots) });
       await invoke("term_open", { id, model, effort, cwd: pasta, bot: { id: b.id, sessao } });
-      setTerms((prev) => [...prev, { id, model, effort, ended: false, forma: formaPadrao("claude"), pasta, bot: { id: b.id, nome, sessao } }]);
+      setTerms((prev) => [...prev, { id, model, effort, ended: false, rosto: rostoDoBot(b.config), pasta, bot: { id: b.id, nome, sessao } }]);
       setActiveTermId(id);
       mostrarRef.current?.();
       onStatus(`${nome} aberto no terminal.`);
@@ -278,7 +278,7 @@ export function useTerminais({ root, onStatus, naJanela = false, onMostrar, onVa
         "term-agente-abriu",
         (e) => {
           // Não troca a aba nem a visão: a pessoa pode estar digitando em outro lugar.
-          receber([{ ...e.payload, nome: e.payload.nome ?? undefined, ended: false, forma: formaPadrao("claude") }]);
+          receber([{ ...e.payload, nome: e.payload.nome ?? undefined, ended: false, rosto: rostoDoTerminal(e.payload.id, isShell(e.payload.model) ? "shell" : "claude") }]);
           onStatus("Um agente abriu um terminal.");
         },
         aqui,

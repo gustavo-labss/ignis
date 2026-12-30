@@ -160,31 +160,6 @@
   font-size: var(--ui-texto-p);
 }
 
-.bot-avatar {
-  display: block;
-  flex: none;
-}
-
-/* Rodando: os olhos vão de um lado para o outro. */
-.bot-avatar.rodando .bot-olhos {
-  animation: bot-olhar 1.4s ease-in-out infinite alternate;
-}
-
-@keyframes bot-olhar {
-  from {
-    transform: translateX(-6px);
-  }
-  to {
-    transform: translateX(6px);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .bot-avatar.rodando .bot-olhos {
-    animation: none;
-  }
-}
-
 .bots-voltar.ui-botao {
   display: none;
 }

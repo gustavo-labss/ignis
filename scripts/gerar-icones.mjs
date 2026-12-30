@@ -1,83 +1,93 @@
 #!/usr/bin/env node
-// Gera os ícones do aplicativo (src-tauri/icons) a partir da marca IGNIS.
+// Gera os ícones do aplicativo (src-tauri/icons): a engrenagem calma, parada, sobre uma placa escura.
 //
-// Fontes (ignis-design/marca):
-//   icone-app-512.webp  ícone pronto, com a placa de cantos arredondados. Serve até 512 px.
-//   planeta.webp        planeta de 1700 px, fundo transparente. Serve para compor o 1024.
-//
-// Enquadramento: no ícone pronto o disco do planeta tem 85,5 % do lado do quadrado e fica
-// no centro, 1 % abaixo. O 1024 repete essa conta com o planeta grande, para não ampliar
-// o arquivo de 512. Até 32 px o brilho em volta do disco é cortado e o contraste sobe um
-// pouco, senão o ícone vira uma mancha clara. Nada é redesenhado.
+// A figura é a do próprio componente (src/ui/ignis-engrenagem.js), desenhada no Chrome ou no Edge
+// já instalado. Nada é redesenhado aqui. Até 32 px usa o desenho de ícone pequeno, com a cara maior.
 //
 // Margem: a placa não encosta na borda do arquivo. Ela ocupa a mesma área visível da 0.7.0,
 // medida ponto a ponto: 414 de 512 (margem de 9,6 % de cada lado), e o mesmo no 1024 e nos
-// tamanhos do Windows, que na 0.7.0 também usam essa fração. Fora da placa, tudo transparente.
-// No macOS isso importa: o sistema desenha sombra em volta do ícone e corta quem vai até a borda.
+// tamanhos do Windows. Fora da placa, tudo transparente. No macOS isso importa: o sistema
+// desenha sombra em volta do ícone e corta quem vai até a borda.
 //
+// Fora do Mac saem os PNG e o .ico; o .icns precisa do iconutil.
 // Uso: node scripts/gerar-icones.mjs [--conferir]
 //   --conferir  só mostra o que mudaria e grava a tira de conferência em /tmp.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import {
-  aplicarMascara, compor, contraste, firmarAlfa, gravarIco, gravarPng, lerImagem, novo, recortar, redimensionar,
-} from "./lib/imagem.mjs";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { acharChrome } from "./lib/chrome.mjs";
+import { compor, gravarIco, gravarPng, lerPng, novo, redimensionar } from "./lib/imagem.mjs";
 
 const RAIZ = dirname(dirname(fileURLToPath(import.meta.url)));
-const MARCA = join(RAIZ, "..", "ignis-design", "marca");
 const DESTINO = join(RAIZ, "src-tauri", "icons");
 const conferir = process.argv.includes("--conferir");
 
-// Medidas tiradas do ícone pronto (ver scripts/lib/imagem.mjs para as ferramentas).
-const FUNDO = [5, 7, 13, 255]; // #05070D, o fundo mais profundo do tema
-const DISCO = { x: 216, y: 216, lado: 1268 }; // disco opaco dentro do planeta de 1700
-const FRACAO_DISCO = 0.855; // parte do lado do quadrado ocupada pelo disco
-const DESCIDA = 0.0098; // o disco fica um pouco abaixo do centro
-const PEQUENO = 32; // até aqui, corta o brilho e levanta o contraste
-const MARGEM_BRILHO = 0.08; // quanto do brilho fica, em fração do diâmetro
+const FUNDO = [5, 7, 13]; // #05070D, o fundo mais profundo do tema
+const PEQUENO = 32; // até aqui, a cara maior
 const FRACAO_PLACA = 414 / 512; // área visível da 0.7.0, medida ponto a ponto
+const CANTO = 0.2237; // raio do canto, em fração do lado da placa
 
-const icone = lerImagem(join(MARCA, "icone-app-512.webp"));
-const planeta = lerImagem(join(MARCA, "planeta.webp"));
-
-/** Placa + planeta no mesmo enquadramento do ícone pronto, no tamanho pedido. */
-function compor1024(lado) {
-  const tam = Math.round((lado * FRACAO_DISCO * planeta.w) / DISCO.lado);
-  const base = novo(lado, lado, FUNDO);
-  const canto = Math.round((lado - tam) / 2);
-  compor(base, redimensionar(planeta, tam), canto, canto + Math.round(lado * DESCIDA));
-  return aplicarMascara(base, firmarAlfa(redimensionar(icone, lado), 3));
+/** A engrenagem parada, em dois desenhos: o grande (1024 px) e o de ícone pequeno (56 px). */
+function desenhar() {
+  const tmp = mkdtempSync(join(tmpdir(), "ignis-icone-"));
+  const componente = readFileSync(join(RAIZ, "src", "ui", "ignis-engrenagem.js"), "utf8").replace(/^export /gm, "");
+  const pagina = join(tmp, "icone.html");
+  writeFileSync(
+    pagina,
+    `<meta charset="utf-8"><body><pre id="saida"></pre><script>${componente}
+if (document.createElement("canvas").getContext("webgl")) {
+  document.getElementById("saida").textContent = [512, 28].map((largura) => {
+    const e = document.createElement("ignis-engrenagem");
+    e.setAttribute("estado", "parado");
+    e.setAttribute("sem-sombra", "");
+    e.style.width = largura + "px";
+    document.body.append(e);
+    e._draw(true);
+    return e.shadowRoot.querySelector("canvas").toDataURL();
+  }).join(" ");
+}
+</script>`,
+  );
+  const dom = execFileSync(
+    acharChrome(),
+    ["--headless=new", `--user-data-dir=${join(tmp, "perfil")}`, "--force-device-scale-factor=2", "--dump-dom", pathToFileURL(pagina).href],
+    { encoding: "utf8", maxBuffer: 64 * 1024 * 1024, timeout: 60000, stdio: ["ignore", "pipe", "ignore"] },
+  );
+  const figuras = [...dom.matchAll(/data:image\/png;base64,([A-Za-z0-9+/=]+)/g)].slice(-2);
+  if (figuras.length !== 2) throw new Error("O navegador não desenhou a engrenagem (precisa de WebGL).");
+  const imagens = figuras.map(([, dados], i) => {
+    const arquivo = join(tmp, `figura-${i}.png`);
+    writeFileSync(arquivo, Buffer.from(dados, "base64"));
+    return lerPng(arquivo);
+  });
+  rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  return { grande: imagens[0], pequena: imagens[1] };
 }
 
-/** Tamanho pequeno: mesmo enquadramento, brilho cortado e contraste um pouco maior. */
-function comporPequeno(lado, caixa) {
-  const janela = Math.round(DISCO.lado * (1 + MARGEM_BRILHO));
-  const folga = Math.round((janela - DISCO.lado) / 2);
-  const corte = recortar(planeta, DISCO.x - folga, DISCO.y - folga, janela, janela);
-  const alvo = Math.round((lado * FRACAO_DISCO * janela) / DISCO.lado);
-  const base = novo(lado, lado, FUNDO);
-  const canto = Math.round((lado - alvo) / 2);
-  compor(base, redimensionar(corte, alvo), canto, canto + Math.round(lado * DESCIDA));
-  contraste(base, caixa <= 16 ? 1.2 : 1.15);
-  return aplicarMascara(base, redimensionar(icone, lado));
+/** Quadrado de cantos redondos, com a borda suavizada. */
+function placa(lado) {
+  const img = novo(lado, lado);
+  const r = lado * CANTO;
+  for (let y = 0; y < lado; y++) {
+    for (let x = 0; x < lado; x++) {
+      const dx = Math.max(r - x - 0.5, x + 0.5 - (lado - r), 0);
+      const dy = Math.max(r - y - 0.5, y + 0.5 - (lado - r), 0);
+      const alfa = Math.max(0, Math.min(1, r - Math.hypot(dx, dy) + 0.5));
+      img.px.set([...FUNDO, Math.round(alfa * 255)], (y * lado + x) * 4);
+    }
+  }
+  return img;
 }
 
-/** A placa, no tamanho que ela ocupa dentro do arquivo. */
-function placaEm(lado, caixa) {
-  if (lado > icone.w) return compor1024(lado);
-  if (caixa <= PEQUENO) return comporPequeno(lado, caixa);
-  return redimensionar(icone, lado);
-}
-
-/** Ícone no tamanho de arquivo pedido: placa centrada, com a margem transparente da 0.7.0. */
-export function iconeEm(caixa) {
+/** Ícone no tamanho de arquivo pedido: placa centrada, com a margem transparente. */
+function iconeEm(caixa, figuras) {
   const lado = Math.round(caixa * FRACAO_PLACA);
   const canto = Math.round((caixa - lado) / 2);
-  return compor(novo(caixa, caixa), placaEm(lado, caixa), canto, canto);
+  const figura = redimensionar(caixa <= PEQUENO ? figuras.pequena : figuras.grande, lado);
+  return compor(novo(caixa, caixa), compor(placa(lado), figura, 0, 0), canto, canto);
 }
 
 const PNGS = {
@@ -105,10 +115,10 @@ const ICNS_NOMES = [
 const ICO = [16, 24, 32, 48, 64, 128, 256];
 
 function principal() {
-  if (!existsSync(join(MARCA, "icone-app-512.webp"))) throw new Error(`Marca não encontrada em ${MARCA}`);
+  const figuras = desenhar();
   const feitos = new Map();
   const pegar = (n) => {
-    if (!feitos.has(n)) feitos.set(n, iconeEm(n));
+    if (!feitos.has(n)) feitos.set(n, iconeEm(n, figuras));
     return feitos.get(n);
   };
 
@@ -130,6 +140,9 @@ function principal() {
   mkdirSync(DESTINO, { recursive: true });
   for (const [nome, lado] of Object.entries(PNGS)) gravarPng(join(DESTINO, nome), pegar(lado));
 
+  gravarIco(join(DESTINO, "icon.ico"), ICO.map(pegar));
+  if (process.platform !== "darwin") return console.log("PNG e .ico gravados. O icon.icns só sai num Mac: rode lá também.");
+
   // .icns pelo iconutil do macOS, a partir de uma pasta .iconset.
   const tmp = mkdtempSync(join(tmpdir(), "ignis-iconset-"));
   const pasta = join(tmp, "icon.iconset");
@@ -138,8 +151,7 @@ function principal() {
   execFileSync("/usr/bin/iconutil", ["-c", "icns", pasta, "-o", join(DESTINO, "icon.icns")]);
   rmSync(tmp, { recursive: true, force: true });
 
-  gravarIco(join(DESTINO, "icon.ico"), ICO.map(pegar));
   console.log(`Ícones gravados em ${DESTINO}.`);
 }
 
-if (process.argv[1] && process.argv[1].endsWith("gerar-icones.mjs")) principal();
+principal();

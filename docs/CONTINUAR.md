@@ -52,7 +52,8 @@ baixa, a tela inicial rola até o topo em vez de cortar o logo. Detalhes em [PLA
 - barra de rolagem fina, na cor de destaque (`src/rolagem.css`);
 - espaço maior entre os três menus e as páginas (`--folga-do-menu`, em `App.css`);
 - ícones menores, todos do mesmo tamanho, num componente só (`src/ui/Icone.tsx`);
-- Abrir pasta acima de Arquivos; o planeta saiu do menu e fica no meio do rodapé;
+- Abrir pasta acima de Arquivos; o planeta saiu do menu e fica no meio do rodapé (desde a 0.10.0, é a engrenagem);
+- engrenagens nos bots, nos terminais e no ícone do aplicativo, num componente só (`src/ui/Engrenagem.tsx`);
 - módulo **Quadros** (`src/quadros/`): desenho livre e automações na mesma tela infinita, com a visão de todas;
 - **outra janela**: todo item do menu principal abre numa janela própria, pelo botão da tela, pelo botão direito no
   item ou pelos comandos (`src/janelas.ts`, `src/entreJanelas.ts`, `src/JanelaDeTela.tsx`, `src-tauri/src/janelas.rs`);

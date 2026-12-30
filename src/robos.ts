@@ -7,10 +7,9 @@ import { DEFAULT_EFFORT, DEFAULT_MODEL, EFFORTS, MODELS } from "./claudeOptions"
 import { esteComputador } from "./computador";
 import { canal, naPrincipal } from "./ponte";
 import { naJanelaPrincipal } from "./janelas";
-import { FORMAS } from "./Mascote";
 import { participar } from "./sincronia";
 import { listarSkills, nomeLivre } from "./colecoes";
-import { CORES, corDe, formaDe, type Forma } from "./BotAvatar";
+import { CORES, FORMAS, corDe, formaDe, type Forma } from "./rosto";
 import { lerPedidos, type PedidoDeBot, type Recado } from "./equipe";
 import { AVISO_DE_TAREFA_DE_RECADO, LIMITE_DA_CADEIA, aoAbrir, avisoUrgente, liberar, paraOAgente, porNaFila, proxima, seguirCadeia, tirarDaFila, type EstadoDaFila, type Item, type Remetente } from "./fila";
 

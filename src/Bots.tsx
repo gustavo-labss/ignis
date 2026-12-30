@@ -25,18 +25,17 @@ import {
   type Bot,
   type Config,
 } from "./robos";
-import { BotAvatar, CORES } from "./BotAvatar";
+import { CORES, TIPOS, formaDoTipo, rostoDoBot, tipoDaForma } from "./rosto";
 import type { Remetente } from "./fila";
 import { esteComputador } from "./computador";
 import { participar } from "./sincronia";
 import { ConversaBot, andamento, type Rodando } from "./ConversaBot";
 import { semMarcas } from "./Marcado";
 import { NavegadorDoBot } from "./NavegadorDoBot";
-import { FORMAS } from "./Mascote";
 import { EQUIPE } from "./equipe";
 import { EFFORTS, MODELS } from "./claudeOptions";
 import { COLECOES, listarSkills, nomeLivre, nomeSeguro, type ArquivoMd } from "./colecoes";
-import { Botao, BotaoIcone, BotaoNovaJanela, Campo, Dica, MenuSegmentado, Icone, TextoCortavel } from "./ui";
+import { Botao, BotaoIcone, BotaoNovaJanela, Campo, Dica, Engrenagem, MenuSegmentado, Icone, TextoCortavel } from "./ui";
 import { useTroca } from "./useTroca";
 import "./Bots.css";
 
@@ -155,7 +154,7 @@ export function Bots({ root, onTerminal, onNovaJanela, onStatus, pedido }: Props
               <Dica key={b.id} texto={nomeEPapel(b.config)} soCortado bloco>
                 <button className={`bots-fixado${b.id === aberto ? " ativo" : ""}${inativo(b) ? " inativo" : ""}`} aria-current={b.id === aberto} onClick={() => abrir(b.id)}>
                   <span className="bots-rosto">
-                    <BotAvatar {...b.config} tamanho={44} rodando={!!rodando[b.id]} />
+                    <Engrenagem {...rostoDoBot(b.config)} estado={rodando[b.id] ? "trabalhando" : "dormindo"} tamanho={44} />
                     <Contador n={b.estado.novos} />
                   </span>
                   <span className="ui-corte">{b.config.nome}</span>
@@ -242,7 +241,7 @@ function ItemBot({ bot, ativo, rodando, onAbrir }: { bot: Bot; ativo: boolean; r
     <Dica texto={nomeEPapel(c)} soCortado bloco>
       <button className={`bots-item${ativo ? " ativo" : ""}${inativo(bot) ? " inativo" : ""}`} aria-current={ativo} onClick={onAbrir}>
         <span className="bots-rosto">
-          <BotAvatar {...c} tamanho={34} rodando={!!rodando} />
+          <Engrenagem {...rostoDoBot(c)} estado={rodando ? "trabalhando" : "dormindo"} tamanho={34} />
           <Contador n={estado.novos} />
         </span>
         <span className="bots-item-texto">
@@ -309,7 +308,7 @@ function Detalhe({ bot, aba, onAba, rodando, root, onTerminal, onStatus, onExpor
         <Botao className="bots-voltar" tamanho="p" variante="fantasma" onClick={onExcluido}>
           ‹ Bots
         </Botao>
-        <BotAvatar {...config} tamanho={30} rodando={!!rodando} />
+        <Engrenagem {...rostoDoBot(config)} estado={rodando ? "trabalhando" : "dormindo"} tamanho={30} />
         <h2 className="ui-titulo">
           <TextoCortavel texto={config.nome} />
         </h2>
@@ -611,9 +610,10 @@ function Configurar({ bot, onStatus, onFazer, onTerminal, onExportar, onExcluido
         </Linha>
         <Linha nome="Rosto">
           <span className="bots-rostos">
-            {FORMAS.map((forma) => (
-              <button key={forma} type="button" aria-label={`Forma ${forma}`} aria-pressed={c.forma === forma} onClick={() => mudar({ forma })}>
-                <BotAvatar forma={forma} cor={c.cor} tamanho={24} />
+            {TIPOS.map((tipo) => (
+              // Clicar no tipo que já vale não regrava a forma salva.
+              <button key={tipo} type="button" aria-label={`Engrenagem ${tipo}`} aria-pressed={tipoDaForma(c.forma) === tipo} onClick={() => tipoDaForma(c.forma) !== tipo && mudar({ forma: formaDoTipo(tipo) })}>
+                <Engrenagem tipo={tipo} cor={c.cor} tamanho={24} />
               </button>
             ))}
             {Array.from({ length: CORES }, (_, cor) => (

@@ -1,8 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getVersion } from "@tauri-apps/api/app";
-import { Planeta } from "./Marca";
-import { Botao, Icone } from "./ui";
+import { Botao, Engrenagem, Icone } from "./ui";
 import "./Logo.css";
 
 export type InfoDoProjeto = {
@@ -73,7 +72,8 @@ export function Logo({ projeto, recarregando, onRecarregar }: InfoDoProjeto) {
       }}
     >
       <button type="button" className="topo-logo" aria-label="Sobre o IGNIS" aria-expanded={aberto} onClick={() => mudar(true, 0)}>
-        <Planeta tamanho={22} />
+        {/* Gira enquanto o cartão está aberto. */}
+        <Engrenagem estado={aberto ? "trabalhando" : "parado"} tamanho={22} />
       </button>
       {/* Fora do rodapé, que corta o que passa da altura dele. */}
       {aberto &&
