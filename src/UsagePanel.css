@@ -291,3 +291,14 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+
+/* De qual conta do Claude é o uso mostrado, com a troca rápida. Só aparece com mais de uma conta.
+   O painel é afundado, sem linha: o seletor acompanha, e o email comprido corta com reticências. */
+.usage-conta .ig-seletor {
+  border: 0;
+  border-radius: var(--neo-r-campo);
+  box-shadow: var(--neo-afundado);
+  background: var(--bg-neo);
+  color: var(--neo-texto);
+  text-overflow: ellipsis;
+}
