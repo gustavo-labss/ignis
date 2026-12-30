@@ -48,6 +48,15 @@ pub struct Retrato {
     pub arquivos: Arquivos,
     /// Existem, mas não dá para levar (não são texto ou são grandes demais). Ficam como estão nos dois lados.
     pub de_fora: BTreeSet<String>,
+    /// Um JSON que não abre: este lado não conta. A última versão boa da conta volta para cá, e o arquivo
+    /// quebrado fica guardado em `excluidos`. Sem isto, um quadro ilegível subiria por cima do quadro bom.
+    pub quebrados: BTreeSet<String>,
+}
+
+/// Um arquivo que a sincronização lê como JSON e que não abre. Um quadro ou um histórico cortado pela metade
+/// (disco cheio, queda de energia) não é mudança: é arquivo estragado.
+pub fn quebrado(nome: &str, texto: &str) -> bool {
+    nome.ends_with(".json") && serde_json::from_str::<serde_json::Value>(texto).is_err()
 }
 
 /// É um dado que esta versão do IGNIS sabe juntar?
@@ -126,6 +135,10 @@ pub fn retrato(base: &Path) -> Result<Retrato, String> {
     for nome in nomes {
         let Some(caminho) = caminho(base, &nome) else { continue };
         match ler(&caminho)? {
+            Some(Ok(texto)) if quebrado(&nome, &texto) => {
+                out.quebrados.insert(nome.clone());
+                out.de_fora.insert(nome);
+            }
             Some(Ok(texto)) => {
                 let texto = como_na_conta(base, &nome, &texto);
                 out.arquivos.insert(nome, texto);
@@ -307,14 +320,18 @@ pub fn aplicar(base: &Path, antes: &Arquivos, depois: &Arquivos) -> Result<Vec<S
         }
         let Some(arquivo) = caminho(base, nome) else { continue };
         let atual = ler(&arquivo)?.and_then(Result::ok);
-        let comparavel = atual.as_deref().map(|t| como_na_conta(base, nome, t));
+        // Um JSON que não abre não conta como o que estava aqui: ele fica guardado e a versão boa volta.
+        let estragado = atual.as_deref().is_some_and(|t| quebrado(nome, t));
+        let comparavel = atual.as_deref().filter(|_| !estragado).map(|t| como_na_conta(base, nome, t));
         if comparavel.as_ref() != antes.get(*nome) {
             return Err(super::MUDOU.into());
         }
         mudou.push((*nome).clone());
-        // Tarefa que sai do Kanban: o quadro de antes fica guardado em `excluidos`.
-        if *nome == "kanban.json" {
-            guardar_kanban(base, atual.as_deref(), depois.get(*nome))?;
+        match atual.as_deref().filter(|_| estragado) {
+            Some(texto) => guardar_quebrado(base, nome, texto)?,
+            // Tarefa que sai do Kanban: o quadro de antes fica guardado em `excluidos`.
+            None if *nome == "kanban.json" => guardar_kanban(base, atual.as_deref(), depois.get(*nome))?,
+            None => {}
         }
         match depois.get(*nome) {
             Some(texto) => trocar(&arquivo, &como_aqui(base, nome, texto, atual.as_deref()))?,
@@ -336,12 +353,24 @@ fn tirar_arquivo(base: &Path, nome: &str, arquivo: &Path) -> Result<(), String> 
     fs::rename(arquivo, destino).map_err(|e| format!("Não consegui tirar {nome}, excluído no outro computador: {e}"))
 }
 
+/// Um JSON que não abriu fica guardado, com a hora no nome, antes de a última versão boa da conta voltar.
+fn guardar_quebrado(base: &Path, nome: &str, texto: &str) -> Result<(), String> {
+    let destino = com_hora(base.join(EXCLUIDOS).join(nome));
+    fs::create_dir_all(destino.parent().ok_or("Caminho inválido")?).map_err(|e| e.to_string())?;
+    trocar(&destino, texto)
+}
+
 /// O próprio caminho, se está livre; senão, com a hora no nome. O que foi guardado antes não se perde,
 /// nem quando um item de mesmo nome é excluído uma segunda vez.
 fn vago(caminho: PathBuf) -> PathBuf {
     if !caminho.exists() {
         return caminho;
     }
+    com_hora(caminho)
+}
+
+/// O mesmo caminho com a hora no nome.
+fn com_hora(caminho: PathBuf) -> PathBuf {
     let agora = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
     let nome = caminho.file_stem().unwrap_or_default().to_string_lossy().into_owned();
     let tipo = caminho.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();

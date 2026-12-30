@@ -30,17 +30,39 @@ pub struct Passo {
 }
 
 pub fn juntar_no_disco(base: &Path, conta: &str, mut comum: Arquivos, retrato: dados::Retrato, mut la: Arquivos, resposta: Option<&Resposta>) -> Result<Passo, String> {
-    let daqui = retrato.arquivos;
+    let dados::Retrato { arquivos: daqui, de_fora, quebrados } = retrato;
     // O que não dá para ler aqui fica como está nos dois lados.
     let mut intocados = Arquivos::new();
-    for n in &retrato.de_fora {
+    for n in &de_fora {
         comum.remove(n);
+        // O JSON quebrado é a exceção: aqui ele não conta, e a última versão boa da conta volta para cá.
+        if quebrados.contains(n) {
+            continue;
+        }
         if let Some(t) = la.remove(n) {
             intocados.insert(n.clone(), t);
         }
     }
+    // E o mesmo vale para o JSON que a conta trouxe quebrado: vale a última versão boa, e a boa volta para lá
+    // no envio, porque `la` continua com o que a nuvem tem de verdade.
+    let mut vindo = la.clone();
+    for (n, t) in &la {
+        if !dados::quebrado(n, t) {
+            continue;
+        }
+        match comum.get(n).or_else(|| daqui.get(n)).cloned() {
+            Some(bom) => drop(vindo.insert(n.clone(), bom)),
+            // Sem versão boa em lugar nenhum: fica como está nos dois lados.
+            None => {
+                vindo.remove(n);
+                comum.remove(n);
+                intocados.insert(n.clone(), t.clone());
+            }
+        }
+    }
+    let la_boa = vindo;
     super::proteger(&mut comum, &daqui);
-    let mut junto = juntar(&comum, &daqui, &la, &platform::computador());
+    let mut junto = juntar(&comum, &daqui, &la_boa, &platform::computador());
 
     // A nuvem pode ter voltado com menos do que tinha: nada sai daqui sem o usuário ver a lista.
     let mut saem = saidas::o_que_sai(&daqui, &junto.arquivos);
@@ -48,7 +70,7 @@ pub fn juntar_no_disco(base: &Path, conta: &str, mut comum: Arquivos, retrato: d
     match resposta.filter(|r| r.chave == pergunta.chave) {
         Some(r) if r.manter => {
             saidas::manter(&mut comum, &saem);
-            junto = juntar(&comum, &daqui, &la, &platform::computador());
+            junto = juntar(&comum, &daqui, &la_boa, &platform::computador());
             saem = saidas::o_que_sai(&daqui, &junto.arquivos);
         }
         Some(_) => {}
@@ -72,8 +94,15 @@ pub fn juntar_no_disco(base: &Path, conta: &str, mut comum: Arquivos, retrato: d
         .filter(|(k, v)| daqui.get(*k) != Some(*v))
         .filter_map(|(k, v)| Some((k.strip_prefix("preferencias/")?.trim_end_matches(".json").to_string(), v.clone())))
         .collect();
+    let mut avisos = junto.avisos;
+    avisos.extend(
+        quebrados
+            .iter()
+            .filter(|n| mudou.contains(n))
+            .map(|n| format!("Não consegui ler {n} neste computador. Guardei o arquivo em \"excluidos\" e trouxe a última versão boa da conta.")),
+    );
     let mut depois = junto.arquivos;
     depois.extend(intocados.clone());
     la.extend(intocados);
-    Ok(Passo { mudou, la, depois, avisos: junto.avisos, prefs, tirar: None })
+    Ok(Passo { mudou, la, depois, avisos, prefs, tirar: None })
 }

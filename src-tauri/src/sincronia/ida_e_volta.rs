@@ -83,7 +83,8 @@ impl Pc {
         let do_texto = imagens::citadas(&p.depois);
         let mut citadas = do_texto.clone();
         citadas.extend(imagens::citadas(&dados::retrato(&self.base).unwrap().arquivos));
-        self.avisos = imagens::trazer(&self.base, &citadas, &indice, |pedacos| Ok(pedacos.iter().map(|p| ((*p).clone(), nuvem.0[*p].clone())).collect())).unwrap();
+        self.avisos = p.avisos.clone();
+        self.avisos.extend(imagens::trazer(&self.base, &citadas, &indice, |pedacos| Ok(pedacos.iter().map(|p| ((*p).clone(), nuvem.0[*p].clone())).collect())).unwrap());
         for nome in imagens::falta_subir(&self.base, &do_texto, imagens::na_nuvem(&nuvem.indice()).keys()) {
             // A nuvem recusar uma imagem para o envio dela; o texto já está lá, e ela vai na próxima vez.
             if nuvem.1.as_deref() == Some(nome.as_str()) {
@@ -187,6 +188,39 @@ fn vai_para_o_outro_computador_e_volta_sem_perder_nada() {
     mac.tira(PNG);
     mac.sincronizar(&mut nuvem, None);
     assert_eq!(fs::read(mac.base.join(PNG)).unwrap(), png);
+}
+
+#[test]
+fn quadro_quebrado_nao_sobe_por_cima_do_bom_e_fica_guardado() {
+    let (mut mac, mut win, mut nuvem) = (Pc::novo("mac-q"), Pc::novo("win-q"), Nuvem::default());
+    let bom = quadro(&[cartao(&mac.base, "a", false), cartao(&mac.base, "b", false)]);
+    mac.poe("kanban.json", &bom);
+    mac.poe("notas/a.md", "# A\n");
+    assert_eq!(mac.sincronizar(&mut nuvem, None), None);
+    assert_eq!(win.sincronizar(&mut nuvem, None), None);
+    assert_eq!(win.le("kanban.json"), quadro(&[cartao(&win.base, "a", false), cartao(&win.base, "b", false)]));
+
+    // O quadro daqui fica pela metade (disco cheio, queda de energia) e o usuário sincroniza.
+    let pedaco = &bom[..bom.len() / 2];
+    mac.poe("kanban.json", pedaco);
+    mac.poe("notas/b.md", "# B\n");
+    assert_eq!(mac.sincronizar(&mut nuvem, None), None);
+
+    // A conta continua com o quadro bom, e o quebrado não subiu.
+    assert_eq!(nuvem.0["kanban.json"], quadro(&[cartao(Path::new(""), "a", false), cartao(Path::new(""), "b", false)]));
+    // Aqui volta a última versão boa, e o arquivo quebrado fica guardado com a hora no nome.
+    assert_eq!(mac.le("kanban.json"), bom);
+    let guardados: Vec<String> = fs::read_dir(mac.base.join("excluidos")).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert_eq!(guardados.len(), 1, "{guardados:?}");
+    assert!(guardados[0].starts_with("kanban-") && guardados[0].ends_with(".json"), "{guardados:?}");
+    assert_eq!(fs::read_to_string(mac.base.join("excluidos").join(&guardados[0])).unwrap(), pedaco);
+    assert!(mac.avisos.iter().any(|a| a.contains("kanban.json") && a.contains("excluidos")), "{:?}", mac.avisos);
+    // E o resto da sincronização continuou: a anotação nova foi.
+    assert!(nuvem.0.contains_key("notas/b.md"));
+
+    // O outro computador não perde nada com isso.
+    assert_eq!(win.sincronizar(&mut nuvem, None), None);
+    assert_eq!(win.le("kanban.json"), quadro(&[cartao(&win.base, "a", false), cartao(&win.base, "b", false)]));
 }
 
 #[test]
