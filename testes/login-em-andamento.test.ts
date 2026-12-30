@@ -129,3 +129,23 @@ test("o endereço de um login antigo não entra num cartão que não existe", as
   parar();
   await passar();
 });
+
+test('"Entrar de novo" na conta em uso não manda escolher um botão que ela não tem', async () => {
+  const parar = acompanharContas();
+  await passar();
+
+  // Entrar de novo na conta que o IGNIS já está usando: ela não tem "Usar" na linha.
+  void entrarEAcompanhar(PRINCIPAL, "eu@exemplo");
+  entrando.at(-1)!.ok({ id: PRINCIPAL, email: "eu@exemplo", plano: "Max", conectada: true });
+  await passar();
+  assert.equal(entradaAgora().recado, "Pronto: eu@exemplo entrou.");
+
+  // Numa outra conta, o caminho para começar a usá-la continua escrito.
+  void entrarEAcompanhar("", "outra@exemplo");
+  entrando.at(-1)!.ok({ id: "c2", email: "outra@exemplo", plano: "Pro", conectada: true });
+  await passar();
+  assert.equal(entradaAgora().recado, 'Pronto: outra@exemplo entrou. Escolha "Usar" para o IGNIS passar a trabalhar com ela.');
+
+  parar();
+  await passar();
+});

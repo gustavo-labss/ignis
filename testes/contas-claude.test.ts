@@ -153,6 +153,9 @@ test("o aviso do que passa na frente só aparece na principal, e diz onde mexer"
   // Com os dois, as duas saídas aparecem.
   const osDois = avisoDoQuePassaNaFrente(comChave({ avisosDoAmbiente: ["ANTHROPIC_API_KEY"] }));
   assert.match(osDois[1] ?? "", /settings\.json.*ANTHROPIC_API_KEY vem do ambiente/s);
+  // Mais de um nome do ambiente: o verbo vai para o plural.
+  const varios = avisoDoQuePassaNaFrente(comChave({ avisos: [], avisosDoAmbiente: ["ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"] }));
+  assert.match(varios[1] ?? "", /^ANTHROPIC_API_KEY, ANTHROPIC_BASE_URL vêm do ambiente em que o IGNIS abriu/);
 });
 
 test("o seletor de conta do bot começa pela opção de seguir a conta em uso", () => {

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import "./ambiente.ts";
-import { limiteDoPlano } from "../src/limiteDoPlano.ts";
+import { limiteDoPlano, semSaldo, textoDoLimite, voltaDoLimite } from "../src/limiteDoPlano.ts";
 
 test("reconhece as mensagens de limite do Claude Code", () => {
   // Como o Claude Code avisa, em inglês, que a assinatura chegou ao fim do período.
@@ -25,6 +25,11 @@ test("reconhece as mensagens de limite do Claude Code", () => {
   assert.equal(limiteDoPlano("limite de uso"), true);
   assert.equal(limiteDoPlano("limite do plano"), true);
   assert.equal(limiteDoPlano("Limite de uso do plano atingido"), true);
+  // Faltavam (segunda revisão do CTO): o saldo da conta e a cota de um modelo.
+  assert.equal(limiteDoPlano("Credit balance is too low"), true);
+  assert.equal(limiteDoPlano("API Error: 400 Your credit balance is too low to access the Anthropic API"), true);
+  assert.equal(limiteDoPlano("Fable limit reached"), true);
+  assert.equal(limiteDoPlano("Opus limit reached · resets 5pm"), true);
 });
 
 test("não confunde erro comum com limite do plano", () => {
@@ -58,4 +63,90 @@ test("aperto passageiro e limite de outro serviço não são o limite do plano",
   // A conversa ficou grande demais: a outra conta tem o mesmo teto.
   assert.equal(limiteDoPlano("context limit reached"), false);
   assert.equal(limiteDoPlano("Prompt is too long: context window exceeded"), false);
+  // Pegava à toa (segunda revisão do CTO).
+  assert.equal(limiteDoPlano("Google Drive: quota exceeded"), false);
+  assert.equal(limiteDoPlano("You have reached your rate limit for GitHub API"), false);
+  // O modo rápido acabou: a conversa segue devagar, na mesma conta.
+  assert.equal(limiteDoPlano("You've hit your fast limit"), false);
+});
+
+// Hora da mensagem nos testes abaixo: 4 de janeiro de 2026, 10:00 no relógio do computador.
+const DEZ_DA_MANHA = new Date(2026, 0, 4, 10, 0, 0).getTime();
+
+/** Um fuso que com certeza não é o deste computador. */
+function fusoDeFora(): string {
+  const daqui = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  return daqui === "America/New_York" ? "Europe/Paris" : "America/New_York";
+}
+
+test("acha a hora de voltar em cada forma conhecida da mensagem", () => {
+  // Época: um instante, sem depender de fuso nenhum.
+  assert.equal(voltaDoLimite("Claude AI usage limit reached|1767000000", DEZ_DA_MANHA), 1_767_000_000_000);
+  // Hora do dia, nas duas escritas.
+  assert.equal(voltaDoLimite("resets 5pm", DEZ_DA_MANHA), new Date(2026, 0, 4, 17, 0, 0).getTime());
+  assert.equal(voltaDoLimite("Resets at 14:00", DEZ_DA_MANHA), new Date(2026, 0, 4, 14, 0, 0).getTime());
+  assert.equal(voltaDoLimite("resets at 12am", DEZ_DA_MANHA), new Date(2026, 0, 5, 0, 0, 0).getTime());
+  // Hora já passada hoje: é a de amanhã.
+  assert.equal(
+    voltaDoLimite("resets 5pm", new Date(2026, 0, 4, 18, 0, 0).getTime()),
+    new Date(2026, 0, 5, 17, 0, 0).getTime(),
+  );
+  // Sem hora nenhuma.
+  assert.equal(voltaDoLimite("You've hit your usage limit", DEZ_DA_MANHA), null);
+  // Com data no meio não adivinha: o dia pode não ser o de hoje nem o de amanhã.
+  assert.equal(voltaDoLimite("resets Oct 6 at 1pm", DEZ_DA_MANHA), null);
+  // Hora solta, sem minuto e sem am/pm: não dá para saber se é 5 da manhã ou da tarde.
+  assert.equal(voltaDoLimite("resets 5", DEZ_DA_MANHA), null);
+});
+
+test("hora em outro fuso não vira hora errada na tela", () => {
+  // O Claude Code manda a hora no fuso da conta. Dizer "volta às 17:00" para quem está em outro
+  // fuso seria mentira, então a hora não é dita.
+  assert.equal(voltaDoLimite(`resets 5pm (${fusoDeFora()})`, DEZ_DA_MANHA), null);
+  assert.equal(voltaDoLimite("resets at 2pm UTC", DEZ_DA_MANHA), null);
+  // O fuso daqui, dito na mensagem, não atrapalha.
+  const daqui = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  assert.equal(voltaDoLimite(`resets 5pm (${daqui})`, DEZ_DA_MANHA), new Date(2026, 0, 4, 17, 0, 0).getTime());
+  // A época continua valendo: ela já é o instante, em qualquer fuso.
+  assert.equal(
+    voltaDoLimite("Claude AI usage limit reached|1767000000 (America/New_York)", DEZ_DA_MANHA),
+    1_767_000_000_000,
+  );
+});
+
+test("o recado do limite sai em português nos três lugares", () => {
+  const agora = DEZ_DA_MANHA;
+  const hoje = textoDoLimite("Claude usage limit reached. Your limit resets at 14:00.", agora, agora);
+  assert.equal(hoje.conversa, "O limite do plano do Claude acabou. Volta às 14:00.");
+  assert.equal(hoje.lista, "Limite do plano · volta às 14:00");
+  assert.equal(hoje.barra, "parou no limite do plano. Volta às 14:00.");
+
+  // Depois da meia-noite: o dia entra no recado.
+  const amanha = textoDoLimite("resets 5am", new Date(2026, 0, 4, 18, 0, 0).getTime(), agora);
+  assert.equal(amanha.conversa, "O limite do plano do Claude acabou. Volta amanhã às 05:00.");
+  assert.equal(amanha.lista, "Limite do plano · volta amanhã às 05:00");
+
+  // Conversa antiga: a hora de voltar já passou, e dizer "volta às 05:00" mandaria esperar à toa.
+  const velha = textoDoLimite("resets 5am", new Date(2025, 11, 29, 1, 0, 0).getTime(), agora);
+  assert.equal(velha.conversa, "O limite do plano do Claude acabou. A hora de voltar (29/12, 05:00) já passou.");
+  assert.equal(velha.lista, "Limite do plano atingido");
+  assert.equal(velha.barra, "parou no limite do plano.");
+
+  // Sem hora na mensagem: manda olhar o painel de uso.
+  const semHora = textoDoLimite("You've hit your usage limit", agora, agora);
+  assert.equal(semHora.conversa, "O limite do plano do Claude acabou. Veja no painel de uso quando volta.");
+  assert.equal(semHora.lista, "Limite do plano atingido");
+  assert.equal(semHora.barra, "parou no limite do plano.");
+});
+
+test("saldo acabado não é o limite do período e nunca tem hora de voltar", () => {
+  assert.equal(semSaldo("Credit balance is too low"), true);
+  assert.equal(semSaldo("You are out of credits"), true);
+  assert.equal(semSaldo("You've hit your usage limit"), false);
+  // Recarregar não tem hora marcada: nenhuma das três frases promete volta.
+  const saldo = textoDoLimite("Credit balance is too low · resets 5pm", DEZ_DA_MANHA, DEZ_DA_MANHA);
+  assert.equal(saldo.conversa, "O saldo desta conta do Claude acabou.");
+  assert.equal(saldo.lista, "Saldo da conta acabou");
+  assert.equal(saldo.barra, "parou: o saldo desta conta do Claude acabou.");
+  assert.equal(voltaDoLimite("Credit balance is too low · resets 5pm", DEZ_DA_MANHA), null);
 });

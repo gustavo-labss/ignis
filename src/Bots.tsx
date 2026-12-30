@@ -24,6 +24,7 @@ import {
   useBots,
   type Bot,
   type Config,
+  type Execucao,
 } from "./robos";
 import { CORES, TIPOS, formaDoTipo, rostoDoBot, tipoDaForma } from "./rosto";
 import type { Remetente } from "./fila";
@@ -31,6 +32,7 @@ import { esteComputador } from "./computador";
 import { participar } from "./sincronia";
 import { ConversaBot, andamento, type Rodando } from "./ConversaBot";
 import { semMarcas } from "./Marcado";
+import { limiteDoPlano, textoDoLimite } from "./limiteDoPlano";
 import { NavegadorDoBot } from "./NavegadorDoBot";
 import { EQUIPE } from "./equipe";
 import { EFFORTS, MODELS } from "./claudeOptions";
@@ -236,10 +238,30 @@ const quandoFoi = (ms: number) => {
 /** O que a dica mostra quando o nome ou o papel não cabe. */
 const nomeEPapel = (c: Bot["config"]) => [c.nome, c.papel].filter(Boolean).join(" · ");
 
+/** Por que o bot parou, na barra de baixo. Vai depois do nome dele. */
+export const recadoDaParada = (e: Execucao): string =>
+  limiteDoPlano(e.texto) ? textoDoLimite(e.texto, e.em).barra : `não terminou: ${e.texto}`;
+
+/**
+ * O começo do último resultado, na lista. A parada no limite do plano sai em português, com a
+ * hora de voltar quando a mensagem traz; o inglês do Claude Code vai na dica, para conferir.
+ */
+function previaDaUltima(ultima: Execucao): { texto: string; titulo?: string } {
+  if (ultima.ok || !limiteDoPlano(ultima.texto)) return { texto: semMarcas(ultima.texto) };
+  return { texto: textoDoLimite(ultima.texto, ultima.em).lista, titulo: ultima.texto };
+}
+
 /** Linha da lista: rosto, nome, papel, hora e o começo do último resultado. */
 function ItemBot({ bot, ativo, rodando, onAbrir }: { bot: Bot; ativo: boolean; rodando: Rodando; onAbrir: () => void }) {
   const { config: c, historico, estado } = bot;
   const ultima = historico[0];
+  const previa: { texto: string; titulo?: string } = rodando
+    ? { texto: andamento(rodando) }
+    : inativo(bot)
+      ? { texto: `Inativo aqui${c.origem ? ` · ${c.origem}` : ""}` }
+      : ultima
+        ? previaDaUltima(ultima)
+        : { texto: descreverGatilho(c) };
   return (
     <Dica texto={nomeEPapel(c)} soCortado bloco>
       <button className={`bots-item${ativo ? " ativo" : ""}${inativo(bot) ? " inativo" : ""}`} aria-current={ativo} onClick={onAbrir}>
@@ -253,7 +275,9 @@ function ItemBot({ bot, ativo, rodando, onAbrir }: { bot: Bot; ativo: boolean; r
             {c.papel && <span className="bots-papel ui-corte">{c.papel}</span>}
             {ultima && <span className="bots-hora">{quandoFoi(ultima.em)}</span>}
           </span>
-          <span className="ui-corte bots-previa">{rodando ? andamento(rodando) : inativo(bot) ? `Inativo aqui${c.origem ? ` · ${c.origem}` : ""}` : ultima ? semMarcas(ultima.texto) : descreverGatilho(c)}</span>
+          <span className="ui-corte bots-previa" title={previa.titulo}>
+            {previa.texto}
+          </span>
         </span>
       </button>
     </Dica>
@@ -301,7 +325,7 @@ function Detalhe({ bot, aba, onAba, rodando, root, onTerminal, onStatus, onExpor
     // Deixa Configurar guardar o que faltava antes de ele começar.
     await new Promise((r) => window.setTimeout(r));
     const e = pedido ? await mandarMensagem(bot.id, pedido, de) : await rodarBot(bot.id, "manual");
-    if (e && e !== "fila") onStatus(e.ok ? `${config.nome} respondeu.` : `${config.nome} não terminou: ${e.texto}`);
+    if (e && e !== "fila") onStatus(e.ok ? `${config.nome} respondeu.` : `${config.nome} ${recadoDaParada(e)}`);
     return e;
   };
 

@@ -45,15 +45,49 @@ export function ContaDoUso({ contas }: { contas: Contas }) {
   );
 }
 
+/**
+ * O e-mail da conta cortado no meio, não no fim: o que some é o miolo do nome, e as 6 letras
+ * antes do @ e o domínio inteiro ficam sempre à vista. Sem isso, duas contas que começam igual
+ * (nome@empresa e nome@pessoal) viram o mesmo rótulo quando a coluna aperta.
+ */
+function NomeCortadoNoMeio({ nome }: { nome: string }) {
+  const arroba = nome.lastIndexOf("@");
+  const corte = arroba < 0 ? nome.length : Math.max(0, arroba - 6);
+  return (
+    <span className="conta-nome">
+      <span className="ui-corte">{nome.slice(0, corte)}</span>
+      <span>{nome.slice(corte)}</span>
+    </span>
+  );
+}
+
 /** Parou porque o plano acabou: troca para a conta seguinte e manda a mesma mensagem de novo. */
 export function ContinuarEmOutraConta({ bot, erro, onTentar, onStatus }: { bot: string; erro: string; onTentar: () => void; onStatus: (m: string) => void }) {
   const contas = useContas();
+  const [conferindo, setConferindo] = useState(false);
   const acabou = varias(contas) && limiteDoPlano(erro);
   // Antes de oferecer a troca, uma conferida: uma conta que caiu desde a última abertura ainda
   // aparece como boa, e mandar o bot para ela seria mandá-lo para outra parada.
   useEffect(() => {
-    if (acabou) void conferirUmaVezNaSessao();
+    if (!acabou) return;
+    let vivo = true;
+    setConferindo(true);
+    void conferirUmaVezNaSessao().finally(() => {
+      if (vivo) setConferindo(false);
+    });
+    return () => {
+      vivo = false;
+    };
   }, [acabou]);
+  // Enquanto a conferida não volta, o botão aparece desativado: oferecer uma conta antes de
+  // saber se ela está de pé é mandar o bot para outra parada.
+  if (acabou && conferindo) {
+    return (
+      <Botao tamanho="p" variante="primario" desativado dica="Conferindo se a outra conta está com login.">
+        Conferindo…
+      </Botao>
+    );
+  }
   const outra = acabou ? proximaConta(contas, contaDoBot(contas, bot).id) : null;
   if (!outra) return null;
   const trocar = async () => {
@@ -69,7 +103,7 @@ export function ContinuarEmOutraConta({ bot, erro, onTentar, onStatus }: { bot: 
   };
   return (
     <Botao tamanho="p" variante="primario" dica={dicaDoContinuar(contas, bot, outra)} onClick={() => void trocar()}>
-      <span className="ui-corte">Continuar com {nomeDaConta(outra)}</span>
+      Continuar com <NomeCortadoNoMeio nome={nomeDaConta(outra)} />
     </Botao>
   );
 }

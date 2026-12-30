@@ -107,7 +107,9 @@ export const avisoDoQuePassaNaFrente = (c: Contas): string[] => {
   if (c.emUso !== PRINCIPAL || (!arquivo.length && !ambiente.length)) return [];
   const saidas = [
     arquivo.length ? `Para resolver: abra o arquivo ~/.claude/settings.json, apague ${arquivo.join(", ")} e salve.` : "",
-    ambiente.length ? `${ambiente.join(", ")} vem do ambiente em que o IGNIS abriu, não do arquivo: tire de lá e abra o IGNIS de novo.` : "",
+    ambiente.length
+      ? `${ambiente.join(", ")} ${ambiente.length > 1 ? "vêm" : "vem"} do ambiente em que o IGNIS abriu, não do arquivo: tire de lá e abra o IGNIS de novo.`
+      : "",
   ].filter(Boolean);
   return [
     "Atenção: a conta escolhida aqui não está sendo usada. O Claude deste computador tem uma chave de API (ou outro provedor) que passa na frente, e o gasto vai para ela, não para a sua assinatura.",
@@ -281,7 +283,11 @@ export async function entrarEAcompanhar(id: string, email: string): Promise<void
   try {
     const conta = await entrarNaConta(id, email);
     if (minha !== vezDoLogin) return;
-    mudarEntrada({ conta: null, endereco: "", recado: `Pronto: ${nomeDaConta(conta)} entrou. Escolha "Usar" para o IGNIS passar a trabalhar com ela.` });
+    // A conta que já está em uso não tem "Usar": mandar escolher um botão que não existe só
+    // confunde quem acabou de entrar de novo nela.
+    const jaEmUso = emUso(contasAgora()).id === conta.id;
+    const comoUsar = jaEmUso ? "" : ' Escolha "Usar" para o IGNIS passar a trabalhar com ela.';
+    mudarEntrada({ conta: null, endereco: "", recado: `Pronto: ${nomeDaConta(conta)} entrou.${comoUsar}` });
     await carregarContas().catch(() => {});
   } catch (e) {
     if (minha !== vezDoLogin) return;

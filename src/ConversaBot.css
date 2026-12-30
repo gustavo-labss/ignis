@@ -261,3 +261,15 @@ div.conversa-de-bot {
 .compositor-parar {
   fill: currentColor;
 }
+
+/* "Continuar com <e-mail>": o miolo do nome some, o fim nunca. O primeiro pedaço encolhe e
+   ganha as reticências; o segundo, com as 6 letras antes do @ e o domínio, fica inteiro. */
+.conta-nome {
+  display: inline-flex;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.conta-nome .ui-corte {
+  min-width: 0;
+}

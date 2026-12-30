@@ -228,7 +228,9 @@ function instalarSimulacao() {
       }
       if (cmd === "bot_run" && cenario === "fila") return new Promise((_, falhar) => (parar = () => falhar("Parado por você")));
       // ?cenario=limite: o plano da conta em uso acabou no meio do trabalho.
-      if (cmd === "bot_run" && cenario === "limite") throw "Claude AI usage limit reached|1767000000";
+      // A hora de voltar é sempre daqui a duas horas: a foto mostra o recado com hora, que é o
+      // caso de quem acabou de esbarrar no limite.
+      if (cmd === "bot_run" && cenario === "limite") throw `Claude AI usage limit reached|${Math.floor(Date.now() / 1000) + 7200}`;
       if (cmd === "bot_stop") parar();
       // O login de uma conta do Claude só termina no navegador: aqui ele fica esperando, como de verdade.
       if (cmd === "contas_claude_entrar") {
@@ -552,6 +554,16 @@ try {
     ["contas-claude-entrando", async () => {
       await ajustes("Contas do Claude")();
       await clicar(".config-acoes button", "^Adicionar conta$");
+    }],
+    // O que o cartão do login responde ("Endereço copiado", ou a falha) sai junto dele.
+    ["contas-claude-copiado", async () => {
+      await ajustes("Contas do Claude")();
+      await clicar(".config-acoes button", "^Adicionar conta$");
+      await sleep(400);
+      await clicar(".contas-login button", "^Copiar endereço$");
+      await sleep(200);
+      await rodar(`(() => { const e = document.querySelector(".config.divide-tela"); if (e) e.scrollTop = e.scrollHeight; return document.body.innerText.includes("Endereço copiado"); })()`);
+      await sleep(200);
     }],
     ["temas", ajustes("Temas")],
     ["layout", ajustes("Layout")],

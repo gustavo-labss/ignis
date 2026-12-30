@@ -8,8 +8,13 @@ const NAO_E_O_PLANO: RegExp[] = [
   /not your usage limit/,
   // "Disk quota exceeded": é o disco do computador que encheu.
   /\bdisk quota\b/,
-  // "API rate limit exceeded": do GitHub, não da Anthropic.
-  /\bapi rate limit\b/,
+  // "API rate limit exceeded", "reached your rate limit for GitHub API": aperto de quem atende,
+  // nunca o fim da assinatura, que o Claude Code chama de "usage limit".
+  // "You've hit your fast limit": é o modo rápido que acabou; a conversa segue devagar.
+  /\b(rate|fast) limit\b/,
+  // "Google Drive: quota exceeded", "Dropbox quota exceeded": a cota é do serviço nomeado antes
+  // dela. A da Anthropic vem sem dono ("Quota exhausted for this organization").
+  /\b(google ?drive|gmail|dropbox|onedrive|icloud|github|gitlab|s3)\b[^.\n]{0,20}\bquota\b/,
   // "context limit reached": a conversa ficou grande demais; a outra conta teria o mesmo teto.
   /\bcontext (limit|window|length)\b/,
 ];
@@ -27,6 +32,11 @@ const E_O_PLANO: RegExp[] = [
   /\b(5-?hour|five[- ]?hour)\b[a-z ]*\blimit\b/,
   // "You're out of extra usage · resets 1am", "You are out of credits".
   /\bout of (extra )?(usage|credits?)\b/,
+  // "Credit balance is too low": a conta paga por uso e o saldo acabou. Também é a conta que
+  // não dá mais para usar, e a outra conta resolve.
+  /\bcredit balance is too low\b/,
+  // "Fable limit reached", "Opus limit reached": acabou a cota daquele modelo dentro do plano.
+  /\b(fable|opus|sonnet|haiku) limit\b/,
   // "Quota exhausted for this organization" (o disco já saiu na lista de cima).
   /\bquota (exceeded|exhausted)\b/,
   // O que o próprio IGNIS mostra, em português, quando resume a parada.
@@ -46,4 +56,91 @@ export function limiteDoPlano(erro: string): boolean {
   const t = erro.toLowerCase();
   if (NAO_E_O_PLANO.some((r) => r.test(t))) return false;
   return E_O_PLANO.some((r) => r.test(t));
+}
+
+// O que acabou foi o dinheiro da conta, não a cota do período: não há hora de voltar, e quem
+// resolve é a outra conta ou uma recarga.
+const SEM_SALDO = /\bcredit balance is too low\b|\bout of credits?\b/;
+
+/** A conta ficou sem saldo (não é o limite do período). Chamar só com `limiteDoPlano(erro)`. */
+export function semSaldo(erro: string): boolean {
+  return SEM_SALDO.test(erro.toLowerCase());
+}
+
+// O fuso dito dentro da mensagem. O Claude Code manda a hora no fuso da conta, que pode não ser
+// o do computador: quando ele aparece e não é o daqui, a hora não é dita, porque convertê-la
+// pediria saber o dia certo lá fora.
+const FUSO_NA_MENSAGEM = /\(([a-z]+\/[a-z_+-]+)\)|\b(utc|gmt|[ap][sd]t|e[sd]t|c[sd]t|m[sd]t|bst|cest?|jst)\b/i;
+
+function fusoDaqui(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Quando o limite volta, em ms. `recebidaEm` é a hora da mensagem. `null` quando ela não traz a
+ * hora, quando a hora vem num fuso que não é o do computador ou quando o que acabou foi o saldo.
+ */
+export function voltaDoLimite(erro: string, recebidaEm: number): number | null {
+  if (semSaldo(erro)) return null;
+  // A época é um instante, igual em qualquer fuso: ela vale mesmo com fuso na mensagem.
+  const epoca = erro.match(/limit reached\|(\d{10})\b/i);
+  if (epoca) return Number(epoca[1]) * 1000;
+  const fuso = erro.match(FUSO_NA_MENSAGEM);
+  if (fuso && (fuso[1] ?? "").toLowerCase() !== fusoDaqui().toLowerCase()) return null;
+  // "resets 5pm", "Resets at 14:00". Com data no meio ("resets Oct 6 at 1pm") não adivinha.
+  const h = erro.match(/\bresets (?:at )?(\d{1,2})(?::(\d{2}))?\s?(am|pm)?\b/i);
+  if (!h || (!h[2] && !h[3])) return null;
+  let hora = Number(h[1]);
+  if (h[3]) hora = (hora % 12) + (h[3].toLowerCase() === "pm" ? 12 : 0);
+  if (hora > 23 || Number(h[2] ?? 0) > 59) return null;
+  const d = new Date(recebidaEm);
+  d.setHours(hora, Number(h[2] ?? 0), 0, 0);
+  if (d.getTime() <= recebidaEm) d.setDate(d.getDate() + 1);
+  return d.getTime();
+}
+
+/** "às 14:00", "amanhã às 05:00" ou "em 05/01 às 05:00". */
+function quandoVolta(ms: number, agora: number): string {
+  const d = new Date(ms);
+  const hora = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  const dias = Math.round((new Date(ms).setHours(0, 0, 0, 0) - new Date(agora).setHours(0, 0, 0, 0)) / 86_400_000);
+  if (dias === 0) return `às ${hora}`;
+  if (dias === 1) return `amanhã às ${hora}`;
+  return `em ${d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} às ${hora}`;
+}
+
+/**
+ * O recado do limite em português, nos três lugares em que ele aparece. Só para mostrar na tela:
+ * o texto guardado continua sendo o original em inglês, que vai na dica (`title`) para conferir.
+ * Chamar só com `limiteDoPlano(erro)`.
+ */
+export function textoDoLimite(erro: string, recebidaEm: number, agora = Date.now()) {
+  if (semSaldo(erro)) {
+    return {
+      conversa: "O saldo desta conta do Claude acabou.",
+      lista: "Saldo da conta acabou",
+      /** Vai depois do nome do bot, na barra de baixo. */
+      barra: "parou: o saldo desta conta do Claude acabou.",
+    };
+  }
+  const volta = voltaDoLimite(erro, recebidaEm);
+  const futura = volta !== null && volta > agora ? quandoVolta(volta, agora) : "";
+  const passou =
+    volta === null
+      ? ""
+      : new Date(volta).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  return {
+    conversa: futura
+      ? `O limite do plano do Claude acabou. Volta ${futura}.`
+      : passou
+        ? `O limite do plano do Claude acabou. A hora de voltar (${passou}) já passou.`
+        : "O limite do plano do Claude acabou. Veja no painel de uso quando volta.",
+    lista: futura ? `Limite do plano · volta ${futura}` : "Limite do plano atingido",
+    /** Vai depois do nome do bot, na barra de baixo. */
+    barra: futura ? `parou no limite do plano. Volta ${futura}.` : "parou no limite do plano.",
+  };
 }

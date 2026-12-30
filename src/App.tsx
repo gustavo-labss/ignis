@@ -29,7 +29,7 @@ import { CommandPalette } from "./CommandPalette";
 import { Botao, BotaoIcone, Dica, MenuDeContexto, Modal, TextoCortavel, type OpcaoDoMenu, Icone } from "./ui";
 import { Kanban, useKanban } from "./Kanban";
 import { trazerConteudoAntigo } from "./board";
-import { Bots } from "./Bots";
+import { Bots, recadoDaParada } from "./Bots";
 import { EVENTO_BOT_NO_TERMINAL } from "./JanelaBots";
 import { contarAsJanelas, liberarJanelas, useDadosDeFora } from "./entreJanelas";
 import { EVENTO_ARQUIVOS_DEVOLVIDOS, EVENTO_ARQUIVO_ATIVO, EVENTO_MOSTRAR_BOT, type ArquivoAtivo, type RecadoDoEditor } from "./JanelaDeTela";
@@ -413,7 +413,9 @@ export default function App() {
     void carregarQuadros().catch((e) => setStatus(`Não consegui ler os quadros: ${e}`));
     const conferir = () => {
       void conferirAutomacoes(rootRef.current).catch(() => {});
-      return conferirGatilhos(rootRef.current, (b, e) => setStatus(e.ok ? `${b.config.nome} terminou.` : `${b.config.nome} não terminou: ${e.texto}`)).catch(() => {});
+      return conferirGatilhos(rootRef.current, (b, e) =>
+        setStatus(e.ok ? `${b.config.nome} terminou.` : `${b.config.nome} ${recadoDaParada(e)}`),
+      ).catch(() => {});
     };
     carregarBots()
       .then(conferir)

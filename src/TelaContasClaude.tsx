@@ -42,6 +42,9 @@ export function TelaContasClaude() {
   const [erroEmail, setErroEmail] = useState("");
   const [codigo, setCodigo] = useState("");
   const [mandando, setMandando] = useState(false);
+  // O que o cartão do login respondeu: endereço copiado, falha ao copiar, erro ao enviar o
+  // código. Fica separado do recado da seção porque aparece lá embaixo, junto do cartão.
+  const [doCartao, setDoCartao] = useState({ recado: "", erro: "" });
   const { confirmar, dialogo } = useConfirmacao();
 
   const entrando = entrada.conta;
@@ -52,12 +55,29 @@ export function TelaContasClaude() {
   /** Por conta, o botão de entrar e o de remover: é para eles que o foco volta depois de agir. */
   const botoesDaConta = useRef<Record<string, { entrar?: HTMLButtonElement | null; remover?: HTMLButtonElement | null }>>({});
   const voltarParaAdicionar = useRef(false);
+  /** Quem recebe o foco quando a linha termina de trabalhar; lido só na hora, porque o botão
+   *  pode ter acabado de nascer. */
+  const focarDepois = useRef<(() => HTMLElement | null | undefined) | null>(null);
+
+  // O botão que receberia o foco ainda está desativado enquanto `ocupada` vale: pedir o foco
+  // ali não faz nada e o teclado volta para o começo da página. Então ele é pedido depois.
+  useEffect(() => {
+    if (ocupada || !focarDepois.current) return;
+    const achar = focarDepois.current;
+    focarDepois.current = null;
+    achar()?.focus();
+  }, [ocupada]);
 
   // Numa janela baixa o cartão do login nasce fora da vista, e quem clicou acha que nada aconteceu.
   useEffect(() => {
     if (!temLogin) {
-      if (voltarParaAdicionar.current) botaoAdicionar.current?.focus();
+      // O cartão sai da tela levando junto o que estava com o foco — no fim do login, o campo do
+      // código. Sem isto o teclado recomeça do alto da página. Só quando o foco ficou perdido:
+      // se a pessoa já clicou em outra coisa, ele fica onde ela pôs.
+      const perdido = !document.activeElement || document.activeElement === document.body;
+      if (voltarParaAdicionar.current || perdido) botaoAdicionar.current?.focus();
       voltarParaAdicionar.current = false;
+      setDoCartao({ recado: "", erro: "" });
       return;
     }
     cartaoDoLogin.current?.scrollIntoView({ block: "nearest" });
@@ -73,6 +93,7 @@ export function TelaContasClaude() {
   const limpar = () => {
     setErro("");
     setRecado("");
+    setDoCartao({ recado: "", erro: "" });
     esquecerOLogin();
   };
 
@@ -83,7 +104,7 @@ export function TelaContasClaude() {
       await usarConta(c.id);
       setRecado(`Agora o IGNIS usa ${nomeDaConta(c)}. ${AVISO}`);
       // O botão "Usar" sai da linha ao ser clicado: sem isto o foco cairia no corpo da página.
-      botoesDaConta.current[c.id]?.entrar?.focus();
+      focarDepois.current = () => botoesDaConta.current[c.id]?.entrar;
     } catch (e) {
       avisar(e);
     } finally {
@@ -122,6 +143,8 @@ export function TelaContasClaude() {
     try {
       const { recado } = await removerConta(c.id);
       if (recado) setRecado(recado);
+      // A linha inteira sai da lista: o foco iria para o corpo da página.
+      focarDepois.current = () => botaoAdicionar.current;
     } catch (e) {
       avisar(e);
     } finally {
@@ -169,20 +192,22 @@ export function TelaContasClaude() {
   const copiar = async () => {
     try {
       await navigator.clipboard.writeText(entrada.endereco);
-      setRecado("Endereço copiado. Cole no navegador em que você quer entrar.");
-    } catch (e) {
-      avisar(e);
+      setDoCartao({ recado: "Endereço copiado. Cole no navegador em que você quer entrar.", erro: "" });
+    } catch {
+      // O que o navegador responde aqui é sempre em inglês e só fala de permissão da área de
+      // transferência: o caminho que resolve é selecionar o endereço na mão.
+      setDoCartao({ recado: "", erro: "Não consegui copiar. Selecione o endereço acima e copie com ⌘C (ou Ctrl+C)." });
     }
   };
 
   const enviarCodigo = async () => {
-    setErro("");
+    setDoCartao({ recado: "", erro: "" });
     setMandando(true);
     try {
       await mandarCodigo(codigo.trim());
       setCodigo("");
     } catch (e) {
-      avisar(e);
+      setDoCartao({ recado: "", erro: String(e) });
     } finally {
       setMandando(false);
     }
@@ -329,6 +354,16 @@ export function TelaContasClaude() {
       )}
       {/* O que o login deixou fica aqui embaixo, junto do cartão: no alto da seção, numa janela
           baixa, ninguém vê. Sai da tela no clique seguinte. */}
+      {doCartao.erro && (
+        <p className="ui-nota ui-nota-erro" role="alert">
+          {doCartao.erro}
+        </p>
+      )}
+      {doCartao.recado && (
+        <p className="ui-nota" role="status">
+          {doCartao.recado}
+        </p>
+      )}
       {entrada.erro && (
         <p className="ui-nota ui-nota-erro" role="alert">
           {entrada.erro}
