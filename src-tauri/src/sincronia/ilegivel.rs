@@ -11,10 +11,13 @@ use serde_json::Value;
 enum Cara {
     /// Uma lista.
     Lista,
-    /// Um objeto.
+    /// Uma lista em que todo item tem `id` em texto: é o que `perfis.rs` exige.
+    ComIds,
+    /// Um objeto. Vazio vale: é o que sobra das barras quando só `aberta` estava guardada.
     Objeto,
-    /// Um objeto com `cards` em forma de lista, como a tela do Kanban exige. O que outra versão do
-    /// IGNIS escreveu com outros campos continua valendo: só o `cards` com outra cara é quebrado.
+    /// Um objeto com `itens` em forma de lista, como `quadros/modelo.ts` exige.
+    ComItens,
+    /// Um objeto com `cards` em forma de lista, como `board.ts` exige.
     ComCartoes,
     /// Qualquer valor serve, menos nada.
     Qualquer,
@@ -24,28 +27,32 @@ fn cara(nome: &str) -> Cara {
     // `kanban-marcas.json` ainda não sincroniza; fica aqui para a junção do Kanban usar a mesma regra.
     match nome.rsplit('/').next().unwrap_or(nome) {
         "kanban.json" | "kanban-marcas.json" => Cara::ComCartoes,
-        "perfis.json" | "historico.json" => Cara::Lista,
-        _ if nome.starts_with("quadros/") => Cara::Objeto,
+        "perfis.json" => Cara::ComIds,
+        "historico.json" => Cara::Lista,
+        _ if nome.starts_with("quadros/") => Cara::ComItens,
+        _ if nome.starts_with("preferencias/") => Cara::Objeto,
         _ => Cara::Qualquer,
     }
 }
 
 /// O arquivo é JSON e não dá para usar o que está escrito nele?
 pub fn quebrado(nome: &str, texto: &str) -> bool {
+    // Sem cabeçalho não é bot: a tela o abriria sem nome e sem função.
+    if nome.ends_with("/bot.md") {
+        return super::juntar::partes_do_bot(texto).0.is_empty();
+    }
     if !nome.ends_with(".json") {
         return false;
     }
     let Ok(v) = serde_json::from_str::<Value>(texto) else {
         return true;
     };
-    // Um objeto sem nada dentro não guarda o que a tela escreveu: conta como quebrado em qualquer arquivo.
-    if v.as_object().is_some_and(serde_json::Map::is_empty) {
-        return true;
-    }
     match cara(nome) {
         Cara::Lista => !v.is_array(),
+        Cara::ComIds => !v.as_array().is_some_and(|l| l.iter().all(|p| p["id"].is_string())),
         Cara::Objeto => !v.is_object(),
-        Cara::ComCartoes => !v.is_object() || v.get("cards").is_some_and(|c| !c.is_array()),
+        Cara::ComItens => !v["itens"].is_array(),
+        Cara::ComCartoes => !v["cards"].is_array(),
         Cara::Qualquer => v.is_null(),
     }
 }
@@ -73,8 +80,7 @@ mod testes {
         assert!(quebrado("kanban.json", "[]"));
         assert!(quebrado("kanban.json", "{}"));
         assert!(quebrado("kanban.json", "{\"version\":1,\"cards\":{}}"));
-        // O quadro que outra versão do IGNIS escreveu com outros campos continua valendo.
-        assert!(!quebrado("kanban.json", "{\"colunas\":[]}"));
+        assert!(quebrado("kanban.json", "{\"colunas\":[]}"), "a tela recusa um quadro sem `cards`");
         assert!(!quebrado("kanban.json", "{\"version\":1,\"cards\":[]}"));
         // A mesma regra vale para as marcas, que o Kanban junta na outra branch.
         assert!(quebrado("kanban-marcas.json", "{}"));
@@ -85,10 +91,9 @@ mod testes {
         assert!(quebrado("bots/b1/historico.json", "{}"));
         assert!(!quebrado("bots/b1/historico.json", "[]"));
         assert!(quebrado("quadros/q1.json", "[]"));
-        assert!(!quebrado("quadros/q1.json", "{\"id\":\"q1\"}"));
+        assert!(!quebrado("quadros/q1.json", "{\"itens\":[]}"));
         // O resto guarda o que a versão do IGNIS quiser, menos nada.
         assert!(quebrado("preferencias/tema.json", "null"));
-        assert!(quebrado("preferencias/tema.json", "{}"));
-        assert!(!quebrado("preferencias/tema.json", "\"escuro\""));
+        assert!(!quebrado("preferencias/barras.json", "{}"));
     }
 }

@@ -10,6 +10,9 @@ mod dados;
 /// Ida e volta com a versão 0.7.0, que ainda se chama Icarus.
 #[cfg(test)]
 mod entre_versoes;
+/// Dois computadores quando um arquivo não dá para ler ou está fora de formato.
+#[cfg(test)]
+mod estragado;
 /// Ida e volta entre dois computadores, com imagens, sem tocar na nuvem de verdade.
 #[cfg(test)]
 mod ida_e_volta;
@@ -48,7 +51,7 @@ struct Memoria {
     /// O que veio da nuvem no `buscar`, e o que o `juntar` deixou para enviar. O id da conta vai junto:
     /// se ela trocar no meio do caminho, o passo seguinte recomeça em vez de misturar duas contas.
     nuvem: Option<(String, Raiz, Arquivos)>,
-    envio: Option<(String, Arquivos)>,
+    envio: Option<(String, Arquivos, Arquivos)>,
 }
 static MEMORIA: Mutex<Memoria> = Mutex::new(Memoria { pendente: None, token: None, nuvem: None, envio: None });
 
@@ -386,7 +389,7 @@ pub fn sync_juntar(prefs: Prefs, resposta: Option<passo::Resposta>) -> Result<Re
     if let Some(n) = m.nuvem.as_mut().filter(|n| n.0 == c.id) {
         n.2 = p.la;
     }
-    m.envio = Some((c.id.clone(), p.depois));
+    m.envio = Some((c.id.clone(), p.depois, p.comum));
     Ok(Resultado { mudou: p.mudou, enviar, prefs: p.prefs, avisos: p.avisos, tirar: None, fora })
 }
 
@@ -396,22 +399,22 @@ pub fn sync_juntar(prefs: Prefs, resposta: Option<passo::Resposta>) -> Result<Re
 pub fn sync_enviar() -> Result<Vec<String>, String> {
     let base = status_dir()?;
     let c = conta(&base).ok_or(ENTRAR)?;
-    let (raiz, la, depois) = {
+    let (raiz, la, depois, comum) = {
         let mut m = memoria();
         let (id, raiz, la) = m.nuvem.take().ok_or(MUDOU)?;
-        let (id_envio, depois) = m.envio.take().ok_or(MUDOU)?;
+        let (id_envio, depois, comum) = m.envio.take().ok_or(MUDOU)?;
         // Nada é enviado com o que foi buscado por outra conta.
         if id != c.id || id_envio != c.id {
             return Err(MUDOU.to_string());
         }
-        (raiz, la, depois)
+        (raiz, la, depois, comum)
     };
     let t = token(&c.id)?;
     let eu = platform::computador();
     // Os textos primeiro: é o que o usuário escreveu, e nenhuma imagem com problema os segura.
     let mut nova = if la == depois { raiz.clone() } else { nuvem::enviar(&c.id, &t, &raiz, &la, &depois, &eu)? };
     // Só depois de a nuvem aceitar: um envio que parou no meio não pode dizer que já está tudo lá.
-    guardar(&arquivo_base(&base, &c.id), &serde_json::to_string(&depois).map_err(|e| e.to_string())?)?;
+    guardar(&arquivo_base(&base, &c.id), &serde_json::to_string(&comum).map_err(|e| e.to_string())?)?;
     anotar_imagens(&base, &c.id, &nova.indice);
 
     // As imagens citadas lá, e as que sumiram daqui, chegam como arquivo. É aqui, e não no passo da busca,

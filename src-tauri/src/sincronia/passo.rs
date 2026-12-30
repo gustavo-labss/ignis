@@ -22,6 +22,8 @@ pub struct Passo {
     /// O que a nuvem tem e o que ela deve passar a ter.
     pub la: Arquivos,
     pub depois: Arquivos,
+    /// A versão comum a guardar: é `depois`, mas o que ficou de fora continua com a de antes.
+    pub comum: Arquivos,
     pub avisos: Vec<String>,
     /// Preferências que vieram diferentes.
     pub prefs: BTreeMap<String, String>,
@@ -30,7 +32,18 @@ pub struct Passo {
 }
 
 pub fn juntar_no_disco(base: &Path, conta: &str, mut comum: Arquivos, retrato: dados::Retrato, mut la: Arquivos, resposta: Option<&Resposta>) -> Result<Passo, String> {
-    let dados::Retrato { arquivos: daqui, de_fora, quebrados } = retrato;
+    let dados::Retrato { arquivos: mut daqui, mut de_fora, mut quebrados } = retrato;
+    let velha = comum.clone();
+    let boa = |a: &Arquivos, n: &String| a.get(n).filter(|t| !super::ilegivel::quebrado(n, t)).cloned();
+    // Sem o `bot.md`, o bot inteiro fica como está nos dois lados. Só ele de fora pareceria bot excluído, e a
+    // memória e a conversa sairiam dos dois computadores. Com um bom na conta, ele volta e o bot segue.
+    let volta = |n: &String| quebrados.contains(n) && la.contains_key(n) && (boa(&la, n).is_some() || boa(&velha, n).is_some());
+    let parados: Vec<String> = de_fora.iter().chain(&quebrados).filter(|n| n.ends_with("/bot.md") && !volta(n)).map(|n| n.trim_end_matches("bot.md").to_string()).collect();
+    let parado = |n: &String| parados.iter().any(|p| n.starts_with(p.as_str()));
+    de_fora.extend(daqui.keys().chain(la.keys()).chain(velha.keys()).chain(&quebrados).filter(|n| parado(n)).cloned());
+    daqui.retain(|n, _| !parado(n));
+    let sem_bot_md: Vec<String> = quebrados.iter().filter(|n| parado(n) && n.ends_with("/bot.md")).cloned().collect();
+    quebrados.retain(|n| !parado(n));
     // O que não dá para ler aqui fica como está nos dois lados.
     let mut intocados = Arquivos::new();
     for n in &de_fora {
@@ -51,7 +64,7 @@ pub fn juntar_no_disco(base: &Path, conta: &str, mut comum: Arquivos, retrato: d
         if !super::ilegivel::quebrado(n, t) {
             continue;
         }
-        match comum.get(n).or_else(|| daqui.get(n)).cloned() {
+        match boa(&velha, n).or_else(|| daqui.get(n).cloned()) {
             Some(bom) => drop(vindo.insert(n.clone(), bom)),
             // Sem versão boa em lugar nenhum: fica como está nos dois lados.
             None => {
@@ -76,7 +89,7 @@ pub fn juntar_no_disco(base: &Path, conta: &str, mut comum: Arquivos, retrato: d
         }
         Some(_) => {}
         None if saidas::muitas(&saem, &daqui) => {
-            let vazio = Passo { mudou: Vec::new(), la, depois: Arquivos::new(), avisos: Vec::new(), prefs: BTreeMap::new(), tirar: Some(pergunta) };
+            let vazio = Passo { comum: Arquivos::new(), mudou: Vec::new(), la, depois: Arquivos::new(), avisos: Vec::new(), prefs: BTreeMap::new(), tirar: Some(pergunta) };
             return Ok(vazio);
         }
         None => {}
@@ -109,8 +122,13 @@ pub fn juntar_no_disco(base: &Path, conta: &str, mut comum: Arquivos, retrato: d
             .filter(|n| !la_boa.contains_key(*n))
             .map(|n| format!("Não consegui ler {n} neste computador, e a conta não tem uma versão boa dele. Ele ficou como está e não foi enviado.")),
     );
+    avisos.extend(sem_bot_md.iter().map(|n| format!("Não consegui ler {n} neste computador, e a conta não tem uma versão boa dele. O bot ficou como está e não foi enviado.")));
     let mut depois = junto.arquivos;
+    // O que ficou de fora sobe como está lá, mas a versão comum fica a de antes: com a de lá, o conserto daqui
+    // pareceria a única mudança e passaria por cima do que o outro computador fez.
+    let mut comum = depois.clone();
+    comum.extend(de_fora.iter().chain(&quebrados).chain(intocados.keys()).filter(|n| !depois.contains_key(*n)).filter_map(|n| Some((n.clone(), velha.get(n)?.clone()))));
     depois.extend(intocados.clone());
     la.extend(intocados);
-    Ok(Passo { mudou, la, depois, avisos, prefs, tirar: None })
+    Ok(Passo { mudou, la, depois, comum, avisos, prefs, tirar: None })
 }

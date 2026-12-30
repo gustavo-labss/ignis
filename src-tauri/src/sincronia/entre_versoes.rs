@@ -38,7 +38,7 @@ fn poe(base: &Path, nome: &str, texto: &str) {
 /// O que o computador na 0.7.0 subiu, exatamente como ela monta cada arquivo.
 fn da_070() -> Arquivos {
     let mut a = Arquivos::new();
-    a.insert("kanban.json".into(), r#"{"colunas":[{"id":"fazer","titulo":"A fazer","cartoes":[{"id":"c1","texto":"Trocar o nome","projeto":"/Users/g/projetos/app"}]}]}"#.into());
+    a.insert("kanban.json".into(), r#"{"cards":[],"colunas":[{"id":"fazer","titulo":"A fazer","cartoes":[{"id":"c1","texto":"Trocar o nome","projeto":"/Users/g/projetos/app"}]}]}"#.into());
     a.insert("notas/2026-11-03-reuniao.md".into(), "# Reunião\n\n- combinamos o nome\n".into());
     a.insert("notas/antiga.md".into(), "já arquivada\n".into());
     a.insert(ARQUIVADAS.into(), "antiga\n".into());
@@ -97,7 +97,7 @@ fn o_que_o_ignis_mudou_chega_inteiro_na_070() {
 
     // Agora o usuário mexe no IGNIS.
     poe(&d, "notas/2026-11-03-reuniao.md", "# Reunião\n\n- combinamos o nome\n- IGNIS\n");
-    poe(&d, "kanban.json", r#"{"colunas":[{"id":"fazer","titulo":"A fazer","cartoes":[{"id":"c1","texto":"Trocar o nome","projeto":"/Users/g/projetos/app"},{"id":"c2","texto":"Avisar o time","projeto":"/Users/g/projetos/app"}]}]}"#);
+    poe(&d, "kanban.json", r#"{"cards":[],"colunas":[{"id":"fazer","titulo":"A fazer","cartoes":[{"id":"c1","texto":"Trocar o nome","projeto":"/Users/g/projetos/app"},{"id":"c2","texto":"Avisar o time","projeto":"/Users/g/projetos/app"}]}]}"#);
     poe(&d, "bots/b1/bot.md", "---\nnome: Revisor\npasta: /Users/g/projetos/app\norigem: app\n---\n\nrevisa PR com calma\n");
     poe(&d, "daily/2026-12-28.md", "terminei a etapa 1\n");
 

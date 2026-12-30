@@ -124,6 +124,10 @@ fn ler(caminho: &Path) -> Result<Option<Result<String, ()>>, String> {
     Ok(Some(texto::decode(&fs::read(caminho).map_err(erro)?).map(|t| t.0).ok_or(())))
 }
 
+fn com_formato(nome: &str) -> bool {
+    nome.ends_with(".json") || nome.ends_with("/bot.md")
+}
+
 pub fn retrato(base: &Path) -> Result<Retrato, String> {
     let mut nomes: Vec<String> = vec!["kanban.json".into(), "perfis.json".into()];
     for dir in ["daily", "notas", "skills", "quadros"] {
@@ -146,6 +150,11 @@ pub fn retrato(base: &Path) -> Result<Retrato, String> {
             Some(Ok(texto)) => {
                 let texto = como_na_conta(base, &nome, &texto);
                 out.arquivos.insert(nome, texto);
+            }
+            // Bytes que não são texto num arquivo que tem formato: estragado, não "de fora".
+            // `symlink_metadata`: uma ligação simbólica continua de fora, e nada dela é guardado nem trocado.
+            Some(Err(())) if com_formato(&nome) && fs::symlink_metadata(&caminho).is_ok_and(|m| m.is_file() && m.len() <= MAX_BYTES) => {
+                out.quebrados.insert(nome);
             }
             Some(Err(())) => {
                 out.de_fora.insert(nome);
@@ -323,16 +332,18 @@ pub fn aplicar(base: &Path, antes: &Arquivos, depois: &Arquivos) -> Result<Vec<S
             continue;
         }
         let Some(arquivo) = caminho(base, nome) else { continue };
-        let atual = ler(&arquivo)?.and_then(Result::ok);
+        let lido = ler(&arquivo)?;
+        let ilegivel = matches!(lido, Some(Err(())));
+        let atual = lido.and_then(Result::ok);
         // Um JSON que não abre não conta como o que estava aqui: ele fica guardado e a versão boa volta.
-        let estragado = atual.as_deref().is_some_and(|t| quebrado(nome, t));
+        let estragado = ilegivel || atual.as_deref().is_some_and(|t| quebrado(nome, t));
         let comparavel = atual.as_deref().filter(|_| !estragado).map(|t| como_na_conta(base, nome, t));
         if comparavel.as_ref() != antes.get(*nome) {
             return Err(super::MUDOU.into());
         }
         mudou.push((*nome).clone());
-        match atual.as_deref().filter(|_| estragado) {
-            Some(texto) => guardar_quebrado(base, nome, texto)?,
+        match estragado.then_some(()) {
+            Some(()) => guardar_quebrado(base, nome, &arquivo)?,
             // Tarefa que sai do Kanban: o quadro de antes fica guardado em `excluidos`.
             None if *nome == "kanban.json" => guardar_kanban(base, atual.as_deref(), depois.get(*nome))?,
             None => {}
@@ -358,10 +369,10 @@ fn tirar_arquivo(base: &Path, nome: &str, arquivo: &Path) -> Result<(), String> 
 }
 
 /// Um JSON que não abriu fica guardado, com a hora no nome, antes de a última versão boa da conta voltar.
-fn guardar_quebrado(base: &Path, nome: &str, texto: &str) -> Result<(), String> {
+fn guardar_quebrado(base: &Path, nome: &str, arquivo: &Path) -> Result<(), String> {
     let destino = com_hora(base.join(EXCLUIDOS).join(nome));
     fs::create_dir_all(destino.parent().ok_or("Caminho inválido")?).map_err(|e| e.to_string())?;
-    trocar(&destino, texto)
+    fs::copy(arquivo, &destino).map(|_| ()).map_err(|e| format!("Não consegui guardar {nome}: {e}"))
 }
 
 /// O próprio caminho, se está livre; senão, com a hora no nome. O que foi guardado antes não se perde,

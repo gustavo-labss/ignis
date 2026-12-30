@@ -77,7 +77,7 @@ impl Pc {
         if cortou {
             return None;
         }
-        self.comum = p.depois.clone();
+        self.comum = p.comum.clone();
 
         // Depois dos textos: as imagens citadas chegam como arquivo e as que faltam lá sobem uma por uma.
         let do_texto = imagens::citadas(&p.depois);
@@ -148,7 +148,7 @@ fn vai_para_o_outro_computador_e_volta_sem_perder_nada() {
     mac.poe("notas/reuniao.md", "# Reunião\n\ncombinado\n");
     mac.poe("daily/2026-12-30.md", "fiz\n");
     mac.poe("skills/revisar.md", "olhe o diff\n");
-    mac.poe("quadros/q1.json", r#"{"nome":"Fluxo","ligada":true,"computador":"Mac"}"#);
+    mac.poe("quadros/q1.json", r#"{"itens":[],"nome":"Fluxo","ligada":true,"computador":"Mac"}"#);
     mac.poe("bots/b1/bot.md", "---\nnome: Revisor\ngatilho: horario\ncomputador: Mac\n---\n\nrevisa\n");
     mac.poe("bots/b1/memoria.md", "gosta de commits pequenos\n");
     mac.poe("bots/b1/historico.json", &conversa(&mac.base));
@@ -462,6 +462,47 @@ fn varios_bots_excluidos_perguntam_uma_vez_so() {
     assert_eq!(mac.le("bots/b6/memoria.md"), "lembra\n");
     win.sincronizar(&mut nuvem, None);
     assert_eq!(win.le("bots/b6/memoria.md"), "lembra\n");
+}
+
+/// Os dois computadores mexem em tudo ao mesmo tempo, imagem inclusive: nada se perde de nenhum lado.
+#[test]
+fn os_dois_mexem_em_tudo_ao_mesmo_tempo_e_nada_some() {
+    let (mut mac, mut win, mut nuvem) = (Pc::novo("tudo"), Pc::novo("tudo-w"), Nuvem::default());
+    // A conversa de antes continua na lista, como o app grava: cada computador só acrescenta a sua, com a hora.
+    let historico = |em: u64| format!(r#"[{{"em":{em},"pedido":"conversa-{em}","resposta":"b"}},{{"em":1,"pedido":"a","resposta":"b"}}]"#);
+    bot_cheio(&mac, "b1");
+    mac.poe("kanban.json", &quadro(&[cartao(Path::new(""), "a", false)]));
+    mac.poe("notas/n.md", "# N\n");
+    mac.sincronizar(&mut nuvem, None);
+    win.sincronizar(&mut nuvem, None);
+
+    imagem(&mac.base, PNG, &bytes_de_png(1_300_000));
+    mac.poe("kanban.json", &quadro(&[cartao(&mac.base, "a", true), cartao(Path::new(""), "do-mac", false)]));
+    mac.poe("notas/n.md", "# N\n\ndo mac\n");
+    mac.poe("notas/m.md", "# so mac\n");
+    mac.poe("bots/b1/memoria.md", "lembra\nmac\n");
+    mac.poe("bots/b1/historico.json", &historico(2));
+    win.poe("kanban.json", &quadro(&[cartao(Path::new(""), "a", false), cartao(Path::new(""), "do-win", false)]));
+    win.poe("notas/n.md", "# N\n\ndo win\n");
+    win.poe("notas/w.md", "# so win\n");
+    win.poe("bots/b1/memoria.md", "lembra\nwin\n");
+    win.poe("bots/b1/historico.json", &historico(3));
+    for _ in 0..2 {
+        mac.sincronizar(&mut nuvem, None);
+        win.sincronizar(&mut nuvem, None);
+    }
+
+    for (quem, p) in [("mac", &mac), ("win", &win)] {
+        let k = p.le("kanban.json");
+        assert!(k.contains("do-mac") && k.contains("do-win") && k.contains("1-0-print.png"), "{quem}: {k}");
+        for (arq, a, b) in [("bots/b1/memoria.md", "mac", "win"), ("bots/b1/historico.json", "conversa-2", "conversa-3")] {
+            let t = p.le(arq);
+            assert!(t.contains(a) && t.contains(b), "{quem} {arq}: {t}");
+        }
+        let notas: String = fs::read_dir(p.base.join("notas")).unwrap().map(|e| fs::read_to_string(e.unwrap().path()).unwrap()).collect();
+        assert!(notas.contains("do mac") && notas.contains("do win"), "{quem}: {notas}");
+        assert!(p.base.join("notas/m.md").exists() && p.base.join("notas/w.md").exists() && p.base.join(PNG).exists(), "{quem}");
+    }
 }
 
 /// F5/CTO-1: um bot sai lá e outro aprendeu algo lá. A memória nova não é passada para trás.
