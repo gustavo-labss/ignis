@@ -313,14 +313,10 @@ pub fn sync_buscar() -> Result<(), String> {
     let faltam: Vec<&String> = nomes.iter().filter(|n| !igual(n)).copied().collect();
     let mut la = if faltam.is_empty() { Arquivos::new() } else { nuvem::baixar(&c.id, &t, &raiz, &faltam)? };
     la.extend(nomes.iter().filter(igual).filter_map(|n| Some(((*n).clone(), comum.get(*n)?.clone()))));
-    // As imagens citadas lá e as que sumiram daqui: elas não entram na junção, chegam como arquivo.
-    let mut citadas = imagens::citadas(&la);
-    citadas.extend(imagens::citadas(&dados::retrato(&base)?.arquivos));
     // A conta pode ter saído enquanto a rede respondia: nada desta é gravado na pasta da seguinte.
     if conta(&base).map(|a| a.id) != Some(c.id.clone()) {
         return Err(MUDOU.to_string());
     }
-    imagens::trazer(&base, &citadas, &raiz.indice, |p| nuvem::baixar(&c.id, &t, &raiz, p))?;
     anotar_imagens(&base, &c.id, &raiz.indice);
     memoria().nuvem = Some((c.id, raiz, la));
     Ok(())
@@ -380,9 +376,15 @@ pub fn sync_enviar() -> Result<(), String> {
         }
         (raiz, la, depois)
     };
+    let t = token(&c.id)?;
+    // As imagens citadas lá, e as que sumiram daqui, chegam como arquivo. É aqui, e não no passo da busca,
+    // porque com uma pergunta de pé este passo não acontece: até o usuário responder, nada é gravado.
+    let mut citadas = imagens::citadas(&depois);
+    citadas.extend(imagens::citadas(&dados::retrato(&base)?.arquivos));
+    imagens::trazer(&base, &citadas, &raiz.indice, |p| nuvem::baixar(&c.id, &t, &raiz, p))?;
     // As imagens vão junto, em pedaços. Elas não entram na versão comum: a conta é quem diz quais já estão lá.
     let para = imagens::com_pedacos(&base, &depois, &raiz.indice)?;
-    let nova = if la == para { raiz } else { nuvem::enviar(&c.id, &token(&c.id)?, &raiz, &la, &para, &platform::computador())? };
+    let nova = if la == para { raiz } else { nuvem::enviar(&c.id, &t, &raiz, &la, &para, &platform::computador())? };
     // Só depois de a nuvem aceitar: um envio que parou no meio não pode dizer que já está tudo lá.
     guardar(&arquivo_base(&base, &c.id), &serde_json::to_string(&depois).map_err(|e| e.to_string())?)?;
     anotar_imagens(&base, &c.id, &nova.indice);

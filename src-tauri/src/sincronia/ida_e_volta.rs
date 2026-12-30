@@ -53,11 +53,6 @@ impl Pc {
     fn passos(&mut self, nuvem: &mut Nuvem, resposta: Option<Resposta>, ate: Option<usize>) -> Option<Pergunta> {
         let indice = nuvem.indice();
         let la: Arquivos = nuvem.0.iter().filter(|(k, _)| dados::conhecido(k)).map(|(k, v)| (k.clone(), v.clone())).collect();
-        // Passo 1: as imagens citadas lá, e as que sumiram daqui, chegam como arquivo.
-        let mut citadas = imagens::citadas(&la);
-        citadas.extend(imagens::citadas(&dados::retrato(&self.base).unwrap().arquivos));
-        imagens::trazer(&self.base, &citadas, &indice, |pedacos| Ok(pedacos.iter().map(|p| ((*p).clone(), nuvem.0[*p].clone())).collect())).unwrap();
-
         // Passo 2: junta no disco.
         let comum = comum_com(!nuvem.0.is_empty(), self.comum.clone());
         let retrato = dados::retrato(&self.base).unwrap();
@@ -66,7 +61,10 @@ impl Pc {
             return p.tirar;
         }
 
-        // Passo 3: envia, com os pedaços das imagens que faltam lá.
+        // Passo 3: as imagens citadas chegam como arquivo, e depois vai o que falta lá.
+        let mut citadas = imagens::citadas(&p.depois);
+        citadas.extend(imagens::citadas(&dados::retrato(&self.base).unwrap().arquivos));
+        imagens::trazer(&self.base, &citadas, &indice, |pedacos| Ok(pedacos.iter().map(|p| ((*p).clone(), nuvem.0[*p].clone())).collect())).unwrap();
         let para = imagens::com_pedacos(&self.base, &p.depois, &indice).unwrap();
         let mudam: Vec<String> = p.la.keys().chain(para.keys()).filter(|k| p.la.get(*k) != para.get(*k)).cloned().collect();
         let cortou = ate.is_some_and(|n| n < mudam.len());
@@ -371,4 +369,31 @@ fn memoria_nova_do_outro_nao_e_sobrescrita_quando_um_bot_sai() {
     win.sincronizar(&mut nuvem, None);
     assert!(win.le("bots/a1/memoria.md").contains("aprendido no windows"));
     assert!(nuvem.0.keys().all(|k| !k.starts_with("bots/b1/")), "{:?}", nuvem.0.keys().collect::<Vec<_>>());
+}
+
+#[test]
+fn com_pergunta_de_pe_nenhuma_imagem_e_gravada_aqui() {
+    let (mut mac, mut win, mut nuvem) = (Pc::novo("mac-pergunta-img"), Pc::novo("win-pergunta-img"), Nuvem::default());
+    let nomes: Vec<String> = (0..4).map(|i| format!("notas/n{i}.md")).collect();
+    for n in &nomes {
+        mac.poe(n, "# x\n");
+    }
+    mac.sincronizar(&mut nuvem, None);
+    win.sincronizar(&mut nuvem, None);
+    // No Windows entra um cartão com imagem; e saem três notas, o bastante para a pergunta aparecer no Mac.
+    let png = bytes_de_png(40_000);
+    imagem(&win.base, PNG, &png);
+    win.poe("kanban.json", &quadro(&[cartao(&win.base, "a", true)]));
+    for n in &nomes[..3] {
+        win.tira(n);
+    }
+    win.sincronizar(&mut nuvem, None);
+
+    let p = mac.sincronizar(&mut nuvem, None).expect("devia perguntar");
+    assert!(nomes.iter().all(|n| mac.base.join(n).exists()), "antes da resposta nada sai");
+    assert!(!mac.base.join(PNG).exists(), "nem a imagem é gravada antes da resposta");
+
+    // Respondida a pergunta, a imagem chega inteira.
+    assert_eq!(mac.sincronizar(&mut nuvem, Some(Resposta { chave: p.chave, manter: false })), None);
+    assert_eq!(fs::read(mac.base.join(PNG)).unwrap(), png);
 }
