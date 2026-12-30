@@ -72,7 +72,7 @@ test("sem internet não conta falha e volta sozinha; no limite do plano, para e 
   const rede = falhou(tarefa("a"), "getaddrinfo ENOTFOUND api.anthropic.com", MIN, true);
   assert.deepEqual([rede.estado, rede.falhas, rede.retomadas], ["interrompida", undefined, 0]);
   assert.deepEqual(conferir([rede], {}, 2 * MIN).acoes, [{ tipo: "retomar", tarefa: "a", parar: false }]);
-  const plano = falhou(tarefa("a"), "API Error: 429 rate limit", MIN, true);
+  const plano = falhou(tarefa("a"), "API Error: 429 You have hit your usage limit", MIN, true);
   assert.deepEqual([plano.estado, plano.falhas, plano.retomadas], ["voce", undefined, 0]);
   assert.deepEqual(conferir([plano], {}, 2 * MIN).acoes, [], "não insiste em laço nem troca de conta sozinho");
 });

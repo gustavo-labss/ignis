@@ -71,10 +71,11 @@ test("o aviso de retomada não passa por palavra do usuário", () => {
   assert.match(recado, /^Recado do bot Dev\. Não é o usuário[\s\S]*> faça\n\n\(Aviso do IGNIS/);
 });
 
-test("o limite do plano é reconhecido no texto do erro, e outras falhas não", () => {
-  for (const erro of ["API Error: 429 rate_limit_error", "You have hit your usage limit · resets at 14h", "Credit balance is too low", "limite do plano acabou"])
-    assert.ok(ehLimiteDoPlano(erro), erro);
-  for (const erro of ["getaddrinfo ENOTFOUND api.anthropic.com", "Parado por você", "Error: file not found", "500 Internal Server Error"])
+test("rede caída e 429 passageiro não param a fila como limite do plano", () => {
+  // A regra que reconhece o limite é do C23 (src/limiteDoPlano.ts). Daqui, só o que a fila precisa
+  // garantir: o que não é limite do plano não pode parar a fila do usuário.
+  assert.ok(ehLimiteDoPlano("You have hit your usage limit · volta às 14h"));
+  for (const erro of ["getaddrinfo ENOTFOUND api.anthropic.com", "API Error: 429 rate_limit_error", "Parado por você", "500 Internal Server Error"])
     assert.equal(ehLimiteDoPlano(erro), false, erro);
 });
 
