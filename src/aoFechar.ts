@@ -14,6 +14,18 @@ export function trabalhando(): Trabalhando[] {
   return [...bots, ...quadrosRodando().map((q) => ({ ...q, tipo: "quadro" as const }))];
 }
 
+/**
+ * A pergunta antes de atualizar: os terminais e, pelo nome, quem está trabalhando e vai parar.
+ * Quem para fica registrado como interrompido, como no fechar.
+ */
+export function textoDeAtualizar(itens: Trabalhando[]): string {
+  const fixo = "Atualizar o IGNIS? Ele fecha para instalar, e os terminais abertos são encerrados.";
+  if (!itens.length) return fixo;
+  const nomes = itens.map((i) => `${i.nome} (${i.tipo === "bot" ? "bot" : "automação"})`).join(", ");
+  const param = itens.length > 1 ? "Estes param e ficam registrados como interrompidos" : "Este para e fica registrado como interrompido";
+  return `${fixo} ${param}: ${nomes}.`;
+}
+
 /** Espera no máximo isto pela parada: fechar nunca fica preso. */
 const LIMITE = 4_000;
 
