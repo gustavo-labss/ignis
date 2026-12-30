@@ -77,8 +77,10 @@ fn escapado(texto: &str) -> String {
 
 /// A pasta aparece no meio de um caminho maior (`/Users/outra pessoa/.../anexos-kanban/`, gravado por
 /// outro computador ou por uma versão antiga): não é a pasta daqui, e esse caminho fica como está.
+/// O `:` conta: `C:/Users/g/.config/ignis/anexos-kanban/` é um caminho do Windows mesmo quando o que vem
+/// depois da letra do disco é igualzinho à pasta deste Mac.
 fn dentro_de_caminho(antes: &str) -> bool {
-    antes.ends_with('/') || antes.ends_with('\\')
+    antes.ends_with(['/', '\\', ':'])
 }
 
 /// Troca o começo do caminho de cada imagem citada. O resto do arquivo fica como está.
@@ -102,10 +104,19 @@ fn pasta_daqui(base: &Path, pasta: &str) -> String {
     escapado(&format!("{}/", platform::shown(&platform::plain(&base.join(pasta)))))
 }
 
+/// A mesma pasta nas formas em que ela pode estar escrita num arquivo daqui. No Windows o caminho também
+/// aparece com `\` (de uma versão antiga ou de quem copiou o caminho do Explorador), e esse caminho é
+/// deste computador do mesmo jeito: sem isto a imagem nunca sairia daqui para a conta.
+fn pastas_daqui(base: &Path, pasta: &str) -> Vec<String> {
+    let barra = pasta_daqui(base, pasta);
+    let contra = escapado(&format!("{}/", platform::shown(&platform::plain(&base.join(pasta)))).replace('/', "\\"));
+    if contra == barra { vec![barra] } else { vec![barra, contra] }
+}
+
 /// O arquivo como vai para a conta: sem a pasta deste computador nos caminhos.
 pub fn portatil(base: &Path, arquivo: &str, texto: &str) -> String {
     match pasta_de(arquivo) {
-        Some(p) => trocar(texto, &pasta_daqui(base, &p), &format!("{p}/")),
+        Some(p) => pastas_daqui(base, &p).iter().fold(texto.to_string(), |t, de| trocar(&t, de, &format!("{p}/"))),
         None => texto.to_string(),
     }
 }
@@ -282,6 +293,39 @@ mod tests {
         // O nome acaba na extensão da imagem; o resto do texto continua.
         assert!(fora.contains(r#""d":"anexos-kanban/1-0-a.png.tmp""#), "{fora}");
         assert_eq!(citadas(&arqs(&[("kanban.json", &fora)])).into_iter().collect::<Vec<_>>(), ["anexos-kanban/1-0-a.png"]);
+    }
+
+    #[test]
+    fn caminho_vai_e_volta_entre_windows_e_mac() {
+        // Os dois computadores da mesma conta. O caminho de cada um só vale lá; na conta vai o nome curto.
+        let win = Path::new("C:/Users/g/.config/ignis");
+        let mac = Path::new("/Users/g/.config/ignis");
+        let cartao = |pasta: &str| format!(r#"{{"cards":[{{"id":"a","anexos":["{pasta}/anexos-kanban/1-0-x.png"]}}]}}"#);
+
+        // Do Windows para o Mac: sai o caminho de lá, entra o daqui, e a imagem é a mesma na conta.
+        let la = cartao(&platform::shown(win));
+        let na_conta = portatil(win, "kanban.json", &la);
+        assert!(na_conta.contains(r#"["anexos-kanban/1-0-x.png"]"#), "{na_conta}");
+        let aqui = local(mac, "kanban.json", &na_conta);
+        assert_eq!(aqui, cartao(&platform::shown(mac)));
+        assert_eq!(citadas(&arqs(&[("kanban.json", &na_conta)])).into_iter().collect::<Vec<_>>(), ["anexos-kanban/1-0-x.png"]);
+
+        // E do Mac para o Windows: o cartão volta com o caminho de lá, igual ao que começou.
+        assert_eq!(portatil(mac, "kanban.json", &aqui), na_conta);
+        assert_eq!(local(win, "kanban.json", &portatil(mac, "kanban.json", &aqui)), la);
+
+        // No Mac, o caminho do Windows fica inteiro: depois da letra do disco vem uma pasta igual à daqui,
+        // e mesmo assim ele é de lá.
+        assert_eq!(portatil(mac, "kanban.json", &la), la);
+        assert!(citadas(&arqs(&[("kanban.json", &la)])).is_empty());
+
+        // O mesmo caminho do Windows escrito com `\`: continua sendo o daquele computador.
+        let com_contra = r#"{"cards":[{"id":"a","anexos":["C:\\Users\\g\\.config\\ignis\\anexos-kanban\\1-0-x.png"]}]}"#;
+        assert_eq!(portatil(win, "kanban.json", com_contra), na_conta);
+        // No Mac ele é caminho de outro computador: fica como está, e não vira imagem desta conta.
+        assert_eq!(local(mac, "kanban.json", com_contra), com_contra);
+        assert_eq!(portatil(mac, "kanban.json", com_contra), com_contra);
+        assert!(citadas(&arqs(&[("kanban.json", com_contra)])).is_empty());
     }
 
     #[test]
