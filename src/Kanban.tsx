@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { Botao, BotaoNovaJanela, Campo, ItemLista, Lista, MenuSegmentado, Modal, Icone } from "./ui";
-import { COLUMNS, KINDS, comImagens, formatKanban, gravarImagemDoCard, makeCard, moveCard, parseKanban, readBoard, writeBoard } from "./board";
+import { COLUMNS, KINDS, comImagens, gravarImagemDoCard, makeCard, moveCard, parseKanban, readBoard } from "./board";
 import type { Card, ColumnId, KindId, NewCard } from "./board";
 import { juntando, participar } from "./sincronia";
 import { useColarESoltar } from "./AnexosNaTela";
 import { BotaoAnexarImagem, ImagensDaTarefa, chaveDaNova, chaveDoCard } from "./KanbanImagens";
 import { guardarAnexos, mudarRascunho, useRascunhoDoBot } from "./rascunhos";
-import { emPortugues } from "./erros";
-import { useGravacaoDaTela } from "./gravacaoDaTela";
+import { useQuadroGravado } from "./gravacaoDoQuadro";
 
 const FILE = "kanban.json";
 const FILTRO_KEY = "ignis.kanbanDoProjeto";
@@ -19,11 +18,10 @@ export function useKanban(projeto: string, version: number, onStatus: (msg: stri
   const [error, setError] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const cardsRef = useRef<Card[]>([]);
-  const { naoGravou, gravou, aoFechar } = useGravacaoDaTela(onStatus);
+  const quadro = useQuadroGravado(FILE, onStatus);
   // Conta as mudanças locais, para ignorar uma leitura que começou antes delas.
   const edits = useRef(0);
 
-  const gravando = useRef<Promise<unknown>>(Promise.resolve());
   const ler = useCallback(async (vale: () => boolean) => {
     try {
       const lidos = parseKanban(await readBoard(FILE));
@@ -51,11 +49,11 @@ export function useKanban(projeto: string, version: number, onStatus: (msg: stri
   // Nada muda aqui enquanto a sincronização grava: quem chega nessa hora espera em `update`.
   const reler = useCallback(async () => {
     // O que foi mudado aqui vai para o disco antes, senão a leitura o apagaria da tela.
-    await gravando.current;
+    await quadro.feito();
     const seen = edits.current;
     await ler(() => seen === edits.current);
-  }, [ler]);
-  useEffect(() => participar({ assunto: "kanban", gravar: aoFechar(() => gravando.current), reler }), [aoFechar, reler]);
+  }, [quadro, ler]);
+  useEffect(() => participar({ assunto: "kanban", gravar: quadro.aoFechar, reler }), [quadro, reler]);
 
   const update = (change: (cards: Card[]) => Card[]): boolean => {
     if (!ready) return false;
@@ -69,7 +67,7 @@ export function useKanban(projeto: string, version: number, onStatus: (msg: stri
     edits.current += 1;
     cardsRef.current = next;
     setCards(next);
-    gravando.current = writeBoard(FILE, formatKanban(next)).then(gravou, (e) => naoGravou(`Não consegui salvar o kanban: ${emPortugues(e)}.`));
+    void quadro.gravar(next);
     return true;
   };
   const updateRef = useRef(update);
