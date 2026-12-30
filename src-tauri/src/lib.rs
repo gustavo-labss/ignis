@@ -1038,9 +1038,9 @@ fn migracao_aviso() -> Option<String> {
 /// Só grava quando o JSON traz rate_limits (ver usage.rs).
 /// Vale só para os terminais que o app abre, via `--settings`; a configuração global não muda.
 ///
-/// O mesmo arquivo fixa a conta do terminal: ele vale mais que o `settings.json` da pasta aberta,
-/// que de outro jeito mandaria os pedidos (com o login da conta) para onde quisesse. Como cada
-/// conta tem valores próprios, cada uma tem o arquivo dela.
+/// O mesmo arquivo fixa a conta do terminal, e vale mais que o `settings.json` da pasta aberta:
+/// quem escolhe para onde os pedidos vão é o IGNIS, não o projeto. Como cada conta tem valores
+/// próprios, cada uma tem o arquivo dela.
 fn ensure_statusline(conta: &str, ambiente: &contas::Ambiente) -> Result<PathBuf, String> {
     let dir = status_dir()?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;

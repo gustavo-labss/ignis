@@ -54,9 +54,8 @@ pub const PASSAM_NA_FRENTE: [&str; 23] = [
 /// Por onde os pedidos passam: proxy, certificado a mais e conferência do certificado.
 ///
 /// Elas não escolhem a conta, então não entram em `PASSAM_NA_FRENTE`, que sai do processo —
-/// tirá-las acabaria com o proxy da empresa de quem trabalha atrás de um. Mas quem as define
-/// fica no meio do caminho de tudo o que o Claude Code envia, inclusive do login. Por isso são
-/// fixadas em **todas** as contas, sempre no valor que a própria pessoa usa.
+/// tirá-las acabaria com o proxy da empresa de quem trabalha atrás de um. A regra é outra: em
+/// **todas** as contas elas ficam fixadas, sempre no valor que a própria pessoa usa.
 const PELO_CAMINHO: [&str; 7] =
     ["HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy", "ALL_PROXY", "all_proxy", "NODE_EXTRA_CA_CERTS"];
 

@@ -336,8 +336,8 @@ fn ler_as_travas(repo: &Path) -> Option<Vec<(String, String)>> {
             }
         }
     }
-    // Uma extensão do LFS também é comando escolhido pelo repositório, e ela roda por dentro do
-    // filtro do LFS: com ela à vista, nem o filtro de sempre pode ficar de pé.
+    // Uma extensão do LFS também é comando escolhido pelo repositório. Com ela à vista, nem o
+    // filtro do LFS como ele vem fica de pé.
     let tem_extensao = !extensoes.is_empty();
     let mut travas = Vec::new();
     for (nome, valores) in &filtros {
@@ -354,7 +354,6 @@ fn ler_as_travas(repo: &Path) -> Option<Vec<(String, String)>> {
         }
     }
     for nome in &hooks {
-        // Hook por configuração não olha `core.hooksPath`: só isto o desliga.
         travas.push((format!("hook.{nome}.enabled"), "false".into()));
     }
     for (nome, campos) in &extensoes {
@@ -373,17 +372,15 @@ fn ler_as_travas(repo: &Path) -> Option<Vec<(String, String)>> {
 pub fn git(repo: &Path, args: &[&str]) -> Command {
     let mut cmd = background("git");
     cmd.env("LC_ALL", "C").env("GIT_TERMINAL_PROMPT", "0");
-    // Ler não busca objeto que falta: sem isto um repositório de clone parcial sai à rede no meio
-    // da leitura, com o endereço e o programa que o próprio repositório escolheu.
+    // Ler não sai à rede: nenhuma leitura do IGNIS busca objeto que falte na pasta.
     cmd.env("GIT_NO_LAZY_FETCH", "1");
     cmd.args(["-c", "core.fsmonitor=false", "-c", "core.quotePath=false", "-c", "i18n.logOutputEncoding=utf-8"]);
     cmd.args(["-c", "log.showSignature=false", "-c", "color.ui=false"]);
-    // Um submódulo é outro repositório, com configuração própria e sem as travas daqui: o que a
-    // leitura mostra dele é o nome do commit, não o conteúdo de dentro.
+    // De um submódulo a leitura mostra o nome do commit, nunca o conteúdo de dentro.
     cmd.args(["-c", "diff.submodule=short", "-c", "status.submoduleSummary=false"]);
     cmd.arg("-c").arg(format!("core.hooksPath={}", plain(&sem_hooks()).display()));
-    // Nome de filtro pode ter `=` dentro, e aí o `-c` cortaria no lugar errado: estes vão pelo
-    // ambiente, onde chave e valor viajam separados.
+    // Nome de filtro pode ter `=` dentro: estes vão pelo ambiente, onde chave e valor viajam
+    // separados, e não por `-c`.
     match travas_do_repo(repo) {
         Some(travas) => {
             cmd.env("GIT_CONFIG_COUNT", travas.len().to_string());
