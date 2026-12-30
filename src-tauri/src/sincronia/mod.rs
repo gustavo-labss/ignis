@@ -14,6 +14,12 @@ mod nuvem;
 /// As provas que a revisão do CTO pediu para o quadro e as marcas dele.
 #[cfg(test)]
 mod provas_cto_kanban;
+/// As provas da segunda revisão do CTO.
+#[cfg(test)]
+mod provas_cto_kanban_2;
+/// As três sequências que travaram o segundo teste do QA.
+#[cfg(test)]
+mod provas_qa_kanban_2;
 
 use crate::{bot, platform, status_dir};
 use juntar::Arquivos;
