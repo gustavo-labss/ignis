@@ -2,7 +2,6 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEv
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { FileTree } from "./FileTree";
 import { PainelClaudeVista } from "./PaineisLaterais";
 import { UsageRing } from "./UsagePanel";
@@ -19,6 +18,7 @@ import { Barra, type ItemDaBarra } from "./Barra";
 import { BARRAS, ITENS, abrirNoLado, barraDe, ehVisao, porNaBarra, restaurarBarras, useBarras, type BarraId, type ItemId, type LadoId, type VisaoId } from "./barras";
 import { aoAbrirDaBarra, comAba, ondeAparece, semAba, type Abas } from "./abasDoCentro";
 import { TELAS_DO_REGISTRO, ehTelaRegistrada, telaRegistrada, type ContextoDaTela, type TelaRegistradaId } from "./registroDeTelas";
+import { AbrirPastaOuArquivo, dentroDaPasta, escolherArquivo, escolherPasta, pastaDoArquivo } from "./AbrirPastaOuArquivo";
 import { telaInicial } from "./telaInicial";
 import { Logo } from "./Logo";
 import { Nuvem } from "./Nuvem";
@@ -233,8 +233,9 @@ export default function App() {
       setStatus((s) => (s === RECADO ? "" : s));
     });
   };
-  const openPath = async (picked: string) => {
-    if (!(await liberar("trocar"))) return;
+  /** Abre a pasta. Devolve false quando não deu (a pessoa cancelou a pergunta do que não foi salvo, ou falhou). */
+  const openPath = async (picked: string): Promise<boolean> => {
+    if (!(await liberar("trocar"))) return false;
     try {
       const opened = await invoke<string>("open_workspace", { path: picked });
       const achados = await prepararRepos(opened);
@@ -248,8 +249,10 @@ export default function App() {
       editor.fecharTudo();
       setTreeVersion((v) => v + 1);
       setStatus(trouxe ? "Pasta aberta. O kanban e a daily dela agora valem para todos os projetos." : "Pasta aberta.");
+      return true;
     } catch (e) {
       setStatus(String(e));
+      return false;
     }
   };
 
@@ -276,8 +279,8 @@ export default function App() {
   };
 
   const openFolder = async () => {
-    const picked = await openDialog({ directory: true, multiple: false });
-    if (typeof picked === "string") await openPath(picked);
+    const picked = await escolherPasta();
+    if (picked) await openPath(picked);
   };
 
   // Se o app foi aberto com uma pasta na linha de comando, abre essa pasta.
@@ -295,6 +298,13 @@ export default function App() {
     if (foraDaqui("editor")) return void soltarTela("editor", { tipo: "abrir", path } satisfies RecadoDoEditor).catch((e) => setStatus(String(e)));
     abrirVisao("editor");
     void editor.abrir(path);
+  };
+  /** Abre um arquivo escolhido na janela do sistema. De fora da pasta atual, abre antes a pasta dele. */
+  const openAnyFile = async () => {
+    const picked = await escolherArquivo();
+    if (!picked) return;
+    if (!dentroDaPasta(root, picked) && !(await openPath(pastaDoArquivo(picked)))) return;
+    openFile(picked);
   };
 
   // Fechar a janela (botão vermelho, Cmd+W ou Cmd+Q) com edição pendente pergunta antes.
@@ -593,11 +603,10 @@ export default function App() {
     bots: { rotulo: "Bots", icone: <Icone nome="aba-bots" /> },
     quadros: { rotulo: "Quadros", icone: <Icone nome="aba-quadros" /> },
     arquivos: { rotulo: "Arquivos", icone: <Icone nome="pasta" /> },
-    pasta: { rotulo: "Abrir pasta", icone: <Icone nome="pasta-aberta" /> },
     claude: { rotulo: "Claude", icone: <Icone nome="claude" /> },
   };
   const itensDe = (b: BarraId): ItemDaBarra[] =>
-    root ? barras.itens[b].filter((id) => !foraDaqui(id)).map((id) => ({ id, ...DADOS[id], acao: !ehVisao(id) || undefined })) : [];
+    root ? barras.itens[b].filter((id) => !foraDaqui(id)).map((id) => ({ id, ...DADOS[id] })) : [];
   /** As abas do dock: as telas do registro e as que vieram de uma barra lateral. */
   const abasDoDock = (): ItemDaBarra[] =>
     root
@@ -626,9 +635,8 @@ export default function App() {
   };
   const abrirItem = (id: string) => {
     if (ehTelaRegistrada(id)) return void setView(id);
-    if (!ITENS.includes(id as ItemId)) return;
-    const item = id as ItemId;
-    if (!ehVisao(item)) return void openFolder();
+    if (!ehVisao(id)) return;
+    const item = id;
     // Na lateral, clicar no item que está aberto na coluna recolhe a coluna.
     if (lugarDe(item) !== "principal" && aberta[lugarDe(item) as LadoId] === item) abrirNoLado(lugarDe(item) as LadoId, null);
     else abrirVisao(item);
@@ -797,7 +805,7 @@ export default function App() {
 
       <div className="pagina">
         {!root && ehTelaRegistrada(view) && telaRegistrada(view)!.montar(contextoDa(view))}
-        {!root && !ehTelaRegistrada(view) && <Welcome onOpenFolder={openFolder} onOpenPalette={() => setPalette(true)} />}
+        {!root && !ehTelaRegistrada(view) && <Welcome onAbrirPasta={openFolder} onAbrirArquivo={openAnyFile} onOpenPalette={() => setPalette(true)} />}
         <div
           className={`${root ? "workspace" : "workspace hidden"}${fullGraph ? " workspace-full" : ""}`}
           ref={workspaceRef}
@@ -881,6 +889,7 @@ export default function App() {
                     <span className="ui-corte">{rootName}</span>
                   </Dica>
                 </span>
+                <AbrirPastaOuArquivo onPasta={openFolder} onArquivo={openAnyFile} />
               </div>
               <div className="files-pane">
                   <FileTree

@@ -80,7 +80,7 @@ test("o editor pergunta pelo que não foi salvo antes de fechar a aba, a tela e 
   assert.match(ed, /perguntar\.pendentes\(\[file\], "aba"\)/);
   assert.match(ed, /const liberar = async \(motivo: "trocar" \| "janela"\)/);
   const app = fonte("App.tsx");
-  assert.match(app, /if \(!\(await liberar\("trocar"\)\)\) return;/);
+  assert.match(app, /if \(!\(await liberar\("trocar"\)\)\) return false;/);
   assert.match(app, /if \(!\(await liberarRef\.current\("janela"\)\)\) return event\.preventDefault\(\);/);
   // Indo para a janela própria, o que está escrito vai junto, e volta se a janela não abrir.
   assert.match(app, /const abertos = id === "editor" && !foraDaqui\(id\) \? editor\.entregar\(\) : null;/);

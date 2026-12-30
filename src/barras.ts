@@ -12,14 +12,15 @@ export type LadoId = Exclude<BarraId, "principal">;
 
 const PADRAO = {
   principal: ["editor", "terminals", "graph", "kanban", "notas", "bots", "quadros"],
-  esquerda: ["pasta", "arquivos"],
+  esquerda: ["arquivos"],
   direita: ["claude"],
 } as const satisfies Record<BarraId, readonly string[]>;
-/** Tudo o que pode ir para uma barra. "pasta" é uma ação (abrir pasta); o resto são telas. */
+/** Tudo o que pode ir para uma barra. Hoje são todas telas: Abrir pasta virou o "+" ao lado da pasta atual. */
 export type ItemId = (typeof PADRAO)[BarraId][number];
-export type VisaoId = Exclude<ItemId, "pasta">;
+export type VisaoId = ItemId;
 export const ITENS: ItemId[] = Object.values(PADRAO).flat();
-export const ehVisao = (id: ItemId): id is VisaoId => id !== "pasta";
+/** É um item que o app conhece? O que saiu numa versão nova deixa de ser. */
+export const ehVisao = (id: string): id is VisaoId => (ITENS as string[]).includes(id);
 
 type Estado = {
   itens: Record<BarraId, ItemId[]>;
@@ -43,8 +44,6 @@ export function arrumar(salvo: unknown): Estado {
     return (Array.isArray(l) ? l : []).filter((i): i is ItemId => ITENS.includes(i) && !vistos.has(i) && !!vistos.add(i));
   };
   const itens = { principal: lista("principal"), esquerda: lista("esquerda"), direita: lista("direita") };
-  // Até a 0.7.0, Abrir pasta ficava embaixo de Arquivos. Quem não mexeu na barra recebe a ordem nova.
-  if (itens.esquerda.join() === "arquivos,pasta") itens.esquerda.reverse();
   const conhecidos = Array.isArray(s.conhecidos) ? s.conhecidos : ITENS;
   for (const { id: b } of BARRAS) itens[b].push(...PADRAO[b].filter((i) => !vistos.has(i) && !conhecidos.includes(i)));
   const aberta = (b: LadoId) => (itens[b].find((i) => i === s.aberta?.[b] && ehVisao(i)) as VisaoId | undefined) ?? null;

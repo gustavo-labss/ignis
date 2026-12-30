@@ -510,6 +510,9 @@ try {
       await aba("^Kanban");
       await sobre(".menu-principal .barra-item", "^Configurações$");
     }],
+    // O "+" ao lado do nome da pasta atual e as duas opções dele.
+    ["abrir-pasta-mais", async () => sobre(".sidebar-top button", "^Abrir pasta ou arquivo$")],
+    ["abrir-pasta-menu", async () => clicar(".sidebar-top button", "^Abrir pasta ou arquivo$")],
     ["conta", ajustes("Conta")],
     ["temas", ajustes("Temas")],
     ["layout", ajustes("Layout")],
@@ -522,6 +525,8 @@ try {
     ["inicial", async () => {}],
     ["git-sem-git", async () => abrirGit(), "sem-git"],
     ["boas-vindas", async () => {}, "vazio"],
+    // Sem pasta aberta: o botão "Abrir pasta ou arquivo" e o menu dele.
+    ["boas-vindas-abrir", async () => clicar(".welcome button", "^Abrir pasta ou arquivo$"), "vazio"],
     ["janela-editor", async () => {}, "", "tela-editor"],
     ["janela-git", async () => {}, "", "tela-graph"],
     ["janela-kanban", async () => {}, "", "tela-kanban"],

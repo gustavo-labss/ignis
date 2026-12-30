@@ -6,10 +6,10 @@ import assert from "node:assert/strict";
 const { arrumar } = await import("../src/barras.ts");
 const conhecidos = ["editor", "terminals", "graph", "kanban", "notas", "bots", "arquivos", "pasta", "git", "claude"];
 
-test("Abrir pasta vem antes de Arquivos, também para quem não mexeu na barra", () => {
-  assert.deepEqual(arrumar(null).itens.esquerda, ["pasta", "arquivos"]);
+test("Abrir pasta saiu da barra: virou o + ao lado da pasta atual", () => {
+  assert.deepEqual(arrumar(null).itens.esquerda, ["arquivos"]);
   const antiga = { itens: { principal: ["editor"], esquerda: ["arquivos", "pasta"], direita: ["claude"] }, conhecidos };
-  assert.deepEqual(arrumar(antiga).itens.esquerda, ["pasta", "arquivos"]);
+  assert.deepEqual(arrumar(antiga).itens.esquerda, ["arquivos"]);
 });
 
 test("o item Git das laterais, que virou tela do meio, some de qualquer barra", () => {
@@ -23,6 +23,6 @@ test("o item Git das laterais, que virou tela do meio, some de qualquer barra", 
 test("uma barra mudada pela pessoa fica como ela deixou, e o item novo entra na barra dele", () => {
   const dela = { itens: { principal: ["bots", "editor"], esquerda: ["arquivos", "claude", "pasta"], direita: [] }, conhecidos };
   const { itens } = arrumar(dela);
-  assert.deepEqual(itens.esquerda, ["arquivos", "claude", "pasta"]);
+  assert.deepEqual(itens.esquerda, ["arquivos", "claude"]);
   assert.deepEqual(itens.principal, ["bots", "editor", "quadros"]);
 });
