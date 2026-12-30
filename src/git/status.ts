@@ -20,7 +20,9 @@ export function parseGitStatus(text: string) {
   const ahead = Number(track.match(/ahead (\d+)/)?.[1] ?? 0);
   const behind = Number(track.match(/behind (\d+)/)?.[1] ?? 0);
   const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
-  const solto = branch.startsWith("HEAD");
+  // Sem branch o git escreve exatamente "HEAD (no branch)". Comparar o começo tratava
+  // "HEADER-novo" como HEAD solto: o painel mandava branch nenhuma e o commit era recusado.
+  const solto = branch === "HEAD (no branch)";
   let sync: string;
   if (solto) sync = "sem branch (HEAD solto)";
   else if (!upstream) sync = "branch ainda não enviada ao servidor";
