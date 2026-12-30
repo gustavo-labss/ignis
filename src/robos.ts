@@ -622,10 +622,12 @@ export const pararBot = naPrincipal("pararBot", async function(id: string) {
     const dela = controles.get(filha);
     if (dela) dela.vigia.parada = true;
   }
-  // A tarefa que ele passou e ainda esperava a vez de alguém não começa mais.
+  // A tarefa que ele passou e ainda esperava a vez de alguém não começa mais. Depois de abrir o IGNIS de novo ela
+  // não está mais marcada como "na espera" — virou fila de quem ia fazer —, mas continua sendo dele: o que ainda
+  // não tinha começado sai também. O que já começou fica: parar quem pediu não joga fora trabalho já feito.
   for (const b of loja.bots ?? []) {
-    const fila = b.estado.fila ?? [];
-    const resto = fila.filter((i) => !(i.naEspera && i.devolverA === id));
+    const fila = achar(b.id)?.estado.fila ?? [];
+    const resto = fila.filter((i) => !(i.devolverA === id && !i.interrompida));
     if (resto.length !== fila.length) await gravarEstado(b.id, { fila: resto });
   }
   // O processo pode ainda não ter aberto: pede de novo até a chamada voltar, senão a espera duraria a tarefa toda.
@@ -701,6 +703,10 @@ export const enviarAgora = naPrincipal("enviarAgora", async function(id: string,
 
 export const tirarMensagem = naPrincipal("tirarMensagem", async function(id: string, itemId: string) {
   const fila = achar(id)?.estado.fila;
+  // Tarefa que um coordenador passou e espera a vez: tirada por você, ela não roda quando a vez chegar, e ele
+  // fica sabendo que foi você. Sair da fila para rodar agora é outra coisa, e não passa por aqui.
+  const naVez = naVezDeOutro.get(itemId);
+  if (naVez) naVez.fim = "tirada";
   if (fila) await gravarEstado(id, { fila: tirarDaFila(fila, itemId) });
 });
 
@@ -711,6 +717,9 @@ export const marcarPergunta = naPrincipal("marcarPergunta", async function(id: s
 
 /** Desfaz um "Descartar" das pendências. */
 export const devolverNaFila = naPrincipal("devolverNaFila", async function(id: string, item: Item) {
+  // Desfez o descarte: volta a esperar a vez como antes, sem contar como tirada e sem entrar duas vezes.
+  const naVez = naVezDeOutro.get(item.id);
+  if (naVez?.fim === "tirada") naVez.fim = undefined;
   if (!achar(id)?.estado.fila?.some((i) => i.id === item.id)) await entrarNaFila(id, item);
 });
 
@@ -890,6 +899,16 @@ const parados = new Set<string>();
 /** Quem cada bot chamou e ainda não respondeu: o chamado aponta para quem chamou. */
 const chamadosPor = new Map<string, string>();
 
+/**
+ * Tarefa que um coordenador passou a um bot ocupado e que espera a vez dele na fila. Enquanto o coordenador
+ * espera, ela pode sair da fila por três motivos diferentes, e só um deles é "chegou a vez": o usuário pode
+ * soltá-la na frente ("Enviar agora"), e aí ela roda já, dentro do que o bot está fazendo; o usuário pode tirá-la
+ * ("Tirar" na fila, "Descartar" nas pendências), e aí ela não roda; ou o coordenador mesmo a tira para chamar o
+ * bot. Sem este registro, as duas primeiras viram a terceira e a tarefa roda outra vez (ou roda depois de tirada).
+ * A chave é o id do item na fila de quem vai fazer, e só existe enquanto o coordenador espera por ele.
+ */
+const naVezDeOutro = new Map<string, { fim?: "rodada" | "tirada"; ok?: boolean; volta?: string }>();
+
 /** O que dá para fazer com uma execução em andamento. */
 type Controle = {
   /** Mensagem da fila que tem de entrar agora. */
@@ -968,6 +987,8 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
   if (!bot || loja.rodando[id] || inativo(bot)) return null;
   const primeiro = itemId ? bot.estado.fila?.find((i) => i.id === itemId) : undefined;
   if (itemId && !primeiro) return null;
+  /** A tarefa que esperava a vez e está sendo feita agora: no fim, quem a passou recebe o resultado desta vez. */
+  let daVez = primeiro && naVezDeOutro.has(primeiro.id) ? primeiro : undefined;
   const { config: c } = bot;
   let cadeia = origem?.cadeia ?? primeiro?.cadeia?.id ?? newId();
   let contada = primeiro?.cadeia?.n ?? 0;
@@ -1069,7 +1090,8 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
   };
   /** Tarefa delegada que foi retomada pela fila: o resultado vai para a fila de quem passou. */
   const devolver = (item: Item, ok: boolean, volta: string) => {
-    if (!item.devolverA) return;
+    // Quem passou a tarefa ainda está esperando por ela: recebe como resposta da chamada, não como recado depois.
+    if (!item.devolverA || naVezDeOutro.has(item.id)) return;
     const feitos = Promise.resolve([{ quem: c.nome, texto: item.texto, ok, volta }]);
     void entregarDepois(item.devolverA, { feitos, cadeia: item.cadeia?.id ?? newId(), contada: item.cadeia?.n ?? 0 });
   };
@@ -1078,6 +1100,8 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
     const item = achar(id)?.estado.fila?.find((i) => i.id === ctl.urgente);
     ctl.urgente = undefined;
     if (!item) return null;
+    // Trocou o que estava sendo feito: a tarefa que esperava a vez passa a ser esta, ou deixa de ser alguma.
+    daVez = naVezDeOutro.has(item.id) ? item : undefined;
     // Esperando a equipe, sem nada feito nem dito desde a última resposta: não há o que guardar.
     const vazia = trecho.gatilho === CONTINUACAO && !ate && !trecho.passos.length && !trecho.negados.size;
     if (!vazia) await fechar({ ok: true, interrompida: true, texto: ate });
@@ -1364,6 +1388,11 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
     exec = await fechar({ ok: false, texto: `${e}${aviso}` });
     if (guardada) await gravarEstado(id, { emAndamento: guardada }).catch(() => {});
   }
+  // Tarefa que esperava a vez e foi feita aqui, porque você a soltou na frente ou porque a fila a soltou: quem a
+  // passou recebe este resultado quando a chamada dele chegar, em vez de a tarefa ser feita outra vez. Se ela
+  // voltou para a fila (falhou e vai ser refeita), não: aí quem a passou chama de novo, como sempre.
+  const esperaPorEla = daVez && naVezDeOutro.get(daVez.id);
+  if (esperaPorEla && !achar(id)?.estado.fila?.some((i) => i.id === daVez!.id)) Object.assign(esperaPorEla, { fim: "rodada", ok: exec.ok, volta: exec.texto });
   if (primeiro && exec.ok) devolver(primeiro, true, exec.texto);
   // Mensagem atendida: a conta do vigia dela não vale para a próxima, mas o que ela gastou continua somando no
   // pedido inteiro. Senão o teto da equipe baixaria a cada ajudante que termina bem.
@@ -1459,7 +1488,10 @@ async function atender(chefe: Bot, pedidos: PedidoDeBot[], origem: Origem, desis
     const naVez = loja.rodando[alvo.id]
       ? novoItem(texto, { id: chefe.id, nome: chefe.config.nome }, { cadeia: { id: origem.cadeia, n: contaDa(origem.cadeia).mensagens }, devolverA: chefe.id, naEspera: true })
       : undefined;
-    if (naVez) await entrarNaFila(alvo.id, naVez);
+    if (naVez) {
+      naVezDeOutro.set(naVez.id, {});
+      await entrarNaFila(alvo.id, naVez);
+    }
     /** Quem chama agora é este coordenador, não a fila: ela só a guardava. */
     const tirarDaVez = async () => {
       const fila = achar(alvo.id)?.estado.fila;
@@ -1469,6 +1501,11 @@ async function atender(chefe: Bot, pedidos: PedidoDeBot[], origem: Origem, desis
     try {
       do {
         await ficarLivre(alvo.id);
+        // Enquanto esperava a vez, o usuário pode ter mexido nela: soltado na frente (e aí ela já foi feita, uma
+        // vez só) ou tirado da fila (e aí não foi feita). Chamar de novo seria repetir ou desfazer o que ele fez.
+        const mexida = naVez && naVezDeOutro.get(naVez.id);
+        if (mexida?.fim === "tirada") return falhou(nome, p.texto, "O usuário tirou esta tarefa da fila. Não foi feita.");
+        if (mexida?.fim === "rodada") return { quem: nome, texto: p.texto, ok: mexida.ok!, volta: mexida.volta! };
         if (desistiu?.() || parados.has(chefe.id)) return falhou(nome, p.texto, "Não começou: o usuário parou você antes de chegar a vez.");
         if (!achar(alvo.id)) return falhou(nome, p.texto, "Foi excluído antes de chegar a vez.");
         await tirarDaVez();
@@ -1478,6 +1515,7 @@ async function atender(chefe: Bot, pedidos: PedidoDeBot[], origem: Origem, desis
       } while (!e && loja.rodando[alvo.id]);
     } finally {
       await tirarDaVez();
+      if (naVez) naVezDeOutro.delete(naVez.id);
       const resto = esperas.get(chefe.id) ?? [];
       resto.splice(resto.indexOf(alvo.id), 1);
     }
