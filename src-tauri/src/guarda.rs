@@ -68,6 +68,8 @@ fn comandos(linha: &str) -> Vec<Vec<String>> {
                     tem = false;
                 }
             }
+            // `2>&1` é um redirecionamento, não dois comandos.
+            None if c == '&' && palavra.ends_with(['>', '<']) => palavra.push(c),
             None if matches!(c, '\n' | ';' | '|' | '&' | '(' | ')') => {
                 if tem || !palavra.is_empty() {
                     atual.push(std::mem::take(&mut palavra));
@@ -95,6 +97,31 @@ fn programa(palavra: &str) -> String {
 /// `NOME=valor` antes do comando.
 fn atribuicao(palavra: &str) -> bool {
     palavra.split_once('=').is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_'))
+}
+
+/// Um redirecionamento antes do nome do programa: `>/dev/null git push -f`, `2>&1 git push -f`.
+/// Devolve se o arquivo vem junto na mesma palavra; quando não vem, ele é a palavra seguinte.
+fn redirecionamento(palavra: &str) -> Option<bool> {
+    let resto = palavra.trim_start_matches(|c: char| c.is_ascii_digit());
+    let resto = resto.strip_prefix(['>', '<'])?;
+    let resto = resto.strip_prefix('>').unwrap_or(resto);
+    let resto = resto.strip_prefix('&').unwrap_or(resto);
+    Some(!resto.is_empty())
+}
+
+/// Onde começa o nome do programa, pulando `NOME=valor` e redirecionamentos, e se havia algum ajuste.
+fn inicio(palavras: &[String]) -> (usize, bool) {
+    let (mut i, mut ajuste) = (0, false);
+    while let Some(palavra) = palavras.get(i) {
+        if atribuicao(palavra) {
+            (i, ajuste) = (i + 1, true);
+        } else if let Some(junto) = redirecionamento(palavra) {
+            i += if junto { 1 } else { 2 };
+        } else {
+            break;
+        }
+    }
+    (i, ajuste)
 }
 
 /// O que há de errado num comando do Git. `args` vem depois da palavra `git`.
@@ -148,19 +175,32 @@ fn no_git(args: &[String], pode_enviar: bool) -> Option<&'static str> {
     ruim.then_some(SEM_REESCREVER)
 }
 
-/// Apagar ou forçar uma branch pela API do GitHub.
+/// Apagar ou forçar uma branch pela API do GitHub, ou pelos atalhos do `gh` que fazem o mesmo.
 fn no_gh(args: &[String]) -> bool {
     let tudo = args.join(" ").to_lowercase();
-    args.first().is_some_and(|a| a == "api") && tudo.contains("git/refs") && (tudo.contains("delete") || tudo.contains("force"))
+    let palavra = |n: usize| args.get(n).map(String::as_str).unwrap_or_default();
+    // O `gh` aceita a opção pela metade (`--del`) e as curtas juntas (`-dr`).
+    let opcao = |curta: char, longa: &str| {
+        args.iter().any(|a| match a.strip_prefix("--") {
+            Some(nome) => !nome.is_empty() && longa.starts_with(nome.split('=').next().unwrap_or_default()),
+            None => a.strip_prefix('-').is_some_and(|curtas| curtas.contains(curta)),
+        })
+    };
+    (palavra(0) == "api" && tudo.contains("git/refs") && (tudo.contains("delete") || tudo.contains("force")))
+        // Juntar o PR apagando a branch no servidor é apagar branch do mesmo jeito.
+        || (palavra(0) == "pr" && palavra(1) == "merge" && opcao('d', "delete-branch"))
+        // Sincronizar forçando reescreve o que já está no servidor.
+        || (palavra(0) == "repo" && palavra(1) == "sync" && opcao('f', "force"))
 }
 
-fn no_comando(palavras: &[String], pode_enviar: bool) -> Option<&'static str> {
-    let ajustes = palavras.iter().take_while(|p| atribuicao(p)).count();
-    let nome = programa(palavras.get(ajustes).map(String::as_str).unwrap_or_default());
-    if ajustes == 0 && SO_MOSTRAM.contains(&nome.as_str()) {
+/// `sem_isencao`: a linha tem um shell lendo da entrada, então nem `echo` nem `cat` são só texto.
+fn no_comando(palavras: &[String], pode_enviar: bool, sem_isencao: bool) -> Option<&'static str> {
+    let (comeco, ajuste) = inicio(palavras);
+    let nome = programa(palavras.get(comeco).map(String::as_str).unwrap_or_default());
+    if !ajuste && !sem_isencao && SO_MOSTRAM.contains(&nome.as_str()) {
         return None;
     }
-    let args = &palavras[(ajustes + 1).min(palavras.len())..];
+    let args = &palavras[(comeco + 1).min(palavras.len())..];
     if !pode_enviar {
         let texto = palavras.join(" ").to_lowercase();
         let muda_ambiente = matches!(nome.as_str(), "unset" | "export" | "env" | "set") && ["git_", "gh_token", "github_token", " -i", " -", "path="].iter().any(|t| texto.contains(t));
@@ -173,6 +213,8 @@ fn no_comando(palavras: &[String], pode_enviar: bool) -> Option<&'static str> {
         "gh" => return no_gh(args).then_some(SEM_REESCREVER),
         // Um número de versão no nome: `python3.12`.
         n if RODAM_OUTRO.contains(&n) || n.starts_with("python") => {}
+        // Com um shell lendo da entrada, o que qualquer comando escreve pode virar comando.
+        _ if sem_isencao => {}
         _ => return None,
     }
     // O outro comando pode estar inteiro entre aspas ou numa lista: `sh -c "git push"`, `['git', 'push']`.
@@ -192,7 +234,16 @@ fn no_comando(palavras: &[String], pode_enviar: bool) -> Option<&'static str> {
 }
 
 fn na_linha(linha: &str, pode_enviar: bool) -> Option<&'static str> {
-    comandos(linha).iter().find_map(|c| no_comando(c, pode_enviar))
+    let todos = comandos(linha);
+    // `echo 'git push -f' | sh`: o shell do fim roda o texto que o comando da frente escreve, então
+    // nesta linha nenhum comando é só texto.
+    let sem_isencao = linha.contains('|')
+        && todos.iter().any(|c| {
+            let (comeco, _) = inicio(c);
+            let nome = programa(c.get(comeco).map(String::as_str).unwrap_or_default());
+            RODAM_OUTRO.contains(&nome.as_str()) || nome.starts_with("python")
+        });
+    todos.iter().find_map(|c| no_comando(c, pode_enviar, sem_isencao))
 }
 
 /// Por que este comando não pode rodar, ou `None` se pode.
@@ -325,6 +376,46 @@ mod tests {
         }
         for bom in ["git status", "git log -5", "git diff --stat", "git add -A", "git switch -c x", "npm test", "cargo test", "grep -rn hooksPath src-tauri", "python3 script.py", "NODE_ENV=test npm test", "node --test testes/a.ts"] {
             assert_eq!(na_linha(bom, false), None, "{bom}");
+        }
+    }
+
+    /// Contornos simples que passavam: o nome do programa escondido atrás de um redirecionamento,
+    /// o comando escrito por um `echo` que um shell lê da entrada, e os atalhos do `gh` que apagam
+    /// branch ou reescrevem o servidor sem passar pela API.
+    #[test]
+    fn redirecionamento_shell_na_entrada_e_atalhos_do_gh_nao_escondem_o_comando() {
+        for ruim in [
+            ">/dev/null git push -f",
+            ">>log git push --force",
+            "> saida.txt git push -f",
+            "2>&1 git push --force",
+            "echo 'git push -f' | sh",
+            "printf 'git push --force' | bash",
+            "echo \"git push origin +main\" | zsh -s",
+            "cat nota | sh -s -- x; echo 'git push -f' | sh",
+            "gh pr merge 1 -d",
+            "gh pr merge 1 --delete-branch",
+            "gh pr merge 1 --del",
+            "gh repo sync --force",
+        ] {
+            assert_eq!(na_linha(ruim, true), Some(SEM_REESCREVER), "{ruim}");
+        }
+        for bom in [
+            "git push >/dev/null",
+            "git push 2>&1",
+            "npm test 2>&1 | tee registro.txt",
+            "echo 'git push -f' > nota.txt",
+            "cat README.md | head -20",
+            "gh pr merge 1",
+            "gh pr merge 1 --admin",
+            "gh repo sync",
+            "echo 'tudo certo' | sh",
+        ] {
+            assert_eq!(na_linha(bom, true), None, "{bom}");
+        }
+        // Quem não envia código também não escapa pelos mesmos caminhos.
+        for ruim in [">/dev/null git commit -m x", "echo 'git commit -m x' | bash", "2>&1 gh pr create"] {
+            assert_eq!(na_linha(ruim, false), Some(SEM_ENVIO), "{ruim}");
         }
     }
 
