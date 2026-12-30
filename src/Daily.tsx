@@ -22,8 +22,9 @@ type Props = { version: number; onStatus: (msg: string) => void; /** Botão que 
 
 const fileOf = (date: string) => `daily/${date}.md`;
 
-// Os limites da largura de cada coluna, como no Kanban: nem ilegível, nem a tela inteira.
-const MIN_COLUNA = 160;
+// Os limites da largura de cada coluna: nem ilegível, nem a tela inteira. Aqui as colunas são
+// texto corrido e descem até 120px, o mesmo de `--coluna-minima` em src/Quadros.css.
+const MIN_COLUNA = 120;
 const MAX_COLUNA = 480;
 const IDS_DAS_COLUNAS = SECTIONS.map((s) => s.id);
 

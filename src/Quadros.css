@@ -100,7 +100,14 @@
    com um menor, o primeiro passo dela alargava a coluna em vez de estreitá-la. */
 .kanban,
 .daily-board {
-  --coluna-minima: 160px;
+  --coluna-base: 160px;
+  --coluna-minima: var(--coluna-base);
+}
+
+/* No daily as três colunas são texto corrido: elas cabem melhor 40px mais estreitas do que
+   empurrando o quadro para fora da janela. O mínimo da alça é o mesmo (ver src/Daily.tsx). */
+.daily-board {
+  --coluna-minima: calc(var(--coluna-base) - 40px);
 }
 
 .kanban {
@@ -530,6 +537,9 @@
   grid-template-columns: repeat(3, var(--daily-coluna-automatica));
   gap: var(--esp-itens);
   overflow-x: auto;
+  /* A alça da última coluna fica meio vão para fora dela. Sem esta folga, esses poucos pixels
+     bastavam para aparecer uma barra de rolagem de lado com nada para rolar. */
+  padding-right: calc(var(--neo-vao) / 2);
 }
 
 .daily-col {
