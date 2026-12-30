@@ -9,7 +9,7 @@ import type { Recado } from "./JanelaTerminais";
 import { suporRascunho } from "./contexto";
 import { useJanelaAberta } from "./janelas";
 import { lembrar, type Combinacao } from "./recentes";
-import { montarSistema, sessaoDe, type Bot } from "./robos";
+import { montarSistema, prepararBot, sessaoDe, type Bot } from "./robos";
 import { TerminalChooser, descrever } from "./TerminalChooser";
 import { TerminalSurface, telaDe, type TermInfo } from "./Terminals";
 import { forgetTerm, ultimaSaidaDe } from "./terminalBus";
@@ -92,6 +92,7 @@ export function useTerminais({ root, onStatus, naJanela = false, onMostrar, onVa
     const pasta = b.config.pasta || (root ?? "");
     const sessao = sessaoDe(b);
     try {
+      await prepararBot(b.id);
       const [pastaDosBots] = await invoke<[string, unknown]>("bots_list");
       await invoke("bot_write", { id: b.id, file: "sistema.md", text: await montarSistema(b, "terminal", pastaDosBots) });
       await invoke("term_open", { id, model, effort, cwd: pasta, bot: { id: b.id, sessao } });

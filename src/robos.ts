@@ -10,6 +10,8 @@ import { naJanelaPrincipal } from "./janelas";
 import { participar } from "./sincronia";
 import { listarSkills, nomeLivre } from "./colecoes";
 import { CORES, FORMAS, corDe, formaDe, type Forma } from "./rosto";
+import { ID_DA_IGNIS, NOME_DA_IGNIS, SOBRE_A_IGNIS, acharIgnis, comoIgnis, ignisNova, xarasDaIgnis } from "./ignis";
+import { skillsDaIgnis } from "./ignisSkills";
 import { lerPedidos, type PedidoDeBot, type Recado } from "./equipe";
 import { AVISO_DE_TAREFA_DE_RECADO, LIMITE_DA_CADEIA, aoAbrir, avisoUrgente, liberar, paraOAgente, porNaFila, proxima, seguirCadeia, tirarDaFila, type EstadoDaFila, type Item, type Remetente } from "./fila";
 
@@ -103,10 +105,14 @@ export type Bot = {
   estado: Estado;
   /** A pasta dele não existe neste computador. */
   semPasta?: boolean;
+  /** É a Ignis, a assistente do próprio IGNIS (src/ignis.ts). */
+  ide?: boolean;
 };
 
 /** Por que o bot está parado neste computador, ou "" se ele pode trabalhar. */
-export function inativo({ config: c, semPasta }: Bot): string {
+export function inativo({ config: c, semPasta, ide }: Bot): string {
+  // Sem a pasta dela aqui, a Ignis trabalha na que está aberta.
+  if (ide) return "";
   if (c.pasta) return semPasta ? `A pasta dele não existe neste computador: ${c.pasta}` : "";
   return c.origem ? `Configurado para o repositório ${c.origem}, que não foi escolhido neste computador.` : "";
 }
@@ -288,21 +294,28 @@ export const estadoDoNavegador = () =>
 const comNavegador = async (c: Config) => c.acesso === "tudo" && c.navegador && !(await estadoDoNavegador()).falta;
 
 /** Uma linha por bot: com o que ele pode fazer, para quem vai delegar. */
-const linhaDaEquipe = ({ config: c }: Bot, completa: boolean) => {
-  const papel = c.papel ? ` (${c.papel})` : "";
+const linhaDaEquipe = ({ config: c }: Bot, completa: boolean, comProjeto: boolean) => {
+  const extras = [c.papel, comProjeto && c.grupo && `projeto ${c.grupo}`, comProjeto && c.coordena && "coordenador"].filter(Boolean);
+  const papel = extras.length ? ` (${extras.join(", ")})` : "";
   if (!completa) return `- ${c.nome}${papel}`;
   const pode = ACESSOS.find((a) => a.id === c.acesso)!.nome.toLowerCase();
   return `- ${c.nome}${papel}: ${pode}. ${umaLinha(c.funcao).slice(0, 160)}`;
 };
 const listaDaEquipe = (bot: Bot, completa: boolean) =>
-  equipeDe(bot).filter((b) => !inativo(b)).map((b) => linhaDaEquipe(b, completa)).join("\n") || "(ainda não há ninguém)";
+  equipeDe(bot).filter((b) => !inativo(b)).map((b) => linhaDaEquipe(b, completa, !bot.config.grupo)).join("\n") || "(ainda não há ninguém)";
+
+/** Quem ela tem, mas não pode chamar neste computador. */
+const paradosAqui = (bot: Bot) => {
+  const nomes = bot.ide ? equipeDe(bot).filter((b) => inativo(b)).map((b) => b.config.nome) : [];
+  return nomes.length ? `\nInativos neste computador, porque a pasta do projeto deles não foi escolhida aqui: ${nomes.join(", ")}. O usuário escolhe a pasta abrindo a conversa do bot.\n` : "";
+};
 
 /** O que um coordenador recebe: quem ele tem e como manda. */
 function regrasDaEquipe(bot: Bot): string {
   return `# Sua equipe
 
 ${listaDaEquipe(bot, true)}
-
+${paradosAqui(bot)}
 Você coordena. Para passar uma tarefa, escreva na resposta:
 <delegar para="NOME EXATO">tarefa completa: objetivo, arquivos, o que já foi decidido e o que devolver</delegar>
 Para criar um bot que falta:
@@ -332,14 +345,15 @@ Para mandar um recado a alguém da equipe, escreva na resposta:
 export async function montarSistema(bot: Bot, modo: Modo, pastaDosBots: string): Promise<string> {
   const noTerminal = modo === "terminal";
   const { nome, funcao, skills } = bot.config;
-  const todas = skills.length ? (await listarSkills())[1] : [];
-  const usadas = todas.filter((s) => skills.includes(s.nome));
+  const todas = skills.length || bot.ide ? (await listarSkills())[1] : [];
+  const prontas = bot.ide ? skillsDaIgnis(todas, noTerminal, pastaDosBots) : [];
+  const usadas = [...prontas, ...todas.filter((s) => skills.includes(s.nome) && !prontas.some((p) => p.nome === s.nome))];
   const memoria = bot.memoria.trim().slice(-MAX_MEMORIA);
   const regras = noTerminal
     ? [REGRAS_TERMINAL]
     : [modo === "conversa" ? REGRAS_CONVERSA : REGRAS_SOZINHO, bot.config.acesso === "tudo" ? REGRAS_LIVRE : REGRAS_TRAVADO, ...((await comNavegador(bot.config)) ? [REGRAS_NAVEGADOR] : []), REGRAS_RESPOSTA];
   return [
-    `Você é o bot "${nome}", criado pelo usuário no IGNIS.`,
+    bot.ide ? SOBRE_A_IGNIS : `Você é o bot "${nome}", criado pelo usuário no IGNIS.`,
     `# Função\n\n${funcao.trim() || "(ainda sem função: ajude no que o usuário pedir)"}`,
     `# Memória das execuções anteriores\n\n${memoria || "(vazia)"}${noTerminal ? `\n\nArquivo: ${pastaDosBots}/${bot.id}/memoria.md` : ""}`,
     ...usadas.map((s) => `# Skill: ${s.nome}\n\n${s.texto.trim()}`),
@@ -385,7 +399,27 @@ export const botsAgora = () => loja.bots ?? [];
 export const botOcupado = (id: string) => !!loja.rodando[id];
 
 const trocar = (id: string, f: (b: Bot) => Bot) => mudar({ bots: loja.bots?.map((b) => (b.id === id ? f(b) : b)) ?? null });
-const gravar = (id: string, file: string, text: string) => invoke<void>("bot_write", { id, file, text });
+/** A Ignis que vem pronta só vai para o disco quando é usada ou mudada: assim ela não duplica a que está na conta. */
+let ignisNoDisco: Promise<void> | null = null;
+async function garantirNoDisco(id: string) {
+  if (id !== ID_DA_IGNIS) return;
+  const guardar = async () => {
+    const [, lista] = await invoke<[string, Arquivos[]]>("bots_list");
+    if (!lista.some((a) => a.id === id)) await invoke("bot_write", { id, file: "bot.md", text: formatarBot(achar(id)?.config ?? ignisNova(configNova(NOME_DA_IGNIS)).config) });
+  };
+  ignisNoDisco ??= guardar().catch((e) => {
+    ignisNoDisco = null;
+    throw e;
+  });
+  await ignisNoDisco;
+}
+/** Para quem usa a pasta do bot sem passar por aqui, como o terminal. */
+export const prepararBot = naPrincipal("prepararBot", garantirNoDisco);
+
+const gravar = async (id: string, file: string, text: string) => {
+  if (id === ID_DA_IGNIS && file !== "bot.md") await garantirNoDisco(id);
+  await invoke<void>("bot_write", { id, file, text });
+};
 const achar = (id: string) => loja.bots?.find((b) => b.id === id);
 
 /** Anota quais bots têm uma pasta que não existe aqui. */
@@ -414,6 +448,18 @@ export const carregarBots = naPrincipal("carregarBots", async function() {
     await gravar(b.id, "bot.md", formatarBot(b.config));
   }
   await verPastas(bots);
+  if (!lista.some((a) => a.id === ID_DA_IGNIS)) ignisNoDisco = null;
+  const ignis = acharIgnis(bots);
+  for (const b of xarasDaIgnis(bots, ignis)) {
+    b.config = { ...b.config, nome: nomeLivre(NOME_DA_IGNIS, bots.map((x) => x.config.nome)) };
+    await gravar(b.id, "bot.md", formatarBot(b.config));
+  }
+  if (ignis) {
+    ignis.ide = true;
+    // A pasta é de cada computador: a que não existe neste não pode deixar a Ignis parada.
+    ignis.config = comoIgnis(ignis.semPasta ? { ...ignis.config, pasta: "" } : ignis.config);
+    ignis.semPasta = false;
+  } else bots.push(ignisNova(configNova(NOME_DA_IGNIS)));
   const fechados: Bot[] = [];
   for (const b of bots) {
     // O que já está na memória vale mais que o disco: só a principal grava o estado, e a fila pode estar saindo agora.
@@ -446,6 +492,7 @@ export const salvarConfig = naPrincipal("salvarConfig", async function(id: strin
   const bot = achar(id);
   // Excluído enquanto era editado, aqui ou no outro computador: gravar o traria de volta pela metade.
   if (!bot) return;
+  if (bot.ide) config = comoIgnis(config);
   const antes = bot.config;
   trocar(id, (b) => ({ ...b, config, semPasta: b.semPasta && antes.pasta === config.pasta }));
   await gravar(id, "bot.md", formatarBot(config));
@@ -473,6 +520,7 @@ export const salvarMemoria = naPrincipal("salvarMemoria", async function(id: str
 });
 
 export const excluirBot = naPrincipal("excluirBot", async function(id: string) {
+  if (achar(id)?.ide) throw "A Ignis faz parte do IGNIS e não pode ser excluída.";
   // Fila parada antes: o fim da execução não pode puxar a próxima mensagem de um bot que está saindo.
   parados.add(id);
   trocar(id, (b) => ({ ...b, estado: { ...b.estado, pausada: "parado" } }));
@@ -495,14 +543,20 @@ export const restaurarBot = naPrincipal("restaurarBot", async function(chefe: st
 });
 
 /** Guarda uma imagem anexada a uma mensagem e devolve o caminho dela, para o agente abrir. `base64` vai sem o "data:". */
-export const gravarAnexo = (id: string, nome: string, base64: string) => invoke<string>("bot_anexo_gravar", { id, nome, base64 });
+export const gravarAnexo = async (id: string, nome: string, base64: string) => {
+  await prepararBot(id);
+  return invoke<string>("bot_anexo_gravar", { id, nome, base64 });
+};
 
 /** O que está no navegador de um bot agora; null com ele fechado. */
 export type Tela = { titulo: string; url: string; imagem: string };
 export const verNavegador = (id: string) => invoke<Tela | null>("bot_screen", { id });
 
 /** Mostra a janela em que o bot trabalha ou, com ele parado, uma para o usuário entrar nos sites. */
-export const abrirNavegador = (id: string) => invoke<void>("bot_browser", { id });
+export const abrirNavegador = async (id: string) => {
+  await prepararBot(id);
+  await invoke<void>("bot_browser", { id });
+};
 
 /** A próxima mensagem começa do zero. A memória e o que está na tela ficam. */
 export const novaConversa = naPrincipal("novaConversa", (id: string) => gravarEstado(id, { sessao: undefined }));
@@ -740,6 +794,7 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
     for (;;) {
       const navegador = await comNavegador(c);
       const sistema = await montarSistema(achar(id) ?? bot, modo, loja.pasta);
+      if (id === ID_DA_IGNIS) await garantirNoDisco(id);
       if (parados.has(id)) throw PARADO;
       // Chegou antes de ele começar: vai junto, sem parar nada.
       const antes = ctl.urgente ? await trocarPelaUrgente("") : null;
@@ -905,6 +960,7 @@ async function atender(chefe: Bot, pedidos: PedidoDeBot[], origem: Origem): Prom
   for (const p of pedidos.filter((x) => x.tipo === "excluir")) {
     const alvo = naEquipe(chefe, p.nome);
     if (!alvo) feitos.push(falhou(p.nome, p.texto, "Não há ninguém com esse nome na sua equipe."));
+    else if (alvo.ide) feitos.push(falhou(alvo.config.nome, p.texto, "A Ignis faz parte do IGNIS e não pode ser excluída."));
     else if (caminho.includes(alvo.id) || loja.rodando[alvo.id]) feitos.push(falhou(alvo.config.nome, p.texto, "Está trabalhando agora. Não foi excluído."));
     else {
       await invoke("bot_trash", { id: alvo.id });

@@ -3,6 +3,7 @@
 // para todas (useTroca.tsx). Uma coleção nova é um item a mais em COLECOES.
 import { invoke } from "@tauri-apps/api/core";
 import { comMemoria, criarBot, lerArquivo, lerBot } from "./robos";
+import { NOME_DA_IGNIS } from "./ignis";
 import { juntarDaily, longDate, newId, readBoard, tituloDaNota, writeBoard } from "./board";
 
 export type ArquivoMd = { nome: string; texto: string };
@@ -130,7 +131,7 @@ const BOTS: Colecao = {
     const atuais = await listarBots();
     if (atuais.some((b) => mesmoTexto(comMemoria(b.bot, b.memoria), texto))) return "igual";
     const { config: c, memoria } = lerArquivo(texto, semPasta(nome));
-    const livre = nomeLivre(c.nome, atuais.map((b) => lerBot(b.bot, "Bot").nome));
+    const livre = nomeLivre(c.nome, [NOME_DA_IGNIS, ...atuais.map((b) => lerBot(b.bot, "Bot").nome)]);
     // Um bot que veio de fora não começa rodando sozinho, mexendo em nada nem mandando em ninguém: quem importa liga.
     await criarBot({ ...c, nome: livre, gatilho: "manual", acesso: "leitura", coordena: false }, memoria);
     return "novo";
