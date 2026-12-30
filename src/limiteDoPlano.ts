@@ -62,8 +62,9 @@ export function limiteDoPlano(erro: string): boolean {
 }
 
 // O que acabou foi o dinheiro da conta, não a cota do período: não há hora de voltar, e quem
-// resolve é a outra conta ou uma recarga.
-const SEM_SALDO = /\bcredit balance is too low\b|\bout of credits?\b/;
+// resolve é a outra conta ou uma recarga. "out of usage credits" é o mesmo dinheiro: o Claude
+// Code chama de crédito de uso o saldo comprado à parte.
+const SEM_SALDO = /\bcredit balance is too low\b|\bout of (?:extra |usage )*credits?\b/;
 
 /** A conta ficou sem saldo (não é o limite do período). Chamar só com `limiteDoPlano(erro)`. */
 export function semSaldo(erro: string): boolean {
@@ -72,8 +73,10 @@ export function semSaldo(erro: string): boolean {
 
 // O fuso dito dentro da mensagem. O Claude Code manda a hora no fuso da conta, que pode não ser
 // o do computador: quando ele aparece e não é o daqui, a hora não é dita, porque convertê-la
-// pediria saber o dia certo lá fora.
-const FUSO_NA_MENSAGEM = /\(([a-z]+\/[a-z_+-]+)\)|\b(utc|gmt|[ap][sd]t|e[sd]t|c[sd]t|m[sd]t|bst|cest?|jst)\b/i;
+// pediria saber o dia certo lá fora. O nome do fuso pode ter mais de duas partes
+// ("America/Argentina/Buenos_Aires"), e ele tem de ser lido inteiro para bater com o daqui.
+const FUSO_NA_MENSAGEM =
+  /\(([a-z]+(?:\/[a-z_+-]+)+)\)|\b(utc|gmt|[ap][sd]t|e[sd]t|c[sd]t|m[sd]t|bst|cest?|jst)\b/i;
 
 function fusoDaqui(): string {
   try {

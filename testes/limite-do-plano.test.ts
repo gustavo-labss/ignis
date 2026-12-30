@@ -118,6 +118,30 @@ test("hora em outro fuso não vira hora errada na tela", () => {
   );
 });
 
+test("fuso com mais de duas partes é lido inteiro", () => {
+  // Há fuso com três partes ("America/North_Dakota/Center", "America/Argentina/Buenos_Aires").
+  // Lido pela metade, ele não era reconhecido como fuso nenhum, e a hora de lá aparecia na tela
+  // como se fosse a daqui.
+  const daqui = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const fora = daqui === "America/North_Dakota/Center" ? "America/Indiana/Vincennes" : "America/North_Dakota/Center";
+  assert.equal(voltaDoLimite(`resets 5pm (${fora})`, DEZ_DA_MANHA), null);
+
+  // E, para quem está nele, a hora continua sendo dita.
+  const antes = process.env.TZ;
+  process.env.TZ = "America/North_Dakota/Center";
+  try {
+    assert.equal(Intl.DateTimeFormat().resolvedOptions().timeZone, "America/North_Dakota/Center");
+    const dez = new Date(2026, 0, 4, 10, 0, 0).getTime();
+    assert.equal(
+      voltaDoLimite("resets 5pm (America/North_Dakota/Center)", dez),
+      new Date(2026, 0, 4, 17, 0, 0).getTime(),
+    );
+  } finally {
+    if (antes === undefined) delete process.env.TZ;
+    else process.env.TZ = antes;
+  }
+});
+
 test("o recado do limite sai em português nos três lugares", () => {
   const agora = DEZ_DA_MANHA;
   const hoje = textoDoLimite("Claude usage limit reached. Your limit resets at 14:00.", agora, agora);
@@ -146,7 +170,16 @@ test("o recado do limite sai em português nos três lugares", () => {
 test("saldo acabado não é o limite do período e nunca tem hora de voltar", () => {
   assert.equal(semSaldo("Credit balance is too low"), true);
   assert.equal(semSaldo("You are out of credits"), true);
+  // "crédito de uso" é o saldo comprado à parte, não a cota do período: recarregar resolve, esperar não.
+  assert.equal(semSaldo("You're out of usage credits"), true);
+  assert.equal(limiteDoPlano("You're out of usage credits"), true);
+  assert.equal(
+    textoDoLimite("You're out of usage credits · resets 1am", DEZ_DA_MANHA, DEZ_DA_MANHA).conversa,
+    "O saldo desta conta do Claude acabou.",
+  );
   assert.equal(semSaldo("You've hit your usage limit"), false);
+  // "out of extra usage" sem crédito nenhum continua sendo a cota do período.
+  assert.equal(semSaldo("You're out of extra usage · resets 1am"), false);
   // Recarregar não tem hora marcada: nenhuma das três frases promete volta.
   const saldo = textoDoLimite("Credit balance is too low · resets 5pm", DEZ_DA_MANHA, DEZ_DA_MANHA);
   assert.equal(saldo.conversa, "O saldo desta conta do Claude acabou.");
