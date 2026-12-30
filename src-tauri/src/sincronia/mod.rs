@@ -437,6 +437,8 @@ pub fn sync_enviar() -> Result<Vec<String>, String> {
 
     // E as que faltam lá sobem uma de cada vez, sem todas na memória.
     let vazio = Arquivos::new();
+    // A que está aqui e não deu nem para abrir não entra na lista: ela vira aviso, com o motivo certo.
+    avisos.extend(imagens::nao_deu_para_ler(&base, &do_texto, imagens::na_nuvem(&nova.indice).keys()));
     let faltam = imagens::falta_subir(&base, &do_texto, imagens::na_nuvem(&nova.indice).keys());
     subir_imagens(&base, &c.id, faltam, &mut nova, &mut avisos, |r, pedacos| nuvem::enviar(&c.id, &t, r, &vazio, pedacos, &eu))?;
     // A imagem que o outro computador cita e nunca chegou à conta: sem isto, o cartão fica sem a imagem aqui

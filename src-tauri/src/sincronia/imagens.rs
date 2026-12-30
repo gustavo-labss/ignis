@@ -178,22 +178,39 @@ fn anexo_aqui(base: &Path, nome: &str) -> Option<PathBuf> {
 }
 
 /// O começo do arquivo, que diz o formato de verdade. O nome acabar em `.png` não basta.
-fn e_imagem(caminho: &Path) -> bool {
+/// `Err`: o arquivo está aqui, mas nem abrir deu — e isso é diferente de não ser imagem.
+fn e_imagem(caminho: &Path) -> Result<bool, std::io::Error> {
     let mut cabeca = Vec::new();
-    fs::File::open(caminho).and_then(|f| f.take(12).read_to_end(&mut cabeca)).is_ok() && formato(&cabeca).is_some()
+    fs::File::open(caminho)?.take(12).read_to_end(&mut cabeca)?;
+    Ok(formato(&cabeca).is_some())
 }
 
 /// Tamanho da imagem, se ela existe aqui e é mesmo uma imagem.
 fn tamanho(base: &Path, nome: &str) -> Option<u64> {
     let caminho = anexo_aqui(base, nome)?;
     let tamanho = fs::symlink_metadata(&caminho).ok()?.len();
-    e_imagem(&caminho).then_some(tamanho)
+    e_imagem(&caminho).unwrap_or(false).then_some(tamanho)
 }
 
 /// Imagens citadas que existem aqui, cabem e ainda não estão na conta.
 pub fn falta_subir<'a>(base: &Path, citadas: &BTreeSet<String>, na_conta: impl IntoIterator<Item = &'a String>) -> Vec<String> {
     let ja: BTreeSet<&String> = na_conta.into_iter().collect();
     citadas.iter().filter(|n| !ja.contains(*n) && tamanho(base, n).is_some_and(|t| t <= MAX_BYTES)).cloned().collect()
+}
+
+/// Imagens citadas que estão aqui e não deram nem para abrir (sem permissão de leitura, disco com erro).
+/// Elas não sobem, e sem aviso quem anexou nunca fica sabendo: no outro computador o cartão aparece com
+/// "a imagem não está em lugar nenhum", que não é o motivo.
+pub fn nao_deu_para_ler<'a>(base: &Path, citadas: &BTreeSet<String>, na_conta: impl IntoIterator<Item = &'a String>) -> Vec<String> {
+    let ja: BTreeSet<&String> = na_conta.into_iter().collect();
+    citadas
+        .iter()
+        .filter(|n| !ja.contains(*n))
+        .filter_map(|n| {
+            let erro = e_imagem(&anexo_aqui(base, n)?).err()?;
+            Some(format!("Não consegui ler a imagem {n}: {erro} Ela continua neste computador e não foi para a conta."))
+        })
+        .collect()
 }
 
 /// Imagens citadas que existem aqui e passam do limite: elas ficam, mas o usuário precisa saber.
@@ -399,6 +416,29 @@ mod tests {
         assert_eq!(grandes(&base, &citadas), ["anexos-kanban/1-1-enorme.png"]);
         // A que já está na conta não sobe de novo.
         assert!(falta_subir(&base, &citadas, [&"anexos-kanban/1-0-ok.png".to_string()]).is_empty());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// A imagem está aqui, mas o IGNIS não consegue abri-la: ela não sobe, e quem a anexou precisa saber
+    /// o motivo. Sem o aviso, o outro computador só diz que a imagem não está em lugar nenhum.
+    #[cfg(unix)]
+    #[test]
+    fn imagem_que_nao_da_para_abrir_vira_aviso_com_o_motivo() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = pasta_de_teste("sem-permissao");
+        let fechada = base.join(KANBAN).join("1-0-fechada.png");
+        fs::write(&fechada, PNG).unwrap();
+        fs::write(base.join(KANBAN).join("1-1-boa.png"), PNG).unwrap();
+        fs::set_permissions(&fechada, fs::Permissions::from_mode(0o000)).unwrap();
+        let citadas: BTreeSet<String> = ["anexos-kanban/1-0-fechada.png", "anexos-kanban/1-1-boa.png"].iter().map(|s| (*s).to_string()).collect();
+        // A que não abre fica de fora do envio, e a outra sobe do mesmo jeito.
+        assert_eq!(falta_subir(&base, &citadas, &[]), ["anexos-kanban/1-1-boa.png"]);
+        let avisos = nao_deu_para_ler(&base, &citadas, &[]);
+        assert_eq!(avisos.len(), 1, "{avisos:?}");
+        assert!(avisos[0].contains("1-0-fechada.png") && avisos[0].contains("não foi para a conta"), "{avisos:?}");
+        // Já na conta, não há o que avisar: ela chegou lá antes de a permissão mudar.
+        assert!(nao_deu_para_ler(&base, &citadas, [&"anexos-kanban/1-0-fechada.png".to_string()]).is_empty());
+        let _ = fs::set_permissions(&fechada, fs::Permissions::from_mode(0o600));
         let _ = fs::remove_dir_all(&base);
     }
 
