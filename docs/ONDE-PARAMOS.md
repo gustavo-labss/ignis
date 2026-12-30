@@ -7,6 +7,7 @@ Para continuar em outra máquina. O que já existia antes deste dia está em [CO
 | Versão | Onde | Situação |
 | --- | --- | --- |
 | 0.9.0 | `main` | Junta tudo: fila de mensagens, imagens nas tarefas do Kanban (PR #8), tela nova do Git, etapas 1 a 3 (PR #7), e a regra dos bots para senha passada na conversa. |
+| 0.10.0 | `ignis/assistente` | A Ignis vem com o IGNIS (`src/ignis.ts`): sempre no alto, comanda todos os bots e adota a que o usuário já tinha. Falta o ok para entrar na `main`. |
 
 As branches `ignis/kanban`, `ignis/git` e `ignis/senha-nos-bots` já estão na `main`: trabalho novo sai de uma branch a partir dela.
 

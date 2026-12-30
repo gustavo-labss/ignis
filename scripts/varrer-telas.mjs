@@ -451,6 +451,8 @@ try {
     ["kanban-editar-com-anexo", async () => { await aba("^Kanban"); await clicar(".kb-open", "Corrigir"); await anexarImagens(".kb-form"); }],
     ["anotacoes", async () => { await listaDeNotas(); await clicar(".nota-item", "Ideias"); }],
     ["daily", async () => { await listaDeNotas(); await clicar(".nota-item", "Daily"); }],
+    ["bots-ignis", async () => { await aba("^Bots"); await clicar(".bots-fixado", "^Ignis"); }],
+    ["bots-ignis-configurar", async () => { await aba("^Bots"); await clicar(".bots-fixado", "^Ignis"); await aba("^Configurar"); }],
     ["bots", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); }],
     ["bots-com-anexo", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await anexarImagens(); }],
     ["bots-rodando-com-fila", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await mandar("Quando acabar, atualize o README."); }, "fila"],

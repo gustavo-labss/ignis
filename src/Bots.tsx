@@ -129,7 +129,8 @@ export function Bots({ root, onTerminal, onNovaJanela, onStatus, pedido }: Props
     }
   };
 
-  const fixados = bots?.filter((b) => b.config.fixado) ?? [];
+  // A Ignis vem antes de todos.
+  const fixados = (bots?.filter((b) => b.config.fixado) ?? []).sort((a, b) => Number(!!b.ide) - Number(!!a.ide));
   const soltos = bots?.filter((b) => !b.config.fixado) ?? [];
   // Primeiro os projetos em que dá para trabalhar aqui.
   const parado = (g: string) => Number(soltos.filter((b) => b.config.grupo === g).every(inativo));
@@ -415,7 +416,7 @@ function CampoMemoria({ bot, onStatus }: { bot: Bot; onStatus: (m: string) => vo
   );
 }
 
-function Linha({ nome, nota, children }: { nome: string; nota?: string; children: ReactNode }) {
+function Linha({ nome, nota, children }: { nome: string; nota?: string; children?: ReactNode }) {
   return (
     <div className="config-linha">
       <span className="config-linha-texto">
@@ -509,9 +510,9 @@ function Configurar({ bot, onStatus, onFazer, onTerminal, onExportar, onExcluido
   return (
     <>
       <div className="bots-campos">
-        <Campo rotulo="Nome" value={c.nome} maxLength={60} onChange={(e) => mudar({ nome: e.target.value })} />
+        {!bot.ide && <Campo rotulo="Nome" value={c.nome} maxLength={60} onChange={(e) => mudar({ nome: e.target.value })} />}
         <Campo rotulo="Papel" value={c.papel} maxLength={60} placeholder="ex.: Desenvolvedor" onChange={(e) => mudar({ papel: e.target.value })} />
-        <Campo rotulo="Projeto" value={c.grupo} maxLength={60} placeholder="ex.: Siscad" onChange={(e) => mudar({ grupo: e.target.value })} />
+        {!bot.ide && <Campo rotulo="Projeto" value={c.grupo} maxLength={60} placeholder="ex.: Siscad" onChange={(e) => mudar({ grupo: e.target.value })} />}
       </div>
       <Campo
         multilinha
@@ -522,31 +523,37 @@ function Configurar({ bot, onStatus, onFazer, onTerminal, onExportar, onExcluido
         onChange={(e) => mudar({ funcao: e.target.value })}
       />
       <div>
-        <Linha
-          nome="Coordena outros bots"
-          nota={
-            c.coordena
-              ? `Cria bots e passa tarefas ${c.grupo ? `para os do projeto ${c.grupo}` : "para todos"}. Cada tarefa gasta do seu plano.`
-              : "Cria bots e passa tarefas para eles."
-          }
-        >
-          <input
-            type="checkbox"
-            className="config-liga"
-            aria-label="Coordena outros bots"
-            checked={c.coordena}
-            onChange={(e) => mudar({ coordena: e.target.checked })}
-          />
-        </Linha>
-        <Linha nome="Fixar no alto da lista">
-          <input
-            type="checkbox"
-            className="config-liga"
-            aria-label="Fixar no alto da lista"
-            checked={c.fixado}
-            onChange={(e) => mudar({ fixado: e.target.checked })}
-          />
-        </Linha>
+        {bot.ide ? (
+          <Linha nome="Assistente do IGNIS" nota="Vem com o IGNIS: fica sempre no alto e comanda os bots de todos os projetos. Cada tarefa que ela passa gasta do seu plano." />
+        ) : (
+          <>
+            <Linha
+              nome="Coordena outros bots"
+              nota={
+                c.coordena
+                  ? `Cria bots e passa tarefas ${c.grupo ? `para os do projeto ${c.grupo}` : "para todos"}. Cada tarefa gasta do seu plano.`
+                  : "Cria bots e passa tarefas para eles."
+              }
+            >
+              <input
+                type="checkbox"
+                className="config-liga"
+                aria-label="Coordena outros bots"
+                checked={c.coordena}
+                onChange={(e) => mudar({ coordena: e.target.checked })}
+              />
+            </Linha>
+            <Linha nome="Fixar no alto da lista">
+              <input
+                type="checkbox"
+                className="config-liga"
+                aria-label="Fixar no alto da lista"
+                checked={c.fixado}
+                onChange={(e) => mudar({ fixado: e.target.checked })}
+              />
+            </Linha>
+          </>
+        )}
         <Linha nome="Quando roda" nota={notaGatilho}>
           <span className="bots-controles">
             <Escolha nome="Quando roda" valor={c.gatilho} itens={[...GATILHOS]} onMudar={(v) => mudar({ gatilho: v as Config["gatilho"], computador: v === "manual" ? "" : computador })} />
@@ -657,9 +664,11 @@ function Configurar({ bot, onStatus, onFazer, onTerminal, onExportar, onExcluido
         <Botao dica="Um arquivo .md com a função, a configuração e a memória" onClick={onExportar}>
           Exportar bot
         </Botao>
-        <Botao variante="perigo" onClick={excluir}>
-          Excluir bot
-        </Botao>
+        {!bot.ide && (
+          <Botao variante="perigo" onClick={excluir}>
+            Excluir bot
+          </Botao>
+        )}
       </div>
     </>
   );

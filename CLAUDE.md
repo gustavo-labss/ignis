@@ -39,6 +39,6 @@ Editor de código pessoal do Gustavo, para Windows e macOS: Tauri 2 (Rust em `sr
 
 - `src/App.tsx`: janela, menus e telas. `src/barras.ts`: o que há em cada barra.
 - `src/janelas.ts` e `src/JanelaDeTela.tsx`: cada tela na janela dela. `src/entreJanelas.ts`: o que uma janela conta às outras. `src/ponte.ts`: o que as outras pedem à principal, que é quem roda bots e automações.
-- `src/robos.ts` e `src-tauri/src/bot.rs`: bots. `src/equipe.ts`: a equipe pronta e como um coordenador delega.
+- `src/robos.ts` e `src-tauri/src/bot.rs`: bots. `src/equipe.ts`: a equipe pronta e como um coordenador delega. `src/ignis.ts`: a Ignis, a assistente que vem com o programa.
 - `src/quadros/`: desenhos e automações. `src-tauri/src/sincronia/`: conta e nuvem ([docs/nuvem.md](docs/nuvem.md)).
 - `src-tauri/src/migracao.rs` e `src/migracao.ts`: a passagem do Icarus para o IGNIS. O nome antigo só pode aparecer ali e onde um comentário explica.

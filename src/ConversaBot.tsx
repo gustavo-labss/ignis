@@ -71,7 +71,7 @@ export function ConversaBot({ bot, root, rodando, onEnviar, onStatus }: Props) {
             <div className="conversa-vazia">
               <BotAvatar {...config} tamanho={56} />
               <p className="muted">{config.papel ? `${config.nome}, ${config.papel.toLowerCase()}.` : config.nome} O que você precisa?</p>
-              {config.funcao.trim() && !parado && <Botao onClick={() => void onEnviar("")}>Fazer a função dele agora</Botao>}
+              {!bot.ide && config.funcao.trim() && !parado && <Botao onClick={() => void onEnviar("")}>Fazer a função dele agora</Botao>}
             </div>
           )}
           {[...historico].reverse().map((e, i) => (
