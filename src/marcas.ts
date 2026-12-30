@@ -43,7 +43,7 @@ const foraDos = (lidas: Marca[]): Record<string, unknown> =>
 export type Lidas = { marcas: Marca[]; aviso: string | null };
 
 // O nome do arquivo já vem na primeira frase de cada aviso; aqui ele seria a segunda vez.
-const NAO_REGRAVA = "Para não perder nada, ele não vai ser regravado até você arrumá-lo.";
+const NAO_SALVA = "Dúvidas e prioridades mudadas agora não ficam salvas.";
 
 /** As marcas guardadas, como estão no disco. Arquivo faltando ou quebrado vale como nenhuma. */
 export const lerArquivo = (raw: string | null): Marca[] => lerTexto(raw).marcas;
@@ -54,7 +54,7 @@ export const lerArquivo = (raw: string | null): Marca[] => lerTexto(raw).marcas;
  */
 export function lerTexto(raw: string | null): Lidas {
   if (raw === null || !raw.trim()) return { marcas: [], aviso: null };
-  if (raw.length > LIMITE) return { marcas: [], aviso: `O ${ARQUIVO} está grande demais para ser lido. ${NAO_REGRAVA}` };
+  if (raw.length > LIMITE) return { marcas: [], aviso: `O ${ARQUIVO} está grande demais para ser lido. ${NAO_SALVA}` };
   const inteiro = tentar(raw);
   if (inteiro && Array.isArray(inteiro.cards)) {
     const { cards, ...fora } = inteiro;
@@ -62,7 +62,7 @@ export function lerTexto(raw: string | null): Lidas {
     const curtas = lista.filter((m) => m.id.length <= LIMITE_DO_ID);
     return {
       marcas: comFora(curtas.map((m) => ({ ...m })), fora),
-      aviso: curtas.length < lista.length ? `O ${ARQUIVO} tem linhas que não são de um cartão daqui. ${NAO_REGRAVA}` : null,
+      aviso: curtas.length < lista.length ? `O ${ARQUIVO} tem linhas que não são de um cartão daqui. ${NAO_SALVA}` : null,
     };
   }
   // Nem JSON inteiro nem a lista de cartões: aproveita cada cartão que ainda dá para ler.
@@ -71,7 +71,7 @@ export function lerTexto(raw: string | null): Lidas {
     const o = tentar(pedaco);
     if (ehMarca(o) && o.id.length <= LIMITE_DO_ID && !salvos.has(o.id)) salvos.set(o.id, { ...o });
   }
-  return { marcas: [...salvos.values()], aviso: `Não consegui ler o ${ARQUIVO} inteiro. ${NAO_REGRAVA}` };
+  return { marcas: [...salvos.values()], aviso: `Não consegui ler o ${ARQUIVO} inteiro. ${NAO_SALVA}` };
 }
 
 /**
@@ -82,7 +82,7 @@ export async function lerDoDisco(ler: (nome: string) => Promise<string | null>):
   try {
     return lerTexto(await ler(ARQUIVO));
   } catch (e) {
-    return { marcas: [], aviso: `Não consegui ler o ${ARQUIVO}: ${e instanceof Error ? e.message : String(e)}. ${NAO_REGRAVA}` };
+    return { marcas: [], aviso: `Não consegui ler o ${ARQUIVO}: ${e instanceof Error ? e.message : String(e)}. ${NAO_SALVA}` };
   }
 }
 

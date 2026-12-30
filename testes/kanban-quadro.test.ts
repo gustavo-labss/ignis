@@ -81,12 +81,12 @@ test("trava 1: passar por Dúvidas e sair devolve o cartão à coluna seguinte, 
   assert.deepEqual(m.lerArquivo(m.montarArquivo([saiu], [])), []);
 });
 
-test("trava 2: arquivo de marcas quebrado avisa dizendo o nome dele e não é regravado", async () => {
+test("trava 2: arquivo de marcas quebrado avisa dizendo o nome dele e o que deixa de ser salvo", async () => {
   const cards = [b.makeCard({ title: "um" }), b.makeCard({ title: "dois" })];
   const inteiro = m.montarArquivo([{ ...cards[0], duvida: true }, { ...cards[1], prioridade: "P1" }], []);
   const lido = await m.lerDoDisco(async () => inteiro.slice(0, -4));
   assert.match(lido.aviso ?? "", /kanban-marcas\.json/);
-  assert.match(lido.aviso ?? "", /não vai ser regravado/);
+  assert.match(lido.aviso ?? "", /não ficam salvas/);
   // O que dava para ler continua valendo na tela, inclusive a prioridade do segundo cartão.
   assert.deepEqual(m.aplicar(cards, lido.marcas).map((c) => [c.duvida, c.prioridade]), [[true, undefined], [undefined, "P1"]]);
 });
