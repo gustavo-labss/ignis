@@ -534,6 +534,49 @@ fn a_configuracao_trocada_vale_na_leitura_seguinte() {
 /// pararia em todos eles.
 #[test]
 fn o_que_e_da_pessoa_nao_e_desligado() {
+    // A configuração da pessoa é a do computador dela. Para provar isto sem encostar na de quem
+    // roda os testes, a prova acontece num processo à parte, com uma pasta pessoal só dela.
+    const DE_DENTRO: &str = "IGNIS_PROVA_CONFIG_DA_PESSOA";
+    if std::env::var_os(DE_DENTRO).is_none() {
+        let casa = pasta("casa da pessoa");
+        let config = casa.join("gitconfig");
+        fs::write(
+            &config,
+            "[filter \"lfs\"]\n\tclean = git-lfs clean -- %f\n\tsmudge = git-lfs smudge -- %f\n\
+             \tprocess = git-lfs filter-process\n\trequired = true\n\
+             [filter \"meu\"]\n\tclean = programa-que-a-pessoa-escolheu\n\
+             [hook \"dela\"]\n\tcommand = programa-que-a-pessoa-escolheu\n\
+             [lfs \"extension.dela\"]\n\tclean = programa-que-a-pessoa-escolheu\n",
+        )
+        .unwrap();
+        let saida = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "--nocapture", "--test-threads", "1", "git::testes::o_que_e_da_pessoa_nao_e_desligado"])
+            .env(DE_DENTRO, "1")
+            .env("HOME", &casa)
+            .env("GIT_CONFIG_GLOBAL", &config)
+            .output()
+            .unwrap();
+        assert!(
+            saida.status.success(),
+            "a prova à parte não passou:\n{}{}",
+            String::from_utf8_lossy(&saida.stdout),
+            String::from_utf8_lossy(&saida.stderr)
+        );
+        return;
+    }
+
     let dir = repo("config da pessoa");
-    assert!(travas(&dir).is_empty(), "repositório sem nada escolhido não precisa de trava");
+    let so_dela = travas(&dir);
+    assert!(so_dela.is_empty(), "o que a pessoa pôs na configuração dela foi desligado: {so_dela:?}");
+
+    // O mesmo nome, agora escolhido pelo repositório aberto: esse é desligado, e o da pessoa fica.
+    ok(&dir, &["config", "filter.meu.clean", "programa-de-quem-montou-a-pasta"]);
+    let t = travas(&dir);
+    assert!(
+        t.contains(&("filter.meu.clean".to_string(), String::new())),
+        "o filtro escolhido pelo repositório continuou de pé: {t:?}"
+    );
+    assert!(!t.iter().any(|(chave, _)| chave.starts_with("filter.lfs.")), "o Git LFS da pessoa foi desligado: {t:?}");
+    assert!(!t.iter().any(|(chave, _)| chave.starts_with("hook.")), "o hook da pessoa foi desligado: {t:?}");
+    assert!(!t.iter().any(|(chave, _)| chave.starts_with("lfs.extension.")), "a extensão da pessoa foi desligada: {t:?}");
 }
