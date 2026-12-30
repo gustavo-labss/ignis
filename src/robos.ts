@@ -628,7 +628,9 @@ export const pararBot = naPrincipal("pararBot", async function(id: string) {
     const resto = fila.filter((i) => !(i.naEspera && i.devolverA === id));
     if (resto.length !== fila.length) await gravarEstado(b.id, { fila: resto });
   }
-  await invoke("bot_stop", { id });
+  // O processo pode ainda não ter aberto: pede de novo até a chamada voltar, senão a espera duraria a tarefa toda.
+  if (ctl?.chamando) insistirEmParar(id, ctl, ctl.chamada);
+  else await invoke("bot_stop", { id });
   await fim;
 });
 
@@ -682,7 +684,15 @@ export const enviarAgora = naPrincipal("enviarAgora", async function(id: string,
   const bot = achar(id);
   if (!bot?.estado.fila?.some((i) => i.id === itemId) || inativo(bot)) return;
   // Mandar uma mensagem sua é responder à pergunta aberta; soltar o recado de um bot, não.
-  const minha = !bot.estado.fila.find((i) => i.id === itemId)?.de;
+  const item = bot.estado.fila.find((i) => i.id === itemId)!;
+  const minha = !item.de;
+  // Parada num teto e solta por você: ganha outro teto cheio, como no "Retomar" com o IGNIS aberto.
+  if (item.teto && item.cadeia) {
+    const conta = contasDoVigia.get(id);
+    if (conta?.cadeia === item.cadeia.id) Object.assign(conta, { retomadas: 0, gasto: 0 });
+    zerarCadeia(item.cadeia.id, vivoNaCadeia(item.cadeia.id));
+    void guardarVigia(id);
+  }
   const gravou = gravarEstado(id, { pausada: undefined, fila: liberar(bot.estado.fila, itemId, newId()), ...(minha && { pergunta: undefined }) });
   if (loja.rodando[id]) interromper(id, itemId);
   else void despachar(id, itemId);
@@ -743,7 +753,8 @@ export const pararRetomados = naPrincipal("pararRetomados", async function() {
   const alvos = new Set<string>();
   for (const [id, ctl] of controles) if (ctl.retomada || ctl.vigia.retomadas || ctl.deBot) alvos.add(id);
   for (const id of [...alvos]) for (const filha of filhasDe(id)) alvos.add(filha);
-  for (const id of alvos) await pararBot(id);
+  // Todos de uma vez: um que demora a sair não segura o Parar dos outros.
+  await Promise.all([...alvos].map((id) => pararBot(id)));
 });
 
 /** O que cada cadeia já gastou em recados e em delegações. */
@@ -817,13 +828,17 @@ function vivoNaCadeia(cadeia: string): { retomadas: number; gasto: number } {
 /** Alguém ainda trabalha neste pedido, ou tem mensagem dele guardada? */
 function cadeiaViva(cadeia: string): boolean {
   for (const conta of contasDoVigia.values()) if (conta.cadeia === cadeia) return true;
-  for (const ctl of controles.values()) if (ctl.vigia.cadeia === cadeia) return true;
+  // O coordenador que atende outra mensagem ainda espera a equipe do pedido antigo.
+  for (const ctl of controles.values()) if (ctl.vigia.cadeia === cadeia || ctl.levas?.includes(cadeia)) return true;
+  if (entregando.includes(cadeia)) return true;
   for (const b of loja.bots ?? []) {
     for (const i of [...(b.estado.fila ?? []), b.estado.emAndamento]) if (i?.cadeia?.id === cadeia) return true;
     if (b.estado.vigia?.cadeia === cadeia) return true;
   }
   return false;
 }
+/** Cadeias com um resultado a caminho da fila de quem pediu: ainda não estão em fila nenhuma. */
+const entregando: string[] = [];
 /** O pedido inteiro acabou: a conta dele não precisa mais ser guardada. */
 function fimDaCadeia(cadeia: string) {
   if (cadeia && !cadeiaViva(cadeia)) zerarCadeia(cadeia);
@@ -851,7 +866,7 @@ function mandarRecados(de: Bot, recados: Recado[], cadeiaId: string, contada: nu
       if (!loja.rodando[alvo.id]) {
         if (!comTarefa.some((b) => b?.id === alvo.id)) void despachar(alvo.id);
         // Parado num teto, só você o acorda: um recado de bot espera na fila dele.
-      } else if (r.urgente && !achar(alvo.id)?.estado.pausada && !achar(alvo.id)?.estado.emAndamento?.teto) interromper(alvo.id, item.id);
+      } else if (r.urgente && !achar(alvo.id)?.estado.pausada && !achar(alvo.id)?.estado.emAndamento?.teto && !controles.get(alvo.id)?.vigia.parada) interromper(alvo.id, item.id, true);
     }
     const espera = retida && blocoDa(cadeia.n) > MAX_SOLTURAS;
     const nota = espera
@@ -879,12 +894,16 @@ const chamadosPor = new Map<string, string>();
 type Controle = {
   /** Mensagem da fila que tem de entrar agora. */
   urgente?: string;
+  /** Quem a mandou entrar foi outro bot, não você. */
+  porBot?: boolean;
   /** Há um `bot_run` sem resposta, e qual. */
   chamando: boolean;
   chamada: number;
   /** Tira da espera o coordenador enquanto a equipe trabalha. */
   acordar?: () => void;
   vigia: ContaDoVigia & { cadeia: string };
+  /** As cadeias das levas que ele ainda espera: podem não ser a da mensagem que ele atende agora. */
+  levas?: string[];
   /** Está refazendo o que tinha sido interrompido ou falhado. */
   retomada: boolean;
   /** Atende um recado ou uma tarefa de outro bot, não uma mensagem sua. */
@@ -924,19 +943,20 @@ const dependeDe = (de: string, alvo: string): boolean => de === alvo || (esperas
 
 type Opcoes = { pedido?: string; origem?: Origem; item?: string };
 
-function interromper(id: string, itemId: string) {
+function interromper(id: string, itemId: string, porBot = false) {
   const ctl = controles.get(id);
   if (!ctl) return;
   ctl.urgente = itemId;
+  ctl.porBot = porBot;
   ctl.acordar?.();
   if (ctl.chamando) insistirEmParar(id, ctl, ctl.chamada);
 }
 
 /** O Rust só para o que já abriu o processo: pede de novo até aquela chamada voltar. */
-function insistirEmParar(id: string, ctl: Controle, chamada: number) {
-  if (!ctl.chamando || ctl.chamada !== chamada || !ctl.urgente) return;
+function insistirEmParar(id: string, ctl: Controle, chamada: number, vezes = 30) {
+  if (!ctl.chamando || ctl.chamada !== chamada || !(ctl.urgente || (parados.has(id) && vezes > 0))) return;
   void invoke("bot_stop", { id }).catch(() => {});
-  setTimeout(() => insistirEmParar(id, ctl, chamada), 1000);
+  setTimeout(() => insistirEmParar(id, ctl, chamada, vezes - 1), 1000);
 }
 
 /** Um pedaço da execução, que vira uma troca na conversa. Uma mensagem urgente fecha um e abre outro. */
@@ -952,16 +972,27 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
   let cadeia = origem?.cadeia ?? primeiro?.cadeia?.id ?? newId();
   let contada = primeiro?.cadeia?.n ?? 0;
   let deBot = origem?.deBot || !!primeiro?.de;
+  /** A conta desta mensagem já tinha ido para o total do pedido: outra foi atendida no meio. */
+  const foiParaOTotal = contasDoVigia.get(id)?.cadeia !== cadeia;
   const ctl: Controle = { chamando: false, chamada: 0, vigia: vigiaDe(id, cadeia), retomada: !!primeiro?.interrompida, deBot };
+  /** Todos os pedidos que esta execução chegou a atender: no fim, a conta de cada um pode ir embora. */
+  const usadas = new Set<string>();
   /** A conta do vigia acompanha a mensagem que está sendo atendida, com de onde ela veio. */
   const contarNoVigia = () => {
     ctl.vigia = vigiaDe(id, cadeia);
+    usadas.add(cadeia);
     ctl.deBot = deBot;
     Object.assign(ctl.vigia, { raiz: cadeia, origem: chamadosPor.get(id), parada: false, teto: undefined, peloVigia: false, parar: undefined });
   };
   contarNoVigia();
   // O que o vigia já fez por esta mensagem continua valendo depois de fechar e abrir: os tetos não zeram.
-  if (primeiro?.vigia) Object.assign(ctl.vigia, { retomadas: Math.max(ctl.vigia.retomadas, primeiro.vigia.retomadas ?? 0), gasto: Math.max(ctl.vigia.gasto ?? 0, primeiro.vigia.gasto ?? 0) });
+  if (primeiro?.vigia) {
+    const { retomadas = 0, gasto = 0 } = primeiro.vigia;
+    // Volta do total para a conta dela, em vez de contar nos dois.
+    if (foiParaOTotal) somarNaCadeia(cadeia, { retomadas: -retomadas, gasto: -gasto });
+    Object.assign(ctl.vigia, { retomadas: Math.max(ctl.vigia.retomadas, retomadas), gasto: Math.max(ctl.vigia.gasto ?? 0, gasto) });
+  }
+  void guardarVigia(id);
   parados.delete(id);
   controles.set(id, ctl);
   // Quem escreve na conversa (usuário ou bot) continua de onde parou; no horário marcado, só se estiver configurado.
@@ -1051,9 +1082,16 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
     const vazia = trecho.gatilho === CONTINUACAO && !ate && !trecho.passos.length && !trecho.negados.size;
     if (!vazia) await fechar({ ok: true, interrompida: true, texto: ate });
     deBot = !!item.de;
-    cadeia = item.cadeia?.id ?? cadeia;
-    contada = item.cadeia?.n ?? 0;
-    contarNoVigia();
+    // Um recado de bot no meio não troca o pedido: a tarefa interrompida continua depois dele, na mesma conta.
+    if (item.de && ctl.porBot) ctl.deBot = deBot;
+    else {
+      cadeia = item.cadeia?.id ?? cadeia;
+      contada = item.cadeia?.n ?? 0;
+      contarNoVigia();
+    }
+    ctl.porBot = false;
+    // Gravado já: fechar agora não pode deixar a mesma conta aqui e no total do pedido.
+    void guardarVigia(id);
     modo = item.de ? "sozinho" : "conversa";
     abrir(item.de ? `de ${item.de.nome}` : "manual", item.texto, item);
     return naEspera ? avisoNaEspera(item, esperandoDe) : avisoUrgente(item, esperandoDe);
@@ -1076,6 +1114,8 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
       if (parados.has(id)) throw PARADO;
       const sessaoNova = conversa.sessao ? null : crypto.randomUUID();
       // Guardado antes de chamar: se o IGNIS fechar agora, a mensagem volta nesta conversa, com a conta do vigia.
+      // A conta do bot vai na mesma gravação: as duas têm de contar a mesma coisa se o IGNIS fechar agora.
+      void guardarVigia(id);
       await anotar({
         sessao: conversa.sessao ?? sessaoNova ?? undefined,
         vigia: ctl.vigia.retomadas || ctl.vigia.gasto ? { retomadas: ctl.vigia.retomadas, gasto: ctl.vigia.gasto } : undefined,
@@ -1186,6 +1226,7 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
     let texto = "";
     const contarEquipe = (nova: Leva[]) => {
       equipe = nova;
+      ctl.levas = nova.map((l) => l.cadeia);
       esperandoDe = [...new Set(equipe.flatMap((l) => l.nomes))].join(", ");
       mostrar();
     };
@@ -1216,7 +1257,7 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
       // senão o coordenador acha que tudo já estava em andamento.
       const naVez = [...new Set((loja.bots ?? []).filter((b) => (b.estado.fila ?? []).some((i) => i.naEspera && i.devolverA === id)).map((b) => b.config.nome))].join(", ");
       const aviso = novoItem(
-        `O IGNIS fechou antes de ${esperandoDe} terminar. O que já tinha começado é retomado sozinho e o resultado chega aqui: não peça de novo o que começou.${
+        `O IGNIS fechou antes de ${esperandoDe} terminar. O que já tinha começado é retomado sozinho, a não ser que tenha parado num limite ou por ordem do usuário: aí espera o usuário. O resultado chega aqui: não peça de novo o que começou.${
           naVez ? ` A tarefa de ${naVez} ainda não tinha começado: ela espera a vez e o resultado também chega aqui.` : ""
         }`,
         { id: "", nome: "IGNIS" },
@@ -1270,6 +1311,10 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
       const [{ prontos: _, ...conta }] = prontas;
       ({ cadeia, contada, modo } = conta);
       deBot = prontas.some((l) => l.deBot);
+      if (ctl.vigia.cadeia !== cadeia) {
+        contarNoVigia();
+        void guardarVigia(id);
+      }
       const rodada = Math.max(...prontas.map((l) => l.rodada));
       const feitos = prontas.flatMap((l) => l.prontos!);
       contarEquipe(equipe.filter((l) => !prontas.includes(l)));
@@ -1327,7 +1372,7 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
   await guardarVigia(id);
   controles.delete(id);
   // Ninguém mais trabalha neste pedido nem tem mensagem dele guardada: a conta da equipe pode ir embora.
-  fimDaCadeia(ctl.vigia.cadeia);
+  usadas.forEach(fimDaCadeia);
   const { [id]: _, ...rodando } = loja.rodando;
   mudar({ rodando });
   if (!parouDeFora) void despachar(id);
@@ -1340,7 +1385,12 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
 const emTexto = (feitos: Feito[]) => feitos.map((f) => `[${f.ok ? "resultado" : "problema"}: ${f.quem}]\n${f.volta}`).join("\n\n");
 
 /** Quem delegou não está mais esperando: o que a equipe fizer entra na fila dele, em vez de se perder. */
-async function entregarDepois(id: string, { feitos: chegando, cadeia: cadeiaId, contada }: Pick<Leva, "feitos" | "cadeia" | "contada">) {
+async function entregarDepois(id: string, leva: Pick<Leva, "feitos" | "cadeia" | "contada">) {
+  entregando.push(leva.cadeia);
+  await porNaFilaDeQuemPediu(id, leva).finally(() => entregando.splice(entregando.indexOf(leva.cadeia), 1));
+  fimDaCadeia(leva.cadeia);
+}
+async function porNaFilaDeQuemPediu(id: string, { feitos: chegando, cadeia: cadeiaId, contada }: Pick<Leva, "feitos" | "cadeia" | "contada">) {
   const feitos = await chegando.catch(() => []);
   if (!feitos.length || !achar(id)) return;
   const conta = contaDa(cadeiaId);
@@ -1526,10 +1576,13 @@ export async function conferirGatilhos(root: string | null, onFim: (b: Bot, e: E
     // O teto é de simultâneas, não de três por volta do relógio: as que já voltaram e ainda estão no ar ocupam
     // a vaga delas, senão a cada volta entrariam mais três e a máquina ficaria com dezenas de agentes abertos.
     for (const id of soltasDaFila) if (!loja.rodando[id]) soltasDaFila.delete(id);
-    const vagas = AO_MESMO_TEMPO - soltasDaFila.size;
+    // Quem só espera (a equipe, ou você num teto) não tem agente aberto: não ocupa vaga, senão três assim
+    // segurariam a fila de todos os outros até alguém clicar.
+    const vagas = AO_MESMO_TEMPO - [...soltasDaFila].filter((id) => !controles.get(id)?.acordar).length;
     for (const { id } of [...voltando].sort((a, b) => Number(b.espera) - Number(a.espera)).slice(0, Math.max(0, vagas))) {
       soltasDaFila.add(id);
-      void despachar(id).finally(() => soltasDaFila.delete(id));
+      // Se ele já emendou a próxima da fila dele, a vaga continua ocupada.
+      void despachar(id).finally(() => !loja.rodando[id] && soltasDaFila.delete(id));
     }
   } finally {
     conferindo = false;

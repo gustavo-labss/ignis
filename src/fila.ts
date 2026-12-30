@@ -78,6 +78,7 @@ export const ultimaFalha = (fila: Item[]) => fila.reduce<Item | undefined>((a, i
 export function avisoDaFila({ fila = [], pausada }: EstadoDaFila, agora = Date.now()): string {
   if (!pausada) return "";
   if (pausada === "fechou" && velha(fila, agora)) return "Parou há mais de um dia. Use “Enviar agora” para retomar.";
+  if (pausada === "fechou" && fila[0]?.teto) return "Cheguei ao limite desta tarefa e espero você. Use “Enviar agora” para continuar.";
   const falhou = pausada === "erro" ? ultimaFalha(fila) : undefined;
   if (falhou && desistida(falhou)) return `Parei de tentar depois de ${falhou.falhas!.total} falhas. Mande uma mensagem ou use “Enviar agora”.`;
   return PAUSAS[pausada];
