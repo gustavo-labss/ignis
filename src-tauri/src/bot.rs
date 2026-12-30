@@ -230,8 +230,17 @@ fn longe_do_login() -> Vec<String> {
             regras.extend(SO_DO_IGNIS.iter().map(|fim| format!("Read({caminho}/{fim})")));
         }
     }
+    // Os arquivos de `--settings` repetem o que a pessoa usa, inclusive chave e token, e ficam
+    // na pasta de dados do IGNIS. O do bot é apagado no fim; os das contas ficam.
+    if let Ok(dados) = status_dir() {
+        let caminho = caminho_da_regra(&platform::plain(&dados));
+        regras.extend(SO_DOS_AJUSTES.iter().map(|fim| format!("Read({caminho}/{fim})")));
+    }
     regras
 }
+
+/// O que, dentro da pasta de dados do IGNIS, leva o que a pessoa usa para se identificar.
+const SO_DOS_AJUSTES: [&str; 2] = ["bots/*/permissoes.json*", "claude-settings-*.json"];
 
 /// O que, dentro das pastas das contas, leva login, segredo ou a lista das contas.
 const SO_DO_IGNIS: [&str; 4] = ["contas.*", "**/.credentials.json*", "**/.claude.json*", "**/backups/**"];
@@ -354,6 +363,15 @@ fn describe_denial(denial: &serde_json::Value) -> String {
     if line.is_empty() { tool.to_string() } else { format!("{tool}: {line}") }
 }
 
+/// Apaga o arquivo ao sair da função: fim normal, erro, parada ou tempo esgotado.
+struct AteOFim<'a>(&'a Path);
+
+impl Drop for AteOFim<'_> {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(self.0);
+    }
+}
+
 fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
     let system = write(base, &job.id, "sistema.md", &job.sistema)?;
     let config = bot_dir(base, &job.id)?.join("permissoes.json");
@@ -364,7 +382,10 @@ fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
     let mut permissoes = settings(job.acesso, &ignis);
     // O `settings.json` da pasta aberta não pode trocar a conta nem o endereço dos pedidos.
     conta.fixar_no_settings(&mut permissoes);
-    fs::write(&config, permissoes.to_string()).map_err(|e| e.to_string())?;
+    // O arquivo repete o que a pessoa usa, inclusive chave e token: só ela lê, e ele sai do disco
+    // assim que o trabalho acaba, por qualquer caminho.
+    platform::escrever_so_do_dono(&config, &permissoes.to_string()).map_err(|e| e.to_string())?;
+    let _ate_o_fim = AteOFim(&config);
 
     let line = platform::claude_command();
     let mut cmd = platform::background(&line[0]);
@@ -668,6 +689,48 @@ mod tests {
         // A guarda vale nos dois, cada um com o seu limite.
         assert_eq!(auto["hooks"]["PreToolUse"][0]["hooks"][0]["args"], serde_json::json!(["guarda", "tudo"]));
         assert_eq!(settings(Access::Comandos, Path::new("/ignis"))["hooks"]["PreToolUse"][0]["hooks"][0]["args"][1], "travado");
+    }
+
+    /// O arquivo do `--settings` repete o que a pessoa usa para se identificar: nenhum bot o lê,
+    /// nem o seu, nem o de outro projeto, em nenhum nível de acesso.
+    #[test]
+    fn nenhum_bot_le_o_arquivo_de_ajustes_de_bot_nenhum() {
+        let dados = caminho_da_regra(&platform::plain(&status_dir().unwrap()));
+        for a in [Access::Tudo, Access::Leitura, Access::Editar, Access::Comandos] {
+            let deny = settings(a, Path::new("/ignis"))["permissions"]["deny"].to_string();
+            // O `*` depois do nome pega também o que o editor ou o sistema deixe ao lado.
+            assert!(deny.contains(&format!("Read({dados}/bots/*/permissoes.json*)")), "{a:?}: {deny}");
+            assert!(deny.contains(&format!("Read({dados}/claude-settings-*.json)")), "{a:?}: {deny}");
+        }
+    }
+
+    /// O arquivo do `--settings` do bot sai do disco quando o trabalho acaba, inclusive quando
+    /// ele acaba em erro ou parado.
+    #[cfg(unix)]
+    #[test]
+    fn o_arquivo_de_ajustes_do_bot_e_so_do_dono_e_nao_fica_para_tras() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("ignis-ajustes-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let arquivo = dir.join("permissoes.json");
+        // Um arquivo que já existe, da versão antiga, aberto a quem quiser.
+        fs::write(&arquivo, "{}").unwrap();
+        fs::set_permissions(&arquivo, fs::Permissions::from_mode(0o644)).unwrap();
+
+        platform::escrever_so_do_dono(&arquivo, r#"{"env":{"ANTHROPIC_API_KEY":"sk-falsa"}}"#).unwrap();
+        let modo = fs::metadata(&arquivo).unwrap().permissions().mode() & 0o777;
+        assert_eq!(modo, 0o600, "o arquivo que já existia continuou aberto: {modo:o}");
+        assert!(fs::read_to_string(&arquivo).unwrap().contains("sk-falsa"));
+
+        // Qualquer saída da função que grava o arquivo leva o arquivo junto.
+        let erro: Result<(), String> = (|| {
+            let _ate_o_fim = AteOFim(&arquivo);
+            Err("parado por você".into())
+        })();
+        assert!(erro.is_err());
+        assert!(!arquivo.exists(), "o arquivo ficou para trás depois do trabalho");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     /// A regra de permissão não usa o caminho do Windows como ele é escrito por lá: `C:\Users\ana`

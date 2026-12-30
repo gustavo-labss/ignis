@@ -1024,7 +1024,8 @@ fn ensure_statusline(conta: &str, ambiente: &contas::Ambiente) -> Result<PathBuf
     let settings = dir.join(format!("claude-settings-{conta}.json"));
     let mut cfg = serde_json::json!({ "statusLine": { "type": "command", "command": comando } });
     ambiente.fixar_no_settings(&mut cfg);
-    fs::write(&settings, cfg.to_string()).map_err(|e| e.to_string())?;
+    // O arquivo repete o que a pessoa usa, inclusive chave e token: só ela lê.
+    platform::escrever_so_do_dono(&settings, &cfg.to_string()).map_err(|e| e.to_string())?;
     Ok(settings)
 }
 

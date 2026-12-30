@@ -17,6 +17,31 @@ pub fn plain(p: &Path) -> PathBuf {
     dunce::simplified(p).to_path_buf()
 }
 
+/// Grava um arquivo que só o dono lê, mesmo quando ele já existia. Para o que leva login,
+/// chave ou token: o conteúdo nunca chega a existir no disco com a permissão larga.
+///
+/// No Unix é modo 0600, apertado antes de o conteúdo entrar. No Windows não há modo: o arquivo
+/// herda as permissões da pasta de dados do IGNIS, que fica dentro do perfil da pessoa, onde por
+/// padrão só ela e quem administra a máquina entram.
+pub fn escrever_so_do_dono(arquivo: &Path, conteudo: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut abrir = std::fs::OpenOptions::new();
+    abrir.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        abrir.mode(0o600);
+    }
+    let mut f = abrir.open(arquivo)?;
+    // `mode` vale só para arquivo novo: o que já existia manteria a permissão antiga.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    }
+    f.write_all(conteudo.as_bytes())
+}
+
 /// Caminho como a interface usa: sempre com `/`, que o Windows também aceita.
 pub fn shown(p: &Path) -> String {
     let text = p.display().to_string();
