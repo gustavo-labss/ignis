@@ -223,6 +223,55 @@ fn quadro_quebrado_nao_sobe_por_cima_do_bom_e_fica_guardado() {
     assert_eq!(win.le("kanban.json"), quadro(&[cartao(&win.base, "a", false), cartao(&win.base, "b", false)]));
 }
 
+/// O arquivo abre como JSON, mas não tem a cara de um quadro: para a tela ele está quebrado do mesmo jeito.
+#[test]
+fn quadro_com_a_cara_errada_conta_como_quebrado() {
+    let (mut mac, mut nuvem) = (Pc::novo("mac-cara"), Nuvem::default());
+    let bom = quadro(&[cartao(&mac.base, "a", false)]);
+    mac.poe("kanban.json", &bom);
+    assert_eq!(mac.sincronizar(&mut nuvem, None), None);
+
+    // Um quadro com a lista de cartões em outra forma (ou `null`, ou `{}`, ou uma lista solta) não é
+    // mudança: é arquivo estragado. O que outra versão do IGNIS escreve com outros campos continua valendo.
+    mac.poe("kanban.json", r#"{"version":1,"cards":{}}"#);
+    assert_eq!(mac.sincronizar(&mut nuvem, None), None);
+    assert_eq!(nuvem.0["kanban.json"], quadro(&[cartao(Path::new(""), "a", false)]));
+    assert_eq!(mac.le("kanban.json"), bom);
+    assert!(mac.avisos.iter().any(|a| a.contains("kanban.json") && a.contains("excluidos")), "{:?}", mac.avisos);
+}
+
+/// Quebrado aqui e sem versão boa na conta: nada sobe, nada é apagado e o conserto depois não custa o
+/// que o outro computador fez no meio-tempo (era o defeito de tratar o quebrado como "ficou de fora").
+#[test]
+fn quebrado_sem_versao_boa_na_conta_nao_sobe_e_o_conserto_nao_apaga_o_do_outro() {
+    let (mut mac, mut win, mut nuvem) = (Pc::novo("mac-sv"), Pc::novo("win-sv"), Nuvem::default());
+    let pela_metade = r#"{"version":1,"cards":[{"id":"a""#;
+    mac.poe("kanban.json", pela_metade);
+    mac.poe("notas/a.md", "# A\n");
+    assert_eq!(mac.sincronizar(&mut nuvem, None), None);
+
+    // O quebrado não subiu, continua inteiro aqui, e o usuário foi avisado.
+    assert!(!nuvem.0.contains_key("kanban.json"), "{:?}", nuvem.0.keys());
+    assert_eq!(mac.le("kanban.json"), pela_metade);
+    assert!(mac.avisos.iter().any(|a| a.contains("kanban.json") && a.contains("conta não tem uma versão boa")), "{:?}", mac.avisos);
+    assert!(nuvem.0.contains_key("notas/a.md"));
+
+    // O outro computador põe um quadro com um cartão enquanto isso.
+    let do_win = quadro(&[cartao(&win.base, "w", false)]);
+    win.poe("kanban.json", &do_win);
+    assert_eq!(win.sincronizar(&mut nuvem, None), None);
+
+    // O usuário conserta o arquivo daqui e sincroniza: o cartão do outro continua de pé.
+    mac.poe("kanban.json", &quadro(&[cartao(&mac.base, "a", false)]));
+    assert_eq!(mac.sincronizar(&mut nuvem, None), None);
+    assert_eq!(win.sincronizar(&mut nuvem, None), None);
+    for pc in [&mac, &win] {
+        let quadro = pc.le("kanban.json");
+        assert!(quadro.contains("\"w\""), "o cartão do outro computador sumiu: {quadro}");
+        assert!(quadro.contains("\"a\""), "o cartão consertado sumiu: {quadro}");
+    }
+}
+
 #[test]
 fn imagem_que_nao_coube_na_conta_e_avisada_tambem_de_quem_recebe() {
     let (mut mac, mut win, mut nuvem) = (Pc::novo("mac-g"), Pc::novo("win-g"), Nuvem::default());

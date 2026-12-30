@@ -35,19 +35,20 @@ pub fn juntar_no_disco(base: &Path, conta: &str, mut comum: Arquivos, retrato: d
     let mut intocados = Arquivos::new();
     for n in &de_fora {
         comum.remove(n);
-        // O JSON quebrado é a exceção: aqui ele não conta, e a última versão boa da conta volta para cá.
-        if quebrados.contains(n) {
-            continue;
-        }
         if let Some(t) = la.remove(n) {
             intocados.insert(n.clone(), t);
         }
+    }
+    // O JSON quebrado é outra coisa: aqui ele não conta e nunca sobe, e a última versão boa da conta
+    // volta para cá. Deixá-lo "de fora" apagaria a mudança do outro computador depois do conserto.
+    for n in &quebrados {
+        comum.remove(n);
     }
     // E o mesmo vale para o JSON que a conta trouxe quebrado: vale a última versão boa, e a boa volta para lá
     // no envio, porque `la` continua com o que a nuvem tem de verdade.
     let mut vindo = la.clone();
     for (n, t) in &la {
-        if !dados::quebrado(n, t) {
+        if !super::ilegivel::quebrado(n, t) {
             continue;
         }
         match comum.get(n).or_else(|| daqui.get(n)).cloned() {
@@ -100,6 +101,13 @@ pub fn juntar_no_disco(base: &Path, conta: &str, mut comum: Arquivos, retrato: d
             .iter()
             .filter(|n| mudou.contains(n))
             .map(|n| format!("Não consegui ler {n} neste computador. Guardei o arquivo em \"excluidos\" e trouxe a última versão boa da conta.")),
+    );
+    // Quebrado aqui e sem versão boa na conta: ninguém tem o que trazer de volta, e nada sobe por cima.
+    avisos.extend(
+        quebrados
+            .iter()
+            .filter(|n| !la_boa.contains_key(*n))
+            .map(|n| format!("Não consegui ler {n} neste computador, e a conta não tem uma versão boa dele. Ele ficou como está e não foi enviado.")),
     );
     let mut depois = junto.arquivos;
     depois.extend(intocados.clone());

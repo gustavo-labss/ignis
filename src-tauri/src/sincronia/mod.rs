@@ -13,6 +13,7 @@ mod entre_versoes;
 /// Ida e volta entre dois computadores, com imagens, sem tocar na nuvem de verdade.
 #[cfg(test)]
 mod ida_e_volta;
+pub mod ilegivel;
 mod imagens;
 mod juntar;
 mod nuvem;

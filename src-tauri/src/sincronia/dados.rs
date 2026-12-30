@@ -1,6 +1,7 @@
 //! O que é do usuário na pasta do IGNIS, no formato em que vai para a nuvem, e a volta.
 //! Também guarda separado o que é de cada conta usada neste computador.
 
+use super::ilegivel::quebrado;
 use super::imagens;
 use super::juntar::{campo, montar_bot, partes_do_bot, titulo, Arquivos, ARQUIVADAS};
 use crate::{arquivos_md::safe_name, board::is_date, bot::bot_dir, platform, safe_token, texto};
@@ -48,15 +49,11 @@ pub struct Retrato {
     pub arquivos: Arquivos,
     /// Existem, mas não dá para levar (não são texto ou são grandes demais). Ficam como estão nos dois lados.
     pub de_fora: BTreeSet<String>,
-    /// Um JSON que não abre: este lado não conta. A última versão boa da conta volta para cá, e o arquivo
-    /// quebrado fica guardado em `excluidos`. Sem isto, um quadro ilegível subiria por cima do quadro bom.
+    /// Um JSON que não dá para usar: este lado não conta. A última versão boa da conta volta para cá, e o
+    /// arquivo quebrado fica guardado em `excluidos`. Sem isto, um quadro ilegível subiria por cima do bom.
+    /// Não entra em `de_fora`: o de fora fica como está dos dois lados, e isso perde a mudança do outro
+    /// computador depois que o arquivo daqui é consertado.
     pub quebrados: BTreeSet<String>,
-}
-
-/// Um arquivo que a sincronização lê como JSON e que não abre. Um quadro ou um histórico cortado pela metade
-/// (disco cheio, queda de energia) não é mudança: é arquivo estragado.
-pub fn quebrado(nome: &str, texto: &str) -> bool {
-    nome.ends_with(".json") && serde_json::from_str::<serde_json::Value>(texto).is_err()
 }
 
 /// É um dado que esta versão do IGNIS sabe juntar?
@@ -136,8 +133,7 @@ pub fn retrato(base: &Path) -> Result<Retrato, String> {
         let Some(caminho) = caminho(base, &nome) else { continue };
         match ler(&caminho)? {
             Some(Ok(texto)) if quebrado(&nome, &texto) => {
-                out.quebrados.insert(nome.clone());
-                out.de_fora.insert(nome);
+                out.quebrados.insert(nome);
             }
             Some(Ok(texto)) => {
                 let texto = como_na_conta(base, &nome, &texto);
