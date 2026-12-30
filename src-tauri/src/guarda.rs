@@ -42,12 +42,50 @@ fn trecho_de_dentro(letras: &mut std::iter::Peekable<std::str::Chars>, abre: cha
     letras.by_ref().take_while(fecha).collect()
 }
 
+/// A palavra que fecha um heredoc, lida logo depois do `<<`, sem as aspas.
+fn marca_do_heredoc(letras: &mut std::iter::Peekable<std::str::Chars>) -> String {
+    while letras.next_if(|c| matches!(c, '-' | ' ' | '\t')).is_some() {}
+    let mut marca = String::new();
+    while let Some(c) = letras.next_if(|c| !c.is_whitespace() && !";|&()<>".contains(*c)) {
+        if !matches!(c, '\'' | '"' | '\\') {
+            marca.push(c);
+        }
+    }
+    marca
+}
+
+/// Os comandos que podem sair do texto de um heredoc. Cada linha é lida sozinha: um apóstrofo no texto não abre
+/// aspas para o que vem depois dele. O texto conta como comando porque um shell pode estar lendo dali.
+fn no_heredoc(letras: &mut std::iter::Peekable<std::str::Chars>, marca: &str) -> Vec<Vec<String>> {
+    let mut texto = String::new();
+    while letras.peek().is_some() {
+        let linha: String = letras.by_ref().take_while(|c| *c != '\n').collect();
+        if linha.trim() == marca {
+            break;
+        }
+        texto.push_str(&linha);
+        texto.push('\n');
+    }
+    let texto = texto.replace("\\\n", "");
+    let mut todos: Vec<_> = texto.lines().flat_map(comandos).collect();
+    // `$(...)` e crase rodam também depois de um `#` ou de um apóstrofo.
+    let mut dentro = texto.chars().peekable();
+    while let Some(c) = dentro.next() {
+        if c == '`' || (c == '$' && dentro.peek() == Some(&'(')) {
+            todos.extend(comandos(&trecho_de_dentro(&mut dentro, c)));
+        }
+    }
+    todos
+}
+
 /// Separa a linha em comandos e cada um em palavras, com as aspas resolvidas.
 fn comandos(linha: &str) -> Vec<Vec<String>> {
     let (mut todos, mut atual, mut palavra, mut tem) = (Vec::new(), Vec::new(), String::new(), false);
     let mut aspas: Option<char> = None;
     // A última letra da palavra é um `>` ou `<` escrito solto, e não um que veio de dentro de aspas.
     let mut seta = false;
+    // Os heredocs abertos nesta linha: o texto deles começa na seguinte.
+    let mut marcas: Vec<String> = Vec::new();
     let mut letras = linha.chars().peekable();
     while let Some(c) = letras.next() {
         let antes = std::mem::take(&mut seta);
@@ -75,11 +113,22 @@ fn comandos(linha: &str) -> Vec<Vec<String>> {
                     tem = false;
                 }
             }
+            None if c == '<' && letras.next_if_eq(&'<').is_some() => {
+                palavra.push_str("<<");
+                // `<<<` é um texto na própria linha, não um heredoc.
+                if letras.next_if_eq(&'<').is_some() {
+                    palavra.push('<');
+                } else {
+                    let marca = marca_do_heredoc(&mut letras);
+                    palavra.push_str(&marca);
+                    marcas.push(marca);
+                }
+            }
             // `2>&1` é um redirecionamento, não dois comandos. `">"&` é: a seta veio de dentro das aspas.
             None if c == '&' && antes && palavra.ends_with(['>', '<']) => palavra.push(c),
-            // Comentário no começo de uma palavra: o resto da linha não é comando. Dentro de um heredoc
-            // ou de uma expansão `${...}` o `#` é texto, e pular até o fim esconderia o comando seguinte.
-            None if c == '#' && !tem && palavra.is_empty() && !linha.contains("<<") && !linha.contains("${") => {
+            // Comentário no começo de uma palavra: o resto da linha não é comando. Dentro
+            // de uma expansão `${...}` o `#` é texto, e pular até o fim esconderia o comando seguinte.
+            None if c == '#' && !tem && palavra.is_empty() && !atual.iter().any(|p: &String| p.matches("${").count() > p.matches('}').count()) => {
                 while letras.next_if(|n| *n != '\n').is_some() {}
             }
             None if matches!(c, '\n' | ';' | '|' | '&' | '(' | ')') => {
@@ -88,6 +137,11 @@ fn comandos(linha: &str) -> Vec<Vec<String>> {
                     tem = false;
                 }
                 todos.push(std::mem::take(&mut atual));
+                if c == '\n' {
+                    for marca in std::mem::take(&mut marcas) {
+                        todos.extend(no_heredoc(&mut letras, &marca));
+                    }
+                }
             }
             None => {
                 seta = matches!(c, '>' | '<');
@@ -161,6 +215,11 @@ fn no_git(args: &[String], pode_enviar: bool) -> Option<&'static str> {
     });
     if !pode_enviar {
         if escondido || matches!(sub, "commit" | "push" | "send-pack" | "http-push" | "commit-tree" | "update-ref") {
+            return Some(SEM_ENVIO);
+        }
+        let curta = |letra: char| resto.iter().any(|a| a.starts_with('-') && !a.starts_with("--") && a.contains(letra));
+        let longa = |nome: &str| resto.iter().any(|a| a.starts_with(nome));
+        if (sub == "difftool" && (curta('x') || longa("--ext"))) || (sub == "grep" && (curta('O') || longa("--op"))) {
             return Some(SEM_ENVIO);
         }
         // Nem todo uso de um subcomando que só lê é só leitura: `difftool` roda outro programa, e `--output`,
@@ -248,6 +307,12 @@ fn no_comando(palavras: &[String], pode_enviar: bool, sem_isencao: bool) -> Opti
         // ambiente de quem ele chama (`-i`, `-u`, `--ignore-environment`, `-iv`), então nenhuma passa.
         let muda_ambiente = matches!(nome.as_str(), "unset" | "export" | "env" | "set")
             && (["git_", "gh_token", "github_token", "path="].iter().any(|t| valores.contains(t)) || (nome == "env" && args.iter().any(|a| a.starts_with('-'))));
+        let soltas = valores.replace(['\'', '"', ';', '=', '{', '}', '(', ')'], " ");
+        let soltas: Vec<&str> = soltas.split_whitespace().collect();
+        let limpa_ambiente = soltas.windows(2).any(|p| (programa(p[0]) == "env" && p[1].starts_with('-') && p[1] != "--") || (p[0] == "exec" && p[1].starts_with('-') && p[1].contains('c')));
+        if limpa_ambiente {
+            return Some(SEM_ENVIO);
+        }
         // O `git` é visto por `no_git`, e o shell com `-c` pelo texto que ele roda: ali estas palavras
         // podem ser o texto procurado ou o arquivo pedido. Nos demais, inclusive quem roda outro comando
         // (`sudo rm`, `find -delete`, `time`), a palavra é o arquivo ou a variável de verdade.
