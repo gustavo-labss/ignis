@@ -213,6 +213,19 @@ fn ja_esta_ligado(link: &Path, alvo: &Path) -> Result<bool, String> {
     }
 }
 
+/// A linha que o `cmd` roda para fazer a junção no Windows, e os nomes das variáveis que levam
+/// os dois caminhos. Nenhum caminho é escrito na linha: espaço, acento, `&` e `%` dentro dele
+/// quebrariam a linha, e `&` chegaria a rodar outro comando. O `cmd` troca cada `%NOME%` pelo
+/// valor uma vez só, antes de rodar, e não lê de novo o que acabou de pôr — por isso um `%`
+/// dentro do caminho fica como está. (`/d` corta o autorun do registro.)
+// Fora do Windows só o teste os usa, e é ele que guarda a regra por escrito.
+#[cfg_attr(not(windows), allow(dead_code))]
+const LIGACAO: &str = "IGNIS_LIGACAO";
+#[cfg_attr(not(windows), allow(dead_code))]
+const ALVO: &str = "IGNIS_ALVO";
+#[cfg_attr(not(windows), allow(dead_code))]
+const LINHA_DA_JUNCAO: &str = "mklink /J \"%IGNIS_LIGACAO%\" \"%IGNIS_ALVO%\"";
+
 /// Liga o nome da pasta da conta ao mesmo nome em `~/.claude`.
 fn ligar(link: &Path, alvo: &Path, pasta: bool) -> Result<(), String> {
     // No Windows os dois arquivos são cópia, não ligação: eles têm a própria conferência.
@@ -231,13 +244,12 @@ fn ligar(link: &Path, alvo: &Path, pasta: bool) -> Result<(), String> {
     #[cfg(windows)]
     {
         let _ = pasta;
-        // Os caminhos vão por variável de ambiente: espaço e & num caminho quebrariam a linha do cmd.
         use std::os::windows::process::CommandExt;
         let saida = platform::background("cmd.exe")
             .args(["/d", "/c"])
-            .raw_arg("mklink /J \"%IGNIS_LIGACAO%\" \"%IGNIS_ALVO%\"")
-            .env("IGNIS_LIGACAO", link)
-            .env("IGNIS_ALVO", alvo)
+            .raw_arg(LINHA_DA_JUNCAO)
+            .env(LIGACAO, link)
+            .env(ALVO, alvo)
             .output()
             .map_err(erro)?;
         if saida.status.success() {
@@ -661,5 +673,89 @@ mod tests {
         let ajustes: serde_json::Value = serde_json::from_str(&fs::read_to_string(destino.join(".claude.json")).unwrap()).unwrap();
         assert_eq!((ajustes["hasCompletedOnboarding"].as_bool(), ajustes["mcpServers"].as_object().map(|m| m.len())), (Some(true), Some(0)));
         let _ = fs::remove_dir_all(&base);
+    }
+
+    /// Um nome de pasta difícil de verdade: espaço, acento, `&` e `%`. O `&` é o perigoso,
+    /// porque numa linha de comando ele emendaria outro comando.
+    const NOME_DIFICIL: &str = "Minha Pasta & Cia 100% ação";
+
+    /// No Mac e no Linux a ligação é feita pela própria biblioteca, sem passar por nenhum
+    /// interpretador de linha: aqui a pasta inteira é montada e usada com o nome difícil.
+    #[test]
+    fn a_pasta_da_conta_funciona_com_espaco_acento_e_comercial_e_porcento() {
+        let base = rascunho("nome-dificil").join(NOME_DIFICIL);
+        let (origem, destino) = (base.join("claude"), base.join("contas-claude").join(NOME_DIFICIL));
+        fs::create_dir_all(origem.join("skills")).unwrap();
+        fs::write(origem.join("skills/uma.md"), "conteudo").unwrap();
+
+        preparar(&destino, &origem).unwrap();
+        // A ligação chega mesmo no arquivo do outro lado, com o nome difícil no meio do caminho.
+        assert_eq!(fs::read_to_string(destino.join("skills/uma.md")).unwrap(), "conteudo");
+        assert!(ja_esta_ligado(&destino.join("skills"), &origem.join("skills")).unwrap());
+        // E o caminho que vai para o Claude Code sai inteiro, sem nada escapado ou cortado.
+        let a = ambiente("c2", Some(&destino), false);
+        assert_eq!(a.por[0].1, platform::plain(&destino).into_os_string());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// Como o `cmd` lê a linha antes de rodar: troca cada `%NOME%` pelo valor, uma passada só,
+    /// e não volta a ler o que acabou de pôr. É por isso que `%` dentro do caminho fica quieto.
+    fn como_o_cmd_le(linha: &str, env: &[(&str, &str)]) -> String {
+        let mut saida = String::new();
+        let mut resto = linha;
+        while let Some(abre) = resto.find('%') {
+            saida.push_str(&resto[..abre]);
+            let depois = &resto[abre + 1..];
+            match depois.find('%').and_then(|fecha| env.iter().find(|(n, _)| *n == &depois[..fecha]).map(|(_, v)| (fecha, *v))) {
+                Some((fecha, valor)) => {
+                    saida.push_str(valor);
+                    resto = &depois[fecha + 1..];
+                }
+                // Nome que não existe: o cmd deixa o texto como está.
+                None => {
+                    saida.push('%');
+                    resto = depois;
+                }
+            }
+        }
+        saida.push_str(resto);
+        saida
+    }
+
+    /// No Windows a junção sai por `cmd`, e lá a linha é um texto só. Os caminhos vão por
+    /// variável de ambiente justamente para que espaço, acento, `&` e `%` não a quebrem.
+    /// Isto é prova de mesa: `mklink` mesmo só roda no Windows.
+    #[test]
+    fn a_linha_da_juncao_no_windows_aguenta_espaco_acento_e_comercial_e_porcento() {
+        let link = format!("C:\\Users\\ana\\{NOME_DIFICIL}\\contas-claude\\c2\\projects");
+        let alvo = format!("C:\\Users\\ana\\{NOME_DIFICIL}\\.claude\\projects");
+        let lida = como_o_cmd_le(LINHA_DA_JUNCAO, &[(LIGACAO, &link), (ALVO, &alvo)]);
+
+        assert_eq!(lida, format!("mklink /J \"{link}\" \"{alvo}\""));
+        // Os dois caminhos chegam inteiros e cada um dentro das suas aspas.
+        assert_eq!(lida.matches('"').count(), 4);
+        // O `&` ficou dentro de aspas: não emenda outro comando.
+        let (_, depois_do_e) = lida.split_once('&').unwrap();
+        assert!(depois_do_e.starts_with(" Cia 100% ação"), "o & saiu do lugar: {lida}");
+        // O `%` do caminho não foi lido de novo como nome de variável.
+        assert!(lida.contains("100% ação"), "o % foi trocado por outra coisa: {lida}");
+        // E nada do caminho está escrito na linha que vai no código.
+        assert!(!LINHA_DA_JUNCAO.contains("Users") && !LINHA_DA_JUNCAO.contains('&'));
+    }
+
+    /// A mesma leitura, agora provando que a conferência acima não é cega: escrito direto na
+    /// linha, um caminho com `%` no nome vira outro caminho. Pela variável ele fica como está,
+    /// porque o `cmd` não lê de novo o que acabou de pôr.
+    #[test]
+    fn o_caminho_escrito_direto_na_linha_seria_trocado_pelo_ambiente() {
+        // Dá para ter uma pasta com este nome, e TEMP existe em todo Windows.
+        let caminho = "C:\\Users\\ana\\relatório %TEMP% de janeiro";
+        let env = [("TEMP", "C:\\Windows\\Temp"), (LIGACAO, caminho), (ALVO, "C:\\alvo")];
+
+        let direto = como_o_cmd_le(&format!("mklink /J \"{caminho}\" \"C:\\alvo\""), &env);
+        assert!(direto.contains("C:\\Windows\\Temp"), "era para o caminho escrito direto ter mudado: {direto}");
+
+        let pela_variavel = como_o_cmd_le(LINHA_DA_JUNCAO, &env);
+        assert_eq!(pela_variavel, format!("mklink /J \"{caminho}\" \"C:\\alvo\""));
     }
 }

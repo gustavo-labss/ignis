@@ -298,28 +298,59 @@ fn do_json_do_status(json: &str) -> Option<(bool, String, String, String)> {
     Some((v.get("loggedIn")?.as_bool().unwrap_or(false), texto("email"), plano_bonito(&plano), texto("orgId")))
 }
 
+/// O que uma conferência pode achar: conectada, e-mail, plano e organização.
+type Achado = (bool, String, String, String);
+
+/// Quanto cada conferência pode demorar. O `claude auth status` fala com a Anthropic, e já
+/// apareceu preso sem responder. Passou disso, o processo sai e a conta fica "não conferida":
+/// é melhor não saber do que deixar o app parado esperando.
+const LIMITE_DA_CONFERENCIA: std::time::Duration = std::time::Duration::from_secs(20);
+
 /// Pergunta ao Claude Code quem está conectado nessa conta. `None` quando nem deu para perguntar.
-fn conferir_uma(id: &str) -> Option<(bool, String, String, String)> {
+/// Roda sem a trava das contas na mão: enquanto ele responde, o resto do app continua andando.
+fn conferir_uma(id: &str) -> Option<Achado> {
     let ambiente = ambiente(id).ok()?;
     let linha = platform::claude_command();
     let mut cmd = platform::background(&linha[0]);
     cmd.args(&linha[1..]).args(["auth", "status", "--json"]);
+    // Sem entrada, para ele nunca ficar esperando alguém digitar.
+    cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
     ambiente.aplicar(&mut cmd);
+    let saida = esperar_ate(cmd.spawn().ok()?, LIMITE_DA_CONFERENCIA)?;
     // Sem login ele sai com código 1, mas o JSON vem assim mesmo: o que vale é a saída.
-    let saida = cmd.output().ok()?;
     do_json_do_status(&String::from_utf8_lossy(&saida.stdout))
 }
 
-/// Confere todas as contas ao mesmo tempo e guarda o que mudou.
-fn conferir_todas(r: &mut Registro) {
-    let ids: Vec<String> = r.contas.iter().map(|c| c.id.clone()).collect();
-    let achados: Vec<(String, Option<(bool, String, String, String)>)> = std::thread::scope(|escopo| {
-        let tarefas: Vec<_> = ids.iter().map(|id| escopo.spawn(move || (id.clone(), conferir_uma(id)))).collect();
-        tarefas.into_iter().filter_map(|t| t.join().ok()).collect()
+/// Espera o processo responder e desiste no limite, tirando-o do caminho. Sem isto, um `claude`
+/// preso deixaria a conferência pendurada para sempre e, com ela, quem esperasse o resultado.
+fn esperar_ate(filho: std::process::Child, limite: std::time::Duration) -> Option<std::process::Output> {
+    let pid = filho.id();
+    let (manda, chega) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = manda.send(filho.wait_with_output());
     });
+    match chega.recv_timeout(limite) {
+        Ok(Ok(saida)) => Some(saida),
+        _ => {
+            platform::kill_tree(pid);
+            None
+        }
+    }
+}
+
+/// Confere todas as contas ao mesmo tempo. Fica fora de `mudar` de propósito: cada conferência
+/// é um processo à parte e pode demorar, e quem abre um terminal não pode ficar preso nela.
+fn conferir_todas(ids: &[String]) -> Vec<(String, Achado)> {
+    std::thread::scope(|escopo| {
+        let tarefas: Vec<_> = ids.iter().map(|id| escopo.spawn(move || conferir_uma(id).map(|a| (id.clone(), a)))).collect();
+        tarefas.into_iter().filter_map(|t| t.join().ok().flatten()).collect()
+    })
+}
+
+/// Guarda o que a conferência achou. Rápido, porque aqui a trava das contas está na mão.
+fn guardar_o_conferido(r: &mut Registro, achados: Vec<(String, Achado)>) {
     let mut conhecidas = CONECTADAS.lock().unwrap_or_else(|e| e.into_inner());
-    for (id, achado) in achados {
-        let Some((conectada, email, plano, org)) = achado else { continue };
+    for (id, (conectada, email, plano, org)) in achados {
         conhecidas.insert(id.clone(), conectada);
         let Some(conta) = r.contas.iter_mut().find(|c| c.id == id) else { continue };
         if conectada {
@@ -337,8 +368,10 @@ pub fn contas_claude_listar(conferir: bool, app: AppHandle) -> Result<Estado, St
     }
     // Abrir a tela é a hora de limpar o login que sobrou de uma tentativa interrompida.
     let recado = limpar_pendentes();
+    // Perguntar ao Claude Code demora, então acontece aqui fora, sem a trava das contas na mão.
+    let achados = conferir_todas(&ids());
     let (_, mut estado) = mudar(|_, r| {
-        conferir_todas(r);
+        guardar_o_conferido(r, achados);
         Ok(())
     })?;
     avisar(&app, &estado);
@@ -833,5 +866,40 @@ mod tests {
         assert_eq!(do_json_do_status("não é json"), None);
         assert_eq!(plano_bonito("pro"), "Pro");
         assert_eq!(plano_bonito(""), "");
+    }
+
+    /// Um `claude auth status` que não responde não pode pendurar quem o chamou: ele tem prazo,
+    /// e no prazo o processo sai do caminho. Sem isto, abrir um terminal congela o app inteiro.
+    #[test]
+    #[cfg(unix)]
+    fn a_conferencia_presa_desiste_no_prazo_e_tira_o_processo_do_caminho() {
+        // `background` é como a conferência de verdade nasce: em grupo próprio, que é o que
+        // deixa o IGNIS encerrar o processo e os filhos dele sem alcançar o resto.
+        let mut preso = platform::background("/bin/sh");
+        preso.args(["-c", "sleep 60"]).stdout(std::process::Stdio::piped());
+        let filho = preso.spawn().unwrap();
+        let pid = filho.id();
+
+        let comecou = std::time::Instant::now();
+        assert_eq!(esperar_ate(filho, std::time::Duration::from_millis(300)).is_none(), true, "era para ter desistido");
+        assert!(comecou.elapsed() < std::time::Duration::from_secs(5), "demorou demais para desistir");
+        // O processo não fica rodando às escondidas depois de desistirmos dele.
+        for _ in 0..50 {
+            if !platform::processo_existe(pid) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        panic!("o processo preso continuou rodando");
+    }
+
+    /// E quem responde dentro do prazo entrega a saída inteira, como antes.
+    #[test]
+    #[cfg(unix)]
+    fn a_conferencia_que_responde_a_tempo_entrega_a_saida() {
+        let mut rapido = platform::background("/bin/sh");
+        rapido.args(["-c", "printf '{\"loggedIn\":true}'"]).stdout(std::process::Stdio::piped());
+        let saida = esperar_ate(rapido.spawn().unwrap(), std::time::Duration::from_secs(10)).unwrap();
+        assert_eq!(do_json_do_status(&String::from_utf8_lossy(&saida.stdout)).map(|a| a.0), Some(true));
     }
 }

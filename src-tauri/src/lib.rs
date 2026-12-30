@@ -1061,7 +1061,8 @@ fn conta_do_uso(conta: Option<String>) -> String {
 }
 
 /// Último JSON de uso salvo pelo script (vazio se ainda não há sessão do app nessa conta).
-#[tauri::command]
+// Fora do fio principal: ele pergunta qual é a conta em uso, e a tela não pode travar por isso.
+#[tauri::command(async)]
 fn claude_usage(conta: Option<String>) -> String {
     status_dir()
         .ok()
@@ -1070,7 +1071,7 @@ fn claude_usage(conta: Option<String>) -> String {
 }
 
 /// Histórico de amostras (uma linha JSON por amostra, as mais recentes).
-#[tauri::command]
+#[tauri::command(async)]
 fn claude_usage_history(conta: Option<String>) -> String {
     status_dir()
         .map(|d| usage::read_history(&d.join(usage::history_file(&conta_do_uso(conta)))))
@@ -1130,7 +1131,8 @@ fn avisar_fim(app: &AppHandle, id: String, esperar: bool) {
     let _ = app.emit("term-exit", id);
 }
 
-#[tauri::command]
+// Fora do fio principal: abrir um terminal mexe em arquivo e pergunta qual é a conta.
+#[tauri::command(async)]
 fn term_open(
     id: String,
     model: String,
