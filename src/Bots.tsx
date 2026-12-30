@@ -430,8 +430,9 @@ function Linha({ nome, nota, children }: { nome: string; nota?: string; children
 }
 
 function Escolha({ nome, valor, itens, onMudar }: { nome: string; valor: string; itens: { id: string; nome: string }[]; onMudar: (v: string) => void }) {
+  // O escolhido pode ser comprido demais para a coluna (um e-mail inteiro): o nome todo fica na dica.
   return (
-    <select className="seletor" aria-label={nome} value={valor} onChange={(e) => onMudar(e.target.value)}>
+    <select className="seletor" aria-label={nome} title={itens.find((i) => i.id === valor)?.nome} value={valor} onChange={(e) => onMudar(e.target.value)}>
       {itens.map((i) => (
         <option key={i.id} value={i.id}>
           {i.nome}

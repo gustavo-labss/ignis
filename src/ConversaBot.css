@@ -178,6 +178,13 @@ div.conversa-de-bot {
   background: transparent;
 }
 
+/* O rótulo do botão pode trazer um e-mail inteiro: ele encolhe e o nome fica com reticências,
+   em vez de passar da largura da resposta. */
+.conversa-resposta footer .ui-botao {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
 /* O campo e a fila, logo acima dele, na mesma coluna. */
 .compositor,
 .conversa > .fila {

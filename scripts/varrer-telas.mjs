@@ -183,6 +183,18 @@ function instalarSimulacao() {
       respostas[cmd] = { ...contas, avisos: ["apiKeyHelper", "ANTHROPIC_API_KEY"], avisosDoAmbiente: ["ANTHROPIC_BASE_URL"] };
     }
   }
+  // ?cenario=conta-comprida: o bot fixado na conta de nome mais comprido, para ver o seletor cheio.
+  if (cenario === "conta-comprida") {
+    for (const cmd of ["contas_claude_listar", "contas_claude_usar", "contas_claude_do_bot", "contas_claude_remover"]) {
+      respostas[cmd] = { ...contas, bots: { b1: "principal" } };
+    }
+  }
+  // No limite do plano, a segunda conta está logada: é ela que o "Continuar com" oferece.
+  if (cenario === "limite") {
+    for (const cmd of ["contas_claude_listar", "contas_claude_usar", "contas_claude_do_bot", "contas_claude_remover"]) {
+      respostas[cmd] = { ...contas, contas: contas.contas.map((c) => ({ ...c, conectada: true })) };
+    }
+  }
   // ?cenario=fila: o CTO com mensagens esperando. A primeira sai sozinha e fica rodando, sem resposta.
   if (cenario === "fila") {
     const imagem = `\n\nImagens anexadas a esta mensagem (abra cada uma com a ferramenta Read):\n${raiz}/anexos/1767000000000-0-erro.png`;
@@ -516,6 +528,8 @@ try {
     // O Dev está fixado na segunda conta do Claude.
     ["bots-configurar-contas", async () => { await aba("^Bots"); await clicar(".bots-item", "^Dev"); await aba("^Configurar"); await rolarAte('select[aria-label="Conta do Claude"]'); }],
     // Com uma conta só, a escolha de conta nem aparece.
+    // O seletor com o nome de conta mais comprido escolhido.
+    ["bots-configurar-conta-comprida", async () => { await aba("^Bots"); await clicar(".bots-item", "^Dev"); await aba("^Configurar"); await rolarAte('select[aria-label="Conta do Claude"]'); }, "conta-comprida"],
     ["bots-configurar-contas-uma", async () => { await aba("^Bots"); await clicar(".bots-item", "^Dev"); await aba("^Configurar"); await rolarAte(".bots-rostos"); }, "uma-conta"],
     ["bots-contas-limite", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await mandar("Revise os commits de hoje."); }, "limite"],
     ["bots-rosto", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Configurar"); await rodar(`document.querySelector(".bots-rostos").scrollIntoView({ block: "center" })`); }],

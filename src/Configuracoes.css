@@ -83,9 +83,13 @@
   min-width: 0;
 }
 
+/* O seletor tem a largura da opção mais comprida (um e-mail inteiro, por exemplo). Ele pode
+   encolher e, se não couber, desce para a linha de baixo, em vez de passar da coluna. */
 .config-linha .seletor {
-  flex: none;
+  flex: 0 1 auto;
   width: auto;
+  max-width: 100%;
+  min-width: 6rem;
 }
 
 .config-liga {
