@@ -73,6 +73,9 @@ pub struct Estado {
     pub em_uso: String,
     pub contas: Vec<ContaNaTela>,
     pub bots: BTreeMap<String, String>,
+    /// Nomes (nunca valores) do que está no `settings.json` de todas as contas e passaria na
+    /// frente da conta escolhida. Vazio é o normal.
+    pub avisos: Vec<String>,
 }
 
 /// Uma gravação por vez: duas janelas podem mexer nas contas ao mesmo tempo.
@@ -87,6 +90,11 @@ pub fn id_valido(id: &str) -> bool {
 
 fn base() -> Result<PathBuf, String> {
     Ok(status_dir()?.join(PASTA))
+}
+
+/// A pasta onde ficam as contas. Ela guarda login: ninguém além do IGNIS tem o que ler aí.
+pub fn pasta_das_contas() -> Result<PathBuf, String> {
+    base()
 }
 
 /// A pasta de uma conta. `None` na principal, que usa a pasta de sempre do Claude Code.
@@ -140,7 +148,8 @@ fn ler(base: &Path) -> Registro {
 
 /// Grava em arquivo temporário e troca: nem falta de disco nem queda de energia perdem o que havia.
 fn gravar(base: &Path, r: &Registro) -> Result<(), String> {
-    fs::create_dir_all(base).map_err(|e| format!("Não consegui criar {}: {e}", platform::shown(base)))?;
+    // A pasta guarda login e servidores MCP: nasce só para o dono.
+    pasta::criar_pasta_do_dono(base)?;
     let (arquivo, tmp) = (base.join(ARQUIVO), base.join(format!("{ARQUIVO}.tmp")));
     let texto = serde_json::to_string_pretty(r).map_err(|e| e.to_string())?;
     fs::write(&tmp, texto).map_err(|e| format!("Não consegui gravar as contas: {e}"))?;
@@ -163,11 +172,21 @@ fn agora() -> Registro {
     base().map(|b| ler(&b)).unwrap_or_default()
 }
 
+/// O `settings.json` vale para todas as contas. Se ele traz chave de API, outro provedor ou um
+/// `apiKeyHelper`, a conta escolhida na tela não é a que vai pagar: a tela precisa dizer isso.
+fn avisos() -> Vec<String> {
+    let Ok(home) = pasta::claude_home() else {
+        return Vec::new();
+    };
+    pasta::chaves_que_passam_na_frente(&home.join("settings.json"))
+}
+
 fn estado(r: &Registro) -> Estado {
     let conhecidas = CONECTADAS.lock().unwrap_or_else(|e| e.into_inner());
     Estado {
         em_uso: r.em_uso.clone(),
         bots: r.bots.clone(),
+        avisos: avisos(),
         contas: r
             .contas
             .iter()
@@ -340,7 +359,7 @@ pub fn contas_claude_do_bot(bot: String, conta: Option<String>, app: AppHandle) 
 }
 
 /// Id livre para uma conta nova. Uma pasta que sobrou de uma tentativa cancelada é reaproveitada.
-fn proximo_id(base: &Path, r: &Registro) -> String {
+fn proximo_id(r: &Registro) -> String {
     let ocupado = |id: &str| r.contas.iter().any(|c| c.id == id);
     for n in 2..1000 {
         let id = format!("c{n}");
@@ -348,7 +367,6 @@ fn proximo_id(base: &Path, r: &Registro) -> String {
             return id;
         }
     }
-    let _ = base;
     format!("c{}", std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()))
 }
 
@@ -363,11 +381,26 @@ fn mesma_de_outra(r: &Registro, id: &str, email: &str, org: &str) -> Option<Stri
         .map(|c| c.email.clone())
 }
 
+/// A mesma regra do lado da tela (`src/contasClaude.ts`): o endereço vai para a linha de comando
+/// do Claude Code, então nada de espaço nem de sinal que o terminal leia como outra coisa.
+pub fn email_valido(email: &str) -> bool {
+    let email = email.trim();
+    if email.is_empty() || email.len() > 254 || email.starts_with('-') {
+        return false;
+    }
+    let Some((antes, depois)) = email.split_once('@') else {
+        return false;
+    };
+    // ^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+$, com o domínio sem + nem _.
+    let ok = |texto: &str, extras: &[char]| !texto.is_empty() && texto.chars().all(|c| c.is_ascii_alphanumeric() || extras.contains(&c));
+    ok(antes, &['.', '_', '+', '-']) && ok(depois, &['.', '-'])
+}
+
 #[tauri::command(async)]
 pub fn contas_claude_entrar(id: Option<String>, email: Option<String>, app: AppHandle) -> Result<ContaNaTela, String> {
     let email = email.map(|e| e.trim().to_string()).filter(|e| !e.is_empty());
     if let Some(e) = &email {
-        if e.len() > 254 || !e.contains('@') || e.contains(char::is_whitespace) {
+        if !email_valido(e) {
             return Err("Esse endereço de e-mail não parece certo.".into());
         }
     }
@@ -379,26 +412,34 @@ pub fn contas_claude_entrar(id: Option<String>, email: Option<String>, app: AppH
             }
             (id, false)
         }
-        None => {
-            let base = base()?;
-            (proximo_id(&base, &agora()), true)
-        }
+        None => (proximo_id(&agora()), true),
     };
-    let ambiente = ambiente(&id)?;
-    entrar::entrar(&app, &ambiente, email.as_deref())?;
+    let feito = entrar_de_fato(&app, &id, email.as_deref());
+    // Cancelou, passou do tempo ou era a conta que já existe: a pasta não pode ficar com login
+    // dentro, senão sobraria uma conta conectada que a tela nem mostra. Numa conta que já estava
+    // cadastrada não se mexe: o login antigo dela continua valendo.
+    if feito.is_err() && nova {
+        limpar_login_que_sobrou(&id);
+    }
+    feito
+}
 
-    let Some((conectada, email, plano, org)) = conferir_uma(&id) else {
+/// O login em si, da pasta pronta até a conta cadastrada.
+fn entrar_de_fato(app: &AppHandle, id: &str, email: Option<&str>) -> Result<ContaNaTela, String> {
+    let ambiente = ambiente(id)?;
+    entrar::entrar(app, &ambiente, email)?;
+
+    let Some((conectada, email, plano, org)) = conferir_uma(id) else {
         return Err("O login terminou, mas não consegui conferir a conta. Tente conferir de novo na lista.".into());
     };
     if !conectada {
         return Err("O login terminou sem conectar a conta. Tente de novo.".into());
     }
     let (conta, estado) = mudar(|_, r| {
-        if let Some(outra) = mesma_de_outra(r, &id, &email, &org) {
-            // A pasta fica para a próxima tentativa: sem cadastro, ela é reaproveitada.
+        if let Some(outra) = mesma_de_outra(r, id, &email, &org) {
             return Err(format!("O navegador entrou na mesma conta que o IGNIS já tem ({outra}). Saia dela no navegador, entre na outra assinatura e tente de novo."));
         }
-        let conta = Conta { id: id.clone(), email, plano, org };
+        let conta = Conta { id: id.to_string(), email, plano, org };
         match r.contas.iter_mut().find(|c| c.id == id) {
             Some(antiga) => *antiga = conta.clone(),
             None => r.contas.push(conta.clone()),
@@ -406,10 +447,19 @@ pub fn contas_claude_entrar(id: Option<String>, email: Option<String>, app: AppH
         Ok(conta)
     })?;
     CONECTADAS.lock().unwrap_or_else(|e| e.into_inner()).insert(conta.id.clone(), true);
-    let estado = Estado { contas: estado.contas.clone(), ..estado };
-    avisar(&app, &estado);
-    let _ = nova;
+    avisar(app, &estado);
     Ok(ContaNaTela { id: conta.id, email: conta.email, plano: conta.plano, conectada: Some(true) })
+}
+
+/// Tentativa que não virou conta: sai dela e tira a credencial. A pasta fica, vazia de login,
+/// para a próxima tentativa reaproveitar.
+fn limpar_login_que_sobrou(id: &str) {
+    if let Err(e) = sair_da_conta(id) {
+        eprintln!("{e}");
+    }
+    if let Ok(Some(pasta)) = base().and_then(|b| pasta_da_conta(&b, id)) {
+        let _ = apagar_credencial(&pasta);
+    }
 }
 
 #[tauri::command]
@@ -422,6 +472,38 @@ pub fn contas_claude_cancelar() {
     entrar::cancelar();
 }
 
+/// Nome do arquivo em que o Claude Code guarda o login no Windows e no Linux.
+const CREDENCIAL: &str = ".credentials.json";
+
+/// Tira o arquivo de login de dentro da pasta da conta.
+fn apagar_credencial(pasta: &Path) -> Result<(), String> {
+    match fs::remove_file(pasta.join(CREDENCIAL)) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("Não consegui tirar o login da pasta da conta: {e}")),
+    }
+}
+
+/// Sai da conta no Claude Code e confere que saiu mesmo.
+/// No Mac o login fica no Chaveiro, fora da pasta: só o `logout` tira. Se ele falhar e a conta
+/// continuar conectada, isso é erro — ninguém pode guardar a pasta achando que o login saiu.
+fn sair_da_conta(id: &str) -> Result<(), String> {
+    let ambiente = ambiente(id)?;
+    let linha = platform::claude_command();
+    let mut cmd = platform::background(&linha[0]);
+    cmd.args(&linha[1..]).args(["auth", "logout"]);
+    ambiente.aplicar(&mut cmd);
+    let saida = cmd.output();
+    if saida.as_ref().is_ok_and(|s| s.status.success()) {
+        return Ok(());
+    }
+    // Ele reclama em casos bobos (já estava fora, por exemplo). O que vale é o resultado.
+    match conferir_uma(id) {
+        Some((false, ..)) => Ok(()),
+        _ => Err("Não consegui sair dessa conta no Claude Code, então a conta continua conectada e nada foi mexido. Tente de novo.".into()),
+    }
+}
+
 #[tauri::command(async)]
 pub fn contas_claude_remover(id: String, app: AppHandle) -> Result<Estado, String> {
     if id == PRINCIPAL {
@@ -430,20 +512,19 @@ pub fn contas_claude_remover(id: String, app: AppHandle) -> Result<Estado, Strin
     if crate::bot::rodando() {
         return Err("Há bot trabalhando agora. Espere ele terminar, ou pare, antes de remover uma conta.".into());
     }
-    // Sair da conta antes de guardar a pasta: o login do Mac fica no Chaveiro, fora dela.
-    if let Ok(ambiente) = ambiente(&id) {
-        let linha = platform::claude_command();
-        let mut cmd = platform::background(&linha[0]);
-        cmd.args(&linha[1..]).args(["auth", "logout"]);
-        ambiente.aplicar(&mut cmd);
-        let _ = cmd.output();
+    // Um terminal aberto nessa conta está usando a pasta agora: tirá-la debaixo dele quebra a sessão.
+    if crate::terminal_aberto_na_conta(&app, &id) {
+        return Err("Há terminal do Claude aberto nessa conta. Feche esse terminal antes de remover a conta.".into());
     }
+    sair_da_conta(&id)?;
     let (_, estado) = mudar(|base, r| {
         if !r.contas.iter().any(|c| c.id == id) {
             return Err("Essa conta não existe mais.".into());
         }
         if let Some(pasta) = pasta_da_conta(base, &id)? {
             if pasta.is_dir() {
+                // A pasta guardada não leva login nenhum dentro.
+                apagar_credencial(&pasta)?;
                 let quando = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
                 let guardada = base.with_file_name(EXCLUIDAS).join(format!("{id}-{quando}"));
                 fs::create_dir_all(guardada.parent().unwrap_or(base)).map_err(|e| e.to_string())?;
@@ -545,10 +626,31 @@ mod tests {
 
     #[test]
     fn o_id_novo_nao_pisa_numa_conta_que_ja_existe() {
-        let base = Path::new("/dados/contas-claude");
         let r = Registro { em_uso: PRINCIPAL.into(), bots: BTreeMap::new(), contas: vec![conta(PRINCIPAL, ""), conta("c2", "a@b.c")] };
-        assert_eq!(proximo_id(base, &r), "c3");
-        assert!(id_valido(&proximo_id(base, &Registro::default())));
+        assert_eq!(proximo_id(&r), "c3");
+        assert!(id_valido(&proximo_id(&Registro::default())));
+    }
+
+    /// A mesma regra que a tela usa: nada de espaço nem de sinal que o terminal leia como comando.
+    #[test]
+    fn o_email_do_login_segue_a_regra_da_seguranca() {
+        for bom in ["pessoa@exemplo.com", "p.e+marca_1-x@sub.exemplo.com.br", "a@b"] {
+            assert!(email_valido(bom), "{bom}");
+        }
+        for ruim in ["", "   ", "sem-arroba.com", "a b@exemplo.com", "a&b@exemplo.com", "a%b@exemplo.com", "-a@exemplo.com", "a@exemplo+1.com", "a@", "@b.com", "a@b@c.com", "a@exemplo.com;rm -rf /", &format!("{}@exemplo.com", "a".repeat(260))] {
+            assert!(!email_valido(ruim), "{ruim}");
+        }
+    }
+
+    /// Sem credencial dentro, a pasta guardada em `contas-claude-excluidas` não leva login nenhum.
+    #[test]
+    fn a_credencial_sai_da_pasta_antes_de_ela_ser_guardada() {
+        let base = rascunho("credencial");
+        assert!(apagar_credencial(&base).is_ok(), "sem arquivo, nada a fazer");
+        fs::write(base.join(CREDENCIAL), "{\"token\":\"x\"}").unwrap();
+        apagar_credencial(&base).unwrap();
+        assert!(!base.join(CREDENCIAL).exists());
+        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]

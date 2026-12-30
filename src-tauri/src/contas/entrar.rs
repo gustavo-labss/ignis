@@ -20,8 +20,9 @@ const LIMITE: Duration = Duration::from_secs(10 * 60);
 const EVENTO_ENDERECO: &str = "contas-claude-endereco";
 
 struct Entrando {
-    pid: u32,
-    entrada: std::process::ChildStdin,
+    /// Só existem depois que o processo abriu: entre a reserva e ele, o login já conta como em andamento.
+    pid: Option<u32>,
+    entrada: Option<std::process::ChildStdin>,
     cancelado: Arc<AtomicBool>,
 }
 
@@ -32,22 +33,42 @@ fn guardadas() -> std::sync::MutexGuard<'static, Option<Entrando>> {
     ENTRANDO.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Pega a vez numa trava só: conferir e marcar em dois passos deixaria dois cliques seguidos
+/// abrirem dois logins ao mesmo tempo.
+fn reservar() -> Result<Arc<AtomicBool>, String> {
+    let mut guarda = guardadas();
+    if guarda.is_some() {
+        return Err("Já há um login em andamento. Termine ou cancele antes.".into());
+    }
+    let cancelado = Arc::new(AtomicBool::new(false));
+    *guarda = Some(Entrando { pid: None, entrada: None, cancelado: cancelado.clone() });
+    Ok(cancelado)
+}
+
+/// Devolve a vez ao sair, por qualquer caminho, inclusive erro no meio.
+struct Vez;
+impl Drop for Vez {
+    fn drop(&mut self) {
+        *guardadas() = None;
+    }
+}
+
 /// O código que a página mostrou, quando ela pede para colar.
 pub fn codigo(texto: &str) -> Result<(), String> {
     let mut guarda = guardadas();
-    let Some(entrando) = guarda.as_mut() else {
+    let Some(entrada) = guarda.as_mut().and_then(|e| e.entrada.as_mut()) else {
         return Err("Não há login em andamento.".into());
     };
     let linha = format!("{}\n", texto.trim());
-    entrando.entrada.write_all(linha.as_bytes()).map_err(|e| format!("Não consegui mandar o código: {e}"))?;
-    entrando.entrada.flush().map_err(|e| format!("Não consegui mandar o código: {e}"))
+    entrada.write_all(linha.as_bytes()).map_err(|e| format!("Não consegui mandar o código: {e}"))?;
+    entrada.flush().map_err(|e| format!("Não consegui mandar o código: {e}"))
 }
 
 /// Desiste do login em andamento.
 pub fn cancelar() {
     let pid = {
         let mut guarda = guardadas();
-        guarda.as_mut().map(|e| {
+        guarda.as_mut().and_then(|e| {
             e.cancelado.store(true, Ordering::Relaxed);
             e.pid
         })
@@ -86,14 +107,39 @@ fn acompanhar<R: Read + Send + 'static>(mut fonte: R, tudo: Arc<Mutex<String>>, 
     })
 }
 
-/// O primeiro endereço de internet no texto, sem a pontuação que vem colada no fim.
+/// Os sites do login do Claude. O endereço sai de um processo e vai virar botão na tela:
+/// só estes três, e os subdomínios deles, podem ser mostrados e abertos.
+const SITES: [&str; 3] = ["claude.ai", "claude.com", "anthropic.com"];
+
+/// O endereço é de um dos sites do Claude? Vale o host inteiro, não o começo nem o fim dele:
+/// `claude.ai.outro.com` e `naoeclaude.ai` não são o Claude, e `https://claude.ai@outro.com`
+/// abriria `outro.com`.
+fn do_claude(endereco: &str) -> bool {
+    let Some(resto) = endereco.strip_prefix("https://") else {
+        return false;
+    };
+    let autoridade = resto.split(['/', '?', '#']).next().unwrap_or_default();
+    if autoridade.contains('@') {
+        return false;
+    }
+    let host = autoridade.split(':').next().unwrap_or_default().trim_end_matches('.').to_ascii_lowercase();
+    SITES.iter().any(|site| host == *site || host.ends_with(&format!(".{site}")))
+}
+
+/// O primeiro endereço do Claude no texto, sem a pontuação que vem colada no fim.
 pub fn endereco_em(texto: &str) -> Option<String> {
-    let inicio = texto.find("https://")?;
-    let resto = &texto[inicio..];
-    let fim = resto.find(|c: char| c.is_whitespace() || c == '"' || c == '\'').unwrap_or(resto.len());
-    let endereco = resto[..fim].trim_end_matches(['.', ',', ')', ']']).to_string();
-    // Um endereço cortado no meio da leitura não serve: ele chega inteiro no pedaço seguinte.
-    (fim < resto.len() && endereco.len() > "https://".len()).then_some(endereco)
+    let mut resto = texto;
+    while let Some(inicio) = resto.find("https://") {
+        resto = &resto[inicio..];
+        // Um endereço cortado no meio da leitura não serve: ele chega inteiro no pedaço seguinte.
+        let fim = resto.find(|c: char| c.is_whitespace() || c == '"' || c == '\'')?;
+        let endereco = resto[..fim].trim_end_matches(['.', ',', ')', ']']).to_string();
+        if do_claude(&endereco) {
+            return Some(endereco);
+        }
+        resto = &resto[fim..];
+    }
+    None
 }
 
 /// O que dizer quando o Claude Code sai sem completar o login.
@@ -108,9 +154,9 @@ fn explicar(saida: &str, erro: &str) -> String {
 
 /// Abre o login e espera o navegador. Devolve quando a conta está conectada.
 pub fn entrar(app: &AppHandle, ambiente: &Ambiente, email: Option<&str>) -> Result<(), String> {
-    if em_andamento() {
-        return Err("Já há um login em andamento. Termine ou cancele antes.".into());
-    }
+    // A vez é reservada antes de qualquer outra coisa, e devolvida na saída pelo Drop.
+    let cancelado = reservar()?;
+    let _vez = Vez;
     let linha = platform::claude_command();
     let mut cmd = platform::background(&linha[0]);
     cmd.args(&linha[1..]).args(["auth", "login", "--claudeai"]);
@@ -131,8 +177,9 @@ pub fn entrar(app: &AppHandle, ambiente: &Ambiente, email: Option<&str>) -> Resu
         platform::kill_tree(pid);
         return Err("Não consegui falar com o Claude Code.".into());
     };
-    let cancelado = Arc::new(AtomicBool::new(false));
-    *guardadas() = Some(Entrando { pid, entrada, cancelado: cancelado.clone() });
+    if let Some(vez) = guardadas().as_mut() {
+        (vez.pid, vez.entrada) = (Some(pid), Some(entrada));
+    }
 
     let (texto, texto_erro) = (Arc::new(Mutex::new(String::new())), Arc::new(Mutex::new(String::new())));
     let leitores = [acompanhar(saida, texto.clone(), Some(app.clone())), acompanhar(erro, texto_erro.clone(), None)];
@@ -153,7 +200,6 @@ pub fn entrar(app: &AppHandle, ambiente: &Ambiente, email: Option<&str>) -> Resu
         }
         std::thread::sleep(Duration::from_millis(200));
     };
-    *guardadas() = None;
     // Com o processo encerrado a leitura acaba sozinha; sem isso o texto poderia vir pela metade.
     let _ = filho.wait();
     for leitor in leitores {
@@ -190,10 +236,47 @@ mod tests {
         assert_eq!(explicar("", ""), "O login não foi concluído. Tente de novo.");
     }
 
+    /// O endereço vira botão na tela: nada que não seja do Claude passa daqui.
     #[test]
-    fn sem_login_em_andamento_o_codigo_avisa_em_vez_de_travar() {
+    fn so_endereco_do_claude_chega_na_tela() {
+        for bom in [
+            "https://claude.ai/oauth/authorize?code=1",
+            "https://console.anthropic.com/x",
+            "https://claude.com/login",
+            "https://CLAUDE.AI/x",
+        ] {
+            assert!(do_claude(bom), "{bom}");
+        }
+        for ruim in [
+            "https://claude.ai.outro.com/x",
+            "https://naoeclaude.ai/x",
+            "https://outro.com/claude.ai",
+            "https://claude.ai@outro.com/x",
+            "http://claude.ai/x",
+            "https://anthropic.com.br/x",
+        ] {
+            assert!(!do_claude(ruim), "{ruim}");
+        }
+        // No meio do texto, o que vale é o do Claude, mesmo vindo depois de outro.
+        assert_eq!(endereco_em("veja https://outro.com/x e https://claude.ai/oauth \n").unwrap(), "https://claude.ai/oauth");
+        assert_eq!(endereco_em("só https://outro.com/x \n"), None);
+    }
+
+    /// Dois cliques seguidos em "Adicionar conta" não podem abrir dois logins.
+    #[test]
+    fn sem_login_em_andamento_o_codigo_avisa_e_a_vez_e_de_um_so() {
         assert!(!em_andamento());
         assert!(codigo("123").is_err());
         cancelar();
+
+        let _cancelado = reservar().unwrap();
+        let vez = Vez;
+        assert!(em_andamento(), "a vez vale desde a reserva, antes mesmo de o processo abrir");
+        assert!(reservar().is_err());
+        // Ainda sem processo: o código não tem para onde ir, mas não derruba nada.
+        assert!(codigo("123").is_err());
+        cancelar();
+        drop(vez);
+        assert!(!em_andamento());
     }
 }

@@ -1039,6 +1039,14 @@ fn conta_do_terminal(state: &AppState, id: &str) -> Option<String> {
     Some(terms.get(id)?.conta.clone())
 }
 
+/// Há terminal do IGNIS aberto nessa conta? Remover a conta debaixo de um terminal em uso tiraria
+/// do Claude Code, no meio do caminho, a pasta em que ele está rodando.
+fn terminal_aberto_na_conta(app: &AppHandle, conta: &str) -> bool {
+    use tauri::Manager;
+    let state = app.state::<AppState>();
+    state.terms.lock().is_ok_and(|terms| terms.values().any(|t| t.conta == conta))
+}
+
 /// Cada conta do Claude gasta o plano dela: sem conta pedida, vale a que estiver em uso.
 fn conta_do_uso(conta: Option<String>) -> String {
     conta.filter(|c| !c.is_empty()).unwrap_or_else(contas::em_uso)

@@ -218,7 +218,19 @@ fn tools(access: Access) -> Option<&'static str> {
 /// Permissões de uma execução sem ninguém olhando: o que não está liberado é negado.
 /// Enviar código só é possível no automático, e ali nunca reescrevendo o que já está no servidor.
 /// As regras daqui comparam só o texto; quem entende o comando é a guarda (`ignis` é o programa que ela roda).
+/// O login das contas do Claude não é assunto de bot nenhum: nem a credencial da conta principal,
+/// nem as pastas das outras contas, que guardam login e servidores MCP com segredo dentro.
+fn longe_do_login() -> Vec<String> {
+    let mut regras = vec!["Read(~/.claude/.credentials.json)".to_string(), "Read(~/.claude/.credentials.json.*)".to_string()];
+    if let Ok(pasta) = crate::contas::pasta_das_contas() {
+        let caminho = platform::plain(&pasta).display().to_string().replace('\\', "/");
+        regras.push(format!("Read(//{}/**)", caminho.trim_start_matches('/')));
+    }
+    regras
+}
+
 fn settings(access: Access, ignis: &Path) -> serde_json::Value {
+    let negados = |outros: &[&str]| -> Vec<String> { outros.iter().map(|s| s.to_string()).chain(longe_do_login()).collect() };
     if access == Access::Tudo {
         return serde_json::json!({
             "hooks": guarda::gancho(ignis, "tudo"),
@@ -226,7 +238,7 @@ fn settings(access: Access, ignis: &Path) -> serde_json::Value {
                 "defaultMode": "auto",
                 // Olhar a página não muda nada; navegar, clicar e digitar passam pela avaliação do modo automático.
                 "allow": ["mcp__navegador__browser_snapshot", "mcp__navegador__browser_take_screenshot", "mcp__navegador__browser_wait_for", "mcp__navegador__browser_mouse_move_xy", "mcp__navegador__browser_console_messages"],
-                "deny": ["Bash(git push --force*)", "Bash(git push -f*)", "Bash(git push * --force*)", "Bash(git push * -f*)"],
+                "deny": negados(&["Bash(git push --force*)", "Bash(git push -f*)", "Bash(git push * --force*)", "Bash(git push * -f*)"]),
             }
         });
     }
@@ -240,7 +252,7 @@ fn settings(access: Access, ignis: &Path) -> serde_json::Value {
         "permissions": {
             "defaultMode": if access == Access::Leitura { "dontAsk" } else { "acceptEdits" },
             "allow": allow,
-            "deny": ["mcp__*", "Bash(git commit:*)", "Bash(git push:*)", "Bash(gh:*)", "Bash(az:*)", "Bash(git * --output*)", "Bash(git * --ext-diff*)"],
+            "deny": negados(&["mcp__*", "Bash(git commit:*)", "Bash(git push:*)", "Bash(gh:*)", "Bash(az:*)", "Bash(git * --output*)", "Bash(git * --ext-diff*)"]),
         }
     })
 }
@@ -621,6 +633,12 @@ mod tests {
         let auto = settings(Access::Tudo, Path::new("/ignis"));
         assert_eq!((auto["permissions"]["defaultMode"].as_str(), tools(Access::Tudo)), (Some("auto"), None));
         assert!(auto["permissions"]["deny"].to_string().contains("--force"));
+        // O login do Claude fica fora do alcance de qualquer bot, em todos os níveis de acesso.
+        for a in [Access::Tudo, Access::Leitura, Access::Editar, Access::Comandos] {
+            let deny = settings(a, Path::new("/ignis"))["permissions"]["deny"].to_string();
+            assert!(deny.contains(".credentials.json"), "{a:?}");
+            assert!(deny.contains("contas-claude/**"), "{a:?}: {deny}");
+        }
         // A guarda vale nos dois, cada um com o seu limite.
         assert_eq!(auto["hooks"]["PreToolUse"][0]["hooks"][0]["args"], serde_json::json!(["guarda", "tudo"]));
         assert_eq!(settings(Access::Comandos, Path::new("/ignis"))["hooks"]["PreToolUse"][0]["hooks"][0]["args"][1], "travado");

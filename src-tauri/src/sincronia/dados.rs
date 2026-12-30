@@ -284,6 +284,24 @@ mod tests {
         }
     }
 
+    /// As contas do Claude são deste computador e guardam login: nunca sobem para a nuvem
+    /// nem acompanham a troca de conta do IGNIS.
+    #[test]
+    fn as_contas_do_claude_nao_saem_daqui() {
+        for nome in ["contas-claude", "contas-claude/contas.json", "contas-claude/c2/.credentials.json", "contas-claude/c2/.claude.json", "contas-claude-excluidas/c2-1/.credentials.json"] {
+            assert!(!conhecido(nome), "{nome}");
+        }
+        assert!(!DA_CONTA.iter().any(|n| n.contains("contas-claude")));
+
+        let d = pasta("contas-claude");
+        poe(&d, "notas/a.md", "A");
+        poe(&d, "contas-claude/contas.json", "{\"emUso\":\"c2\"}");
+        poe(&d, "contas-claude/c2/.credentials.json", "{\"token\":\"x\"}");
+        let r = retrato(&d).unwrap();
+        assert_eq!(r.arquivos.keys().collect::<Vec<_>>(), ["notas/a.md"]);
+        assert!(r.de_fora.is_empty());
+    }
+
     #[test]
     fn vai_e_volta_sem_a_pasta_deste_computador() {
         let d = pasta("ida");

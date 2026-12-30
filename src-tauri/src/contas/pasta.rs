@@ -19,7 +19,20 @@ pub const CONFIG_DIR: &str = "CLAUDE_CONFIG_DIR";
 /// Conta em uso, lida pelos scripts que gravam o consumo (ver usage.rs).
 pub const IGNIS_CONTA: &str = "IGNIS_CONTA";
 /// Passam na frente do login: numa conta escolhida pelo usuário elas saem.
-pub const PASSAM_NA_FRENTE: [&str; 3] = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"];
+/// Com qualquer uma delas o Claude Code usaria a chave, o outro provedor ou outra organização,
+/// e o gasto não iria para a assinatura que a pessoa escolheu.
+pub const PASSAM_NA_FRENTE: [&str; 10] = [
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_VERTEX",
+    "CLAUDE_CODE_USE_FOUNDRY",
+    "ANTHROPIC_BASE_URL",
+    "ANTHROPIC_PROFILE",
+    "ANTHROPIC_FEDERATION_RULE_ID",
+    "ANTHROPIC_ORGANIZATION_ID",
+];
 
 /// O que as contas compartilham com `~/.claude`, e se é pasta.
 const LIGADOS: [(&str, bool); 10] = [
@@ -77,9 +90,38 @@ pub fn ambiente_da_conta(id: &str, pasta: Option<&Path>) -> Ambiente {
     ambiente(id, pasta, herdou_conta())
 }
 
-/// Liga o nome da pasta da conta ao mesmo nome em `~/.claude`. Já existindo, não mexe.
+/// Esse caminho já é a ligação que queremos? `false` quando não existe nada ali.
+/// Uma pasta de verdade, ou uma ligação para outro lugar, não é "já está pronto": é erro,
+/// porque a conta passaria a usar conversas, hooks e plugins de um lugar que ninguém escolheu.
+fn ja_esta_ligado(link: &Path, alvo: &Path) -> Result<bool, String> {
+    let Ok(meta) = fs::symlink_metadata(link) else {
+        return Ok(false);
+    };
+    let estranho = || {
+        Err(format!(
+            "{} já existe e não é a ligação para {}. O IGNIS não mexe no que está lá: tire isso do caminho e tente de novo.",
+            platform::shown(link),
+            platform::shown(alvo)
+        ))
+    };
+    // Pasta de verdade (ou arquivo de verdade) no lugar da ligação.
+    if !meta.file_type().is_symlink() {
+        return estranho();
+    }
+    // Junção do Windows e symlink do Unix: os dois chegam no mesmo caminho real quando apontam certo.
+    match (fs::canonicalize(link), fs::canonicalize(alvo)) {
+        (Ok(a), Ok(b)) if a == b => Ok(true),
+        _ => estranho(),
+    }
+}
+
+/// Liga o nome da pasta da conta ao mesmo nome em `~/.claude`.
 fn ligar(link: &Path, alvo: &Path, pasta: bool) -> Result<(), String> {
-    if fs::symlink_metadata(link).is_ok() {
+    // No Windows os dois arquivos são cópia, não ligação: eles têm a própria conferência.
+    if cfg!(windows) && !pasta {
+        return copiar_igual(link, alvo);
+    }
+    if ja_esta_ligado(link, alvo)? {
         return Ok(());
     }
     let erro = |e: std::io::Error| format!("Não consegui ligar {}: {e}", platform::shown(link));
@@ -90,11 +132,7 @@ fn ligar(link: &Path, alvo: &Path, pasta: bool) -> Result<(), String> {
     }
     #[cfg(windows)]
     {
-        // Junção (`mklink /J`) só vale para pasta, e link de arquivo pede permissão de administrador:
-        // os dois arquivos (CLAUDE.md e settings.json) são copiados na criação da conta.
-        if !pasta {
-            return fs::copy(alvo, link).map(|_| ()).map_err(erro);
-        }
+        let _ = pasta;
         // Os caminhos vão por variável de ambiente: espaço e & num caminho quebrariam a linha do cmd.
         use std::os::windows::process::CommandExt;
         let saida = platform::background("cmd.exe")
@@ -112,19 +150,69 @@ fn ligar(link: &Path, alvo: &Path, pasta: bool) -> Result<(), String> {
     }
 }
 
-/// Deixa a pasta da conta pronta para uso: cria o que falta e liga o que é de todas as contas.
-/// Roda antes de cada uso, e só faz o que ainda não existe.
+/// No Windows, `CLAUDE.md` e `settings.json` são cópia: junção só vale para pasta e link de
+/// arquivo pede permissão de administrador. A cópia acompanha o original, senão a conta ficaria
+/// com um hook, uma permissão ou uma chave que a pessoa já tirou de `~/.claude`.
+fn copiar_igual(copia: &Path, original: &Path) -> Result<(), String> {
+    if fs::symlink_metadata(copia).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err(format!("{} é uma ligação posta por fora. O IGNIS não mexe nela.", platform::shown(copia)));
+    }
+    if fs::read(copia).ok() == fs::read(original).ok() {
+        return Ok(());
+    }
+    fs::copy(original, copia).map(|_| ()).map_err(|e| format!("Não consegui copiar {}: {e}", platform::shown(copia)))
+}
+
+/// O original sumiu de `~/.claude`: a conta não pode seguir com a sobra.
+/// Tira só o que o IGNIS pôs ali (a ligação, ou a cópia no Windows) e nunca o que está do outro lado.
+fn tirar_sobra(link: &Path, pasta: bool) -> Result<(), String> {
+    let Ok(meta) = fs::symlink_metadata(link) else {
+        return Ok(());
+    };
+    let erro = |e: std::io::Error| format!("Não consegui tirar {}: {e}", platform::shown(link));
+    if meta.file_type().is_symlink() {
+        // Junção do Windows sai por remove_dir; symlink do Unix, por remove_file. Nos dois o alvo fica.
+        let tirou = if cfg!(windows) && pasta { fs::remove_dir(link) } else { fs::remove_file(link) };
+        return tirou.map_err(erro);
+    }
+    if cfg!(windows) && !pasta && meta.is_file() {
+        return fs::remove_file(link).map_err(erro);
+    }
+    // Pasta ou arquivo de verdade: não é nosso, não se mexe.
+    Ok(())
+}
+
+/// Cria a pasta só para o dono. No Windows vale a ACL do perfil, que já é só dele.
+pub fn criar_pasta_do_dono(dir: &Path) -> Result<(), String> {
+    let erro = |e: std::io::Error| format!("Não consegui criar {}: {e}", platform::shown(dir));
+    if let Some(pai) = dir.parent() {
+        fs::create_dir_all(pai).map_err(erro)?;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        return match fs::DirBuilder::new().mode(0o700).create(dir) {
+            Ok(()) => Ok(()),
+            // Já existia, de uma versão que não apertava: aperta agora.
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(erro),
+            Err(e) => Err(erro(e)),
+        };
+    }
+    #[cfg(not(unix))]
+    return fs::create_dir_all(dir).map_err(erro);
+}
+
+/// Deixa a pasta da conta pronta para uso: cria o que falta, liga o que é de todas as contas e
+/// tira o que sobrou do que a pessoa apagou. Roda antes de cada uso.
 pub fn preparar(destino: &Path, origem: &Path) -> Result<(), String> {
-    fs::create_dir_all(destino).map_err(|e| format!("Não consegui criar {}: {e}", platform::shown(destino)))?;
+    criar_pasta_do_dono(destino)?;
     for (nome, eh_pasta) in LIGADOS {
         let alvo = origem.join(nome);
         if nome == CONVERSAS && !alvo.is_dir() {
             fs::create_dir_all(&alvo).map_err(|e| format!("Não consegui criar {}: {e}", platform::shown(&alvo)))?;
         }
-        if !alvo.exists() {
-            continue;
-        }
-        let r = ligar(&destino.join(nome), &alvo, eh_pasta);
+        let link = destino.join(nome);
+        let r = if alvo.exists() { ligar(&link, &alvo, eh_pasta) } else { tirar_sobra(&link, eh_pasta) };
         // Só as conversas são obrigatórias: sem elas, trocar de conta perderia a conversa em andamento.
         if nome == CONVERSAS {
             r?;
@@ -133,6 +221,25 @@ pub fn preparar(destino: &Path, origem: &Path) -> Result<(), String> {
         }
     }
     criar_claude_json(destino, &origem.with_file_name(".claude.json"))
+}
+
+/// O que o settings.json compartilhado traz que passaria na frente da conta escolhida.
+/// Devolve só os nomes, nunca o valor: eles costumam ser chave ou endereço interno.
+pub fn chaves_que_passam_na_frente(settings: &Path) -> Vec<String> {
+    let Ok(texto) = fs::read_to_string(settings) else {
+        return Vec::new();
+    };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&texto) else {
+        return Vec::new();
+    };
+    let mut achadas = Vec::new();
+    if v.get("apiKeyHelper").is_some_and(|x| !x.is_null()) {
+        achadas.push("apiKeyHelper".to_string());
+    }
+    if let Some(env) = v.get("env").and_then(serde_json::Value::as_object) {
+        achadas.extend(PASSAM_NA_FRENTE.iter().filter(|c| env.contains_key(**c)).map(|c| c.to_string()));
+    }
+    achadas
 }
 
 /// O `.claude.json` da pasta nova, só na criação: diz que a apresentação já foi vista e leva os
@@ -150,13 +257,25 @@ fn criar_claude_json(destino: &Path, origem: &Path) -> Result<(), String> {
         .unwrap_or_else(|| serde_json::json!({}));
     let conteudo = serde_json::json!({ "hasCompletedOnboarding": true, "mcpServers": mcp }).to_string();
     let tmp = destino.join(".claude.json.tmp");
-    fs::write(&tmp, conteudo).map_err(|e| format!("Não consegui criar os ajustes da conta: {e}"))?;
+    let _ = fs::remove_file(&tmp);
+    escrever_so_do_dono(&tmp, &conteudo)?;
+    fs::rename(&tmp, &arquivo).map_err(|e| format!("Não consegui criar os ajustes da conta: {e}"))
+}
+
+/// Escreve um arquivo que nasce já fechado: ninguém além do dono chega a ver o conteúdo,
+/// nem no instante entre criar e apertar a permissão.
+fn escrever_so_do_dono(arquivo: &Path, conteudo: &str) -> Result<(), String> {
+    use std::io::Write;
+    let mut abrir = fs::OpenOptions::new();
+    abrir.write(true).create_new(true);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600)).map_err(|e| e.to_string())?;
+        use std::os::unix::fs::OpenOptionsExt;
+        abrir.mode(0o600);
     }
-    fs::rename(&tmp, &arquivo).map_err(|e| format!("Não consegui criar os ajustes da conta: {e}"))
+    let erro = |e: std::io::Error| format!("Não consegui criar os ajustes da conta: {e}");
+    let mut f = abrir.open(arquivo).map_err(erro)?;
+    f.write_all(conteudo.as_bytes()).map_err(erro)
 }
 
 #[cfg(test)]
@@ -213,6 +332,106 @@ mod tests {
         fs::write(destino.join(".claude.json"), "{\"meu\":1}").unwrap();
         preparar(&destino, &origem).unwrap();
         assert_eq!(fs::read_to_string(destino.join(".claude.json")).unwrap(), "{\"meu\":1}");
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// Uma pasta de verdade no lugar da ligação: o IGNIS para e diz o que houve, sem apagar nada.
+    /// Deixar passar era o pior defeito possível — a conta usaria conversas que não são as de sempre.
+    #[test]
+    fn pasta_de_verdade_no_lugar_da_ligacao_e_erro_e_nada_se_perde() {
+        let base = rascunho("pasta-no-lugar");
+        let (origem, destino) = (base.join("claude"), base.join("c2"));
+        fs::create_dir_all(origem.join("projects")).unwrap();
+        fs::write(origem.join("projects/da-origem.jsonl"), "origem").unwrap();
+        fs::create_dir_all(destino.join("projects")).unwrap();
+        fs::write(destino.join("projects/minha.jsonl"), "conversa").unwrap();
+
+        let erro = preparar(&destino, &origem).unwrap_err();
+        assert!(erro.contains("projects") && erro.contains("já existe"), "{erro}");
+        assert_eq!(fs::read_to_string(destino.join("projects/minha.jsonl")).unwrap(), "conversa");
+        assert!(origem.join("projects/da-origem.jsonl").exists());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// Ligação apontando para outro lugar: também é erro, mesmo sendo ligação.
+    #[cfg(unix)]
+    #[test]
+    fn ligacao_para_o_lugar_errado_e_erro() {
+        let base = rascunho("ligacao-errada");
+        let (origem, destino, outro) = (base.join("claude"), base.join("c2"), base.join("outro"));
+        fs::create_dir_all(origem.join("projects")).unwrap();
+        fs::create_dir_all(&outro).unwrap();
+        fs::write(outro.join("de-outra-pessoa.jsonl"), "outro").unwrap();
+        fs::create_dir_all(&destino).unwrap();
+        std::os::unix::fs::symlink(&outro, destino.join("projects")).unwrap();
+
+        let erro = preparar(&destino, &origem).unwrap_err();
+        assert!(erro.contains("não é a ligação"), "{erro}");
+        // A ligação continua como estava e o que ela aponta não foi tocado.
+        assert!(fs::symlink_metadata(destino.join("projects")).unwrap().file_type().is_symlink());
+        assert!(outro.join("de-outra-pessoa.jsonl").exists());
+        let _ = fs::remove_dir_all(&base);
+
+        // Já ligado para o alvo certo não é erro nenhum: preparar roda a cada uso.
+        let base = rascunho("ligacao-certa");
+        let (origem, destino) = (base.join("claude"), base.join("c2"));
+        fs::create_dir_all(origem.join("projects")).unwrap();
+        preparar(&destino, &origem).unwrap();
+        preparar(&destino, &origem).unwrap();
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// O que a pessoa apagou de `~/.claude` sai da conta também, em vez de ficar pendurado.
+    #[cfg(unix)]
+    #[test]
+    fn o_que_sumiu_da_origem_sai_da_conta() {
+        let base = rascunho("sumiu");
+        let (origem, destino) = (base.join("claude"), base.join("c2"));
+        fs::create_dir_all(origem.join("skills")).unwrap();
+        preparar(&destino, &origem).unwrap();
+        assert!(fs::symlink_metadata(destino.join("skills")).is_ok());
+
+        fs::remove_dir_all(origem.join("skills")).unwrap();
+        preparar(&destino, &origem).unwrap();
+        assert!(fs::symlink_metadata(destino.join("skills")).is_err(), "a ligação pendurada tinha de sair");
+        // As conversas, que continuam na origem, ficam onde estavam.
+        assert!(fs::symlink_metadata(destino.join("projects")).unwrap().file_type().is_symlink());
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// A pasta da conta guarda login (no Windows) e servidores MCP: só o dono entra.
+    #[cfg(unix)]
+    #[test]
+    fn a_pasta_da_conta_e_so_do_dono() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = rascunho("modo-da-pasta");
+        let (origem, destino) = (base.join("claude"), base.join("contas-claude/c2"));
+        fs::create_dir_all(&origem).unwrap();
+        preparar(&destino, &origem).unwrap();
+        assert_eq!(fs::metadata(&destino).unwrap().permissions().mode() & 0o777, 0o700);
+
+        // Uma pasta que já existia aberta demais é apertada no uso seguinte.
+        fs::set_permissions(&destino, fs::Permissions::from_mode(0o755)).unwrap();
+        preparar(&destino, &origem).unwrap();
+        assert_eq!(fs::metadata(&destino).unwrap().permissions().mode() & 0o777, 0o700);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// O settings.json é de todas as contas: o que estiver lá passa na frente da conta escolhida.
+    /// O aviso diz o nome da chave e nunca o valor.
+    #[test]
+    fn o_aviso_lista_o_que_passaria_na_frente_da_conta() {
+        let base = rascunho("settings");
+        let a = base.join("settings.json");
+        assert!(chaves_que_passam_na_frente(&a).is_empty(), "sem arquivo, sem aviso");
+        fs::write(&a, r#"{"env":{"EDITOR":"vim"},"permissions":{}}"#).unwrap();
+        assert!(chaves_que_passam_na_frente(&a).is_empty(), "o que não atrapalha não vira aviso");
+        fs::write(&a, "não é json").unwrap();
+        assert!(chaves_que_passam_na_frente(&a).is_empty());
+        fs::write(&a, r#"{"apiKeyHelper":"/bin/pega-chave","env":{"ANTHROPIC_BASE_URL":"http://x","CLAUDE_CODE_USE_BEDROCK":"1","EDITOR":"vim"}}"#).unwrap();
+        let achadas = chaves_que_passam_na_frente(&a);
+        assert_eq!(achadas, ["apiKeyHelper", "CLAUDE_CODE_USE_BEDROCK", "ANTHROPIC_BASE_URL"]);
+        assert!(!achadas.join(" ").contains("pega-chave"), "o aviso não carrega o valor");
         let _ = fs::remove_dir_all(&base);
     }
 
