@@ -179,7 +179,8 @@ function instalarSimulacao() {
   // ?cenario=chave-por-cima: o settings.json de todas as contas traz o que passa na frente do login.
   if (cenario === "chave-por-cima") {
     for (const cmd of ["contas_claude_listar", "contas_claude_usar", "contas_claude_do_bot", "contas_claude_remover"]) {
-      respostas[cmd] = { ...contas, avisos: ["apiKeyHelper", "ANTHROPIC_API_KEY"] };
+      // Uma parte está no arquivo da pessoa e outra no ambiente em que o IGNIS abriu: a saída é outra.
+      respostas[cmd] = { ...contas, avisos: ["apiKeyHelper", "ANTHROPIC_API_KEY"], avisosDoAmbiente: ["ANTHROPIC_BASE_URL"] };
     }
   }
   // ?cenario=fila: o CTO com mensagens esperando. A primeira sai sozinha e fica rodando, sem resposta.
