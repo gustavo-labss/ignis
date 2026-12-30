@@ -5,7 +5,17 @@ import { lerAjustes } from "./ajustes";
 import { conferir, type Sinal, type Tarefa } from "./regras";
 
 /** O que o vigia guarda de uma execução em andamento. */
-export type ContaDoVigia = Pick<Tarefa, "retomadas" | "falhas" | "passo"> & { parar?: "retomar" | "desistir"; aviso?: "comando" | "sem-sinal" };
+export type ContaDoVigia = Pick<Tarefa, "retomadas" | "falhas" | "passo"> & {
+  parar?: "retomar" | "desistir";
+  /** O que o vigia já perguntou sobre esta execução e ainda não teve resposta. */
+  aviso?: "comando" | "sem-sinal" | "teto" | "desistida";
+  /** Travou e o vigia não pôde retomar agora (Parar tudo, teto de retomadas ou três ao mesmo tempo). */
+  travada?: boolean;
+  /** Há quanto tempo o bot não dá sinal de avanço, em milissegundos. `null`: não dá para saber. */
+  semAvanco?: number | null;
+  /** Há quanto tempo o mesmo comando está aberto, em milissegundos. */
+  comando?: number;
+};
 
 export const TRAVOU = "Parei de tentar: travou 3 vezes no mesmo passo.";
 export const AVISO_DE_TRAVADO =
@@ -36,8 +46,9 @@ export async function vigiar(rodando: Map<string, ContaDoVigia>, agora = Date.no
   const tarefas = [...rodando].map(([id, c]): Tarefa => ({ id, raiz: id, bot: id, texto: "", estado: "trabalhando", mudou: agora, gasto: 0, retomadas: c.retomadas, falhas: c.falhas, passo: c.passo, perguntou: c.aviso }));
   const r = conferir(tarefas, sinais, agora, ajustes);
   for (const t of r.tarefas) {
-    const aviso = t.perguntou === "comando" || t.perguntou === "sem-sinal" ? t.perguntou : undefined;
-    Object.assign(rodando.get(t.id)!, { retomadas: t.retomadas, falhas: t.falhas, passo: t.passo, aviso });
+    const aviso = t.perguntou === "antiga" ? undefined : t.perguntou;
+    const s = sinais[t.id];
+    Object.assign(rodando.get(t.id)!, { retomadas: t.retomadas, falhas: t.falhas, passo: t.passo, aviso, travada: t.estado === "travada", semAvanco: s?.semAvanco, comando: s?.comando });
   }
   for (const a of r.acoes) {
     if (a.tipo === "retomar") rodando.get(a.tarefa)!.parar = "retomar";

@@ -390,7 +390,7 @@ export function separarMemoria(texto: string): { texto: string; fatos: string[] 
 // ---------- Estado compartilhado pela tela e pelo relógio ----------
 
 /** Quem está rodando, desde quando e, se for coordenador, por quem espera. */
-type Rodando = { desde: number; pedido: string; gatilho: string; de?: Remetente; esperando?: string; aviso?: ContaDoVigia["aviso"]; retomadas?: number; passo?: string };
+type Rodando = { desde: number; pedido: string; gatilho: string; de?: Remetente; esperando?: string } & Partial<Pick<ContaDoVigia, "aviso" | "retomadas" | "passo" | "semAvanco" | "comando">>;
 type Loja = { bots: Bot[] | null; pasta: string; rodando: Record<string, Rodando> };
 let loja: Loja = { bots: null, pasta: "", rodando: {} };
 const ouvintes = new Set<() => void>();
@@ -1234,8 +1234,8 @@ export async function conferirGatilhos(root: string | null, onFim: (b: Bot, e: E
       const ctl = controles.get(id);
       const vivo = loja.rodando[id];
       // O que o vigia sabe desta execução aparece nas pendências: aviso, retomadas e último passo.
-      if (ctl?.vigia === conta && vivo && (vivo.aviso !== conta.aviso || vivo.retomadas !== conta.retomadas || vivo.passo !== conta.passo))
-        mudar({ rodando: { ...loja.rodando, [id]: { ...vivo, aviso: conta.aviso, retomadas: conta.retomadas, passo: conta.passo } } });
+      if (ctl?.vigia === conta && vivo && (vivo.aviso !== conta.aviso || vivo.retomadas !== conta.retomadas || vivo.passo !== conta.passo || vivo.semAvanco !== conta.semAvanco))
+        mudar({ rodando: { ...loja.rodando, [id]: { ...vivo, aviso: conta.aviso, retomadas: conta.retomadas, passo: conta.passo, semAvanco: conta.semAvanco, comando: conta.comando } } });
       // Só a execução que foi conferida: ela pode ter acabado e outra começado.
       if (conta.parar && ctl?.vigia === conta && ctl.chamando) void invoke("bot_stop", { id }).catch(() => {});
     }

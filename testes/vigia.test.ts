@@ -1,6 +1,7 @@
 // O que o vigia decide, com relógio de mentira: nada aqui roda bot nem gasta plano.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { MAX_CARTOES, avisosDoVigia, idDoAviso } from "../src/vigia/avisos.ts";
 import { pendencias } from "../src/vigia/pendencias.ts";
 import { ANTIGA, PADRAO, conferir, falhou, type Sinal, type Tarefa } from "../src/vigia/regras.ts";
 
@@ -86,7 +87,71 @@ test("pendência é o que parou e precisa de alguém, não o que só espera a ve
     bot("retido", { fila: [item("c", { retida: true })] }),
     bot("fora", { fila: [item("d")] }, true),
   ]);
-  assert.deepEqual(lista.map((p) => [p.item.id, p.motivo, p.podeRetomar]), [["b", "Parada por você", true], ["c", "Recado retido pelo limite", true], ["d", "Agente inativo neste computador", false]]);
+  assert.deepEqual(lista.map((p) => [p.item.id, p.rotulo, p.podeRetomar]), [["b", "Parada por você", true], ["c", "Recado retido pelo limite", true], ["d", "Agente inativo neste computador", false]]);
+});
+
+test("cada pendência diz pedido, feito, falta e responsável", () => {
+  const bot = (id: string, estado: object, rodando?: object) => ({ id, nome: id, inativo: false, estado, rodando });
+  const lista = pendencias([
+    bot("errou", { pausada: "erro", fila: [{ id: "a", texto: "compilar", em: 1, interrompida: true, falhas: { erro: "build quebrou", iguais: 1, total: 1, em: 1 } }] }),
+    bot("plano", { pausada: "plano", fila: [{ id: "b", texto: "revisar", em: 2, de: { id: "chefe", nome: "Chefe" } }] }),
+    bot("travou", {}, { desde: 3, pedido: "compilar", retomadas: 1, passo: "Bash: npm run build" }),
+    bot("longo", {}, { desde: 4, pedido: "rodar", aviso: "comando", passo: "Bash: npm test" }),
+  ]);
+  assert.deepEqual(lista.map((p) => [p.item.texto, p.rotulo, p.feito, p.falta]), [
+    ["compilar", "Travada, retomando", "Último passo: Bash: npm run build.", "Terminar. Retomada 1 de 3."],
+    ["rodar", "No mesmo comando há muito tempo", "Último passo: Bash: npm test.", "Sua decisão: está no mesmo comando há 1 min."],
+    ["compilar", "Terminou com erro", "Parou em: build quebrou.", "Terminar. Toque em Retomar."],
+    ["revisar", "Teto atingido", "Nada registrado ainda.", "Sua decisão: cheguei ao limite do plano nesta tarefa."],
+  ]);
+  assert.deepEqual(lista.map((p) => p.responsavel).slice(2), ["errou · pedido por você", "plano · pedido por Chefe"]);
+  assert.deepEqual(pendencias([bot("anda", {}, { desde: 5, pedido: "x" })]), [], "execução normal não é pendência");
+});
+
+test("cada pendência que pede ação vira cartão com frase e botões; o que você fecha não volta", () => {
+  const bot = (id: string, estado: object, rodando?: object) => ({ id, nome: id, inativo: false, estado, rodando });
+  const agora = 100 * MIN;
+  const lista = pendencias([
+    bot("Dev", {}, { desde: 1, pedido: "compilar", travada: true, semAvanco: 10 * MIN }),
+    bot("Rev", {}, { desde: 2, pedido: "revisar", retomadas: 1 }),
+    bot("QA", {}, { desde: 3, pedido: "testar", aviso: "comando", comando: 30 * MIN }),
+    bot("Doc", { pergunta: { texto: "posso apagar?", em: 4 } }),
+    bot("Velho", { pausada: "fechou", fila: [{ id: "v", texto: "antigo", em: agora - ANTIGA }] }),
+    bot("Novo", { pausada: "fechou", fila: [{ id: "n", texto: "recente", em: agora - MIN }] }),
+    bot("Parado", { pausada: "parado", fila: [{ id: "p", texto: "parado", em: 5 }] }),
+  ]);
+  const avisos = avisosDoVigia(lista, agora);
+  assert.deepEqual(avisos.map((a) => [a.titulo, a.texto, a.acoes]), [
+    ["Dev", "Dev travou: 10 min sem avançar.", ["parar-e-retomar", "parar", "parar-tudo"]],
+    ["Rev", "Rev travou. Retomei de onde parou.", ["parar", "parar-tudo"]],
+    ["QA", "QA está no mesmo comando há 30 min. Está certo?", ["esperar", "parar", "parar-e-retomar"]],
+    ["Doc", "Doc precisa de você: posso apagar?", ["responder"]],
+    ["Velho", "Há tarefas interrompidas. Retomar?", ["retomar", "descartar"]],
+  ]);
+  // Mais do que cabe na pilha: os outros viram "e mais N nas pendências".
+  assert.equal(MAX_CARTOES, 3);
+  assert.equal(avisos.length - MAX_CARTOES, 2);
+  // Fechar um cartão tira só o cartão: a tarefa continua na lista de pendências.
+  const fechados = new Set([idDoAviso(lista[0])]);
+  assert.deepEqual(
+    avisosDoVigia(lista, agora, fechados).map((a) => a.id),
+    avisos.slice(1).map((a) => a.id),
+  );
+  assert.equal(pendencias([bot("Dev", {}, { desde: 1, pedido: "compilar", travada: true, semAvanco: 10 * MIN })]).length, 1);
+});
+
+test("teto, falhas iguais e sem sinal têm cartão; esperar a vez ou a sua decisão de parar, não", () => {
+  const bot = (id: string, estado: object, rodando?: object) => ({ id, nome: id, inativo: false, estado, rodando });
+  const lista = pendencias([
+    bot("Plano", { pausada: "plano", fila: [{ id: "t", texto: "escrever", em: 1 }] }),
+    bot("Cego", {}, { desde: 2, pedido: "subir", aviso: "sem-sinal" }),
+    bot("Teimoso", { fila: [{ id: "f", texto: "tentar", em: 3, falhas: { erro: "quebrou", iguais: 3, total: 3, em: 3 } }] }),
+  ]);
+  assert.deepEqual(avisosDoVigia(lista, 10 * MIN).map((a) => [a.texto, a.acoes]), [
+    ["Não consigo saber se Cego avançou.", ["esperar", "parar", "parar-e-retomar"]],
+    ["Cheguei ao limite do plano nesta tarefa.", ["continuar", "parar-aqui"]],
+    ["Parei de tentar: Teimoso falhou 3 vezes do mesmo jeito.", ["ver"]],
+  ]);
 });
 
 test("desligado ou sem tarefas, não faz nada", () => {

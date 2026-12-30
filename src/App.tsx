@@ -35,7 +35,7 @@ import { contarAsJanelas, liberarJanelas, useDadosDeFora } from "./entreJanelas"
 import { EVENTO_ARQUIVOS_DEVOLVIDOS, EVENTO_ARQUIVO_ATIVO, EVENTO_MOSTRAR_BOT, type ArquivoAtivo, type RecadoDoEditor } from "./JanelaDeTela";
 import { ehTelaSolta, mostrarEstaJanela, soltarTela, useEvento, useJanelaAberta, useTelasSoltas, type TelaSolta } from "./janelas";
 import { carregarBots, conferirGatilhos, type Bot } from "./robos";
-import { AvisosDasAutomacoes } from "./quadros/Avisos";
+import { PilhaDeAvisos } from "./PilhaDeAvisos";
 import { carregarQuadros, conferirAutomacoes, ligarVizinhos } from "./quadros/loja";
 import { Quadros } from "./quadros/Quadros";
 import { Anotacoes } from "./Anotacoes";
@@ -830,7 +830,7 @@ export default function App() {
         </>
       )}
 
-      <AvisosDasAutomacoes />
+      <PilhaDeAvisos />
       {menuDaBarra && <MenuDeContexto x={menuDaBarra.x} y={menuDaBarra.y} rotulo="Itens da barra" opcoes={opcoesDaBarra()} onFechar={() => setMenuDaBarra(null)} />}
       {palette && <CommandPalette onRun={runCommand} onClose={() => setPalette(false)} />}
       {editor.modal}

@@ -551,49 +551,6 @@ path.q-solta {
   pointer-events: auto;
 }
 
-/* ----- Avisos das automações ----- */
-
-.q-avisos {
-  position: fixed;
-  right: var(--esp-folga);
-  bottom: calc(var(--ui-alt-p) + var(--esp-folga));
-  z-index: 40;
-  display: flex;
-  flex-direction: column;
-  gap: var(--esp-itens);
-  width: var(--quadro-aviso);
-}
-
-.q-aviso {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--esp-itens);
-  padding: var(--esp-cartao);
-  border-radius: var(--neo-r-modal);
-  background: var(--bg-2);
-  box-shadow: var(--neo-elevado);
-}
-
-.q-aviso > .icone {
-  margin-top: 6px;
-  color: var(--accent);
-}
-
-.q-aviso-textos {
-  flex: 1;
-  min-width: 0;
-}
-
-.q-aviso-textos p {
-  max-height: 10rem;
-  margin: 0;
-  overflow-y: auto;
-  color: var(--neo-texto-2);
-  font-size: var(--ui-texto-p);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 /* Coluna do meio apertada: o seletor encolhe para as barras caberem em duas linhas. */
 @container (max-width: 34rem) {
   .q-atual {

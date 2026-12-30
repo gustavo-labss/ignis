@@ -1,5 +1,8 @@
-// O que não terminou e por quê, tirado da fila de cada bot. Sem tela.
+// O que não terminou e por quê, tirado da fila de cada bot e do que o vigia sabe de quem está rodando.
+// Sem tela, sem disco e sem chamar modelo: só monta as quatro linhas de cada tarefa (pedido, feito, falta
+// e responsável) a partir do que já está guardado. Nada aqui inventa resumo.
 import { desistida, type EstadoDaFila, type Item } from "../fila.ts";
+import { TETOS } from "./regras.ts";
 
 export type BotComFila = {
   id: string;
@@ -7,59 +10,167 @@ export type BotComFila = {
   inativo: boolean;
   estado: EstadoDaFila & { pergunta?: { texto: string; em: number } };
   /** A execução de agora, quando o vigia tem algo a dizer sobre ela. */
-  rodando?: { desde: number; pedido: string; aviso?: "comando" | "sem-sinal"; retomadas?: number; passo?: string };
+  rodando?: {
+    desde: number;
+    pedido: string;
+    de?: { nome: string };
+    esperando?: string;
+    aviso?: "comando" | "sem-sinal" | "teto" | "desistida";
+    travada?: boolean;
+    retomadas?: number;
+    passo?: string;
+    semAvanco?: number | null;
+    comando?: number;
+  };
 };
-const AVISOS = { comando: "No mesmo comando há muito tempo", "sem-sinal": "Não sei se está avançando" } as const;
-/** Uma linha: o pedido (`item`), o responsável (`nome`), o que já foi feito, o que falta e o motivo. */
+
+/** Por que a tarefa está pendente. É isto que escolhe o chip, o tom e a frase do "Falta". */
+export type Motivo = "travada" | "retomando" | "comando" | "sem-sinal" | "voce" | "teto" | "desistida" | "erro" | "fechou" | "parado" | "retida" | "inativo";
+export type Tom = "neutro" | "destaque" | "erro";
+
+/** Uma linha da lista: o pedido (`item`), o responsável, o que já foi feito, o que falta e o motivo. */
 export type Pendencia = {
   bot: string;
   nome: string;
   item: Item;
-  motivo: string;
-  /** O que ainda precisa acontecer para ela andar. */
-  falta: string;
+  motivo: Motivo;
+  /** O que aparece no chip do estado. */
+  rotulo: string;
+  tom: Tom;
+  /** "Bot Dev · pedido por Bot CTO" (ou "· pedido por você"). */
+  responsavel: string;
   /** O último sinal de trabalho que o IGNIS tem dela. */
   feito: string;
+  /** O que ainda precisa acontecer para ela terminar. */
+  falta: string;
+  /** Desde quando ela está assim. */
+  desde: number;
+  /** Só na execução de agora: há quanto tempo sem avançar e há quanto tempo no mesmo comando. */
+  semAvanco?: number;
+  comando?: number;
   podeRetomar: boolean;
   /** Espera a sua resposta, e o botão é Responder. */
   pergunta?: { texto: string; em: number };
+  /** É a execução de agora: parar antes de retomar. */
   rodando?: true;
 };
 
-const PARADAS = {
-  parado: ["Parada por você", "você mandar seguir"],
-  erro: ["Terminou com erro", "tentar de novo"],
-  fechou: ["Interrompida ao fechar", "continuar de onde parou"],
-  plano: ["Limite do plano", "trocar de conta ou você mandar seguir"],
-} as const;
+/** Chip e tom de cada motivo. A travada não depende só da cor: tem ícone, a palavra e o filete na linha. */
+const CHIPS: Record<Motivo, readonly [string, Tom]> = {
+  travada: ["Travada", "erro"],
+  retomando: ["Travada, retomando", "destaque"],
+  comando: ["No mesmo comando há muito tempo", "destaque"],
+  "sem-sinal": ["Não sei se está avançando", "destaque"],
+  voce: ["Esperando você", "destaque"],
+  teto: ["Teto atingido", "erro"],
+  desistida: ["3 falhas iguais", "erro"],
+  erro: ["Terminou com erro", "neutro"],
+  fechou: ["Interrompida ao fechar", "neutro"],
+  parado: ["Parada por você", "neutro"],
+  retida: ["Recado retido pelo limite", "neutro"],
+  inativo: ["Agente inativo neste computador", "neutro"],
+};
 
-function motivo(item: Item, { inativo, estado }: BotComFila): readonly [string, string] | undefined {
-  if (inativo) return ["Agente inativo neste computador", "passar a tarefa a outro agente"];
-  if (desistida(item)) return ["3 falhas iguais", "você decidir o que fazer"];
-  if (item.retida) return ["Recado retido pelo limite", "você soltar o recado"];
+/** O chip da travada e o da retomada ganham o filete de erro na linha. */
+export const ehTravada = (m: Motivo) => m === "travada" || m === "retomando";
+
+const minutos = (ms: number) => Math.max(1, Math.round(ms / 60_000));
+
+function faltaDe(m: Motivo, d: { semAvanco: number; comando: number; retomadas: number; teto: string; pergunta?: string }): string {
+  switch (m) {
+    case "travada":
+      return `Terminar. Está sem avançar há ${minutos(d.semAvanco)} min.`;
+    case "retomando":
+      return `Terminar. Retomada ${d.retomadas} de ${TETOS.retomadas}.`;
+    case "comando":
+      return `Sua decisão: está no mesmo comando há ${minutos(d.comando)} min.`;
+    case "sem-sinal":
+      return "Sua decisão: não consigo saber se ele avançou.";
+    case "voce":
+      return `Sua resposta: ${d.pergunta ?? "ele parou para perguntar."}`;
+    case "teto":
+      return `Sua decisão: cheguei ao limite ${d.teto} nesta tarefa.`;
+    case "desistida":
+      return "Sua decisão: parei de tentar.";
+    case "retida":
+      return "Passou do limite de recados entre bots. Falta você soltar o recado.";
+    case "inativo":
+      return "Este agente não roda neste computador. Falta passar a tarefa a outro.";
+    default:
+      return "Terminar. Toque em Retomar.";
+  }
+}
+
+/** O que a equipe já devolveu entra na fila com esta marca (ver `emTexto`, em robos.ts). */
+const ehEntrega = (i: Item) => !!i.de && /^\[(resultado|problema): /.test(i.texto);
+
+function feitoDe(item: Item, b: BotComFila, agora: boolean): string {
+  const partes: string[] = [];
+  const passo = agora ? b.rodando?.passo : undefined;
+  if (passo) partes.push(`Último passo: ${passo}.`);
+  else if (item.falhas?.erro) partes.push(`Parou em: ${item.falhas.erro}.`);
+  else if (item.interrompida) partes.push("Começou e parou no meio.");
+  const entregues = [...new Set((b.estado.fila ?? []).filter(ehEntrega).map((i) => i.de!.nome))];
+  if (entregues.length) partes.push(`Equipe: ${entregues.join(", ")} entregou.`);
+  if (agora && b.rodando?.esperando) partes.push(`Equipe: ${b.rodando.esperando} está trabalhando.`);
+  return partes.join(" ") || "Nada registrado ainda.";
+}
+
+const PARADAS = { parado: "parado", erro: "erro", fechou: "fechou", plano: "teto" } as const;
+
+function motivoDe(item: Item, { inativo, estado }: BotComFila): Motivo | undefined {
+  if (inativo) return "inativo";
+  if (desistida(item)) return "desistida";
+  if (item.retida) return "retida";
   // Numa fila que anda, o que espera a vez não é pendência.
   return estado.pausada && PARADAS[estado.pausada];
 }
 
-const feitoDe = (item: Item) =>
-  item.falhas?.erro ? `parou em: ${item.falhas.erro}` : item.interrompida ? "começou e parou no meio" : "ainda não começou";
+function linha(b: BotComFila, item: Item, motivo: Motivo, extra: Partial<Pendencia> = {}): Pendencia {
+  const [rotulo, tom] = CHIPS[motivo];
+  const agora = !!extra.rodando;
+  const quem = (agora ? b.rodando?.de?.nome : item.de?.nome) ?? "você";
+  return {
+    bot: b.id,
+    nome: b.nome,
+    item,
+    motivo,
+    rotulo,
+    tom,
+    responsavel: `${b.nome} · pedido por ${quem}`,
+    feito: feitoDe(item, b, agora),
+    falta: faltaDe(motivo, {
+      semAvanco: b.rodando?.semAvanco ?? 0,
+      comando: b.rodando?.comando ?? 0,
+      retomadas: b.rodando?.retomadas ?? 0,
+      teto: agora ? "de retomadas" : "do plano",
+      pergunta: extra.pergunta?.texto,
+    }),
+    desde: item.em,
+    ...(agora && { semAvanco: b.rodando?.semAvanco ?? undefined, comando: b.rodando?.comando }),
+    podeRetomar: !b.inativo,
+    ...extra,
+  };
+}
 
-const doBot = (b: BotComFila): Pendencia[] => {
+function doBot(b: BotComFila): Pendencia[] {
   const paradas: Pendencia[] = (b.estado.fila ?? []).flatMap((item) => {
-    const m = motivo(item, b);
-    return m ? [{ bot: b.id, nome: b.nome, item, motivo: m[0], falta: m[1], feito: feitoDe(item), podeRetomar: !b.inativo }] : [];
+    const m = motivoDe(item, b);
+    return m ? [linha(b, item, m)] : [];
   });
   const { rodando } = b;
-  if (rodando?.aviso || rodando?.retomadas) {
-    const [motivo, falta] = rodando.aviso ? [AVISOS[rodando.aviso], "você dizer se espera ou para"] : ["Travada, retomando", "continuar de onde parou"];
+  if (rodando?.aviso || rodando?.retomadas || rodando?.travada) {
+    const motivo: Motivo = rodando.aviso ?? (rodando.travada ? "travada" : "retomando");
     const item = { id: "rodando", texto: rodando.pedido || "Tarefa em andamento", em: rodando.desde };
-    paradas.push({ bot: b.id, nome: b.nome, item, motivo, falta, feito: rodando.passo || "sem sinal do último passo", podeRetomar: true, rodando: true });
+    paradas.push(linha(b, item, motivo, { rodando: true, podeRetomar: true }));
   }
   const { pergunta } = b.estado;
   if (!pergunta) return paradas;
   const item = { id: "pergunta", texto: pergunta.texto, em: pergunta.em };
-  return [...paradas, { bot: b.id, nome: b.nome, item, motivo: "Esperando você", falta: "sua resposta", feito: "parou para perguntar", podeRetomar: false, pergunta }];
-};
+  return [...paradas, linha(b, item, "voce", { pergunta, podeRetomar: false })];
+}
 
-/** Perguntas primeiro; depois, o que parou há mais tempo. */
-export const pendencias = (bots: BotComFila[]): Pendencia[] => bots.flatMap(doBot).sort((a, b) => Number(!!b.pergunta) - Number(!!a.pergunta) || a.item.em - b.item.em);
+/** Precisa de você ou travou primeiro; depois as outras, a mais antiga em cima. */
+const naFrente = (p: Pendencia) => Number(ehTravada(p.motivo) || p.motivo === "voce" || p.motivo === "comando" || p.motivo === "sem-sinal");
+
+export const pendencias = (bots: BotComFila[]): Pendencia[] => bots.flatMap(doBot).sort((a, b) => naFrente(b) - naFrente(a) || a.desde - b.desde);

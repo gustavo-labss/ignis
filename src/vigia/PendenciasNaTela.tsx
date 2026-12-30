@@ -4,10 +4,12 @@ import { getCurrentWindow, UserAttentionType } from "@tauri-apps/api/window";
 import { separarAnexos } from "../anexos";
 import { naJanelaPrincipal, noTauri } from "../janelas";
 import { devolverNaFila, enviarAgora, inativo, marcarPergunta, pararBot, pararRetomados, retomarTravado, tirarMensagem, useBots } from "../robos";
-import { Botao, Modal, TextoCortavel } from "../ui";
+import { tempoRelativo } from "../tempo";
+import { Botao, Chip, Icone, Modal, TextoCortavel } from "../ui";
+import { aoPedirConversa, aoPedirPendencias } from "./abrir";
 import { gravarAjustes, lerAjustes } from "./ajustes";
-import { pendencias, type Pendencia } from "./pendencias";
-import "../FilaNaTela.css";
+import { ehTravada, pendencias, type Pendencia } from "./pendencias";
+import "./pendencias.css";
 
 export function Pendencias({ onStatus, onAbrirBot }: { onStatus: (msg: string) => void; onAbrirBot: (id: string) => void }) {
   const { bots, rodando } = useBots();
@@ -23,6 +25,9 @@ export function Pendencias({ onStatus, onAbrirBot }: { onStatus: (msg: string) =
     if (perguntas > antes.current && !document.hasFocus() && naJanelaPrincipal && noTauri) getCurrentWindow().requestUserAttention(UserAttentionType.Informational).catch(() => {});
     antes.current = perguntas;
   }, [perguntas]);
+  // Os cartões de aviso pedem por aqui para abrir a lista ou a conversa do agente.
+  useEffect(() => aoPedirPendencias(() => setAberto(true)), []);
+  useEffect(() => aoPedirConversa(onAbrirBot), [onAbrirBot]);
   if (!lista.length && !suspenso && !aberto) return null;
 
   const falhou = (e: unknown) => onStatus(`Não mexi na pendência: ${e}`);
@@ -37,11 +42,39 @@ export function Pendencias({ onStatus, onAbrirBot }: { onStatus: (msg: string) =
     onAbrirBot(p.bot);
   };
 
+  const botoes = (p: Pendencia) =>
+    p.rodando ? (
+      <>
+        <Botao tamanho="p" dica="Pode repetir o que já foi feito" onClick={() => void retomarTravado(p.bot).catch(falhou)}>
+          Parar e retomar
+        </Botao>
+        <Botao tamanho="p" onClick={() => void pararBot(p.bot).catch(falhou)}>
+          Parar
+        </Botao>
+      </>
+    ) : (
+      <>
+        {p.pergunta ? (
+          <Botao tamanho="p" onClick={() => responder(p)}>
+            Responder
+          </Botao>
+        ) : (
+          <Botao tamanho="p" desativado={!p.podeRetomar} dica={p.podeRetomar ? undefined : "Este agente não roda neste computador"} onClick={() => void enviarAgora(p.bot, p.item.id).catch(falhou)}>
+            Retomar
+          </Botao>
+        )}
+        <Botao tamanho="p" onClick={() => descartar(p)}>
+          Descartar
+        </Botao>
+      </>
+    );
+
   return (
     <>
-      <Botao tamanho="p" onClick={() => setAberto(true)}>
-        {lista.length === 1 ? "1 pendência" : lista.length ? `${lista.length} pendências` : "Retomadas suspensas"}
+      <Botao tamanho="p" variante="fantasma" onClick={() => setAberto(true)}>
+        {suspenso && !lista.length ? "Vigia parada" : suspenso ? `Vigia parada · ${lista.length}` : lista.length === 1 ? "1 pendência" : `${lista.length} pendências`}
       </Botao>
+      {/* Suspenso, o caminho de volta é o "Religar" da faixa: no rodapé não há mais o que parar. */}
       <Modal
         aberto={aberto}
         titulo="Pendências"
@@ -49,40 +82,53 @@ export function Pendencias({ onStatus, onAbrirBot }: { onStatus: (msg: string) =
           setAberto(false);
           setDescartada(undefined);
         }}
-        rodape={<Botao onClick={() => suspender(!suspenso)}>{suspenso ? "Religar retomadas" : "Parar tudo"}</Botao>}
+        rodape={
+          suspenso ? undefined : (
+            <Botao className="pend-parar-tudo" variante="perigo" onClick={() => suspender(true)}>
+              Parar tudo
+            </Botao>
+          )
+        }
       >
-        {suspenso && <p className="ui-nota">Retomadas suspensas: nada volta a rodar sozinho.</p>}
+        {suspenso && (
+          <p className="ui-nota">
+            Retomadas suspensas: nada volta a rodar sozinho.{" "}
+            <Botao tamanho="p" onClick={() => suspender(false)}>
+              Religar
+            </Botao>
+          </p>
+        )}
         {!lista.length && <p className="ui-nota">Nada pendente.</p>}
-        <div className="fila">
-          <ul>
-            {lista.map((p) => (
-              <li key={`${p.bot}:${p.item.id}`}>
-                <span className="fila-texto">
+        <ul className="pend-lista">
+          {lista.map((p) => (
+            <li key={`${p.bot}:${p.item.id}:${p.motivo}`} className={`pend-item${ehTravada(p.motivo) ? " pend-travada" : ""}`}>
+              <span className="pend-alto">
+                <Chip texto={p.rotulo} tom={p.tom} icone={ehTravada(p.motivo) ? <Icone nome="aviso" /> : undefined} />
+                <span className="pend-titulo">
                   <TextoCortavel texto={separarAnexos(p.item.texto).texto || "Imagem"} />
-                  <span className="fila-notas">
-                    {p.nome} · {p.motivo} · já fez: {p.feito} · falta: {p.falta}
-                  </span>
                 </span>
-                {p.rodando ? (
-                  <Botao tamanho="p" onClick={() => void retomarTravado(p.bot).catch(falhou)}>
-                    Parar e retomar
-                  </Botao>
-                ) : p.pergunta ? (
-                  <Botao tamanho="p" onClick={() => responder(p)}>
-                    Responder
-                  </Botao>
-                ) : (
-                  <Botao tamanho="p" desativado={!p.podeRetomar} onClick={() => void enviarAgora(p.bot, p.item.id).catch(falhou)}>
-                    Retomar
-                  </Botao>
-                )}
-                <Botao tamanho="p" onClick={() => (p.rodando ? void pararBot(p.bot).catch(falhou) : descartar(p))}>
-                  {p.rodando ? "Parar" : "Descartar"}
-                </Botao>
-              </li>
-            ))}
-          </ul>
-        </div>
+                <span className="pend-quando">{tempoRelativo(new Date(p.desde).toISOString())}</span>
+              </span>
+              <dl className="pend-campos">
+                <dt>Responsável</dt>
+                <dd>{p.responsavel}</dd>
+                <dt>Pedido</dt>
+                <dd>
+                  <TextoCortavel texto={separarAnexos(p.item.texto).texto || "Imagem"} className="pend-duas" />
+                </dd>
+                <dt>Feito</dt>
+                <dd>
+                  <TextoCortavel texto={p.feito} className="pend-duas" />
+                </dd>
+                <dt>Falta</dt>
+                <dd>
+                  <TextoCortavel texto={p.falta} className="pend-duas" />
+                </dd>
+              </dl>
+              <span className="pend-botoes">{botoes(p)}</span>
+            </li>
+          ))}
+        </ul>
         {descartada && (
           <p className="ui-nota">
             Tarefa descartada.{" "}

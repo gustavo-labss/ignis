@@ -10,7 +10,7 @@ import { soltarTela, telaDaqui, useAoFechar, useEvento, usePastaAberta, useRecad
 import { Kanban, useKanban } from "./Kanban";
 import { ultimoNome } from "./platform";
 import { esquecerProblemas } from "./problemas";
-import { AvisosDasAutomacoes } from "./quadros/Avisos";
+import { PilhaDeAvisos } from "./PilhaDeAvisos";
 import { ligarVizinhos } from "./quadros/loja";
 import { Quadros } from "./quadros/Quadros";
 import { RepoSelect, useRepositorios } from "./Repos";
@@ -124,7 +124,7 @@ function TelaQuadros({ onStatus }: Miolo) {
   return (
     <>
       <Quadros onStatus={onStatus} onAbrirBot={(id) => void emitTo("main", EVENTO_MOSTRAR_BOT, id)} telaCheia={false} />
-      <AvisosDasAutomacoes />
+      <PilhaDeAvisos />
     </>
   );
 }

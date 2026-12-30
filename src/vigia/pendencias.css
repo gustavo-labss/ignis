@@ -1,0 +1,98 @@
+/* Lista da janela "Pendências": uma tarefa por bloco, com os quatro campos sempre à vista. */
+
+.pend-lista {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-y: auto;
+}
+
+.pend-item {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-dentro);
+  padding: var(--esp-cartao) 0;
+  border-top: 1px solid var(--linha);
+}
+
+.pend-lista > .pend-item:first-child {
+  border-top: 0;
+}
+
+/* Travada nunca depende só da cor: tem ícone, a palavra "Travada" e este filete. */
+.pend-travada {
+  padding-left: var(--esp-itens);
+  border-left: 2px solid var(--error);
+}
+
+.pend-alto {
+  display: flex;
+  align-items: center;
+  gap: var(--esp-itens);
+  min-width: 0;
+}
+
+.pend-titulo {
+  flex: 1;
+  min-width: 0;
+}
+
+.pend-quando {
+  color: var(--neo-texto-2);
+  font-size: var(--ui-texto-p);
+  white-space: nowrap;
+}
+
+.pend-campos {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--esp-dentro) var(--esp-itens);
+  margin: 0;
+  font-size: var(--ui-texto-p);
+}
+
+.pend-campos dt {
+  color: var(--neo-texto-2);
+}
+
+.pend-campos dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--neo-texto);
+}
+
+/* O "Parar tudo" fica à esquerda do rodapé, longe dos botões de confirmar. */
+.pend-parar-tudo {
+  margin-right: auto;
+}
+
+/* O valor corta em 2 linhas; a dica de `TextoCortavel` mostra o resto (mouse e teclado). */
+.ui-corte.pend-duas {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  white-space: normal;
+}
+
+.pend-botoes {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--esp-dentro);
+}
+
+/* Janela estreita: o rótulo sobe para cima do valor e os botões quebram linha. */
+@container (max-width: 26rem) {
+  .pend-campos {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .pend-campos dd {
+    margin-bottom: var(--esp-dentro);
+  }
+}

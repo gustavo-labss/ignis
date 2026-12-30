@@ -164,12 +164,31 @@ function instalarSimulacao() {
     respostas.bot_anexo_gravar = `${raiz}/anexos/1767000000000-0-tela.png`;
   }
   // ?cenario=fila-erro e fila-desistida: a que falhou, antes e depois de o IGNIS parar de tentar.
-  if (cenario === "fila-erro" || cenario === "fila-desistida") {
-    const vezes = cenario === "fila-erro" ? 1 : 3;
-    respostas.bots_list[1][0].estado = JSON.stringify({ pausada: "erro", pergunta: vezes === 3 ? { em: 5, texto: "Posso fazer o push da branch de correção?" } : undefined, fila: [
-      { id: "f0", em: 1, texto: "Corrija a agência que some ao salvar", interrompida: true, falhas: { erro: "sem rede", iguais: vezes, total: vezes, em: Date.now() } },
+  // ?cenario=fila-plano: a mesma fila parada pelo limite do plano, que não tenta de novo sozinha.
+  if (cenario === "fila-erro" || cenario === "fila-desistida" || cenario === "fila-plano") {
+    const vezes = cenario === "fila-desistida" ? 3 : 1;
+    respostas.bots_list[1][0].estado = JSON.stringify({ pausada: cenario === "fila-plano" ? "plano" : "erro", pergunta: vezes === 3 ? { em: 5, texto: "Posso fazer o push da branch de correção?" } : undefined, fila: [
+      { id: "f0", em: 1, texto: "Corrija a agência que some ao salvar", interrompida: true, falhas: { erro: cenario === "fila-plano" ? "limite do plano" : "sem rede", iguais: cenario === "fila-plano" ? 0 : vezes, total: vezes, em: Date.now() } },
       ...(vezes === 3 ? [{ id: "f3", em: 4, texto: "Revisão pronta.", retida: true, cadeia: { id: "x", n: 81 }, de: { id: "b3", nome: "QA projeto-de-demonstracao" } }] : []),
     ] });
+  }
+  // ?cenario=vigia: o CTO travado e retomado pelo vigia, o Dev esperando você e mais três paradas.
+  // vigia-parado é o mesmo com o "Parar tudo" ligado; vigia-vazio, nada pendente e o vigia parado.
+  if (cenario === "vigia" || cenario === "vigia-parado" || cenario === "vigia-vazio") {
+    // Intervalo curto para a conferência do vigia caber na foto; o resto é o padrão.
+    localStorage.setItem("ignis.vigia", JSON.stringify({ ligado: true, intervaloMin: 0.3, suspenso: cenario !== "vigia" }));
+    const hora = 3600000;
+    if (cenario !== "vigia-vazio") {
+      respostas.bots_list[1][0].estado = JSON.stringify({ fila: [{ id: "f0", em: Date.now() - 14 * 60000, texto: "Corrija a agência que some ao salvar" }] });
+      respostas.bots_list[1][1].estado = JSON.stringify({ pergunta: { em: Date.now() - 6 * 60000, texto: "Posso fazer o push da branch de correção?" } });
+      respostas.bots_list[1][2].estado = JSON.stringify({ pausada: "fechou", fila: [
+        { id: "f1", em: Date.now() - 30 * hora, texto: "Reindexe as tabelas de atendimento", interrompida: true },
+        { id: "f2", em: Date.now() - 28 * hora, texto: "Confira o plano de consulta do relatório de horas" },
+      ] });
+      respostas.bots_list[1][3].estado = JSON.stringify({ pausada: "plano", fila: [{ id: "f3", em: Date.now() - 2 * hora, texto: "Revise o relatório de horas e aponte os erros", de: { id: "b0", nome: "CTO projeto-de-demonstracao" } }] });
+    }
+    // O sinal que o Rust daria: o CTO está há 12 minutos sem avançar, no mesmo passo.
+    respostas.bot_sinais = { b0: { semAvanco: 12 * 60000, passo: "Bash: npm run build" } };
   }
   let parar = () => {};
   const semGit = (cmd) => cenario === "sem-git" && /^git_/.test(cmd);
@@ -191,7 +210,7 @@ function instalarSimulacao() {
         if (args.job.id !== "b0") return new Promise(() => {});
         return { texto: `Passei a correção ao Dev.\n\n<delegar para="Dev projeto-de-demonstracao">Corrija a agência que some ao salvar.</delegar>`, sessao: "s1", negados: [] };
       }
-      if (cmd === "bot_run" && cenario === "fila") return new Promise((_, falhar) => (parar = () => falhar("Parado por você")));
+      if (cmd === "bot_run" && (cenario === "fila" || cenario?.startsWith("vigia"))) return new Promise((_, falhar) => (parar = () => falhar("Parado por você")));
       if (cmd === "bot_stop") parar();
       return cmd in respostas ? respostas[cmd] : cmd.startsWith("plugin:event") ? 1 : null;
     },
@@ -484,7 +503,13 @@ try {
     ["bots-fila-parada", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await clicar(".compositor button", "^Parar$"); }, "fila"],
     ["bots-fila-erro", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); }, "fila-erro"],
     ["bots-fila-desistida", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); }, "fila-desistida"],
+    ["bots-fila-plano", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); }, "fila-plano"],
     ["pendencias", async () => clicar(".statusbar button", "pendências$"), "fila-desistida"],
+    // O vigia confere a cada 20 segundos: a espera é para a travada aparecer na foto.
+    ["pendencias-vigia", async () => { await sleep(22000); await clicar(".statusbar button", "pendência"); }, "vigia"],
+    ["avisos-do-vigia", async () => sleep(22000), "vigia"],
+    ["pendencias-suspensa", async () => clicar(".statusbar button", "Vigia parada"), "vigia-parado"],
+    ["pendencias-vazia", async () => clicar(".statusbar button", "Vigia parada"), "vigia-vazio"],
     ["bots-configurar", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Configurar"); }],
     ["bots-rosto", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Configurar"); await rodar(`document.querySelector(".bots-rostos").scrollIntoView({ block: "center" })`); }],
     ["bots-memoria", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Memória"); }],

@@ -1,6 +1,7 @@
 /** Base de componentes do IGNIS. Importe daqui. */
 export { Botao, type Tamanho } from "./Botao";
 export { BotaoIcone } from "./BotaoIcone";
+export { Avisos, type AvisoNaTela } from "./Avisos";
 export { BotaoDeArquivo } from "./BotaoDeArquivo";
 export { BotaoNovaJanela } from "./BotaoNovaJanela";
 export { Campo } from "./Campo";
