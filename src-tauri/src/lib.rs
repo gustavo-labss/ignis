@@ -1376,11 +1376,18 @@ async fn term_window_open(message: serde_json::Value, app: AppHandle) -> Result<
 const BOTS_WINDOW: &str = "bots";
 
 /// Janela só dos bots. Também `async`, pelo mesmo motivo da de terminais.
+/// O pedido diz que bot mostrar e em que aba. Ele fica guardado antes de a janela existir: uma recém-criada
+/// ainda não está ouvindo, e busca o que a esperava assim que nasce.
 #[tauri::command]
-async fn bots_window_open(app: AppHandle) -> Result<(), String> {
+async fn bots_window_open(pedido: Option<serde_json::Value>, app: AppHandle) -> Result<(), String> {
+    if let Some(p) = pedido {
+        janelas::guardar_recado(BOTS_WINDOW, p);
+    }
     if let Some(window) = app.get_webview_window(BOTS_WINDOW) {
         let _ = window.unminimize();
-        return window.set_focus().map_err(|e| e.to_string());
+        window.set_focus().map_err(|e| e.to_string())?;
+        // Já aberta, ela não vai nascer de novo para buscar o pedido: é avisada agora.
+        return app.emit_to(BOTS_WINDOW, "recado", ()).map_err(|e| e.to_string());
     }
     tauri::WebviewWindowBuilder::new(&app, BOTS_WINDOW, tauri::WebviewUrl::App("index.html".into()))
         .title("IGNIS - Bots")

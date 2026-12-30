@@ -48,7 +48,9 @@ export function PilhaDeAvisos() {
         gravarAjustes({ suspenso: true });
         return pararRetomados();
       }
-      if (acao === "responder") abrirConversa(bot);
+      // O cartão da pergunta só sai quando a conversa abre; a pergunta em si continua nas pendências até
+      // você responder.
+      if (acao === "responder") return abrirConversa(bot);
       if (acao === "ver") abrirPendencias();
       return undefined;
     };
@@ -57,7 +59,7 @@ export function PilhaDeAvisos() {
     if (!feito) return fechar(v.id);
     void feito.then(
       () => fechar(v.id),
-      (e: unknown) => setErros((m) => new Map(m).set(v.id, `Não mexi na pendência: ${e}`)),
+      (e: unknown) => setErros((m) => new Map(m).set(v.id, acao === "responder" ? `Não abri a conversa: ${e}` : `Não mexi na pendência: ${e}`)),
     );
   };
 

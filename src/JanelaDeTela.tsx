@@ -8,6 +8,7 @@ import { contarAsJanelas, useDadosDeFora, useLiberar } from "./entreJanelas";
 import { TelaGit } from "./git/TelaGit";
 import { soltarTela, telaDaqui, useAoFechar, useEvento, usePastaAberta, useRecados, type TelaSolta } from "./janelas";
 import { Kanban, useKanban } from "./Kanban";
+import { EVENTO_MOSTRAR_BOT, type PedidoDeBot } from "./pedidoDeBot";
 import { ultimoNome } from "./platform";
 import { esquecerProblemas } from "./problemas";
 import { PilhaDeAvisos } from "./PilhaDeAvisos";
@@ -26,9 +27,6 @@ import "./Quadros.css";
 export const EVENTO_ARQUIVOS_DEVOLVIDOS = "arquivos-devolvidos";
 /** O arquivo que está na frente na janela do editor, para a árvore e o painel do Claude. */
 export const EVENTO_ARQUIVO_ATIVO = "arquivo-ativo";
-/** Pede que a principal mostre um bot, na aba de quem pediu: conversa para responder, configurar para ajustar. */
-export const EVENTO_MOSTRAR_BOT = "mostrar-bot";
-export type PedidoDeBot = { id: string; aba: "conversa" | "configurar" };
 /** O que a principal manda para a janela do editor. */
 export type RecadoDoEditor = { tipo: "abrir"; path: string } | ({ tipo: "receber" } & Abertos);
 export type ArquivoAtivo = { path: string; name: string; content: string };
@@ -123,7 +121,8 @@ function TelaQuadros({ onStatus, rodape }: Miolo) {
     return () => window.clearTimeout(demora);
   }, [onStatus]);
   if (!comBots) return null;
-  const mostrarBot = (id: string, aba: PedidoDeBot["aba"]) => void emitTo("main", EVENTO_MOSTRAR_BOT, { id, aba } satisfies PedidoDeBot);
+  // Devolve a promessa: o cartão de aviso só se dá por atendido depois que o pedido chega à principal.
+  const mostrarBot = (id: string, aba: PedidoDeBot["aba"]) => emitTo("main", EVENTO_MOSTRAR_BOT, { id, aba } satisfies PedidoDeBot);
   return (
     <>
       {/* No quadro o bot é a automação do card: abre onde se ajusta. Nas pendências é a conversa que você responde. */}

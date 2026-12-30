@@ -12,7 +12,7 @@ import { gravarAjustes, lerAjustes } from "./ajustes";
 import { ehTravada, pendencias, type Pendencia } from "./pendencias";
 import "./pendencias.css";
 
-export function Pendencias({ onStatus, onAbrirBot }: { onStatus: (msg: string) => void; onAbrirBot: (id: string) => void }) {
+export function Pendencias({ onStatus, onAbrirBot }: { onStatus: (msg: string) => void; /** Mostra o bot, aqui ou na janela dele; termina quando o pedido chegou. */ onAbrirBot: (id: string) => unknown }) {
   const { bots, rodando } = useBots();
   const [aberto, setAberto] = useState(false);
   const [suspenso, setSuspenso] = useState(() => !!lerAjustes().suspenso);
@@ -38,10 +38,10 @@ export function Pendencias({ onStatus, onAbrirBot }: { onStatus: (msg: string) =
   };
   const descartar = (p: Pendencia) => void (p.pergunta ? marcarPergunta(p.bot) : tirarMensagem(p.bot, p.item.id)).then(() => setDescartada(p), falhou);
   const desfazer = (p: Pendencia) => void (p.pergunta ? marcarPergunta(p.bot, p.pergunta) : devolverNaFila(p.bot, p.item)).then(() => setDescartada(undefined), falhou);
-  const responder = (p: Pendencia) => {
-    setAberto(false);
-    onAbrirBot(p.bot);
-  };
+  // A lista só fecha depois de a conversa abrir: se o bot não apareceu, você continua com o botão à mão.
+  // Responder mesmo é na conversa, então a pergunta segue pendente até você mandar a resposta.
+  const responder = (p: Pendencia) =>
+    void Promise.resolve(onAbrirBot(p.bot)).then(() => setAberto(false), falhou);
 
   const botoes = (p: Pendencia) =>
     p.rodando ? (

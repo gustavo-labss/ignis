@@ -32,8 +32,9 @@ import { trazerConteudoAntigo } from "./board";
 import { Bots } from "./Bots";
 import { EVENTO_BOT_NO_TERMINAL } from "./JanelaBots";
 import { contarAsJanelas, liberarJanelas, useDadosDeFora } from "./entreJanelas";
-import { EVENTO_ARQUIVOS_DEVOLVIDOS, EVENTO_ARQUIVO_ATIVO, EVENTO_MOSTRAR_BOT, type ArquivoAtivo, type PedidoDeBot, type RecadoDoEditor } from "./JanelaDeTela";
+import { EVENTO_ARQUIVOS_DEVOLVIDOS, EVENTO_ARQUIVO_ATIVO, type ArquivoAtivo, type RecadoDoEditor } from "./JanelaDeTela";
 import { ehTelaSolta, mostrarEstaJanela, soltarTela, useEvento, useJanelaAberta, useTelasSoltas, type TelaSolta } from "./janelas";
+import { EVENTO_MOSTRAR_BOT, abrirJanelaDosBots, pedirBotNaJanela, type PedidoDeBot } from "./pedidoDeBot";
 import { carregarBots, conferirGatilhos, type Bot } from "./robos";
 import { PilhaDeAvisos } from "./PilhaDeAvisos";
 import { carregarQuadros, conferirAutomacoes, ligarVizinhos } from "./quadros/loja";
@@ -336,11 +337,22 @@ export default function App() {
       levando.current.delete(id);
     }
   };
-  const levarBots = () => void invoke("bots_window_open").catch((e) => setStatus(`Não abri a janela dos bots: ${e}`));
+  /**
+   * Leva os bots para a janela deles, com o pedido de mostrar um, se houver. Quem pediu precisa saber se
+   * deu certo: o cartão de aviso só some depois de o pedido chegar.
+   */
+  const levarBots = async (pedido?: PedidoDeBot) => {
+    try {
+      await (pedido ? pedirBotNaJanela(pedido) : abrirJanelaDosBots());
+    } catch (e) {
+      setStatus(`Não abri a janela dos bots: ${e}`);
+      throw e;
+    }
+  };
   /** Leva para a janela dela ou, se já está lá, traz a janela para a frente. */
   const emJanela = (id: VisaoId) => {
     if (id === "terminals") terminais.levarParaJanela(!terminaisFora);
-    else if (id === "bots") levarBots();
+    else if (id === "bots") void levarBots();
     else if (ehTelaSolta(id)) void levar(id);
   };
   mostrarFora.current = emJanela;
@@ -402,13 +414,17 @@ export default function App() {
   useEffect(() => ligarVizinhos({ onStatus: setStatus, novaTarefa: (title, description) => quadro.add([{ title, description }]), onAnotou: () => setImportadas((n) => n + 1) }));
   const [botPedido, setBotPedido] = useState<PedidoDeBot | null>(null);
   // O pedido leva a aba: quem vem das pendências quer responder, quem vem do bloco de bot do quadro quer ajustar.
+  // Com os bots em janela própria o pedido vai junto: trazê-la para a frente sem ele deixava você procurando
+  // o bot na mão. Devolve quando o pedido chegou, para quem pediu só então dar o assunto por encerrado.
   const mostrarBot = (id: string, aba: PedidoDeBot["aba"] = "conversa") => {
-    if (!botsFora) setBotPedido({ id, aba });
+    if (botsFora) return levarBots({ id, aba });
+    setBotPedido({ id, aba });
     abrirVisao("bots");
+    return Promise.resolve();
   };
   useEvento<PedidoDeBot>(EVENTO_MOSTRAR_BOT, (p) => {
     if (!botsFora) void mostrarEstaJanela();
-    mostrarBot(p.id, p.aba);
+    return mostrarBot(p.id, p.aba);
   });
 
   // Conta: sincroniza sozinho. Os tipos de projeto que vierem de outro computador valem na hora.
@@ -799,13 +815,13 @@ export default function App() {
               "quadros",
               <Quadros
                 onStatus={setStatus}
-                onAbrirBot={(id) => mostrarBot(id, "configurar")}
+                onAbrirBot={(id) => void mostrarBot(id, "configurar")}
                 telaCheia={fullGraph}
                 onTelaCheia={view === "quadros" ? () => setGraphFull((v) => !v) : undefined}
                 onNovaJanela={() => emJanela("quadros")}
               />,
             )}
-          {vista("bots", <Bots root={root} pedido={botPedido} onNovaJanela={levarBots} onStatus={setStatus} onTerminal={terminais.abrirBot} />)}
+          {vista("bots", <Bots root={root} pedido={botPedido} onNovaJanela={() => void levarBots()} onStatus={setStatus} onTerminal={terminais.abrirBot} />)}
           {vista(
             "arquivos",
             <>
