@@ -90,6 +90,8 @@ fn ligar(link: &Path, alvo: &Path, pasta: bool) -> Result<(), String> {
     }
     #[cfg(windows)]
     {
+        // Junção (`mklink /J`) só vale para pasta, e link de arquivo pede permissão de administrador:
+        // os dois arquivos (CLAUDE.md e settings.json) são copiados na criação da conta.
         if !pasta {
             return fs::copy(alvo, link).map(|_| ()).map_err(erro);
         }
