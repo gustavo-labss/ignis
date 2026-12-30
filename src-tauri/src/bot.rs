@@ -108,7 +108,10 @@ pub fn bot_write(id: String, file: String, text: String) -> Result<(), String> {
 
 #[tauri::command]
 pub fn bot_delete(id: String) -> Result<(), String> {
-    fs::remove_dir_all(bot_dir(&bots_dir()?, &id)?).map_err(|e| e.to_string())
+    let dir = bot_dir(&bots_dir()?, &id)?;
+    // Aberto, o navegador prende arquivos da pasta.
+    navegador::close(&dir);
+    fs::remove_dir_all(dir).map_err(|e| e.to_string())
 }
 
 fn move_bot(from: &Path, to: &Path, id: &str) -> Result<(), String> {
@@ -120,6 +123,7 @@ fn move_bot(from: &Path, to: &Path, id: &str) -> Result<(), String> {
 /// Tira um bot da lista sem apagar: é o que acontece quando outro bot o exclui, e dá para desfazer.
 #[tauri::command]
 pub fn bot_trash(id: String) -> Result<(), String> {
+    navegador::close(&bot_dir(&bots_dir()?, &id)?);
     move_bot(&bots_dir()?, &trash_dir()?, &id)
 }
 
@@ -128,7 +132,8 @@ pub fn bot_restore(id: String) -> Result<(), String> {
     move_bot(&trash_dir()?, &bots_dir()?, &id)
 }
 
-/// Mostra o navegador do bot: a janela em que ele está trabalhando ou, com ele parado, uma para entrar nos sites.
+/// Abre a janela para o usuário entrar nos sites, ou traz a que já está aberta. Trabalhando, o navegador dele não
+/// tem janela: acompanha-se pelo painel.
 #[tauri::command(async)]
 pub fn bot_browser(id: String) -> Result<(), String> {
     let dir = bot_dir(&bots_dir()?, &id)?;
@@ -139,9 +144,26 @@ pub fn bot_browser(id: String) -> Result<(), String> {
         return Ok(());
     }
     if RUNNING.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|r| r.contains_key(&id)) {
-        return Err("Ele está trabalhando e ainda não abriu o navegador.".into());
+        return Err("Ele está trabalhando: acompanhe pelo painel. Para entrar num site, pare o bot antes.".into());
     }
     navegador::open(&id, &dir)
+}
+
+/// Fecha o navegador escondido de um bot parado: a tarefa acabou, ou o usuário pediu.
+#[tauri::command(async)]
+pub fn bot_browser_close(id: String) -> Result<(), String> {
+    let dir = bot_dir(&bots_dir()?, &id)?;
+    if !RUNNING.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(|r| r.contains_key(&id)) {
+        navegador::close(&dir);
+    }
+    Ok(())
+}
+
+/// Fecha os navegadores escondidos de todos os bots.
+pub fn close_browsers() {
+    if let Ok(bots) = bots_dir() {
+        navegador::close_all(&bots);
+    }
 }
 
 /// O que aparece no navegador do bot agora.
@@ -370,7 +392,7 @@ fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
         None => cmd.args(["--permission-mode", "auto"]),
     };
     if job.navegador && job.acesso == Access::Tudo {
-        if navegador::is_open(&job.id) {
+        if navegador::is_open(&job.id, &bot_dir(base, &job.id)?) {
             return Err("Feche a janela do navegador deste bot antes: ele usa a mesma.".into());
         }
         // Na primeira vez o Playwright é baixado, e isso passa do tempo que o Claude Code espera.

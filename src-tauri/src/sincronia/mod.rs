@@ -213,6 +213,7 @@ fn parado() -> Result<(), String> {
 pub fn conta_usar(levar: Option<bool>, prefs: Prefs) -> Result<Troca, String> {
     let base = status_dir()?;
     parado()?;
+    bot::close_browsers();
     let (nova, renovar) = {
         let m = memoria();
         let s = m.pendente.as_ref().ok_or("Entre de novo com seu email e senha.")?;
@@ -265,6 +266,7 @@ fn usar_com(
 pub fn conta_sair(prefs: Prefs) -> Result<Prefs, String> {
     let base = status_dir()?;
     parado()?;
+    bot::close_browsers();
     let c = conta(&base).ok_or("Nenhuma conta em uso")?;
     // Tirar o nome da conta vai junto com as pastas: se ficasse para depois e falhasse, os dados sem
     // conta ficariam em uso com o nome dela.

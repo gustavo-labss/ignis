@@ -444,7 +444,8 @@ fn guardar_kanban(base: &Path, antes: Option<&str>, depois: Option<&String>) -> 
 fn tirar_bot(base: &Path, id: &str) -> Result<(), String> {
     let (de, para) = (base.join("bots").join(id), vago(base.join("bots-excluidos").join(id)));
     fs::create_dir_all(base.join("bots-excluidos")).map_err(|e| e.to_string())?;
-    fs::rename(de, para).map_err(|e| format!("Não consegui tirar um bot excluído no outro computador: {e}"))
+    crate::navegador::close(&de);
+    fs::rename(&de, para).map_err(|e| format!("Não consegui tirar um bot excluído no outro computador: {e}"))
 }
 
 /// Deixa arquivadas exatamente as anotações da lista.

@@ -19,6 +19,7 @@ import { CONTINUACAO, cortarHistorico } from "./historico";
 import { ehLimiteDoPlano } from "./limiteDoPlano";
 import { lerAjustes } from "./vigia/ajustes";
 import { REGRA_DA_PERGUNTA, separarPergunta } from "./vigia/pergunta";
+import { tarefaConcluida } from "./navegadorRegra";
 import { AVISO_DE_TRAVADO, TRAVOU, noTeto, vigiar, type ContaDoVigia } from "./vigia/rodando";
 import { AO_MESMO_TEMPO } from "./vigia/regras";
 import { cadeiasComTotal, manterSoCadeias, somarNaCadeia, totalDaCadeia, zerarCadeia } from "./vigia/totais";
@@ -571,10 +572,13 @@ export const gravarAnexo = async (id: string, nome: string, base64: string) => {
 };
 
 /** O que está no navegador de um bot agora; null com ele fechado. */
-export type Tela = { titulo: string; url: string; imagem: string };
+export type Tela = { titulo: string; url: string; imagem: string; largura: number; altura: number; mouse: { x: number; y: number; cliques: number } | null };
 export const verNavegador = (id: string) => invoke<Tela | null>("bot_screen", { id });
 
-/** Mostra a janela em que o bot trabalha ou, com ele parado, uma para o usuário entrar nos sites. */
+/** Fecha o navegador escondido de um bot parado. */
+export const fecharNavegador = (id: string) => invoke<void>("bot_browser_close", { id });
+
+/** Com o bot parado, abre uma janela para o usuário entrar nos sites (ou traz a que já está aberta). */
 export const abrirNavegador = async (id: string) => {
   await prepararBot(id);
   await invoke<void>("bot_browser", { id });
@@ -1246,6 +1250,8 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
   /** Ninguém espera o resultado desta execução: dá para responder logo e contar o resto depois. */
   const solto = !origem && (gatilho === "manual" || !!primeiro);
   let exec: Execucao;
+  /** Ficou equipe trabalhando sem ele esperar: o resultado ainda vem, e a tarefa não acabou. */
+  let devendo = false;
   /** O Rust encerrou sem ninguém daqui pedir (o IGNIS fechando): não é hora de começar outra. */
   let parouDeFora = false;
   try {
@@ -1353,6 +1359,7 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
       relato = true;
     }
     // Sem a conversa para retomar, o que falta chega pela fila.
+    devendo = equipe.length > 0;
     for (const l of equipe.splice(0)) void entregarDepois(id, l);
     await gravarEstado(id, { sessao: conversa.sessao ?? undefined, pastaDaSessao: c.pasta });
     exec = await fechar({ ok: true, texto: texto || "Terminou sem nada a dizer." });
@@ -1405,6 +1412,9 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
   controles.delete(id);
   // Ninguém mais trabalha neste pedido nem tem mensagem dele guardada: a conta da equipe pode ir embora.
   usadas.forEach(fimDaCadeia);
+  // O navegador fica aberto entre uma execução e outra: fecha aqui, só com a tarefa concluída.
+  const agora = achar(id)?.estado;
+  if (c.navegador && c.acesso === "tudo" && tarefaConcluida({ ok: exec.ok, pergunta: agora?.pergunta, fila: agora?.fila, equipe: devendo })) void fecharNavegador(id)?.catch(() => {});
   const { [id]: _, ...rodando } = loja.rodando;
   mudar({ rodando });
   if (!parouDeFora) void despachar(id);

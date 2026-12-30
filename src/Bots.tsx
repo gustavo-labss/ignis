@@ -338,12 +338,12 @@ function ItemBot({ bot, ativo, rodando, onAbrir }: { bot: Bot; ativo: boolean; r
 }
 
 const PAINEL = "ignis.bots.navegador";
-/** O painel do navegador fica como o usuário deixou. */
+/** O painel do navegador fica como o usuário deixou. null: nunca mexeu. */
 const lerPainel = () => {
   try {
-    return localStorage.getItem(PAINEL) === "1";
+    return localStorage.getItem(PAINEL);
   } catch {
-    return false;
+    return null;
   }
 };
 const guardarPainel = (aberto: boolean) => {
@@ -369,9 +369,11 @@ function Detalhe({ bot, aba, onAba, rodando, root, onAbrirPasta, onTerminal, onS
   // Nem o IGNIS nem o bot têm pasta: ele não tem onde trabalhar.
   const semPastaAqui = semPastaParaTrabalhar(root, config.pasta, inativo(bot) !== "");
   const [navegador, setNavegador] = useState(() => lerPainel());
+  const [navegadorNaTela, setNavegadorNaTela] = useState(false);
   const comNavegador = config.navegador && config.acesso === "tudo";
   const mostrarNavegador = (abrir: boolean) => {
-    setNavegador(abrir);
+    setNavegador(abrir ? "1" : "0");
+    setNavegadorNaTela(abrir);
     guardarPainel(abrir);
   };
 
@@ -400,7 +402,7 @@ function Detalhe({ bot, aba, onAba, rodando, root, onAbrirPasta, onTerminal, onS
           </Botao>
         )}
         {aba === "conversa" && comNavegador && (
-          <BotaoIcone rotulo="Navegador" tamanho="p" ativo={navegador} icone={<Icone nome="navegador" />} onClick={() => mostrarNavegador(!navegador)} />
+          <BotaoIcone rotulo="Navegador" tamanho="p" ativo={navegadorNaTela} icone={<Icone nome="navegador" />} onClick={() => mostrarNavegador(!navegadorNaTela)} />
         )}
       </header>
       <div className="bots-abas">
@@ -409,7 +411,9 @@ function Detalhe({ bot, aba, onAba, rodando, root, onAbrirPasta, onTerminal, onS
       {aba === "conversa" ? (
         <div className="bots-conversa">
           <ConversaBot bot={bot} root={root} rodando={rodando} onEnviar={enviar} onStatus={onStatus} onAbrirPasta={onAbrirPasta} />
-          {comNavegador && navegador && <NavegadorDoBot bot={bot} onFechar={() => mostrarNavegador(false)} onStatus={onStatus} />}
+          {comNavegador && navegador !== "0" && (
+            <NavegadorDoBot key={bot.id} bot={bot} escolha={navegador} onVisivel={setNavegadorNaTela} onFechar={() => mostrarNavegador(false)} onStatus={onStatus} />
+          )}
         </div>
       ) : (
         <div className="bots-corpo">
@@ -565,7 +569,7 @@ function Configurar({ bot, onStatus, onFazer, semPasta, onTerminal, onExportar, 
   const notaNavegador =
     c.acesso !== "tudo"
       ? "Só no Automático."
-      : navegador.falta || `Um ${navegador.nome || "navegador"} só dele, com clique, teclado e mouse. Entre uma vez nos sites que ele vai usar; o login fica guardado.`;
+      : navegador.falta || `Um ${navegador.nome || "navegador"} só dele, sem janela: você acompanha pelo painel. Entre uma vez nos sites que ele vai usar; o login fica guardado.`;
   const [computador, setComputador] = useState("");
   useEffect(() => void esteComputador().then(setComputador).catch(() => {}), []);
   const noutro = c.gatilho !== "manual" && !!c.computador && !!computador && c.computador !== computador;

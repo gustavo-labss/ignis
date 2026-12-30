@@ -1354,6 +1354,7 @@ const FECHAR_APP: std::time::Duration = std::time::Duration::from_secs(1);
 /// Pode ser chamado mais de uma vez; na segunda não sobra nada para encerrar.
 fn ao_sair(app: &AppHandle) {
     bot::stop_all();
+    bot::close_browsers();
     fechar_todos(&app.state::<AppState>());
 }
 
@@ -1554,6 +1555,7 @@ pub fn run() {
             bot::bot_trash,
             bot::bot_restore,
             bot::bot_browser,
+            bot::bot_browser_close,
             bot::bot_screen,
             navegador::navegador_estado,
             bot::pastas_existem,
