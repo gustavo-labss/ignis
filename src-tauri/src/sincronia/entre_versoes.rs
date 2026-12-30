@@ -17,7 +17,7 @@
 //! Isso só uma instalação lado a lado prova.
 
 use super::dados::{aplicar, conhecido, retrato};
-use super::ida_e_volta::{cartao, imagem, quadro, Nuvem, Pc, PNG};
+use super::ida_e_volta::{bytes_de_png, cartao, imagem, quadro, Nuvem, Pc, PNG};
 use super::juntar::{juntar, Arquivos, ARQUIVADAS};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -166,7 +166,7 @@ fn revisado(base: &Path) -> String {
 fn a_011_mexe_no_cartao_com_imagem_e_a_imagem_volta_inteira() {
     let (mut mac, mut win, mut nuvem) = (Pc::novo("mac-011"), Pc::novo("win-011"), Nuvem::default());
     // Grande o bastante para ir em mais de um pedaço.
-    let png: Vec<u8> = (0..1_500_000u32).map(|i| (i % 251) as u8).collect();
+    let png = bytes_de_png(1_500_000);
     imagem(&mac.base, PNG, &png);
     mac.poe("kanban.json", &quadro(&[cartao(&mac.base, "a", true)]));
     assert_eq!(mac.sincronizar(&mut nuvem, None), None);

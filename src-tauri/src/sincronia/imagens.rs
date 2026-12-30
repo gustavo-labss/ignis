@@ -9,11 +9,12 @@
 //! `<pasta>/<nome>`, e cada computador completa com a pasta dele.
 
 use super::juntar::Arquivos;
-use crate::{bot::bot_dir, platform, safe_token};
+use crate::{anexos::formato, arquivos_md::safe_name, bot::bot_dir, platform, safe_token};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 /// Imagens das tarefas, ao lado do kanban.json.
@@ -22,6 +23,9 @@ pub const KANBAN: &str = "anexos-kanban";
 const PEDACO: usize = 900_000;
 /// O mesmo limite de anexos.rs: acima disto a imagem não vai, e o usuário fica sabendo.
 pub const MAX_BYTES: u64 = 5 * 1024 * 1024;
+/// Pedaços de uma imagem do tamanho máximo (base64 cresce 4 letras a cada 3 bytes). O que chega tem o mesmo
+/// limite do que sai: assim nada que subiu daqui é recusado do outro lado.
+const PEDACOS: usize = ((MAX_BYTES as usize).div_ceil(3) * 4).div_ceil(PEDACO);
 const TIPOS: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
 
 /// A pasta de imagens de um arquivo que viaja, quando ele tem uma.
@@ -34,14 +38,16 @@ pub fn pasta_de(arquivo: &str) -> Option<String> {
 
 fn nome_serve(nome: &str) -> bool {
     let tipo = nome.rsplit_once('.').map(|(_, e)| e).unwrap_or_default();
-    safe_token(nome, 80) && !nome.starts_with('.') && TIPOS.iter().any(|t| tipo.eq_ignore_ascii_case(t))
+    // `safe_name` recusa também os nomes reservados do Windows (CON, NUL, COM1): um deles, vindo da conta,
+    // faria a gravação falhar lá e parar a sincronização inteira.
+    safe_token(nome, 80) && safe_name(nome) && !nome.starts_with('.') && TIPOS.iter().any(|t| tipo.eq_ignore_ascii_case(t))
 }
 
 /// Uma pasta de imagens que este IGNIS conhece.
 fn pasta_serve(pasta: &str) -> bool {
     match pasta.split('/').collect::<Vec<_>>()[..] {
         [KANBAN] => true,
-        ["bots", id, "anexos"] => bot_dir(Path::new(""), id).is_ok(),
+        ["bots", id, "anexos"] => safe_name(id) && bot_dir(Path::new(""), id).is_ok(),
         _ => false,
     }
 }
@@ -136,7 +142,7 @@ pub fn na_nuvem(indice: &BTreeMap<String, String>) -> BTreeMap<String, Vec<Strin
     for chave in indice.keys() {
         let Some((caminho, parte)) = chave.rsplit_once('.') else { continue };
         let Some((i, n)) = parte.split_once("de").and_then(|(i, n)| Some((i.parse::<usize>().ok()?, n.parse::<usize>().ok()?))) else { continue };
-        if anexo_serve(caminho) && i >= 1 && i <= n {
+        if anexo_serve(caminho) && i >= 1 && i <= n && n <= PEDACOS {
             achados.entry(caminho.to_string()).or_insert((n, BTreeMap::new())).1.insert(i, chave.clone());
         }
     }
@@ -148,9 +154,29 @@ fn arquivo(base: &Path, nome: &str) -> PathBuf {
     nome.split('/').fold(base.to_path_buf(), |p, parte| p.join(parte))
 }
 
-/// Tamanho da imagem, se ela existe aqui.
+/// O arquivo de uma imagem anexada, se ele está mesmo aqui dentro: um arquivo comum (ligação simbólica não
+/// vale) numa pasta que, resolvida, continua dentro da pasta de dados. Senão, um nome de imagem apontaria
+/// para um arquivo de fora, que iria para a conta sem o usuário saber.
+fn anexo_aqui(base: &Path, nome: &str) -> Option<PathBuf> {
+    let caminho = arquivo(base, nome);
+    if !fs::symlink_metadata(&caminho).ok()?.is_file() {
+        return None;
+    }
+    let pasta = fs::canonicalize(caminho.parent()?).ok()?;
+    pasta.starts_with(fs::canonicalize(base).ok()?).then_some(caminho)
+}
+
+/// O começo do arquivo, que diz o formato de verdade. O nome acabar em `.png` não basta.
+fn e_imagem(caminho: &Path) -> bool {
+    let mut cabeca = Vec::new();
+    fs::File::open(caminho).and_then(|f| f.take(12).read_to_end(&mut cabeca)).is_ok() && formato(&cabeca).is_some()
+}
+
+/// Tamanho da imagem, se ela existe aqui e é mesmo uma imagem.
 fn tamanho(base: &Path, nome: &str) -> Option<u64> {
-    fs::metadata(arquivo(base, nome)).ok().filter(std::fs::Metadata::is_file).map(|m| m.len())
+    let caminho = anexo_aqui(base, nome)?;
+    let tamanho = fs::symlink_metadata(&caminho).ok()?.len();
+    e_imagem(&caminho).then_some(tamanho)
 }
 
 /// Imagens citadas que existem aqui, cabem e ainda não estão na conta.
@@ -168,7 +194,12 @@ pub fn grandes(base: &Path, citadas: &BTreeSet<String>) -> Vec<String> {
 pub fn com_pedacos(base: &Path, depois: &Arquivos, indice: &BTreeMap<String, String>) -> Result<Arquivos, String> {
     let mut para = depois.clone();
     for nome in falta_subir(base, &citadas(depois), na_nuvem(indice).keys()) {
-        let bytes = fs::read(arquivo(base, &nome)).map_err(|e| format!("Não consegui ler a imagem {nome}: {e}"))?;
+        let Some(caminho) = anexo_aqui(base, &nome) else { continue };
+        let bytes = fs::read(caminho).map_err(|e| format!("Não consegui ler a imagem {nome}: {e}"))?;
+        // Conferido de novo com o arquivo na mão: só vai para a conta o que é imagem e cabe no limite.
+        if bytes.len() as u64 > MAX_BYTES || formato(&bytes).is_none() {
+            continue;
+        }
         let texto = STANDARD.encode(bytes);
         let n = texto.len().div_ceil(PEDACO).max(1);
         for (i, pedaco) in texto.as_bytes().chunks(PEDACO).enumerate() {
@@ -186,7 +217,14 @@ pub fn trazer(base: &Path, citadas: &BTreeSet<String>, indice: &BTreeMap<String,
         let Some(pedacos) = la.get(nome).filter(|_| !destino.exists()) else { continue };
         let conteudo = baixar(&pedacos.iter().collect::<Vec<_>>())?;
         let texto: String = pedacos.iter().filter_map(|p| conteudo.get(p)).map(String::as_str).collect();
+        if texto.len() > PEDACOS * PEDACO {
+            continue;
+        }
         let Ok(bytes) = STANDARD.decode(texto) else { continue };
+        // O que chega passa pelo mesmo limite do que sai, e precisa ser mesmo uma imagem.
+        if bytes.len() as u64 > MAX_BYTES || formato(&bytes).is_none() {
+            continue;
+        }
         let erro = |e: std::io::Error| format!("Não consegui guardar a imagem {nome}: {e}");
         let pasta = destino.parent().ok_or("Caminho inválido")?;
         fs::create_dir_all(pasta).map_err(erro)?;
@@ -270,18 +308,116 @@ mod tests {
         assert_eq!(la["anexos-kanban/a.png"], ["anexos-kanban/a.png.1de2", "anexos-kanban/a.png.2de2"]);
     }
 
+    /// O começo de um PNG: é o que `formato` lê para saber que o arquivo é mesmo uma imagem.
+    const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\r";
+
+    fn png_com(bytes: usize) -> Vec<u8> {
+        let mut v = PNG.to_vec();
+        v.resize(bytes.max(PNG.len()), 0);
+        v
+    }
+
     #[test]
     fn imagem_grande_demais_nao_sobe_e_e_avisada() {
         let base = std::env::temp_dir().join(format!("ignis-imagens-{}", std::process::id()));
         let _ = fs::remove_dir_all(&base);
         fs::create_dir_all(base.join(KANBAN)).unwrap();
-        fs::write(base.join(KANBAN).join("1-0-ok.png"), b"x").unwrap();
-        fs::write(base.join(KANBAN).join("1-1-enorme.png"), vec![0u8; MAX_BYTES as usize + 1]).unwrap();
+        fs::write(base.join(KANBAN).join("1-0-ok.png"), PNG).unwrap();
+        fs::write(base.join(KANBAN).join("1-1-enorme.png"), png_com(MAX_BYTES as usize + 1)).unwrap();
         let citadas: BTreeSet<String> = ["anexos-kanban/1-0-ok.png", "anexos-kanban/1-1-enorme.png", "anexos-kanban/1-2-sumida.png"].iter().map(|s| (*s).to_string()).collect();
         assert_eq!(falta_subir(&base, &citadas, &[]), ["anexos-kanban/1-0-ok.png"]);
         assert_eq!(grandes(&base, &citadas), ["anexos-kanban/1-1-enorme.png"]);
         // A que já está na conta não sobe de novo.
         assert!(falta_subir(&base, &citadas, [&"anexos-kanban/1-0-ok.png".to_string()]).is_empty());
         let _ = fs::remove_dir_all(&base);
+    }
+
+    fn pasta_de_teste(qual: &str) -> PathBuf {
+        let base = std::env::temp_dir().join(format!("ignis-imagens-{qual}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(base.join(KANBAN)).unwrap();
+        base
+    }
+
+    #[test]
+    fn so_arquivo_de_imagem_que_mora_aqui_sobe() {
+        let base = pasta_de_teste("mora-aqui");
+        let fora = std::env::temp_dir().join(format!("ignis-fora-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&fora);
+        fs::create_dir_all(&fora).unwrap();
+        fs::write(fora.join("segredo.png"), PNG).unwrap();
+        fs::write(base.join(KANBAN).join("1-0-boa.png"), PNG).unwrap();
+        // Um arquivo de texto com nome de imagem.
+        fs::write(base.join(KANBAN).join("1-1-texto.png"), b"isto aqui e um texto, nao uma imagem").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(fora.join("segredo.png"), base.join(KANBAN).join("1-2-ligacao.png")).unwrap();
+
+        let nomes = ["anexos-kanban/1-0-boa.png", "anexos-kanban/1-1-texto.png", "anexos-kanban/1-2-ligacao.png"];
+        let citadas: BTreeSet<String> = nomes.iter().map(|s| (*s).to_string()).collect();
+        assert_eq!(falta_subir(&base, &citadas, &[]), ["anexos-kanban/1-0-boa.png"]);
+        assert!(grandes(&base, &citadas).is_empty());
+
+        // E nem pelo envio: o que vai para a conta é só a imagem de verdade.
+        let quadro = nomes.iter().map(|n| format!(r#""{n}""#)).collect::<Vec<_>>().join(",");
+        let depois = arqs(&[("kanban.json", &format!(r#"{{"cards":[{{"anexos":[{quadro}]}}]}}"#))]);
+        let para = com_pedacos(&base, &depois, &BTreeMap::new()).unwrap();
+        let subiram: Vec<&String> = para.keys().filter(|k| k.contains(".png.")).collect();
+        assert_eq!(subiram, ["anexos-kanban/1-0-boa.png.1de1"], "só a imagem de verdade vai para a conta");
+        let _ = fs::remove_dir_all(&base);
+        let _ = fs::remove_dir_all(&fora);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn pasta_de_imagens_que_aponta_para_fora_nao_sobe() {
+        let base = pasta_de_teste("pasta-ligada");
+        let fora = std::env::temp_dir().join(format!("ignis-fora-pasta-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&fora);
+        fs::create_dir_all(&fora).unwrap();
+        fs::write(fora.join("1-0-alheia.png"), PNG).unwrap();
+        // A pasta de anexos trocada por uma ligação para outro lugar do disco.
+        fs::remove_dir_all(base.join(KANBAN)).unwrap();
+        std::os::unix::fs::symlink(&fora, base.join(KANBAN)).unwrap();
+        let citadas: BTreeSet<String> = ["anexos-kanban/1-0-alheia.png".to_string()].into_iter().collect();
+        assert!(falta_subir(&base, &citadas, &[]).is_empty(), "a pasta resolvida fica fora da pasta de dados");
+        let _ = fs::remove_file(base.join(KANBAN));
+        let _ = fs::remove_dir_all(&base);
+        let _ = fs::remove_dir_all(&fora);
+    }
+
+    #[test]
+    fn a_chegada_tem_o_mesmo_limite_do_envio() {
+        // O limite de pedaços é o da maior imagem que este computador envia: nada que sobe é recusado lá.
+        assert_eq!(STANDARD.encode(vec![0u8; MAX_BYTES as usize]).len().div_ceil(PEDACO), PEDACOS);
+        let mut indice: BTreeMap<String, String> = BTreeMap::new();
+        for i in 1..=PEDACOS + 1 {
+            indice.insert(format!("anexos-kanban/grande.png.{i}de{}", PEDACOS + 1), String::new());
+        }
+        assert!(na_nuvem(&indice).is_empty(), "mais pedaços do que o limite: a imagem não é baixada");
+    }
+
+    #[test]
+    fn o_que_chega_precisa_ser_imagem_e_caber() {
+        let base = pasta_de_teste("chegada");
+        let pedacos = [("anexos-kanban/boa.png.1de1", STANDARD.encode(PNG)), ("anexos-kanban/falsa.png.1de1", STANDARD.encode(b"nao sou imagem"))];
+        let indice: BTreeMap<String, String> = pedacos.iter().map(|(k, _)| ((*k).to_string(), String::new())).collect();
+        let conteudo: Arquivos = pedacos.iter().map(|(k, v)| ((*k).to_string(), v.clone())).collect();
+        let citadas: BTreeSet<String> = ["anexos-kanban/boa.png".to_string(), "anexos-kanban/falsa.png".to_string()].into_iter().collect();
+        trazer(&base, &citadas, &indice, |p| Ok(p.iter().filter_map(|n| Some(((*n).clone(), conteudo.get(*n)?.clone()))).collect())).unwrap();
+        assert!(base.join(KANBAN).join("boa.png").exists());
+        assert!(!base.join(KANBAN).join("falsa.png").exists(), "o que não é imagem não vira arquivo aqui");
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn nome_reservado_do_windows_nao_e_anexo() {
+        assert!(nome_serve("1-0-foto.png"));
+        for ruim in ["CON.png", "nul.png", "COM1.png", "LPT9.png"] {
+            assert!(!nome_serve(ruim), "deveria recusar {ruim}");
+        }
+        // Nem pelo caminho citado num cartão: ele fica como está e não entra na conta.
+        let texto = r#"{"anexos":["anexos-kanban/CON.png"]}"#;
+        assert!(citadas(&arqs(&[("kanban.json", texto)])).is_empty());
+        assert!(na_nuvem(&[("anexos-kanban/CON.png.1de1".to_string(), String::new())].into_iter().collect()).is_empty());
     }
 }

@@ -112,12 +112,19 @@ pub(super) fn imagem(base: &Path, nome: &str, bytes: &[u8]) {
     fs::write(arquivo, bytes).unwrap();
 }
 
+/// Bytes de uma imagem de teste: começam como um PNG de verdade, porque só imagem viaja.
+pub(super) fn bytes_de_png(quantos: u32) -> Vec<u8> {
+    let mut v = b"\x89PNG\r\n\x1a\n".to_vec();
+    v.extend((0..quantos.saturating_sub(8)).map(|i| (i % 251) as u8));
+    v
+}
+
 #[test]
 fn vai_para_o_outro_computador_e_volta_sem_perder_nada() {
     let (mut mac, mut win, mut nuvem) = (Pc::novo("mac"), Pc::novo("win"), Nuvem::default());
     // Grande o bastante para ir em mais de um pedaço.
-    let png: Vec<u8> = (0..1_500_000u32).map(|i| (i % 251) as u8).collect();
-    let tela: Vec<u8> = (0..30_000u32).map(|i| (i % 97) as u8).collect();
+    let png = bytes_de_png(1_500_000);
+    let tela = bytes_de_png(30_000);
     imagem(&mac.base, PNG, &png);
     imagem(&mac.base, ANEXO, &tela);
     mac.poe("kanban.json", &quadro(&[cartao(&mac.base, "a", true)]));
@@ -169,7 +176,7 @@ fn vai_para_o_outro_computador_e_volta_sem_perder_nada() {
 #[test]
 fn envio_interrompido_nao_tira_nada_do_computador() {
     let (mut mac, mut win, mut nuvem) = (Pc::novo("mac-i"), Pc::novo("win-i"), Nuvem::default());
-    let png: Vec<u8> = (0..1_500_000u32).map(|i| (i % 251) as u8).collect();
+    let png = bytes_de_png(1_500_000);
     imagem(&mac.base, PNG, &png);
     mac.poe("kanban.json", &quadro(&[cartao(&mac.base, "a", true)]));
     for i in 0..4 {
