@@ -3,7 +3,8 @@
 // O mesmo fluxo vale para atualizar (RF-5); aí os botões falam em atualizar, que é o que acontece.
 import { useRef, useState } from "react";
 import { pararTudo, trabalhando, type Trabalhando } from "./aoFechar";
-import { adiarSaida, antesDeFechar, responderSaida, sincronia, sincronizar, useSincronia, verSaida, type Pergunta } from "./sincronia";
+import { enviarAteAcabar } from "./fluxoDeEnvio";
+import { adiarSaida, antesDeFechar, responderSaida, useSincronia, verSaida, type Pergunta } from "./sincronia";
 import { frasesDaSaida, nomeDoTipo, oQueParaAgora, tituloDeQuemTrabalha, verbo, type Motivo } from "./textosDoEnvio";
 import { Botao, ItemLista, Lista, Modal } from "./ui";
 
@@ -84,8 +85,11 @@ export function useModalDeEnvio({ onConta }: { onConta: () => void }) {
   const [situacao, setSituacao] = useState<Situacao | null>(null);
   const [motivo, setMotivo] = useState<Motivo>("fechar");
   const decidir = useRef<((fechar: boolean) => void) | null>(null);
+  /** Qual tentativa de envio vale agora: a resposta de uma tentativa abandonada não fecha o app. */
+  const tentativa = useRef(0);
 
   const responder = (fechar: boolean) => {
+    tentativa.current++;
     setSituacao(null);
     const f = decidir.current;
     decidir.current = null;
@@ -94,14 +98,14 @@ export function useModalDeEnvio({ onConta }: { onConta: () => void }) {
 
   /** Envia e, conforme o resultado, fecha ou mostra o motivo. */
   const enviar = () => {
+    const minha = ++tentativa.current;
+    // A tentativa ainda é esta, e o usuário não escolheu voltar nem fechar enquanto isso.
+    const atual = () => minha === tentativa.current && !!decidir.current;
     setSituacao({ tela: "enviando" });
-    void sincronizar().then((ok) => {
-      // Enquanto isso o usuário pode ter escolhido voltar ou fechar.
-      if (!decidir.current) return;
-      if (ok) return responder(true);
-      const { mensagem, entrar, pergunta } = sincronia();
-      if (pergunta) return setSituacao({ tela: "pergunta" });
-      setSituacao({ tela: "falha", mensagem: mensagem || "Não consegui enviar.", entrar });
+    void enviarAteAcabar(atual).then((passo) => {
+      if (!passo || !atual()) return;
+      if (passo.tela === "fechar") return responder(true);
+      setSituacao(passo);
     });
   };
 
@@ -122,10 +126,14 @@ export function useModalDeEnvio({ onConta }: { onConta: () => void }) {
 
   /** "Parar e fechar": o que foi feito até aqui fica registrado e vai junto. */
   const pararEFechar = (itens: Trabalhando[]) => {
+    const minha = ++tentativa.current;
     setSituacao({ tela: "enviando" });
     void pararTudo(itens).then(async () => {
-      if (!decidir.current) return;
-      if ((await antesDeFechar()) === "fechar") return responder(true);
+      if (minha !== tentativa.current || !decidir.current) return;
+      const plano = await antesDeFechar();
+      if (minha !== tentativa.current || !decidir.current) return;
+      if (plano === "fechar") return responder(true);
+      if (plano === "pergunta") return setSituacao({ tela: "pergunta" });
       enviar();
     });
   };
@@ -235,7 +243,7 @@ export function useModalDeEnvio({ onConta }: { onConta: () => void }) {
                 Entrar de novo
               </Botao>
             ) : (
-              <Botao variante="primario" onClick={enviar}>
+              <Botao variante="primario" onClick={() => enviar()}>
                 Tentar de novo
               </Botao>
             )}
