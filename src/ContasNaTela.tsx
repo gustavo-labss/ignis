@@ -1,13 +1,15 @@
 // As contas do Claude onde elas aparecem fora de Configurações: o painel de uso e a conversa do bot.
 // As regras e as chamadas ao Rust ficam em `src/contasClaude.ts`; aqui só o pedaço de tela.
 // Quem troca de conta é o usuário, com um clique: o IGNIS nunca troca sozinho.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Botao, Seletor } from "./ui";
 import {
+  conferirUmaVezNaSessao,
   contaDoBot,
   dicaDoContinuar,
   emUso,
   fixarContaDoBot,
+  nomeComSituacao,
   nomeDaConta,
   proximaConta,
   trocaDoContinuar,
@@ -22,14 +24,17 @@ import { limiteDoPlano } from "./limiteDoPlano";
 export function ContaDoUso({ contas }: { contas: Contas }) {
   const [erro, setErro] = useState("");
   if (!varias(contas)) return null;
+  const atual = emUso(contas).id;
   return (
     <Seletor
       rotulo="Conta em uso"
       className="usage-conta"
-      value={emUso(contas).id}
+      value={atual}
       erro={erro || undefined}
       ajuda="Trocar vale para os próximos pedidos."
-      opcoes={contas.contas.map((c) => ({ valor: c.id, rotulo: nomeDaConta(c) }))}
+      // Passar o IGNIS para uma conta sem login seria parar no primeiro pedido: ela aparece,
+      // para a pessoa saber que existe e o que houve com ela, mas não dá para escolher.
+      opcoes={contas.contas.map((c) => ({ valor: c.id, rotulo: nomeComSituacao(c), desativada: c.conectada === false && c.id !== atual }))}
       onChange={(e) =>
         void usarConta(e.target.value).then(
           () => setErro(""),
@@ -43,7 +48,13 @@ export function ContaDoUso({ contas }: { contas: Contas }) {
 /** Parou porque o plano acabou: troca para a conta seguinte e manda a mesma mensagem de novo. */
 export function ContinuarEmOutraConta({ bot, erro, onTentar, onStatus }: { bot: string; erro: string; onTentar: () => void; onStatus: (m: string) => void }) {
   const contas = useContas();
-  const outra = varias(contas) && limiteDoPlano(erro) ? proximaConta(contas, contaDoBot(contas, bot).id) : null;
+  const acabou = varias(contas) && limiteDoPlano(erro);
+  // Antes de oferecer a troca, uma conferida: uma conta que caiu desde a última abertura ainda
+  // aparece como boa, e mandar o bot para ela seria mandá-lo para outra parada.
+  useEffect(() => {
+    if (acabou) void conferirUmaVezNaSessao();
+  }, [acabou]);
+  const outra = acabou ? proximaConta(contas, contaDoBot(contas, bot).id) : null;
   if (!outra) return null;
   const trocar = async () => {
     try {
@@ -57,7 +68,7 @@ export function ContinuarEmOutraConta({ bot, erro, onTentar, onStatus }: { bot: 
     }
   };
   return (
-    <Botao tamanho="p" dica={dicaDoContinuar(contas, bot, outra)} onClick={() => void trocar()}>
+    <Botao tamanho="p" variante="primario" dica={dicaDoContinuar(contas, bot, outra)} onClick={() => void trocar()}>
       <span className="ui-corte">Continuar com {nomeDaConta(outra)}</span>
     </Botao>
   );

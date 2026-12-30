@@ -33,6 +33,8 @@ export type Contas = {
    * da conta escolhida: `apiKeyHelper`, chave de API, outro provedor. Vazio é o normal.
    */
   avisos?: string[];
+  /** O mesmo, para o que vem do ambiente em que o IGNIS abriu: a saída é outra. */
+  avisosDoAmbiente?: string[];
   /**
    * Recado de uma vez só sobre o que acabou de acontecer (um login que sobrou de uma tentativa
    * interrompida, um logout que a Anthropic não confirmou). Chega só a quem pediu a mudança e
@@ -54,6 +56,13 @@ export const emUso = (c: Contas): Conta => achar(c, c.emUso) ?? achar(c, PRINCIP
 /** Como chamar a conta na tela. */
 export const nomeDaConta = (conta: Conta | null): string => conta?.email || (conta?.id === PRINCIPAL ? "Conta principal" : "Conta sem login");
 
+/**
+ * O mesmo nome, com o aviso quando o login dela caiu. Nas listas em que a conta é só uma opção
+ * (o seletor do bot, o do painel de uso), escolher uma conta desconectada é escolher uma parada:
+ * o nome precisa dizer isso ali mesmo.
+ */
+export const nomeComSituacao = (conta: Conta): string => (conta.conectada === false ? `${nomeDaConta(conta)} (desconectada)` : nomeDaConta(conta));
+
 /** Só com mais de uma conta as escolhas de conta aparecem. */
 export const varias = (c: Contas): boolean => c.contas.length > 1;
 
@@ -73,6 +82,39 @@ export const contaDoBot = (c: Contas, bot: string): Conta => achar(c, contaFixa(
  * Sem conta fixa, a conta do bot é a que estiver em uso, e é ela que muda.
  */
 export const trocaDoContinuar = (c: Contas, bot: string): "bot" | "emUso" => (contaFixa(c, bot) ? "bot" : "emUso");
+
+/**
+ * A nota embaixo do seletor de conta do bot. Um bot preso a uma conta sem login só vai descobrir
+ * isso quando parar no meio de um trabalho: o aviso fica onde a conta é escolhida.
+ */
+export const notaDaContaDoBot = (c: Contas, bot: string): string => {
+  const fixa = contaFixa(c, bot);
+  const nota = fixa ? "Ele sempre roda nesta conta, mesmo que você esteja usando outra." : "Ele roda na conta que estiver em uso no IGNIS.";
+  const semLogin = achar(c, fixa)?.conectada === false;
+  return semLogin ? `${nota} Esta conta está sem login. Entre de novo em Configurações > Contas do Claude.` : nota;
+};
+
+/**
+ * O aviso de que o gasto não vai para a conta escolhida, em parágrafos. Vazio é o normal.
+ *
+ * Só aparece com a conta principal em uso: nas contas criadas aqui o IGNIS fixa tudo isso no
+ * `--settings`, e nada do computador passa na frente delas. O que vem do ambiente não se resolve
+ * no arquivo, então o caminho é dito à parte.
+ */
+export const avisoDoQuePassaNaFrente = (c: Contas): string[] => {
+  const arquivo = c.avisos ?? [];
+  const ambiente = c.avisosDoAmbiente ?? [];
+  if (c.emUso !== PRINCIPAL || (!arquivo.length && !ambiente.length)) return [];
+  const saidas = [
+    arquivo.length ? `Para resolver: abra o arquivo ~/.claude/settings.json, apague ${arquivo.join(", ")} e salve.` : "",
+    ambiente.length ? `${ambiente.join(", ")} vem do ambiente em que o IGNIS abriu, não do arquivo: tire de lá e abra o IGNIS de novo.` : "",
+  ].filter(Boolean);
+  return [
+    "Atenção: a conta escolhida aqui não está sendo usada. O Claude deste computador tem uma chave de API (ou outro provedor) que passa na frente, e o gasto vai para ela, não para a sua assinatura.",
+    `${saidas.join(" ")} Se não foi você que colocou, peça ajuda a quem configurou este computador.`,
+    "Se foi você que configurou assim de propósito, pode deixar como está.",
+  ];
+};
 
 /** A dica do botão: o nome inteiro da conta e, quando a troca vale para mais gente, o aviso. */
 export const dicaDoContinuar = (c: Contas, bot: string, outra: Conta): string =>
@@ -117,8 +159,30 @@ const guardar = (c: Contas) => {
 export const contasAgora = (): Contas => atual;
 export const useContas = (): Contas => useSyncExternalStore(assinar, contasAgora);
 
+/** Já perguntamos o login de todas nesta abertura do app? */
+let conferiu = false;
+let conferindo: Promise<unknown> | null = null;
+
 /** Lê o que está no disco. Com `conferir`, pergunta o login de todas as contas antes (demora alguns segundos). */
-export const carregarContas = async (conferir = false): Promise<Contas> => guardar(await invoke<Contas>("contas_claude_listar", { conferir }));
+export const carregarContas = async (conferir = false): Promise<Contas> => {
+  const contas = guardar(await invoke<Contas>("contas_claude_listar", { conferir }));
+  if (conferir) conferiu = true;
+  return contas;
+};
+
+/**
+ * Confere o login de todas, uma vez só por abertura do app. Quem está conectada não fica guardado
+ * entre aberturas: sem conferir, uma conta que caiu seria oferecida como saída para o limite do
+ * plano, levando a pessoa a outra parada. Demora alguns segundos, então só acontece quando o
+ * resultado vai mesmo ser usado, e nunca duas vezes ao mesmo tempo.
+ */
+export const conferirUmaVezNaSessao = async (): Promise<void> => {
+  if (conferiu) return;
+  conferindo ??= carregarContas(true)
+    .catch(() => {})
+    .finally(() => (conferindo = null));
+  await conferindo;
+};
 
 /** Uma mudança feita em qualquer janela chega a todas. */
 export const ouvirContas = () => ouvir<Contas>("contas-claude", guardar);
@@ -128,17 +192,21 @@ export const ouvirContas = () => ouvir<Contas>("contas-claude", guardar);
  * janela muda as outras na hora. Fora do app (vitrine, teste) fica só a conta principal.
  */
 export function acompanharContas(): () => void {
-  let parar: (() => void) | null = null;
+  const paradas: (() => void)[] = [];
   let saiu = false;
-  void ouvirContas().then(
-    (f) => (saiu ? f() : (parar = f)),
-    () => {},
-  );
+  const ligar = (p: Promise<() => void>) =>
+    void p.then(
+      (f) => (saiu ? f() : paradas.push(f)),
+      () => {},
+    );
+  ligar(ouvirContas());
+  // O endereço do login é acompanhado desde aqui, e não da seção das contas: o login é do app e
+  // segue mesmo com a seção fechada, então o endereço precisa estar lá quando ela voltar.
+  ligar(ouvirEndereco((endereco) => mudarEntrada(entrada.conta === null ? {} : { endereco })));
   void carregarContas().catch(() => {});
   return () => {
     saiu = true;
-    parar?.();
-    parar = null;
+    for (const f of paradas.splice(0)) f();
   };
 }
 
@@ -151,16 +219,82 @@ export const fixarContaDoBot = async (bot: string, conta: string): Promise<Conta
 export const removerConta = async (id: string): Promise<Contas> => guardar(await invoke<Contas>("contas_claude_remover", { id }));
 
 /** Começa o login no navegador. `id` vazio cria uma conta nova. Responde com a conta quando ele termina. */
-export const entrarNaConta = (id: string, email: string): Promise<Conta> =>
+const entrarNaConta = (id: string, email: string): Promise<Conta> =>
   invoke<Conta>("contas_claude_entrar", { id: id || null, email: email.trim() || null });
 
 /** O código que o navegador mostrou, quando ele pede para colar. */
 export const mandarCodigo = (codigo: string): Promise<void> => invoke("contas_claude_codigo", { codigo });
 
-export const cancelarEntrada = (): Promise<void> => invoke("contas_claude_cancelar");
+const cancelarEntrada = (): Promise<void> => invoke("contas_claude_cancelar");
 
 /** O endereço para abrir no navegador, avisado assim que o login começa. */
-export const ouvirEndereco = (f: (endereco: string) => void) => ouvir<string>("contas-claude-endereco", f);
+const ouvirEndereco = (f: (endereco: string) => void) => ouvir<string>("contas-claude-endereco", f);
+
+// ---------- O login em andamento, fora da tela ----------
+
+/**
+ * Um login de cada vez, e ele é do app, não da seção: o processo segue no Rust mesmo com a
+ * seção fechada, e termina do mesmo jeito. Por isso o andamento mora aqui fora — sair de
+ * "Contas do Claude" e voltar encontra o mesmo cartão, com o Cancelar e o campo do código.
+ */
+export type Entrada = {
+  /** Em que conta se está entrando: o id, ou "" numa conta nova. `null` quando não há login. */
+  conta: string | null;
+  /** O endereço para abrir no navegador. Vazio enquanto o Claude Code não o mostra. */
+  endereco: string;
+  /** O que o último login deixou para ler: o "Pronto" ou o que deu errado. */
+  recado: string;
+  erro: string;
+};
+
+const SEM_LOGIN: Entrada = { conta: null, endereco: "", recado: "", erro: "" };
+let entrada: Entrada = SEM_LOGIN;
+const deOlhoNoLogin = new Set<() => void>();
+const assinarEntrada = (f: () => void) => {
+  deOlhoNoLogin.add(f);
+  return () => void deOlhoNoLogin.delete(f);
+};
+const mudarEntrada = (mudanca: Partial<Entrada>) => {
+  entrada = { ...entrada, ...mudanca };
+  for (const f of [...deOlhoNoLogin]) f();
+};
+
+export const entradaAgora = (): Entrada => entrada;
+export const useEntrada = (): Entrada => useSyncExternalStore(assinarEntrada, entradaAgora);
+
+/** Tira da tela o que o último login deixou escrito. */
+export const esquecerOLogin = () => mudarEntrada({ recado: "", erro: "" });
+
+/**
+ * Qual tentativa está valendo. Cancelar e clicar logo em "Adicionar conta" deixa a primeira ainda
+ * terminando por baixo: sem isto, o fim dela apagaria o cartão do login que acabou de começar.
+ */
+let vezDoLogin = 0;
+
+/**
+ * Começa o login no navegador e acompanha até o fim. `id` vazio cria uma conta nova.
+ * Não devolve erro: o que acontecer fica guardado aqui, para a tela mostrar quando estiver aberta.
+ */
+export async function entrarEAcompanhar(id: string, email: string): Promise<void> {
+  const minha = ++vezDoLogin;
+  mudarEntrada({ conta: id, endereco: "", recado: "", erro: "" });
+  try {
+    const conta = await entrarNaConta(id, email);
+    if (minha !== vezDoLogin) return;
+    mudarEntrada({ conta: null, endereco: "", recado: `Pronto: ${nomeDaConta(conta)} entrou. Escolha "Usar" para o IGNIS passar a trabalhar com ela.` });
+    await carregarContas().catch(() => {});
+  } catch (e) {
+    if (minha !== vezDoLogin) return;
+    mudarEntrada({ conta: null, endereco: "", erro: String(e) });
+  }
+}
+
+/** Desiste do login em andamento: o cartão sai na hora, e o Rust encerra o que ficou aberto. */
+export async function cancelarLogin(): Promise<void> {
+  vezDoLogin++;
+  mudarEntrada({ ...SEM_LOGIN });
+  await cancelarEntrada();
+}
 
 /**
  * Um endereço de e-mail serve para o campo opcional do login?
@@ -184,5 +318,5 @@ export const historicoDaConta = (conta = ""): Promise<string> => invoke<string>(
 /** As opções do seletor de conta de um bot: a primeira deixa ele seguir a conta em uso. */
 export const itensDeConta = (c: Contas): { id: string; nome: string }[] => [
   { id: "", nome: "A que estiver em uso" },
-  ...c.contas.map((conta) => ({ id: conta.id, nome: nomeDaConta(conta) })),
+  ...c.contas.map((conta) => ({ id: conta.id, nome: nomeComSituacao(conta) })),
 ];

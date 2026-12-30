@@ -37,7 +37,7 @@ import { EFFORTS, MODELS } from "./claudeOptions";
 import { COLECOES, listarSkills, nomeLivre, nomeSeguro, type ArquivoMd } from "./colecoes";
 import { SKILLS_DA_IGNIS, trocadaPeloUsuario } from "./ignisSkills";
 import { Botao, BotaoIcone, BotaoNovaJanela, Campo, Dica, Engrenagem, MenuSegmentado, Icone, TextoCortavel } from "./ui";
-import { contaFixa, fixarContaDoBot, itensDeConta, useContas, varias } from "./contasClaude";
+import { contaFixa, fixarContaDoBot, itensDeConta, notaDaContaDoBot, useContas, varias } from "./contasClaude";
 import { useTroca } from "./useTroca";
 import "./Bots.css";
 
@@ -621,10 +621,7 @@ function Configurar({ bot, onStatus, onFazer, onTerminal, onExportar, onExcluido
           </span>
         </Linha>
         {varias(contas) && (
-          <Linha
-            nome="Conta do Claude"
-            nota={contaFixa(contas, bot.id) ? "Ele sempre roda nesta conta, mesmo que você esteja usando outra." : "Ele roda na conta que estiver em uso no IGNIS."}
-          >
+          <Linha nome="Conta do Claude" nota={notaDaContaDoBot(contas, bot.id)}>
             <Escolha
               nome="Conta do Claude"
               valor={contaFixa(contas, bot.id)}

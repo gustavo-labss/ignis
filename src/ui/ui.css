@@ -431,6 +431,10 @@
   font-size: var(--ui-texto-p);
   color: var(--neo-texto-2);
 }
+/* A segunda linha conta algo errado com o item: uma conta sem login, por exemplo. */
+.ui-item-sub-erro {
+  color: var(--error);
+}
 .ui-item.ui-ativo .ui-item-titulo {
   color: var(--accent);
 }

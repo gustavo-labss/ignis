@@ -1,16 +1,19 @@
 import { useEffect, useRef, useState } from "react";
 import {
   PRINCIPAL,
-  cancelarEntrada,
+  avisoDoQuePassaNaFrente,
+  cancelarLogin,
   carregarContas,
   emailValido,
-  entrarNaConta,
+  entradaAgora,
+  entrarEAcompanhar,
+  esquecerOLogin,
   mandarCodigo,
   nomeDaConta,
-  ouvirEndereco,
   removerConta,
   usarConta,
   useContas,
+  useEntrada,
   type Conta,
 } from "./contasClaude";
 import { Botao, BotaoIcone, Campo, Cartao, Chip, Icone, ItemLista, Lista, useConfirmacao, type NomeDeIcone } from "./ui";
@@ -20,7 +23,7 @@ const AVISO = "Vale para os próximos pedidos. Um terminal já aberto continua n
 
 /** O plano e o login, na segunda linha de cada conta. */
 const situacao = (c: Conta): string => {
-  const login = c.conectada === null ? "login ainda não conferido" : c.conectada ? "conectada" : "sem login";
+  const login = c.conectada === null ? "login ainda não conferido" : c.conectada ? "conectada" : "Desconectada";
   return c.plano ? `${c.plano} · ${login}` : login;
 };
 
@@ -29,38 +32,58 @@ const icone = (c: Conta): NomeDeIcone => (c.conectada === null ? "info" : c.cone
 /** Seção "Contas do Claude": as assinaturas deste computador, qual está em uso e o login de cada uma. */
 export function TelaContasClaude() {
   const contas = useContas();
+  // O login em andamento é do app, não desta tela: sair da seção e voltar o encontra onde estava.
+  const entrada = useEntrada();
   const [erro, setErro] = useState("");
   const [recado, setRecado] = useState("");
   const [conferindo, setConferindo] = useState(false);
   const [ocupada, setOcupada] = useState("");
   const [email, setEmail] = useState("");
   const [erroEmail, setErroEmail] = useState("");
-  /** Login em andamento: o id da conta, ou "" quando é uma conta nova. */
-  const [entrando, setEntrando] = useState<string | null>(null);
-  const [endereco, setEndereco] = useState("");
   const [codigo, setCodigo] = useState("");
   const [mandando, setMandando] = useState(false);
-  const cancelado = useRef(false);
   const { confirmar, dialogo } = useConfirmacao();
 
-  // A lista já chega pronta e acompanhada desde a abertura da janela (`acompanharContas`);
-  // aqui só falta o endereço do login, que é desta tela.
+  const entrando = entrada.conta;
+  const temLogin = entrando !== null;
+  const cartaoDoLogin = useRef<HTMLElement>(null);
+  const campoDoCodigo = useRef<HTMLInputElement>(null);
+  const botaoAdicionar = useRef<HTMLButtonElement>(null);
+  /** Por conta, o botão de entrar e o de remover: é para eles que o foco volta depois de agir. */
+  const botoesDaConta = useRef<Record<string, { entrar?: HTMLButtonElement | null; remover?: HTMLButtonElement | null }>>({});
+  const voltarParaAdicionar = useRef(false);
+
+  // Numa janela baixa o cartão do login nasce fora da vista, e quem clicou acha que nada aconteceu.
   useEffect(() => {
-    const parada = ouvirEndereco(setEndereco);
-    return () => void parada.then((parar) => parar());
-  }, []);
+    if (!temLogin) {
+      if (voltarParaAdicionar.current) botaoAdicionar.current?.focus();
+      voltarParaAdicionar.current = false;
+      return;
+    }
+    cartaoDoLogin.current?.scrollIntoView({ block: "nearest" });
+    campoDoCodigo.current?.focus();
+  }, [temLogin]);
 
   const avisar = (e: unknown) => {
     setRecado("");
     setErro(String(e));
   };
 
-  const usar = async (c: Conta) => {
+  /** Começo de qualquer ação: o que estava escrito na tela era da ação anterior. */
+  const limpar = () => {
     setErro("");
+    setRecado("");
+    esquecerOLogin();
+  };
+
+  const usar = async (c: Conta) => {
+    limpar();
     setOcupada(c.id);
     try {
       await usarConta(c.id);
       setRecado(`Agora o IGNIS usa ${nomeDaConta(c)}. ${AVISO}`);
+      // O botão "Usar" sai da linha ao ser clicado: sem isto o foco cairia no corpo da página.
+      botoesDaConta.current[c.id]?.entrar?.focus();
     } catch (e) {
       avisar(e);
     } finally {
@@ -69,8 +92,7 @@ export function TelaContasClaude() {
   };
 
   const conferir = async () => {
-    setErro("");
-    setRecado("");
+    limpar();
     setConferindo(true);
     try {
       // Abrir e conferir é também quando o IGNIS limpa o login que sobrou de uma tentativa que
@@ -86,14 +108,16 @@ export function TelaContasClaude() {
 
   const remover = async (c: Conta) => {
     const sim = await confirmar({
-      titulo: "Remover esta conta",
-      texto: `O IGNIS sai de ${nomeDaConta(c)} e esquece o login dela neste computador. Quem estava nela passa a usar a conta principal.`,
+      titulo: "Remover conta?",
+      texto: `O IGNIS sai de ${nomeDaConta(c)} e esquece o login neste computador. Se ela estiver em uso, o IGNIS volta para a conta principal. Os bots fixados nela passam a usar a conta em uso. As conversas continuam.`,
       rotuloConfirmar: "Remover",
       perigo: true,
     });
-    if (!sim) return;
-    setErro("");
-    setRecado("");
+    if (!sim) {
+      botoesDaConta.current[c.id]?.remover?.focus();
+      return;
+    }
+    limpar();
     setOcupada(c.id);
     try {
       const { recado } = await removerConta(c.id);
@@ -112,39 +136,39 @@ export function TelaContasClaude() {
       setErroEmail("Escreva um e-mail como nome@exemplo.com, ou deixe em branco.");
       return;
     }
-    setErro("");
-    setRecado("");
-    setErroEmail("");
-    setEndereco("");
-    setCodigo("");
-    cancelado.current = false;
-    setEntrando(id);
-    try {
-      const conta = await entrarNaConta(id, quero);
-      setEmail("");
-      setRecado(`Pronto: ${nomeDaConta(conta)} entrou. Escolha "Usar" para o IGNIS passar a trabalhar com ela.`);
-      await carregarContas().catch(() => {});
-    } catch (e) {
-      if (!cancelado.current) avisar(e);
-    } finally {
-      setEntrando(null);
-      setEndereco("");
+    // O login da principal é o do Claude Code deste computador: entrar de novo aqui troca também
+    // o do terminal, e quem só queria consertar a conta do IGNIS precisa saber disso antes.
+    if (id === PRINCIPAL) {
+      const sim = await confirmar({
+        titulo: "Entrar de novo na conta principal?",
+        texto:
+          "A conta principal é o login do Claude Code deste computador, o mesmo do seu terminal. Entrando de novo, o terminal passa a usar a conta em que você entrar agora. As outras contas do IGNIS não mudam.",
+        rotuloConfirmar: "Entrar de novo",
+      });
+      if (!sim) {
+        botoesDaConta.current[id]?.entrar?.focus();
+        return;
+      }
     }
+    limpar();
+    setErroEmail("");
+    setCodigo("");
+    await entrarEAcompanhar(id, quero);
+    if (!entradaAgora().erro) setEmail("");
   };
 
   const cancelar = async () => {
-    cancelado.current = true;
+    voltarParaAdicionar.current = true;
     try {
-      await cancelarEntrada();
+      await cancelarLogin();
     } catch (e) {
       avisar(e);
     }
-    setEntrando(null);
   };
 
   const copiar = async () => {
     try {
-      await navigator.clipboard.writeText(endereco);
+      await navigator.clipboard.writeText(entrada.endereco);
       setRecado("Endereço copiado. Cole no navegador em que você quer entrar.");
     } catch (e) {
       avisar(e);
@@ -166,16 +190,12 @@ export function TelaContasClaude() {
 
   return (
     <>
-      <p className="ui-nota">
-        Cada conta do Claude tem o login e o histórico dela. O IGNIS usa a que você escolher aqui. {AVISO}
-      </p>
-      {!!contas.avisos?.length && (
-        <p className="ui-nota ui-nota-erro" role="alert">
-          O arquivo settings.json do Claude vale para todas as contas e traz {contas.avisos.join(", ")}. Nas contas
-          que você criou aqui o IGNIS não deixa isso passar na frente; na conta principal continua valendo, e com
-          ele o gasto pode não ir para a assinatura dela.
+      <p className="ui-nota">Cada conta do Claude tem o login e o consumo dela. As conversas são as mesmas. {AVISO}</p>
+      {avisoDoQuePassaNaFrente(contas).map((paragrafo, i) => (
+        <p key={paragrafo} className="ui-nota ui-nota-erro" role={i === 0 ? "alert" : undefined}>
+          {paragrafo}
         </p>
-      )}
+      ))}
       {erro && (
         <p className="ui-nota ui-nota-erro" role="alert">
           {erro}
@@ -191,29 +211,42 @@ export function TelaContasClaude() {
           {contas.contas.map((c) => {
             const atual = c.id === contas.emUso;
             const nome = nomeDaConta(c);
+            const semLogin = c.conectada === false;
+            const botoes = (botoesDaConta.current[c.id] ??= {});
             return (
               <ItemLista
                 key={c.id}
                 titulo={nome}
                 sub={situacao(c)}
+                subComErro={semLogin}
                 inicio={<Icone nome={icone(c)} />}
                 fim={
                   <>
                     {atual ? (
                       <Chip texto="Em uso" tom="destaque" />
                     ) : (
-                      <Botao tamanho="p" desativado={!!ocupada || conferindo} onClick={() => void usar(c)}>
-                        Usar
-                      </Botao>
+                      // Sem login, "Usar" só levaria a uma parada no primeiro pedido: o caminho é entrar.
+                      !semLogin && (
+                        <Botao tamanho="p" desativado={!!ocupada || conferindo} onClick={() => void usar(c)}>
+                          Usar
+                        </Botao>
+                      )
                     )}
-                    <Botao tamanho="p" desativado={entrando !== null || !!ocupada} onClick={() => void entrar(c.id)}>
-                      Entrar de novo
+                    <Botao
+                      ref={(b) => void (botoes.entrar = b)}
+                      tamanho="p"
+                      variante={semLogin ? "primario" : "padrao"}
+                      desativado={temLogin || !!ocupada}
+                      onClick={() => void entrar(c.id)}
+                    >
+                      {semLogin ? "Entrar" : "Entrar de novo"}
                     </Botao>
                     <BotaoIcone
+                      ref={(b) => void (botoes.remover = b)}
                       tamanho="p"
                       rotulo={`Remover ${nome}`}
                       dica={c.id === PRINCIPAL ? "A conta principal é a do próprio computador e não sai daqui." : undefined}
-                      desativado={c.id === PRINCIPAL || !!ocupada || entrando !== null}
+                      desativado={c.id === PRINCIPAL || !!ocupada || temLogin}
                       icone={<Icone nome="excluir" />}
                       onClick={() => void remover(c)}
                     />
@@ -224,7 +257,7 @@ export function TelaContasClaude() {
           })}
         </Lista>
       </Cartao>
-      {entrando === null ? (
+      {!temLogin ? (
         <>
           <h3 className="section-title">Adicionar uma conta</h3>
           <p className="ui-nota">O Claude abre no navegador. Entre na conta que quiser e volte para cá.</p>
@@ -244,7 +277,7 @@ export function TelaContasClaude() {
             }}
           />
           <div className="config-acoes">
-            <Botao variante="primario" desativado={!!ocupada || conferindo} onClick={() => void entrar("")}>
+            <Botao ref={botaoAdicionar} variante="primario" desativado={!!ocupada || conferindo} onClick={() => void entrar("")}>
               Adicionar conta
             </Botao>
             <Botao desativado={conferindo || !!ocupada} onClick={() => void conferir()}>
@@ -260,17 +293,23 @@ export function TelaContasClaude() {
       ) : (
         <>
           <h3 className="section-title">{entrando ? "Entrando de novo" : "Entrando numa conta nova"}</h3>
-          <p className="ui-nota">Abra o endereço no navegador e entre. Se ele mostrar um código, cole aqui embaixo.</p>
-          <Cartao className="contas-login">
-            <p className="contas-endereco">{endereco || "Preparando o endereço…"}</p>
+          <p className="ui-nota">
+            Entre no navegador com a conta que quer usar aqui. Se ele abrir em outra conta, copie o endereço e abra numa
+            janela anônima. Se aparecer um código, cole aqui embaixo.
+          </p>
+          <Cartao className="contas-login" ref={cartaoDoLogin}>
+            <p className="contas-endereco" role="status">
+              {entrada.endereco || "Abrindo o navegador…"}
+            </p>
             <div className="config-acoes">
-              <Botao variante="primario" desativado={!endereco} onClick={() => void copiar()}>
+              <Botao variante="primario" desativado={!entrada.endereco} onClick={() => void copiar()}>
                 Copiar endereço
               </Botao>
               <Botao onClick={() => void cancelar()}>Cancelar</Botao>
             </div>
             <div className="contas-codigo-linha">
               <Campo
+                ref={campoDoCodigo}
                 className="contas-codigo"
                 rotulo="Código do navegador"
                 autoComplete="off"
@@ -287,6 +326,18 @@ export function TelaContasClaude() {
             </div>
           </Cartao>
         </>
+      )}
+      {/* O que o login deixou fica aqui embaixo, junto do cartão: no alto da seção, numa janela
+          baixa, ninguém vê. Sai da tela no clique seguinte. */}
+      {entrada.erro && (
+        <p className="ui-nota ui-nota-erro" role="alert">
+          {entrada.erro}
+        </p>
+      )}
+      {entrada.recado && (
+        <p className="ui-nota" role="status">
+          {entrada.recado}
+        </p>
       )}
       {dialogo}
     </>

@@ -5,13 +5,16 @@ import "./ambiente.ts";
 import {
   PRINCIPAL,
   SO_A_PRINCIPAL,
+  avisoDoQuePassaNaFrente,
   contaDoBot,
   contaFixa,
   dicaDoContinuar,
   emUso,
   emailValido,
   itensDeConta,
+  nomeComSituacao,
   nomeDaConta,
+  notaDaContaDoBot,
   proximaConta,
   trocaDoContinuar,
   varias,
@@ -106,6 +109,50 @@ test("o email do login é opcional, mas quando vem precisa ser um email", () => 
     `${"a".repeat(260)}@exemplo.com`,
   ])
     assert.equal(emailValido(ruim), false, ruim);
+});
+
+test("a conta sem login é chamada de desconectada onde ela é só uma opção", () => {
+  const fora: Conta = { id: "c2", email: "segunda@exemplo.com", plano: "Pro", conectada: false };
+  assert.equal(nomeComSituacao(fora), "segunda@exemplo.com (desconectada)");
+  // Conectada, ou ainda não conferida, é só o nome: aviso à toa só assusta.
+  assert.equal(nomeComSituacao(conta("c2", "segunda@exemplo.com")), "segunda@exemplo.com");
+  assert.equal(nomeComSituacao({ ...fora, conectada: null }), "segunda@exemplo.com");
+  // E no seletor do bot vale o mesmo: escolher ali é escolher onde o bot vai rodar.
+  assert.deepEqual(itensDeConta({ ...duas(), contas: [conta(PRINCIPAL, "primeira@exemplo.com"), fora] })[2], {
+    id: "c2",
+    nome: "segunda@exemplo.com (desconectada)",
+  });
+});
+
+test("o bot preso a uma conta sem login avisa onde a conta é escolhida", () => {
+  const fora: Conta = { id: "c2", email: "segunda@exemplo.com", plano: "Pro", conectada: false };
+  const c: Contas = { ...duas(), contas: [conta(PRINCIPAL, "primeira@exemplo.com"), fora], bots: { preso: "c2", outro: PRINCIPAL } };
+  assert.match(notaDaContaDoBot(c, "preso"), /Esta conta está sem login\. Entre de novo em Configurações > Contas do Claude\.$/);
+  assert.equal(notaDaContaDoBot(c, "outro"), "Ele sempre roda nesta conta, mesmo que você esteja usando outra.");
+  // Sem conta fixa, quem manda é a conta em uso, e o aviso dela é o da tela de contas.
+  assert.equal(notaDaContaDoBot(c, "solto"), "Ele roda na conta que estiver em uso no IGNIS.");
+});
+
+test("o aviso do que passa na frente só aparece na principal, e diz onde mexer", () => {
+  const comChave = (extra: Partial<Contas>): Contas => ({ ...duas(), avisos: ["apiKeyHelper"], ...extra });
+  // Numa conta criada aqui o IGNIS fixa tudo no --settings: nada do computador passa na frente.
+  assert.deepEqual(avisoDoQuePassaNaFrente(comChave({ emUso: "c2" })), []);
+  // Sem nada atrapalhando, nem na principal há o que avisar.
+  assert.deepEqual(avisoDoQuePassaNaFrente(duas()), []);
+
+  const doArquivo = avisoDoQuePassaNaFrente(comChave({}));
+  assert.equal(doArquivo.length, 3);
+  assert.match(doArquivo[0] ?? "", /^Atenção: a conta escolhida aqui não está sendo usada\./);
+  assert.match(doArquivo[1] ?? "", /abra o arquivo ~\/\.claude\/settings\.json, apague apiKeyHelper e salve\./);
+  assert.equal(doArquivo[2], "Se foi você que configurou assim de propósito, pode deixar como está.");
+
+  // O que vem do ambiente não se resolve no arquivo: o caminho é outro, e precisa estar escrito.
+  const doAmbiente = avisoDoQuePassaNaFrente(comChave({ avisos: [], avisosDoAmbiente: ["ANTHROPIC_API_KEY"] }));
+  assert.match(doAmbiente[1] ?? "", /^ANTHROPIC_API_KEY vem do ambiente em que o IGNIS abriu/);
+  assert.doesNotMatch(doAmbiente[1] ?? "", /settings\.json/);
+  // Com os dois, as duas saídas aparecem.
+  const osDois = avisoDoQuePassaNaFrente(comChave({ avisosDoAmbiente: ["ANTHROPIC_API_KEY"] }));
+  assert.match(osDois[1] ?? "", /settings\.json.*ANTHROPIC_API_KEY vem do ambiente/s);
 });
 
 test("o seletor de conta do bot começa pela opção de seguir a conta em uso", () => {
