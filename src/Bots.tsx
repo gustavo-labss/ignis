@@ -37,6 +37,8 @@ import { EFFORTS, MODELS } from "./claudeOptions";
 import { COLECOES, listarSkills, nomeLivre, nomeSeguro, type ArquivoMd } from "./colecoes";
 import { SKILLS_DA_IGNIS, trocadaPeloUsuario } from "./ignisSkills";
 import { Botao, BotaoIcone, BotaoNovaJanela, Campo, Dica, Engrenagem, MenuSegmentado, Icone, TextoCortavel } from "./ui";
+import { contaFixa, fixarContaDoBot, itensDeConta, varias } from "./contasClaude";
+import { useContasVivas } from "./ContasNaTela";
 import { useTroca } from "./useTroca";
 import "./Bots.css";
 
@@ -459,6 +461,7 @@ type ConfigurarProps = {
 };
 
 function Configurar({ bot, onStatus, onFazer, onTerminal, onExportar, onExcluido }: ConfigurarProps) {
+  const contas = useContasVivas();
   const [c, setC] = useRascunho(
     bot.config,
     (v) => salvarConfig(bot.id, { ...v, nome: v.nome.trim() || "Bot" }),
@@ -618,6 +621,19 @@ function Configurar({ bot, onStatus, onFazer, onTerminal, onExportar, onExcluido
             <Escolha nome="Esforço" valor={c.esforco} itens={EFFORTS.map((e) => ({ id: e.id, nome: e.name }))} onMudar={(esforco) => mudar({ esforco })} />
           </span>
         </Linha>
+        {varias(contas) && (
+          <Linha
+            nome="Conta do Claude"
+            nota={contaFixa(contas, bot.id) ? "Ele sempre roda nesta conta, mesmo que você esteja usando outra." : "Ele roda na conta que estiver em uso no IGNIS."}
+          >
+            <Escolha
+              nome="Conta do Claude"
+              valor={contaFixa(contas, bot.id)}
+              itens={itensDeConta(contas)}
+              onMudar={(conta) => void fixarContaDoBot(bot.id, conta).catch((e) => onStatus(`Não salvei a conta: ${e}`))}
+            />
+          </Linha>
+        )}
         <Linha nome="Rosto">
           <span className="bots-rostos">
             {TIPOS.map((tipo) => (

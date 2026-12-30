@@ -124,3 +124,9 @@ export const usoDaConta = (conta = ""): Promise<string> => invoke<string>("claud
 
 /** Histórico de amostras da conta (vazio: a que estiver em uso). */
 export const historicoDaConta = (conta = ""): Promise<string> => invoke<string>("claude_usage_history", { conta: conta || null });
+
+/** As opções do seletor de conta de um bot: a primeira deixa ele seguir a conta em uso. */
+export const itensDeConta = (c: Contas): { id: string; nome: string }[] => [
+  { id: "", nome: "A que estiver em uso" },
+  ...c.contas.map((conta) => ({ id: conta.id, nome: nomeDaConta(conta) })),
+];

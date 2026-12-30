@@ -9,6 +9,7 @@ import {
   contaFixa,
   emUso,
   emailValido,
+  itensDeConta,
   limiteDoPlano,
   nomeDaConta,
   proximaConta,
@@ -86,4 +87,18 @@ test("reconhece o fim do plano e não confunde com outro erro", () => {
 test("o email do login é opcional, mas quando vem precisa ser um email", () => {
   for (const bom of ["", "  ", "pessoa@exemplo.com", "nome.sobrenome+teste@empresa.com.br"]) assert.equal(emailValido(bom), true, bom);
   for (const ruim of ["pessoa", "pessoa@", "@exemplo.com", "a b@exemplo.com", "pessoa@exemplo"]) assert.equal(emailValido(ruim), false, ruim);
+});
+
+test("o seletor de conta do bot começa pela opção de seguir a conta em uso", () => {
+  const itens = itensDeConta(duas());
+  assert.deepEqual(itens, [
+    { id: "", nome: "A que estiver em uso" },
+    { id: PRINCIPAL, nome: "primeira@exemplo.com" },
+    { id: "c2", nome: "segunda@exemplo.com" },
+  ]);
+  // Sem login conferido, ainda dá para saber qual conta é cada uma.
+  assert.deepEqual(itensDeConta(SO_A_PRINCIPAL), [
+    { id: "", nome: "A que estiver em uso" },
+    { id: PRINCIPAL, nome: "Conta principal" },
+  ]);
 });
