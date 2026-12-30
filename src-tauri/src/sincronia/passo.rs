@@ -60,12 +60,19 @@ pub fn juntar_no_disco(base: &Path, conta: &str, mut comum: Arquivos, retrato: d
     // E o mesmo vale para o JSON que a conta trouxe quebrado: vale a última versão boa, e a boa volta para lá
     // no envio, porque `la` continua com o que a nuvem tem de verdade.
     let mut vindo = la.clone();
+    // O que a conta trouxe quebrado também fica guardado aqui, com aviso: a cópia é a única coisa que
+    // sobra do que foi escrito no outro computador.
+    let mut da_conta = Vec::new();
     for (n, t) in &la {
         if !super::ilegivel::quebrado(n, t) {
             continue;
         }
         match boa(&velha, n).or_else(|| daqui.get(n).cloned()) {
-            Some(bom) => drop(vindo.insert(n.clone(), bom)),
+            Some(bom) => {
+                dados::guardar_da_conta(base, n, t)?;
+                da_conta.push(n.clone());
+                vindo.insert(n.clone(), bom);
+            }
             // Sem versão boa em lugar nenhum: fica como está nos dois lados.
             None => {
                 vindo.remove(n);
@@ -121,6 +128,11 @@ pub fn juntar_no_disco(base: &Path, conta: &str, mut comum: Arquivos, retrato: d
             .iter()
             .filter(|n| !la_boa.contains_key(*n))
             .map(|n| format!("Não consegui ler {n} neste computador, e a conta não tem uma versão boa dele. Ele ficou como está e não foi enviado.")),
+    );
+    avisos.extend(
+        da_conta
+            .iter()
+            .map(|n| format!("A conta trouxe {n} ilegível. Guardei o que veio em \"excluidos\" e mandei de volta a última versão boa deste computador.")),
     );
     avisos.extend(sem_bot_md.iter().map(|n| format!("Não consegui ler {n} neste computador, e a conta não tem uma versão boa dele. O bot ficou como está e não foi enviado.")));
     let mut depois = junto.arquivos;

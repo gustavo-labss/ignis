@@ -130,6 +130,34 @@ fn quebrado_so_na_conta_nao_passa_por_cima_do_bom() {
     assert!(mac.le("kanban.json").contains("do-win") && win.le("kanban.json").contains("do-win"));
 }
 
+/// O que a conta traz quebrado também fica guardado aqui, com aviso: a cópia é tudo o que sobra do que a
+/// outra pessoa escreveu, e sem ela o conserto apagaria isso em silêncio.
+#[test]
+fn quebrado_na_conta_fica_guardado_aqui_com_aviso() {
+    let (mut mac, _win, mut nuvem) = dois("contaguarda");
+    let veio = "{\"cards\":[{\"id\":\"do-win\"";
+    nuvem.0.insert("kanban.json".into(), veio.into());
+    mac.sincronizar(&mut nuvem, None);
+    assert_eq!(guardados(&mac), 1, "o que a conta trouxe quebrado não foi guardado");
+    let nome = fs::read_dir(mac.base.join("excluidos")).unwrap().next().unwrap().unwrap().path();
+    assert_eq!(fs::read_to_string(&nome).unwrap(), veio, "a cópia não tem o que veio da conta");
+    assert!(mac.avisos.iter().any(|a| a.contains("kanban.json") && a.contains("excluidos")), "{:?}", mac.avisos);
+    // E a versão boa daqui volta para a nuvem, inteira.
+    assert!(nuvem.0["kanban.json"].contains("\"id\": \"a\"") || nuvem.0["kanban.json"].contains("\"id\":\"a\""), "{}", nuvem.0["kanban.json"]);
+}
+
+/// Um JSON quebrado neste computador não entra na lista do que "não foi para a conta": ele é consertado
+/// com a versão boa da conta, e a barra de baixo ficaria dizendo que ele ficou de fora para sempre.
+#[test]
+fn quebrado_aqui_nao_conta_como_item_que_nao_foi_para_a_conta() {
+    let pc = Pc::novo("quebrado-nao-e-de-fora");
+    pc.poe("kanban.json", "{\"cards\":[");
+    pc.poe("notas/n.md", "# N\n");
+    let r = super::dados::retrato(&pc.base).unwrap();
+    assert!(r.quebrados.contains("kanban.json"), "o quadro cortado não foi visto como quebrado");
+    assert!(super::dados::fora(&pc.base, &r.de_fora).is_empty(), "o quadro cortado entrou na lista do que não foi para a conta");
+}
+
 /// Histórico cortado aqui e conversa nova no outro: a conversa chega, e o cortado fica guardado.
 #[test]
 fn historico_cortado_aqui_recebe_a_conversa_do_outro() {

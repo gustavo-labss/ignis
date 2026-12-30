@@ -375,6 +375,18 @@ fn guardar_quebrado(base: &Path, nome: &str, arquivo: &Path) -> Result<(), Strin
     fs::copy(arquivo, &destino).map(|_| ()).map_err(|e| format!("Não consegui guardar {nome}: {e}"))
 }
 
+/// O texto que a conta trouxe ilegível fica guardado aqui, com a hora no nome, antes de a última versão
+/// boa voltar para a nuvem: o que a pessoa escreveu no outro computador não some sem cópia.
+pub fn guardar_da_conta(base: &Path, nome: &str, texto: &str) -> Result<(), String> {
+    // O nome vem da conta: só os que esta versão conhece viram caminho aqui dentro.
+    if caminho(base, nome).is_none() {
+        return Ok(());
+    }
+    let destino = com_hora(base.join(EXCLUIDOS).join(nome));
+    fs::create_dir_all(destino.parent().ok_or("Caminho inválido")?).map_err(|e| e.to_string())?;
+    fs::write(&destino, texto).map_err(|e| format!("Não consegui guardar {nome}: {e}"))
+}
+
 /// O próprio caminho, se está livre; senão, com a hora no nome. O que foi guardado antes não se perde,
 /// nem quando um item de mesmo nome é excluído uma segunda vez.
 fn vago(caminho: PathBuf) -> PathBuf {
