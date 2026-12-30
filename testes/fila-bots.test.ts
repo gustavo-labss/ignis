@@ -275,6 +275,32 @@ test("cada entrega chega quando termina, e a tarefa para um bot ocupado espera a
   assert.equal(robos.botOcupado(chefe), false);
 });
 
+test("entrega que termina enquanto o coordenador redige não apaga a resposta", async () => {
+  const [chefe, dev, qa] = await equipe("Chefe", "Dev", "QA");
+  await mandar(chefe, "um");
+  await responder(chefe, 'Dev no um.<delegar para="Dev">tarefa um</delegar>');
+  await mandar(chefe, "dois");
+  await responder(chefe, 'QA no dois.<delegar para="QA">tarefa dois</delegar>');
+  await responder(qa, "dois feito");
+  await responder(dev, "um feito"); // o chefe ainda está redigindo sobre o QA
+  await responder(chefe, "Sobre o QA.");
+  assert.match(aberta(chefe).job.pedido, /\[resultado: Dev\]\num feito/);
+  await responder(chefe, "Sobre o Dev.");
+  assert.deepEqual(textos(chefe), ["Sobre o Dev.", "Sobre o QA.", "QA no dois.", "Dev no um."]);
+  assert.deepEqual(achar(chefe).historico.map((e) => e.passos?.[0].quem), ["Dev", "QA", undefined, undefined]);
+  assert.equal(robos.botOcupado(chefe), false);
+});
+
+test("o relato de uma entrega é gravado mesmo se o pedido seguinte se resolve na hora", async () => {
+  const [chefe, dev] = await equipe("Chefe", "Dev");
+  await mandar(chefe, "faça");
+  await responder(chefe, 'Passei.<delegar para="Dev">tarefa</delegar>');
+  await responder(dev, "feito");
+  await responder(chefe, 'O Dev terminou.<delegar para="Ninguém">revise</delegar>');
+  await responder(chefe, "Não há quem revise.");
+  assert.deepEqual(textos(chefe), ["Não há quem revise.", "O Dev terminou.", "Passei."]);
+});
+
 test("parar o coordenador cancela a tarefa que ainda esperava a vez", async () => {
   const [chefe, dev] = await equipe("Chefe", "Dev");
   await mandar(dev, "minha tarefa");

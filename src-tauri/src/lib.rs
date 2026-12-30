@@ -933,9 +933,9 @@ fn repo_confirmado(state: &AppState, repo: &str) -> Result<PathBuf, String> {
 /// A branch também precisa ser a da confirmação: outra janela, um bot ou o terminal podem ter trocado
 /// enquanto ela estava aberta. `None` é o Git sem branch (HEAD solto).
 fn branch_confirmada(repo: &Path, branch: Option<&str>) -> Result<(), String> {
-    // Vale também antes do primeiro commit.
-    let atual = run_cmd(platform::background("git").arg("-C").arg(repo).args(["symbolic-ref", "-q", "--short", "HEAD"])).ok();
-    let atual = atual.as_deref().map(str::trim);
+    // Vale também antes do primeiro commit. Não usar `symbolic-ref --short`: com uma tag de mesmo nome ele devolve "heads/x".
+    let atual = run_cmd(platform::background("git").arg("-C").arg(repo).args(["branch", "--show-current"])).ok();
+    let atual = atual.as_deref().map(str::trim).filter(|b| !b.is_empty());
     if atual == branch {
         return Ok(());
     }
@@ -2083,6 +2083,8 @@ mod git_painel_tests {
         git_ok(&repo, &["commit", "-q", "-m", "inicial"]);
         git_ok(&repo, &["checkout", "-q", "-b", "feat/x"]);
         assert!(branch_confirmada(&repo, Some("feat/x")).is_ok());
+        git_ok(&repo, &["tag", "feat/x"]);
+        assert!(branch_confirmada(&repo, Some("feat/x")).is_ok(), "tag com o nome da branch");
         let e = branch_confirmada(&repo, Some("main")).unwrap_err();
         assert!(e.contains("era main e agora é feat/x"), "{e}");
         git_ok(&repo, &["checkout", "-q", "--detach"]);

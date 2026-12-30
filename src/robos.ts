@@ -891,10 +891,13 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
       esperandoDe = [...new Set(equipe.flatMap((l) => l.nomes))].join(", ");
       mostrar();
     };
+    /** O que a última resposta pediu à equipe. */
+    let pedida: Leva | undefined;
     /** Ouve a resposta do agente e passa adiante o que ele pediu à equipe. */
     const ouvir = async (envio: string, rodada: () => number) => {
       const r = await falar(envio);
       texto = r.texto;
+      pedida = undefined;
       if (!c.coordena || !r.pedidos.length) return;
       if (rodada() > MAX_RODADAS || !conversa.sessao) {
         texto ||= "Parei antes de concluir: foram idas e voltas demais com a equipe.";
@@ -902,6 +905,7 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
       }
       const leva: Leva = { nomes: r.pedidos.map((p) => p.nome), rodada: rodada(), cadeia, contada, deBot, modo, feitos: Promise.resolve([]) };
       leva.feitos = atender(bot, r.pedidos, { caminho, cadeia, deBot }, solto ? () => desistiu : undefined).then((f) => (leva.prontos = f));
+      pedida = leva;
       contarEquipe([...equipe, leva]);
     };
     /** Responde já e segue esperando numa troca nova. Se o IGNIS fechar na espera, a conversa conta isso ao abrir. */
@@ -931,11 +935,15 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
 
     await ouvir(primeiro ? paraOAgente(primeiro) : pedido.trim() || "Faça agora o que está descrito na sua função.", () => 1);
     let respondeu = false;
+    /** A resposta atual já fala de algo que a equipe entregou. */
+    let relato = false;
     while (equipe.length && conversa.sessao) {
       if (solto && !respondeu) {
-        // O que se resolve na hora (criar bot, nome errado) não vira duas respostas.
+        // O que se resolve na hora (criar bot, nome errado) não vira duas respostas. Fora disso, a resposta
+        // pronta é gravada antes da próxima entrega: senão a resposta seguinte escreveria por cima dela.
         await new Promise((r) => setTimeout(r));
-        if (!equipe.some((l) => l.prontos)) {
+        const prontos = equipe.filter((l) => l.prontos);
+        if (!prontos.length || (texto && (relato || prontos.some((l) => l !== pedida)))) {
           await responderESeguir(`Pedi a ${esperandoDe}. Aviso quando terminar.`);
           respondeu = true;
         }
@@ -962,6 +970,7 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
       const fim = rodada >= MAX_RODADAS ? "Não dá mais para delegar: conclua com o que tem." : "Se já dá para concluir, responda ao usuário.";
       await ouvir(`${emTexto(feitos)}\n\nContinue. ${fim}${seguem}`, () => rodada + 1);
       respondeu = false;
+      relato = true;
     }
     // Sem a conversa para retomar, o que falta chega pela fila.
     for (const l of equipe.splice(0)) void entregarDepois(id, l);
