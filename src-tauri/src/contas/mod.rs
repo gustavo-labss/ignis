@@ -59,6 +59,10 @@ pub struct Registro {
     /// aqui, a pasta dele pode ter login dentro sem nada na tela — é o caso de o IGNIS ter
     /// fechado no meio do login. A próxima abertura limpa.
     pub pendentes: Vec<String>,
+    /// Ids que já foram de uma conta cadastrada e não voltam a ser de outra. O consumo é
+    /// guardado por id (ver usage.rs): reaproveitar um id faria a conta nova nascer com o
+    /// gasto da antiga no painel. Tentativa de login cancelada não entra aqui.
+    pub usados: Vec<String>,
 }
 
 /// Uma conta como a tela a mostra.
@@ -146,11 +150,24 @@ fn arrumar(r: &mut Registro) {
     r.pendentes.retain(|p| id_valido(p) && p != PRINCIPAL);
     r.pendentes.sort();
     r.pendentes.dedup();
+    // Quem está na lista hoje também já gastou com este id: ele nunca serve para outra conta.
+    r.usados.extend(r.contas.iter().map(|c| c.id.clone()));
+    r.usados.retain(|u| id_valido(u) && u != PRINCIPAL);
+    r.usados.sort();
+    r.usados.dedup();
 }
 
-fn ler(base: &Path) -> Registro {
+/// Lê o cadastro. Falha quando o arquivo está lá e não dá para lê-lo: seguir com a lista vazia
+/// faria a próxima gravação apagar as contas da pessoa. Conteúdo que não dá para entender é
+/// outra coisa — aí uma cópia fica ao lado e o cadastro é refeito.
+fn ler(base: &Path) -> Result<Registro, String> {
     let arquivo = base.join(ARQUIVO);
-    let texto = fs::read_to_string(&arquivo).unwrap_or_default();
+    let texto = match fs::read_to_string(&arquivo) {
+        Ok(t) => t,
+        // Nunca houve arquivo: instalação nova, e a lista nasce só com a principal.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("Não consegui ler as contas do Claude: {e}")),
+    };
     let mut r = if texto.trim().is_empty() {
         Registro::default()
     } else {
@@ -160,7 +177,7 @@ fn ler(base: &Path) -> Registro {
         })
     };
     arrumar(&mut r);
-    r
+    Ok(r)
 }
 
 /// Grava em arquivo temporário e troca: nem falta de disco nem queda de energia perdem o que havia.
@@ -177,7 +194,7 @@ fn gravar(base: &Path, r: &Registro) -> Result<(), String> {
 fn mudar<T>(f: impl FnOnce(&Path, &mut Registro) -> Result<T, String>) -> Result<(T, Estado), String> {
     let _trava = TRAVA.lock().unwrap_or_else(|e| e.into_inner());
     let base = base()?;
-    let mut r = ler(&base);
+    let mut r = ler(&base)?;
     let saida = f(&base, &mut r)?;
     arrumar(&mut r);
     gravar(&base, &r)?;
@@ -186,7 +203,9 @@ fn mudar<T>(f: impl FnOnce(&Path, &mut Registro) -> Result<T, String>) -> Result
 
 fn agora() -> Registro {
     let _trava = TRAVA.lock().unwrap_or_else(|e| e.into_inner());
-    base().map(|b| ler(&b)).unwrap_or_default()
+    // Sem conseguir ler, vale a lista vazia: quem só pergunta (um bot começando) segue na
+    // principal. Quem vai gravar passa por `mudar`, e lá a leitura que falha para tudo.
+    base().and_then(|b| ler(&b)).unwrap_or_default()
 }
 
 /// O `settings.json` vale para todas as contas. Se ele traz chave de API, outro provedor ou um
@@ -412,9 +431,28 @@ pub fn contas_claude_do_bot(bot: String, conta: Option<String>, app: AppHandle) 
     Ok(estado)
 }
 
-/// Id livre para uma conta nova. Uma pasta que sobrou de uma tentativa cancelada é reaproveitada.
-fn proximo_id(r: &Registro) -> String {
-    let ocupado = |id: &str| r.contas.iter().any(|c| c.id == id);
+/// Ids que já foram de uma conta removida e cuja pasta ficou guardada ao lado. Serve para quem
+/// vem de uma versão anterior, em que o registro ainda não anotava os ids usados.
+fn ja_removidos(base: &Path) -> Vec<String> {
+    let Ok(dentro) = fs::read_dir(base.with_file_name(EXCLUIDAS)) else {
+        return Vec::new();
+    };
+    dentro
+        .flatten()
+        .filter_map(|item| {
+            let nome = item.file_name().to_string_lossy().into_owned();
+            // A pasta guardada chama-se "<id>-<quando>".
+            nome.rsplit_once('-').map(|(id, _)| id.to_string())
+        })
+        .collect()
+}
+
+/// Id livre para uma conta nova. Uma pasta que sobrou de uma tentativa cancelada é reaproveitada,
+/// mas um id que já foi de conta cadastrada, não: o consumo é guardado por id, e a conta nova
+/// nasceria com o gasto da antiga no painel.
+fn proximo_id(r: &Registro, base: &Path) -> String {
+    let removidos = ja_removidos(base);
+    let ocupado = |id: &str| r.contas.iter().any(|c| c.id == id) || r.usados.iter().any(|u| u == id) || removidos.iter().any(|u| u == id);
     for n in 2..1000 {
         let id = format!("c{n}");
         if !ocupado(&id) {
@@ -469,7 +507,7 @@ pub fn contas_claude_entrar(id: Option<String>, email: Option<String>, app: AppH
             }
             (id, false)
         }
-        None => (proximo_id(&agora()), true),
+        None => (proximo_id(&agora(), &base()?), true),
     };
     // A pasta pode ficar com login dentro antes de haver conta na tela. Marcada assim, uma queda
     // do IGNIS no meio do caminho é limpa na próxima abertura.
@@ -520,6 +558,14 @@ fn o_que_fazer_com_a_sobra(id: &str, nova: bool, trocou_o_login: bool) -> Sobra 
     if nova || trocou_o_login { Sobra::Tirar } else { Sobra::Nada }
 }
 
+/// O que dizer quando o login terminou mas a conferência não respondeu. Só na principal o login
+/// fica de pé, e aí a lista consegue conferir depois; nas outras ele é desfeito logo em seguida,
+/// então mandar conferir na lista seria mandar conferir uma conta que não está lá.
+fn nao_deu_para_conferir(id: &str) -> String {
+    let fim = if id == PRINCIPAL { "Tente conferir de novo na lista." } else { "Entre de novo." };
+    format!("O login terminou, mas não consegui conferir a conta. {fim}")
+}
+
 /// A conta perdeu o login que tinha: a tela precisa parar de mostrá-la como conectada.
 fn avisar_sem_login(app: &AppHandle, id: &str) {
     CONECTADAS.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string(), false);
@@ -535,7 +581,7 @@ fn entrar_de_fato(app: &AppHandle, id: &str, email: Option<&str>, vez: &entrar::
     *trocou_o_login = true;
 
     let Some((conectada, email, plano, org)) = conferir_uma(id) else {
-        return Err("O login terminou, mas não consegui conferir a conta. Tente conferir de novo na lista.".into());
+        return Err(nao_deu_para_conferir(id));
     };
     if !conectada {
         return Err("O login terminou sem conectar a conta. Tente de novo.".into());
@@ -789,20 +835,43 @@ mod tests {
     fn o_arquivo_ilegivel_e_guardado_antes_de_ser_refeito() {
         let base = rascunho("ilegivel");
         fs::write(base.join(ARQUIVO), "{isto não é json").unwrap();
-        let r = ler(&base);
+        let r = ler(&base).unwrap();
         assert_eq!(r.em_uso, PRINCIPAL);
         gravar(&base, &r).unwrap();
         let copias: Vec<_> = fs::read_dir(&base).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().contains(".ilegivel-")).collect();
         assert_eq!(copias.len(), 1);
         assert_eq!(fs::read_to_string(copias[0].path()).unwrap(), "{isto não é json");
         // E o que foi gravado é lido de volta inteiro.
-        let mut r = ler(&base);
+        let mut r = ler(&base).unwrap();
         r.contas.push(conta("c2", "a@b.c"));
         r.em_uso = "c2".into();
         r.bots.insert("b1".into(), "c2".into());
         gravar(&base, &r).unwrap();
-        let lido = ler(&base);
+        let lido = ler(&base).unwrap();
         assert_eq!((lido.em_uso.as_str(), lido.contas.len(), lido.bots["b1"].as_str()), ("c2", 2, "c2"));
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// Arquivo que existe e não dá para ler (permissão, disco) não pode virar "lista vazia":
+    /// a gravação seguinte passaria por cima do cadastro inteiro.
+    #[test]
+    #[cfg(unix)]
+    fn o_arquivo_que_nao_abre_para_tudo_em_vez_de_apagar_o_cadastro() {
+        use std::os::unix::fs::PermissionsExt;
+        let base = rascunho("sem-permissao");
+        let mut r = Registro::default();
+        r.contas.push(conta("c2", "a@b.c"));
+        gravar(&base, &r).unwrap();
+        let arquivo = base.join(ARQUIVO);
+        fs::set_permissions(&arquivo, fs::Permissions::from_mode(0o000)).unwrap();
+
+        assert!(ler(&base).is_err(), "sem conseguir ler, a leitura tem de falhar");
+
+        // Com a permissão de volta, o cadastro continua lá: nada foi apagado no meio.
+        fs::set_permissions(&arquivo, fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(ler(&base).unwrap().contas.iter().map(|c| c.id.clone()).collect::<Vec<_>>(), [PRINCIPAL, "c2"]);
+        // E a pasta sem arquivo nenhum continua sendo instalação nova, não erro.
+        assert_eq!(ler(&rascunho("sem-arquivo")).unwrap().em_uso, PRINCIPAL);
         let _ = fs::remove_dir_all(&base);
     }
 
@@ -830,9 +899,44 @@ mod tests {
 
     #[test]
     fn o_id_novo_nao_pisa_numa_conta_que_ja_existe() {
-        let r = Registro { em_uso: PRINCIPAL.into(), contas: vec![conta(PRINCIPAL, ""), conta("c2", "a@b.c")], ..Registro::default() };
-        assert_eq!(proximo_id(&r), "c3");
-        assert!(id_valido(&proximo_id(&Registro::default())));
+        let base = rascunho("id-novo");
+        let mut r = Registro { em_uso: PRINCIPAL.into(), contas: vec![conta(PRINCIPAL, ""), conta("c2", "a@b.c")], ..Registro::default() };
+        arrumar(&mut r);
+        assert_eq!(proximo_id(&r, &base), "c3");
+        assert!(id_valido(&proximo_id(&Registro::default(), &base)));
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// O consumo é guardado por id: o id de uma conta removida não volta a ser usado, senão a
+    /// conta nova nasceria com o gasto da antiga no painel.
+    #[test]
+    fn o_id_de_conta_removida_nao_serve_para_outra() {
+        let base = rascunho("id-removido").join("contas-claude");
+        let mut r = Registro { em_uso: PRINCIPAL.into(), contas: vec![conta(PRINCIPAL, ""), conta("c2", "a@b.c")], ..Registro::default() };
+        arrumar(&mut r);
+        // Removendo a c2, o id dela fica anotado e o próximo passa a ser o c3.
+        r.contas.retain(|c| c.id != "c2");
+        arrumar(&mut r);
+        assert_eq!(r.usados, ["c2"]);
+        assert_eq!(proximo_id(&r, &base), "c3");
+
+        // Quem vem de uma versão sem essa anotação: a pasta guardada ao lado já conta.
+        let antigo = Registro { em_uso: PRINCIPAL.into(), contas: vec![conta(PRINCIPAL, "")], ..Registro::default() };
+        fs::create_dir_all(base.with_file_name(EXCLUIDAS).join("c2-1700000000")).unwrap();
+        assert_eq!(proximo_id(&antigo, &base), "c3");
+
+        // Uma tentativa de login cancelada não cadastra conta nenhuma: a pasta dela se reaproveita.
+        fs::create_dir_all(base.join("c3")).unwrap();
+        assert_eq!(proximo_id(&antigo, &base), "c3");
+        let _ = fs::remove_dir_all(base.parent().unwrap());
+    }
+
+    #[test]
+    fn a_conferencia_que_falha_manda_entrar_de_novo_so_onde_o_login_foi_desfeito() {
+        // Na principal o login fica de pé: dá mesmo para conferir depois.
+        assert!(nao_deu_para_conferir(PRINCIPAL).ends_with("Tente conferir de novo na lista."));
+        // Nas outras o login é desfeito em seguida, e não há conta na lista para conferir.
+        assert!(nao_deu_para_conferir("c2").ends_with("Entre de novo."));
     }
 
     /// A mesma regra que a tela usa: nada de espaço nem de sinal que o terminal leia como comando.

@@ -270,7 +270,25 @@ fn copiar_igual(copia: &Path, original: &Path) -> Result<(), String> {
     if fs::read(copia).ok() == fs::read(original).ok() {
         return Ok(());
     }
+    guardar_de_antes(copia);
     fs::copy(original, copia).map(|_| ()).map_err(|e| format!("Não consegui copiar {}: {e}", platform::shown(copia)))
+}
+
+/// Fim do nome do arquivo que fica para trás quando a cópia da conta vai ser trocada ou tirada.
+const DE_ANTES: &str = ".de-antes";
+
+/// Guarda o que estava escrito na cópia antes de ela ser trocada ou tirada. No Windows o
+/// `CLAUDE.md` e o `settings.json` da conta são arquivos de verdade, e alguém pode ter mexido
+/// neles ali dentro: sem esta cópia, o que a pessoa escreveu sumiria sem aviso.
+/// Guarda só a última; na vez seguinte os dois arquivos já são iguais e nada é tocado.
+fn guardar_de_antes(copia: &Path) {
+    let Ok(conteudo) = fs::read(copia) else { return };
+    if conteudo.is_empty() {
+        return;
+    }
+    let mut nome = copia.as_os_str().to_os_string();
+    nome.push(DE_ANTES);
+    let _ = fs::write(PathBuf::from(nome), conteudo);
 }
 
 /// O original sumiu de `~/.claude`: a conta não pode seguir com a sobra.
@@ -286,6 +304,8 @@ fn tirar_sobra(link: &Path, pasta: bool) -> Result<(), String> {
         return tirou.map_err(erro);
     }
     if cfg!(windows) && !pasta && meta.is_file() {
+        // O original saiu de `~/.claude` e a cópia vai junto: o que estava escrito nela fica ao lado.
+        guardar_de_antes(link);
         return fs::remove_file(link).map_err(erro);
     }
     // Pasta ou arquivo de verdade: não é nosso, não se mexe.
@@ -312,6 +332,8 @@ fn tirar_do_disco(caminho: &Path) -> Result<(), String> {
 pub fn esvaziar(pasta: &Path) -> Result<(), String> {
     for (nome, eh_pasta) in LIGADOS {
         tirar_sobra(&pasta.join(nome), eh_pasta)?;
+        // A cópia guardada ao lado traz o mesmo que o arquivo trazia, chave inclusive.
+        tirar_do_disco(&pasta.join(format!("{nome}{DE_ANTES}")))?;
     }
     tirar_do_disco(&pasta.join("backups"))?;
     let Ok(dentro) = fs::read_dir(pasta) else {
@@ -320,7 +342,7 @@ pub fn esvaziar(pasta: &Path) -> Result<(), String> {
     for item in dentro.flatten() {
         let nome = item.file_name();
         let nome = nome.to_string_lossy();
-        if nome.starts_with(CREDENCIAL) || nome.starts_with(AJUSTES) {
+        if nome.starts_with(CREDENCIAL) || nome.starts_with(AJUSTES) || nome.ends_with(DE_ANTES) {
             tirar_do_disco(&item.path())?;
         }
     }
@@ -503,10 +525,12 @@ mod tests {
         fs::write(destino.join("backups/.claude.json.backup.1"), "segredo velho").unwrap();
         fs::create_dir_all(destino.join("statsig")).unwrap();
         fs::write(destino.join("statsig/x"), "sem segredo").unwrap();
+        // A cópia do settings guardada ao lado traz o mesmo que o settings traz, chave inclusive.
+        fs::write(destino.join(format!("settings.json{DE_ANTES}")), r#"{"env":{"ANTHROPIC_API_KEY":"segredo"}}"#).unwrap();
 
         esvaziar(&destino).unwrap();
 
-        for sumiu in [CREDENCIAL, ".credentials.json.lock", ".claude.json", ".claude.json.tmp", "backups", "projects", "skills", "CLAUDE.md"] {
+        for sumiu in [CREDENCIAL, ".credentials.json.lock", ".claude.json", ".claude.json.tmp", "backups", "projects", "skills", "CLAUDE.md", "settings.json.de-antes"] {
             assert!(fs::symlink_metadata(destino.join(sumiu)).is_err(), "{sumiu} ficou na pasta guardada");
         }
         // O que é de todas as contas fica: as ligações saíram, o outro lado não.
@@ -672,6 +696,35 @@ mod tests {
         preparar(&destino, &origem).unwrap();
         let ajustes: serde_json::Value = serde_json::from_str(&fs::read_to_string(destino.join(".claude.json")).unwrap()).unwrap();
         assert_eq!((ajustes["hasCompletedOnboarding"].as_bool(), ajustes["mcpServers"].as_object().map(|m| m.len())), (Some(true), Some(0)));
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    /// No Windows o `CLAUDE.md` e o `settings.json` da conta são arquivos de verdade, copiados
+    /// de `~/.claude`. Quem mexer neles ali dentro não pode perder o que escreveu sem aviso.
+    #[test]
+    fn o_que_a_pessoa_escreveu_na_copia_da_conta_fica_guardado_ao_lado() {
+        let base = rascunho("copia-de-antes");
+        let (original, copia) = (base.join("CLAUDE.md"), base.join("c2-CLAUDE.md"));
+        fs::write(&original, "regras de todas as contas").unwrap();
+        fs::write(&copia, "o que a pessoa escreveu dentro da conta").unwrap();
+        let de_antes = base.join(format!("c2-CLAUDE.md{DE_ANTES}"));
+
+        copiar_igual(&copia, &original).unwrap();
+        assert_eq!(fs::read_to_string(&copia).unwrap(), "regras de todas as contas");
+        assert_eq!(fs::read_to_string(&de_antes).unwrap(), "o que a pessoa escreveu dentro da conta");
+
+        // Já iguais, nada é tocado: a cópia guardada continua sendo a da pessoa.
+        fs::write(&de_antes, "não me troque").unwrap();
+        copiar_igual(&copia, &original).unwrap();
+        assert_eq!(fs::read_to_string(&de_antes).unwrap(), "não me troque");
+
+        // E o original sumindo de `~/.claude`, a cópia sai mas o conteúdo dela fica ao lado.
+        if cfg!(windows) {
+            fs::write(&copia, "escrito de novo").unwrap();
+            tirar_sobra(&copia, false).unwrap();
+            assert!(!copia.exists());
+            assert_eq!(fs::read_to_string(&de_antes).unwrap(), "escrito de novo");
+        }
         let _ = fs::remove_dir_all(&base);
     }
 
