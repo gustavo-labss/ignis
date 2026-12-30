@@ -508,6 +508,13 @@ try {
     ["quadros-lista", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); }],
     ["claude", async () => aba("^Claude")],
     ["conta", ajustes("Conta")],
+    ["contas-claude", ajustes("Contas do Claude")],
+    ["contas-claude-uma", ajustes("Contas do Claude"), "uma-conta"],
+    // O login não termina sozinho: fica mostrando o endereço, o código e o cancelar.
+    ["contas-claude-entrando", async () => {
+      await ajustes("Contas do Claude")();
+      await clicar(".config-acoes button", "^Adicionar conta$");
+    }],
     ["temas", ajustes("Temas")],
     ["layout", ajustes("Layout")],
     ["skills", ajustes("Skills")],

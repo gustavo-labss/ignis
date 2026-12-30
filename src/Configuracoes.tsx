@@ -8,17 +8,19 @@ import { FONTES, LIMITES, LINHAS, POSICOES, mudarPreferencias, usePreferencias, 
 import { descrever } from "./TerminalChooser";
 import { alternarFavorito, esquecerRecente, lerRecentes } from "./recentes";
 import { TelaConta } from "./TelaConta";
+import { TelaContasClaude } from "./TelaContasClaude";
 import { TelaSkills } from "./TelaSkills";
 import { TelaTroca } from "./TelaTroca";
 import { Temas } from "./ThemesScreen";
 import { Botao, BotaoIcone, Campo, Cartao, ItemLista, Lista, Icone } from "./ui";
 import "./Configuracoes.css";
 
-export type Secao = "conta" | "temas" | "layout" | "editor" | "terminal" | "skills" | "troca" | "projetos" | "atalhos" | "sobre";
+export type Secao = "conta" | "contasClaude" | "temas" | "layout" | "editor" | "terminal" | "skills" | "troca" | "projetos" | "atalhos" | "sobre";
 
 /** Acrescentar uma seção é acrescentar um item aqui e a tela dela em `TELAS`. */
 const SECOES: { id: Secao; nome: string }[] = [
   { id: "conta", nome: "Conta" },
+  { id: "contasClaude", nome: "Contas do Claude" },
   { id: "temas", nome: "Temas" },
   { id: "layout", nome: "Layout" },
   { id: "editor", nome: "Editor" },
@@ -47,6 +49,7 @@ type Props = {
 export function Configuracoes({ secao, onSecao, onFechar, root, version, onPerfis, onImportou }: Props) {
   const TELAS: Record<Secao, () => ReactNode> = {
     conta: () => <TelaConta />,
+    contasClaude: () => <TelaContasClaude />,
     temas: () => <Temas />,
     layout: () => <TelaLayout />,
     editor: () => <TelaEditor />,
