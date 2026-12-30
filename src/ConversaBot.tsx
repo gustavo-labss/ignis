@@ -10,6 +10,7 @@ import { separarAnexos, TIPOS_ACEITOS } from "./anexos";
 import { anexar, enviarRascunho, mudarRascunho, podeSair, useRascunhoDoBot } from "./rascunhos";
 import { AnexosDaMensagem, Miniaturas, useColarESoltar } from "./AnexosNaTela";
 import { Botao, BotaoDeArquivo, BotaoIcone, Engrenagem, Icone } from "./ui";
+import { ContinuarEmOutraConta } from "./ContasNaTela";
 import "./ConversaBot.css";
 
 export type Rodando = ReturnType<typeof useBots>["rodando"][string] | undefined;
@@ -174,6 +175,8 @@ function Troca({ bot, e, separar, onTentar, onLiberar, onStatus }: TrocaProps) {
               Liberar tudo e tentar de novo
             </Botao>
           )}
+          {/* Parou porque o plano acabou: dá para seguir na outra conta, com a mesma mensagem. */}
+          {onTentar && <ContinuarEmOutraConta bot={bot.id} erro={e.texto} onTentar={onTentar} onStatus={onStatus} />}
           {onTentar && (
             <Botao tamanho="p" onClick={onTentar}>
               Tentar de novo
