@@ -202,9 +202,11 @@ fn valor(chave: &str, base: Option<&Value>, aqui: &Value, la: &Value) -> Value {
             let vazio = Vec::new();
             Value::Array(por_id(base.and_then(Value::as_array).unwrap_or(&vazio), a, l))
         }
-        // A descrição de uma tarefa é texto escrito à mão: ficam as duas.
+        // A descrição de uma tarefa é texto escrito à mão: linhas diferentes se juntam, como na anotação,
+        // e só quando os dois mexeram na mesma linha é que ficam as duas versões.
         (Value::String(a), Value::String(l)) if chave == "description" && !a.trim().is_empty() && !l.trim().is_empty() => {
-            Value::String(format!("{a}\n\n--- versão do outro computador ---\n{l}"))
+            let (junto, brigou) = texto(base.and_then(Value::as_str).unwrap_or(""), a, l, false);
+            Value::String(if brigou { format!("{a}\n\n--- versão do outro computador ---\n{l}") } else { junto })
         }
         _ => aqui.clone(),
     }
@@ -411,6 +413,28 @@ mod tests {
         assert_eq!(c.iter().find(|x| id(x) == Some("3")).unwrap()["column"], "done");
         // Quebrado de um lado: vale o outro.
         assert_eq!(faz(&[("kanban.json", &base)], &[("kanban.json", "{<<<")], &[("kanban.json", &la)]).arquivos["kanban.json"], la);
+    }
+
+    #[test]
+    fn descricao_mudada_em_linhas_diferentes_junta_sem_falar_em_outro_computador() {
+        let q = |d: &str| format!(r#"{{"version":1,"cards":[{{"id":"1","title":"a","column":"todo","description":{}}}]}}"#, Value::String(d.to_string()));
+        let descricao = |r: &Juntado| serde_json::from_str::<Value>(&r.arquivos["kanban.json"]).unwrap()["cards"][0]["description"].as_str().unwrap().to_string();
+        let base = q("passo 1\npasso 2\npasso 3\n");
+        // Cada computador escreveu numa linha: as duas ficam, como numa anotação.
+        let r = faz(
+            &[("kanban.json", &base)],
+            &[("kanban.json", &q("passo 1, com o link\npasso 2\npasso 3\n"))],
+            &[("kanban.json", &q("passo 1\npasso 2\npasso 3, com a data\n"))],
+        );
+        assert_eq!(descricao(&r), "passo 1, com o link\npasso 2\npasso 3, com a data\n");
+        // Na mesma linha é briga de verdade: ficam as duas versões, e nada se perde.
+        let briga = faz(
+            &[("kanban.json", &base)],
+            &[("kanban.json", &q("passo 1 daqui\npasso 2\npasso 3\n"))],
+            &[("kanban.json", &q("passo 1 de lá\npasso 2\npasso 3\n"))],
+        );
+        let d = descricao(&briga);
+        assert!(d.contains("passo 1 daqui") && d.contains("passo 1 de lá") && d.contains("versão do outro computador"), "{d}");
     }
 
     #[test]
