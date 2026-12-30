@@ -518,6 +518,8 @@ try {
     ["atalhos", ajustes("Atalhos")],
     ["coluna-esquerda-maxima", async () => { await abrirGit(); await arrastar(0, janela - 5); }],
     ["coluna-direita-maxima", async () => { await abrirGit(); await clicar("button", "^Abrir barra da direita$"); await arrastar(1, 5); }],
+    // Sem clicar em nada: é a tela com que o IGNIS abre.
+    ["inicial", async () => {}],
     ["git-sem-git", async () => abrirGit(), "sem-git"],
     ["boas-vindas", async () => {}, "vazio"],
     ["janela-editor", async () => {}, "", "tela-editor"],

@@ -19,6 +19,7 @@ import { Barra, type ItemDaBarra } from "./Barra";
 import { BARRAS, ITENS, abrirNoLado, barraDe, ehVisao, porNaBarra, restaurarBarras, useBarras, type BarraId, type ItemId, type LadoId, type VisaoId } from "./barras";
 import { aoAbrirDaBarra, comAba, ondeAparece, semAba, type Abas } from "./abasDoCentro";
 import { TELAS_DO_REGISTRO, ehTelaRegistrada, telaRegistrada, type ContextoDaTela, type TelaRegistradaId } from "./registroDeTelas";
+import { telaInicial } from "./telaInicial";
 import { Logo } from "./Logo";
 import { Nuvem } from "./Nuvem";
 import { acompanharJanelas, gravarPendencias, participar, sincronizarAoFechar, sincronizarSozinho } from "./sincronia";
@@ -118,7 +119,7 @@ export default function App() {
   const [status, setStatus] = useState("Abra uma pasta para começar.");
 
   const barras = useBarras();
-  const [view, setView] = useState<View>(() => barras.itens.principal.find(ehVisao) ?? "vazio");
+  const [view, setView] = useState<View>(() => telaInicial(barras.itens.principal.filter(ehVisao)) ?? "vazio");
   // Telas abertas no meio que não têm ícone fixo no menu: cada uma vira aba no dock, e dá para fechar.
   const [abas, setAbas] = useState<Abas>([]);
   const emAba = (id: string) => abas.includes(id);
