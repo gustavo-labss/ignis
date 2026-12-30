@@ -83,6 +83,40 @@
   }
 }
 
+/* Andamento do envio ao fechar: sem porcentagem, só o sinal de que está indo. */
+.envio-andamento {
+  overflow: hidden;
+  height: 4px;
+  margin-top: var(--esp-blocos);
+  border-radius: 2px;
+  background: var(--linha);
+}
+
+.envio-andamento span {
+  display: block;
+  width: 40%;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+  animation: envio-corre 1.2s ease-in-out infinite;
+}
+
+@keyframes envio-corre {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .envio-andamento span {
+    width: 100%;
+    animation: none;
+  }
+}
+
 /* Na tela inicial. */
 .welcome-conta {
   width: min(360px, 100%);

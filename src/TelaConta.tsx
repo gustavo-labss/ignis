@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { FormularioConta } from "./FormularioConta";
-import { configurarNuvem, excluirConta, lerConta, limparAvisos, sairDaConta, sincronizar, useSincronia } from "./sincronia";
+import { configurarNuvem, excluirConta, lerConta, limparAvisos, sairDaConta, sincronizar, useSincronia, verSaida, type Fora } from "./sincronia";
 import { tempoRelativo } from "./tempo";
 import { Botao, Campo, Cartao } from "./ui";
 
-const VAI = "Anotações, dailies, kanban, skills, bots com função, memória e conversas, tipos de projeto, tema, menus e preferências.";
+const VAI =
+  "Anotações, dailies, kanban, skills, bots com função, memória e conversas, tipos de projeto, tema, menus e preferências. As imagens das tarefas e das conversas vão junto e abrem no outro computador.";
 const NAO_VAI = "O código dos projetos, a pasta de cada bot, os logins do Chrome deles e qualquer senha ficam só neste computador.";
 
 /** Seção "Conta": entrar, o estado da sincronização, sair e excluir. */
@@ -37,8 +38,25 @@ function OQueVai() {
   );
 }
 
+/** Tela 5 do spec 002: o que não coube na conta, pelo nome que o usuário conhece. */
+function NaoViajou({ fora }: { fora: Fora[] }) {
+  const comoResolver = (f: Fora) =>
+    f.motivo === "grande"
+      ? `"${f.nome}" passa do limite de tamanho. Ele continua neste computador; reduza ou divida para enviar.`
+      : `"${f.nome}" não é texto legível. Salve de novo como texto (UTF-8).`;
+  return (
+    <div className="conta-avisos">
+      <ul>
+        {fora.map((f) => (
+          <li key={`${f.tipo}-${f.nome}`}>{comoResolver(f)}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function ContaAberta({ email, computador, deNovo }: { email: string; computador: string; deNovo: boolean }) {
-  const { fase, mensagem, ultima, avisos } = useSincronia();
+  const { fase, mensagem, ultima, avisos, pergunta, fora } = useSincronia();
   const [, setAgora] = useState(0);
   useEffect(() => {
     const t = window.setInterval(() => setAgora((n) => n + 1), 30_000);
@@ -46,8 +64,15 @@ function ContaAberta({ email, computador, deNovo }: { email: string; computador:
   }, []);
   const [saindo, setSaindo] = useState(false);
   const [erro, setErro] = useState("");
-  const situacao =
-    fase === "sincronizando" ? "Sincronizando…" : fase === "erro" ? mensagem : ultima ? `Tudo sincronizado ${tempoRelativo(new Date(ultima).toISOString())}.` : "Ainda não sincronizou.";
+  const situacao = pergunta
+    ? "Falta responder antes de enviar."
+    : fase === "sincronizando"
+      ? "Sincronizando…"
+      : fase === "erro"
+        ? mensagem
+        : ultima
+          ? `Tudo sincronizado ${tempoRelativo(new Date(ultima).toISOString())}.`
+          : "Ainda não sincronizou.";
 
   const sair = async () => {
     setSaindo(true);
@@ -70,13 +95,19 @@ function ContaAberta({ email, computador, deNovo }: { email: string; computador:
               {situacao}
             </span>
           </span>
-          {!deNovo && (
-            <Botao desativado={fase === "sincronizando"} onClick={() => void sincronizar()}>
-              Sincronizar agora
-            </Botao>
-          )}
+          {!deNovo &&
+            (pergunta ? (
+              <Botao variante="primario" onClick={verSaida}>
+                Ver a pergunta
+              </Botao>
+            ) : (
+              <Botao desativado={fase === "sincronizando"} onClick={() => void sincronizar()}>
+                Sincronizar agora
+              </Botao>
+            ))}
         </div>
         {deNovo && <FormularioConta email={email} />}
+        {fora.length > 0 && <NaoViajou fora={fora} />}
         {avisos.length > 0 && (
           <div className="conta-avisos">
             <ul>

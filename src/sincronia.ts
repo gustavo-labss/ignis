@@ -7,6 +7,10 @@ import { aplicarPrefs, prefsDaqui, type Prefs } from "./prefsDaConta";
 
 export type Conta = { id: string; email: string };
 type Info = { nuvem: boolean; embutida: boolean; conta: Conta | null; computador: string };
+/** Itens que a sincronização tiraria deste computador, agrupados por tipo. */
+export type Pergunta = { chave: string; total: number; grupos: { tipo: string; nomes: string[] }[] };
+/** O que existe aqui e não cabe na conta. */
+export type Fora = { tipo: string; nome: string; motivo: string };
 type Estado = {
   /** null enquanto não foi lido. */
   info: Info | null;
@@ -16,14 +20,23 @@ type Estado = {
   entrar: boolean;
   ultima: number | null;
   avisos: string[];
+  /** Sairiam muitos itens daqui: até responder, nada sai nem é enviado. */
+  pergunta: Pergunta | null;
+  /** "Decidir depois": a pergunta continua de pé, só não está na frente do usuário. */
+  adiada: boolean;
+  fora: Fora[];
+  /** Ficou algo da última vez: o aviso na barra de baixo fica até o envio terminar. */
+  faltaEnviar: boolean;
 };
 
-let estado: Estado = { info: null, fase: "parada", mensagem: "", entrar: false, ultima: null, avisos: [] };
+let estado: Estado = { info: null, fase: "parada", mensagem: "", entrar: false, ultima: null, avisos: [], pergunta: null, adiada: false, fora: [], faltaEnviar: false };
 const ouvintes = new Set<() => void>();
 const mudar = (parte: Partial<Estado>) => {
   estado = { ...estado, ...parte };
   ouvintes.forEach((f) => f());
 };
+/** O estado agora, para quem precisa dele fora do React (o fechamento do app). */
+export const sincronia = () => estado;
 export const useSincronia = () =>
   useSyncExternalStore(
     (f) => {
@@ -115,22 +128,28 @@ export function acompanharJanelas(): () => void {
 
 // ---------- Sincronizar ----------
 
-type Resultado = { mudou: string[]; enviar: boolean; prefs: Prefs; avisos: string[] };
+type Resultado = { mudou: string[]; enviar: boolean; prefs: Prefs; avisos: string[]; tirar: Pergunta | null; fora: Fora[] };
 const MUDOU = "MUDOU";
 const TENTATIVAS = 4;
 
-async function umaVez(): Promise<string[]> {
+/** A resposta do usuário à última pergunta, válida para a próxima sincronização. */
+let resposta: { chave: string; manter: boolean } | null = null;
+
+async function umaVez(): Promise<Resultado> {
   for (let n = 1; ; n++) {
     try {
       await invoke("sync_buscar");
       const r = await comTrava(async () => {
-        const r = await invoke<Resultado>("sync_juntar", { prefs: prefsDaqui() });
+        const r = await invoke<Resultado>("sync_juntar", { prefs: prefsDaqui(), resposta });
+        if (r.tirar) return r;
+        resposta = null;
         aplicarPrefs(r.prefs);
         if (r.mudou.length) await reler(r.mudou);
         return r;
       });
-      await invoke("sync_enviar");
-      return r.avisos;
+      // Com pergunta, nada foi gravado aqui e nada vai para a conta até o usuário responder.
+      if (!r.tirar) await invoke("sync_enviar");
+      return r;
     } catch (e) {
       // O outro computador gravou, ou alguém escreveu aqui, bem no meio: começa de novo com o que há agora.
       if (String(e) !== MUDOU || n === TENTATIVAS) throw e;
@@ -155,13 +174,20 @@ export function sincronizar(): Promise<boolean> {
     mudar({ fase: "sincronizando" });
     ultimaTentativa = Date.now();
     try {
-      const avisos = await umaVez();
+      const r = await umaVez();
       falhas = 0;
-      mudar({ fase: "em-dia", mensagem: "", entrar: false, ultima: Date.now(), avisos: avisos.length ? avisos : estado.avisos });
+      const avisos = r.avisos.length ? r.avisos : estado.avisos;
+      if (r.tirar) {
+        // A mesma lista que já foi adiada não volta sozinha para a frente do usuário.
+        const adiada = estado.adiada && estado.pergunta?.chave === r.tirar.chave;
+        mudar({ fase: "parada", mensagem: "", entrar: false, avisos, pergunta: r.tirar, adiada, fora: r.fora, faltaEnviar: true });
+        return false;
+      }
+      mudar({ fase: "em-dia", mensagem: "", entrar: false, ultima: Date.now(), avisos, pergunta: null, adiada: false, fora: r.fora, faltaEnviar: false });
       return true;
     } catch (e) {
       falhas++;
-      mudar({ fase: "erro", mensagem: EM_PALAVRAS[String(e)] ?? String(e), entrar: String(e) === "ENTRAR" });
+      mudar({ fase: "erro", mensagem: EM_PALAVRAS[String(e)] ?? String(e), entrar: String(e) === "ENTRAR", faltaEnviar: true });
       return false;
     } finally {
       emCurso = null;
@@ -169,8 +195,30 @@ export function sincronizar(): Promise<boolean> {
   })());
 }
 
+/** Responde à pergunta do RF-7 e sincroniza de novo com a decisão. */
+export function responderSaida(manter: boolean): Promise<boolean> {
+  const chave = estado.pergunta?.chave;
+  if (!chave) return Promise.resolve(false);
+  resposta = { chave, manter };
+  mudar({ pergunta: null, adiada: false });
+  return sincronizar();
+}
+/** "Decidir depois": fecha a janela, o aviso fica. */
+export const adiarSaida = () => mudar({ adiada: true });
+export const verSaida = () => mudar({ adiada: false });
+
 export const limparAvisos = () => mudar({ avisos: [] });
-const pendente = () => invoke<boolean>("sync_pendente", { prefs: prefsDaqui() }).catch(() => false);
+/** Erro aqui é problema de leitura do disco: ele aparece, não fica escondido. */
+const pendente = () => invoke<boolean>("sync_pendente", { prefs: prefsDaqui() });
+/** Como `pendente`, mas o erro vira aviso na tela em vez de um "não há nada a enviar" falso. */
+async function temPendencia(): Promise<boolean> {
+  try {
+    return await pendente();
+  } catch (e) {
+    mudar({ fase: "erro", mensagem: EM_PALAVRAS[String(e)] ?? String(e), entrar: String(e) === "ENTRAR", faltaEnviar: true });
+    return false;
+  }
+}
 
 const VOLTA = 15_000;
 /** Com mudança aqui, espera este tanto entre um envio e outro. */
@@ -185,12 +233,13 @@ export function sincronizarSozinho(): () => void {
   let fim = false;
   const digitou = () => (tecla = Date.now());
   const conferir = async (aoVoltar = false) => {
-    if (fim || emCurso || !estado.info?.conta || estado.entrar) return;
+    // Com pergunta de pé, nada sai nem é enviado até o usuário responder.
+    if (fim || emCurso || !estado.info?.conta || estado.entrar || estado.pergunta) return;
     // Quem está escrevendo não é interrompido.
     if (Date.now() - tecla < SEM_DIGITAR) return;
     const passou = Date.now() - ultimaTentativa;
     if (falhas && passou < Math.min(10, 2 ** falhas) * 30_000 && !aoVoltar) return;
-    if (passou > (aoVoltar ? 30_000 : OLHAR) || (passou > ENTRE_ENVIOS && (await pendente()))) await sincronizar();
+    if (passou > (aoVoltar ? 30_000 : OLHAR) || (passou > ENTRE_ENVIOS && (await temPendencia()))) await sincronizar();
   };
   const voltou = () => void conferir(true);
   window.addEventListener("keydown", digitou, true);
@@ -207,15 +256,25 @@ export function sincronizarSozinho(): () => void {
   };
 }
 
-const AO_FECHAR = 10_000;
-/** Antes de fechar o app, para o outro computador já encontrar tudo. Desiste se a internet demorar. */
-export async function sincronizarAoFechar(avisar: () => void) {
+/** O que precisa acontecer antes de o app fechar. */
+export type PlanoDeFechar = "fechar" | "pergunta" | "enviar";
+
+/**
+ * Grava o que ainda esperava e diz o que falta antes de fechar. Quem chama é que mostra a janela
+ * e decide: fechar nunca fica preso esperando a internet.
+ */
+export async function antesDeFechar(): Promise<PlanoDeFechar> {
   // Com ou sem conta: o que ainda esperava para ser gravado no disco vai agora.
   await gravarPendencias();
-  if (!estado.info?.conta || estado.entrar) return;
-  if (!emCurso && !(await pendente())) return;
-  avisar();
-  await Promise.race([sincronizar(), new Promise((r) => window.setTimeout(r, AO_FECHAR))]);
+  if (!estado.info?.conta) return "fechar";
+  if (estado.pergunta) return "pergunta";
+  if (emCurso) return "enviar";
+  try {
+    return (await pendente()) ? "enviar" : "fechar";
+  } catch {
+    // Nem deu para conferir: o usuário vê o motivo e escolhe, em vez de fechar como se estivesse tudo certo.
+    return "enviar";
+  }
 }
 
 // ---------- Conta ----------
