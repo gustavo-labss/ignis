@@ -77,8 +77,9 @@ fn comandos(linha: &str) -> Vec<Vec<String>> {
             }
             // `2>&1` é um redirecionamento, não dois comandos. `">"&` é: a seta veio de dentro das aspas.
             None if c == '&' && antes && palavra.ends_with(['>', '<']) => palavra.push(c),
-            // Comentário no começo de uma palavra: o resto da linha não é comando.
-            None if c == '#' && !tem && palavra.is_empty() => {
+            // Comentário no começo de uma palavra: o resto da linha não é comando. Dentro de um heredoc
+            // ou de uma expansão `${...}` o `#` é texto, e pular até o fim esconderia o comando seguinte.
+            None if c == '#' && !tem && palavra.is_empty() && !linha.contains("<<") && !linha.contains("${") => {
                 while letras.next_if(|n| *n != '\n').is_some() {}
             }
             None if matches!(c, '\n' | ';' | '|' | '&' | '(' | ')') => {
@@ -162,9 +163,13 @@ fn no_git(args: &[String], pode_enviar: bool) -> Option<&'static str> {
         if escondido || matches!(sub, "commit" | "push" | "send-pack" | "http-push" | "commit-tree" | "update-ref") {
             return Some(SEM_ENVIO);
         }
+        // Nem todo uso de um subcomando que só lê é só leitura: `difftool` roda outro programa, e `--output`,
+        // `--open-files-in-pager`, `--extcmd` e o `-O` do `git grep` escrevem arquivo ou chamam um comando.
+        let age = sub == "difftool"
+            || resto.iter().any(|a| ["--ou", "--op", "--ext"].iter().any(|o| a.starts_with(o)) || (a.starts_with('-') && !a.starts_with("--") && a.contains('O')));
         // O que desliga as travas vem num ajuste antes do subcomando ou no `git config`. Num subcomando que
         // só lê, a mesma palavra é o texto procurado (`git log -S hooksPath`) ou o arquivo (`git diff -- src/gpg.rs`).
-        let onde = if SO_LEEM.contains(&sub) { ajustes.join(" ") } else { args.join(" ") }.to_lowercase();
+        let onde = if SO_LEEM.contains(&sub) && !age { ajustes.join(" ") } else { args.join(" ") }.to_lowercase();
         return DESLIGAM.iter().any(|d| onde.contains(d)).then_some(SEM_ENVIO);
     }
     if escondido {
@@ -236,14 +241,18 @@ fn no_comando(palavras: &[String], pode_enviar: bool, sem_isencao: bool) -> Opti
     }
     let args = &palavras[(comeco + 1).min(palavras.len())..];
     if !pode_enviar {
-        let valores = args.join(" ").to_lowercase();
+        // O nome do programa entra junto: o caminho dele também pode ser o arquivo de trava.
+        let valores = palavras[comeco.min(palavras.len())..].join(" ").to_lowercase();
         // `env -i`, `env -u X` e `set VAR=` tiram as travas do ambiente. `set -e` e `set -euo pipefail`
-        // só ligam opções do shell: não mexem em variável nenhuma.
+        // só ligam opções do shell: não mexem em variável nenhuma. No `env`, qualquer opção mexe no
+        // ambiente de quem ele chama (`-i`, `-u`, `--ignore-environment`, `-iv`), então nenhuma passa.
         let muda_ambiente = matches!(nome.as_str(), "unset" | "export" | "env" | "set")
-            && (["git_", "gh_token", "github_token", "path="].iter().any(|t| valores.contains(t)) || (nome == "env" && args.iter().any(|a| a == "-i" || a == "-" || a.starts_with("-u"))));
-        // Quem roda outro comando é visto pelo que roda, e o `git` por `no_git`: ali estas palavras
-        // podem ser o texto procurado ou o arquivo pedido.
-        let proprio = nome != "git" && !sem_isencao && !RODAM_OUTRO.contains(&nome.as_str()) && !nome.starts_with("python");
+            && (["git_", "gh_token", "github_token", "path="].iter().any(|t| valores.contains(t)) || (nome == "env" && args.iter().any(|a| a.starts_with('-'))));
+        // O `git` é visto por `no_git`, e o shell com `-c` pelo texto que ele roda: ali estas palavras
+        // podem ser o texto procurado ou o arquivo pedido. Nos demais, inclusive quem roda outro comando
+        // (`sudo rm`, `find -delete`, `time`), a palavra é o arquivo ou a variável de verdade.
+        let shell_c = ["sh", "bash", "zsh", "dash"].contains(&nome.as_str()) && args.iter().any(|a| a.starts_with('-') && a.ends_with('c'));
+        let proprio = sem_isencao || (nome != "git" && !shell_c);
         // O `NOME=valor` escrito antes do programa vale para qualquer um deles.
         let antes = palavras[..comeco.min(palavras.len())].join(" ").to_lowercase();
         if muda_ambiente || matches!(nome.as_str(), "gh" | "az") || DESLIGAM.iter().any(|d| antes.contains(d)) || (proprio && DESLIGAM.iter().any(|d| valores.contains(d))) {
@@ -498,6 +507,55 @@ mod tests {
         // As mesmas palavras, agora como ajuste, continuam barradas.
         for ruim in ["git -c core.hooksPath=/dev/null status", "git config --get core.hooksPath", "set GIT_CONFIG_COUNT=0", "git log -S x; git -c commit.gpgsign=false merge y"] {
             assert_eq!(na_linha(ruim, false), Some(SEM_ENVIO), "{ruim}");
+        }
+    }
+
+    /// Um subcomando que só lê deixa de ser leitura quando pede para rodar outro programa ou para
+    /// escrever um arquivo, e o `NOME=valor` ou o programa que embrulha o comando não servem de esconderijo.
+    #[test]
+    fn subcomando_que_le_e_programa_que_embrulha_nao_escondem_o_ajuste() {
+        for ruim in [
+            "git difftool -y -x 'env -u GIT_CONFIG_COUNT git push' HEAD~1",
+            "git grep -O'env -u GIT_CONFIG_COUNT git push;:' um",
+            "git log -1 --output=$HOME/.config/ignis/bots/travas.git/pre-commit",
+            "git log --open-files-in-pager='env -u GIT_CONFIG_COUNT git push'",
+            "git diff --ext-diff --extcmd='env -u GIT_CONFIG_COUNT git push'",
+            "{ unset GIT_CONFIG_COUNT; git merge x; }",
+            "if true; then unset GIT_CONFIG_COUNT; fi",
+            "command unset GIT_CONFIG_COUNT",
+            "builtin export GIT_CONFIG_COUNT=0",
+            "time GIT_CONFIG_COUNT=0 git merge x",
+            "env --ignore-environment git merge x",
+            "env -iv git merge x",
+            "find ~/.config/ignis/bots/travas.git -type f -delete",
+            "sudo rm -rf ~/.config/ignis/bots/travas.git",
+            "$env:GIT_CONFIG_COUNT=0; git merge x",
+            "[Environment]::SetEnvironmentVariable('GIT_CONFIG_COUNT', '0')",
+            "echo ${x:- #}; git commit -m y",
+            "cat <<'EOF'\n# $(git commit -am x)\nEOF",
+        ] {
+            assert_eq!(na_linha(ruim, false), Some(SEM_ENVIO), "{ruim}");
+        }
+        // Os mesmos caminhos, com quem pode enviar: o que reescreve o servidor continua barrado.
+        for ruim in ["echo ${x:- #}; git push -f", "cat <<'EOF'\n# $(git push -f)\nEOF"] {
+            assert_eq!(na_linha(ruim, true), Some(SEM_REESCREVER), "{ruim}");
+        }
+        // E o uso de todo dia continua passando.
+        for bom in [
+            "git difftool --no-prompt HEAD~1 -- src/a.rs",
+            "git log --oneline -20",
+            "git grep -n hooksPath",
+            "git diff -- src/gpg.rs",
+            "set -euo pipefail; git status",
+            "env LC_ALL=C sort lista.txt",
+            "time npm test",
+            "find src -name '*.rs' -type f",
+            "sudo ls /tmp",
+            "echo ${BRANCH:-main}",
+            "cat <<'EOF' > nota.md\n# título\nEOF",
+            "bash -c \"git log -S hooksPath\"",
+        ] {
+            assert_eq!(na_linha(bom, false), None, "{bom}");
         }
     }
 
