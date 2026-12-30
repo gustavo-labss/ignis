@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { newId, tituloDaNota } from "./board";
 import { Daily } from "./Daily";
+import { emPortugues } from "./erros";
 import { useGravacaoDaTela } from "./gravacaoDaTela";
 import { telaDaqui } from "./janelas";
 import { participar } from "./sincronia";
@@ -43,7 +44,7 @@ export function Anotacoes({ version, importadas, onStatus, onNovaJanela }: Props
     pendente.current = null;
     gravando.current = invoke("note_save", { id: nota.id, text: nota.text }).then(gravou, (e) => {
       pendente.current ??= nota;
-      naoGravou(`Não consegui salvar a anotação: ${e}`);
+      naoGravou(`Não consegui salvar a anotação: ${emPortugues(e)}.`);
     });
     return gravando.current;
   }, [gravou, naoGravou]);
@@ -57,7 +58,7 @@ export function Anotacoes({ version, importadas, onStatus, onNovaJanela }: Props
       // Uma recém-criada, ainda em branco, não está no disco.
       setNotas((prev) => [...(prev ?? []).filter((n) => !n.text.trim() && !outras.some((o) => o.id === n.id)), ...outras]);
     } catch (e) {
-      onStatus(`Não consegui ler as anotações: ${e}`);
+      onStatus(`Não consegui ler as anotações: ${emPortugues(e)}.`);
     }
   }, [onStatus]);
 

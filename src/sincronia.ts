@@ -2,6 +2,7 @@
 // em `participar`, para gravar o que falta antes e reler depois. O trabalho em si é de src-tauri/src/sincronia.
 import { useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { emPortugues } from "./erros";
 import { contarAsJanelas, liberarJanelas, ouvirDadosDeFora, type Assunto } from "./entreJanelas";
 import { aplicarPrefs, prefsDaqui, type Prefs } from "./prefsDaConta";
 
@@ -200,7 +201,7 @@ export function sincronizar(): Promise<boolean> {
       return true;
     } catch (e) {
       falhas++;
-      mudar({ fase: "erro", mensagem: EM_PALAVRAS[String(e)] ?? String(e), entrar: String(e) === "ENTRAR", faltaEnviar: true });
+      mudar({ fase: "erro", mensagem: EM_PALAVRAS[String(e)] ?? emPortugues(e), entrar: String(e) === "ENTRAR", faltaEnviar: true });
       return false;
     } finally {
       emCurso = null;
@@ -228,7 +229,7 @@ async function temPendencia(): Promise<boolean> {
   try {
     return await pendente();
   } catch (e) {
-    mudar({ fase: "erro", mensagem: EM_PALAVRAS[String(e)] ?? String(e), entrar: String(e) === "ENTRAR", faltaEnviar: true });
+    mudar({ fase: "erro", mensagem: EM_PALAVRAS[String(e)] ?? emPortugues(e), entrar: String(e) === "ENTRAR", faltaEnviar: true });
     return false;
   }
 }

@@ -7,6 +7,7 @@ import { juntando, participar } from "./sincronia";
 import { useColarESoltar } from "./AnexosNaTela";
 import { BotaoAnexarImagem, ImagensDaTarefa, chaveDaNova, chaveDoCard } from "./KanbanImagens";
 import { guardarAnexos, mudarRascunho, useRascunhoDoBot } from "./rascunhos";
+import { emPortugues } from "./erros";
 import { useGravacaoDaTela } from "./gravacaoDaTela";
 
 const FILE = "kanban.json";
@@ -68,7 +69,7 @@ export function useKanban(projeto: string, version: number, onStatus: (msg: stri
     edits.current += 1;
     cardsRef.current = next;
     setCards(next);
-    gravando.current = writeBoard(FILE, formatKanban(next)).then(gravou, (e) => naoGravou(`Não consegui salvar o kanban: ${e}`));
+    gravando.current = writeBoard(FILE, formatKanban(next)).then(gravou, (e) => naoGravou(`Não consegui salvar o kanban: ${emPortugues(e)}.`));
     return true;
   };
   const updateRef = useRef(update);
