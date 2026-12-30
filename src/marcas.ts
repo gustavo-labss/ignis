@@ -98,6 +98,10 @@ const tentar = (texto: string): Record<string, unknown> | null => {
 /**
  * Cada `{...}` que fecha no texto, do que começa antes para o que começa depois. O arquivo cortado
  * no meio não fecha a chave de fora, mas os cartões dentro dele continuam inteiros.
+ *
+ * Só os três níveis de fora: o arquivo, a lista `cards` e o cartão. Marca de cartão é rasa, então
+ * nada se perde — e um arquivo cheio de chaves dentro de chaves não trava mais a janela, porque
+ * cada chave aninhada deixava de ser um pedaço de texto copiado inteiro.
  */
 function objetosInteiros(texto: string): string[] {
   const achados: [number, number][] = [];
@@ -112,7 +116,10 @@ function objetosInteiros(texto: string): string[] {
     }
     if (c === '"') aspas = true;
     else if (c === "{") abertos.push(i);
-    else if (c === "}" && abertos.length) achados.push([abertos.pop() as number, i + 1]);
+    else if (c === "}" && abertos.length) {
+      const de = abertos.pop() as number;
+      if (abertos.length < 3) achados.push([de, i + 1]);
+    }
   }
   return achados.sort((a, b) => a[0] - b[0]).map(([de, ate]) => texto.slice(de, ate));
 }

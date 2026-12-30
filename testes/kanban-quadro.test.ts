@@ -100,6 +100,18 @@ test("trava 2: a marca grande demais ou de id comprido vale como arquivo que nã
   assert.match(comprido.aviso ?? "", /kanban-marcas\.json/);
 });
 
+test("trava 2: arquivo de marcas quebrado e cheio de chaves dentro de chaves não trava a janela", () => {
+  // 192 KB de chaves aninhadas, sem fechar a de fora: o pior caso, que lia cada chave de novo.
+  const niveis = 32_000;
+  const texto = `{"versao":1,"cards":[{"id":"c1","duvida":true},${'{"a":'.repeat(niveis)}1${"}".repeat(niveis)}]`;
+  const comecou = Date.now();
+  const lido = m.lerTexto(texto);
+  const levou = Date.now() - comecou;
+  // O cartão que dava para ler continua saindo de lá, e a leitura é rápida.
+  assert.deepEqual(lido.marcas.map((x) => x.id), ["c1"]);
+  assert.ok(levou < 2000, `a leitura levou ${levou} ms`);
+});
+
 test("trava 3: sem permissão ou em outra codificação, o quadro abre e o aviso acusa o arquivo certo", async () => {
   const semPermissao = await m.lerDoDisco(() => Promise.reject(new Error("Permissão negada (os error 13)")));
   assert.deepEqual(semPermissao.marcas, []);
