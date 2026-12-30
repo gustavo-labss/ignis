@@ -19,7 +19,8 @@ import { ehLimiteDoPlano } from "./limiteDoPlano";
 import { lerAjustes } from "./vigia/ajustes";
 import { REGRA_DA_PERGUNTA, separarPergunta } from "./vigia/pergunta";
 import { AVISO_DE_TRAVADO, TRAVOU, noTeto, vigiar, type ContaDoVigia } from "./vigia/rodando";
-import { AVISO_DE_TAREFA_DE_RECADO, desistida, LIMITE_DA_CADEIA, MAX_FALHAS_IGUAIS, MAX_SOLTURAS, TETO_DE_RECADOS, blocoDa, aoAbrir, avisoNaEspera, avisoUrgente, liberar, paraOAgente, porNaFila, proxima, seguirCadeia, tirarDaFila, type EstadoDaFila, type Item, type Pausa, type Remetente } from "./fila";
+import { AO_MESMO_TEMPO } from "./vigia/regras";
+import { AVISO_DE_TAREFA_DE_RECADO, desistida, LIMITE_DA_CADEIA, MAX_FALHAS_IGUAIS, MAX_SOLTURAS, TETO_DE_RECADOS, blocoDa, aoAbrir, avisoNaEspera, avisoUrgente, liberar, paraOAgente, pausaDepois, porNaFila, proxima, seguirCadeia, tirarDaFila, type EstadoDaFila, type Item, type Pausa, type Remetente } from "./fila";
 
 /** O primeiro é o padrão. */
 export const ACESSOS = [
@@ -104,6 +105,8 @@ type Estado = EstadoDaFila & {
   pastaDaSessao?: string;
   /** Resultados ainda não vistos. */
   novos?: number;
+  /** O que o vigia já fez pela mensagem que este bot atende (a cadeia dela): não zera quando o IGNIS fecha. */
+  vigia?: { cadeia: string; retomadas: number; gasto?: number };
 };
 export type Bot = {
   id: string;
@@ -411,6 +414,8 @@ export const useBots = () => useSyncExternalStore(assinar, () => loja);
 /** Os bots agora, para quem não é tela. */
 export const botsAgora = () => loja.bots ?? [];
 export const botOcupado = (id: string) => !!loja.rodando[id];
+/** O que cada execução em andamento está fazendo (e o que o vigia sabe dela), para quem não é tela. */
+export const rodandoAgora = () => loja.rodando;
 
 const trocar = (id: string, f: (b: Bot) => Bot) => mudar({ bots: loja.bots?.map((b) => (b.id === id ? f(b) : b)) ?? null });
 /** A Ignis que vem pronta só vai para o disco quando é usada ou mudada: assim ela não duplica a que está na conta. */
@@ -485,6 +490,7 @@ export const carregarBots = naPrincipal("carregarBots", async function() {
     }
   }
   mudar({ pasta, bots: bots.sort((a, b) => a.config.nome.localeCompare(b.config.nome)) });
+  contarCadeias(bots);
   for (const b of fechados) await gravarEstado(b.id, {}).catch(() => {});
 });
 
@@ -610,6 +616,12 @@ export const pararBot = naPrincipal("pararBot", async function(id: string) {
     const dela = controles.get(filha);
     if (dela) dela.vigia.parada = true;
   }
+  // A tarefa que ele passou e ainda esperava a vez de alguém não começa mais.
+  for (const b of loja.bots ?? []) {
+    const fila = b.estado.fila ?? [];
+    const resto = fila.filter((i) => !(i.naEspera && i.devolverA === id));
+    if (resto.length !== fila.length) await gravarEstado(b.id, { fila: resto });
+  }
   await invoke("bot_stop", { id });
 });
 
@@ -642,8 +654,9 @@ export const mandarMensagem = naPrincipal("mandarMensagem", async function(id: s
   const bot = achar(id);
   if (!bot || inativo(bot)) return null;
   const parada = !!bot.estado.pausada;
-  // "Tentar de novo" numa que falhou e ainda espera na fila: fica só a nova.
-  const semRepetir = bot.estado.fila?.filter((i) => !(i.falhas && i.texto === texto));
+  // "Tentar de novo" numa que falhou ou ficou pela metade e ainda espera na fila: fica só a nova. A do limite
+  // do plano entra aqui mesmo depois da troca de conta, que limpa as falhas dela.
+  const semRepetir = bot.estado.fila?.filter((i) => !((i.falhas || i.interrompida) && i.texto === texto));
   if (semRepetir && semRepetir.length !== bot.estado.fila!.length) void gravarEstado(id, { fila: semRepetir }).catch(() => {});
   const item = novoItem(texto, de);
   const gravou = entrarNaFila(id, item, { pausada: undefined });
@@ -687,8 +700,15 @@ export const devolverNaFila = naPrincipal("devolverNaFila", async function(id: s
 /** O usuário mandou, num aviso de comando longo ou sem sinal. */
 export const retomarTravado = naPrincipal("retomarTravado", async function(id: string) {
   const ctl = controles.get(id);
-  if (!ctl?.chamando) return;
+  if (!ctl) return;
   ctl.vigia.parar = "retomar";
+  // Parado num teto, esperando você: continuar é decisão sua, e a conta desta tarefa recomeça daqui.
+  if (!ctl.chamando) {
+    Object.assign(ctl.vigia, { retomadas: 0, gasto: 0, teto: undefined, aviso: undefined, travada: false });
+    await guardarVigia(id);
+    ctl.acordar?.();
+    return;
+  }
   await invoke("bot_stop", { id });
 });
 
@@ -716,8 +736,33 @@ export const pararRetomados = naPrincipal("pararRetomados", async function() {
   for (const id of alvos) await pararBot(id);
 });
 
-/** O que cada cadeia já gastou em recados e em delegações. Vive enquanto o IGNIS está aberto. */
+/** O que cada cadeia já gastou em recados e em delegações. */
 const cadeias = new Map<string, { mensagens: number; soltas: number; gasto: { chamadas: number; criados: number } }>();
+/**
+ * Ao abrir: a conta de recados de cada cadeia volta do que ficou guardado nas filas. Sem isto o teto de
+ * {@link TETO_DE_RECADOS} zeraria a cada abertura e a mesma tarefa passaria dele sem ninguém ver.
+ */
+function contarCadeias(bots: Bot[]) {
+  for (const b of bots) {
+    for (const i of [...(b.estado.fila ?? []), b.estado.emAndamento]) {
+      if (!i?.cadeia) continue;
+      const conta = contaDa(i.cadeia.id);
+      conta.mensagens = Math.max(conta.mensagens, i.cadeia.n);
+      conta.soltas = Math.max(conta.soltas, i.cadeia.soltas ?? 0);
+    }
+    // E a conta do vigia de cada um volta como estava: os tetos da equipe somam o que já foi feito antes de fechar.
+    const v = b.estado.vigia;
+    if (v?.cadeia && (v.retomadas || v.gasto)) contasDoVigia.set(b.id, { cadeia: v.cadeia, retomadas: v.retomadas, gasto: v.gasto });
+  }
+}
+/** Guarda no estado do bot o que o vigia já fez pela mensagem que ele atende, ou tira quando não há mais nada. */
+async function guardarVigia(id: string) {
+  const conta = contasDoVigia.get(id);
+  const vigia = conta && (conta.retomadas || conta.gasto) ? { cadeia: conta.cadeia, retomadas: conta.retomadas, gasto: conta.gasto } : undefined;
+  const antes = achar(id)?.estado.vigia;
+  if (antes?.cadeia === vigia?.cadeia && (antes?.retomadas ?? 0) === (vigia?.retomadas ?? 0) && (antes?.gasto ?? 0) === (vigia?.gasto ?? 0)) return;
+  await gravarEstado(id, { vigia }).catch(() => {});
+}
 /**
  * A conta do vigia de cada bot, por mensagem (a cadeia dela). Fica de uma execução para a outra: senão as
  * retomadas e o gasto zerariam a cada tentativa da fila e nenhum teto seria alcançado.
@@ -861,10 +906,13 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
     Object.assign(ctl.vigia, { raiz: cadeia, origem: chamadosPor.get(id), parada: false, teto: undefined, peloVigia: false, parar: undefined });
   };
   contarNoVigia();
+  // O que o vigia já fez por esta mensagem continua valendo depois de fechar e abrir: os tetos não zeram.
+  if (primeiro?.vigia) Object.assign(ctl.vigia, { retomadas: Math.max(ctl.vigia.retomadas, primeiro.vigia.retomadas ?? 0), gasto: Math.max(ctl.vigia.gasto ?? 0, primeiro.vigia.gasto ?? 0) });
   parados.delete(id);
   controles.set(id, ctl);
   // Quem escreve na conversa (usuário ou bot) continua de onde parou; no horário marcado, só se estiver configurado.
-  const conversa = { sessao: gatilho === "manual" || primeiro || c.retomar ? sessaoDe(bot) : null };
+  // A mensagem que já estava sendo atendida volta na conversa dela: é lá que está o que ele já tinha feito.
+  const conversa = { sessao: primeiro?.sessao ?? (gatilho === "manual" || primeiro || c.retomar ? sessaoDe(bot) : null) };
   let nova = !conversa.sessao;
   let modo: Modo = gatilho === "manual" ? "conversa" : "sozinho";
   let esperandoDe = "";
@@ -872,6 +920,26 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
   let trecho!: Trecho;
   /** A mensagem da fila que a troca atual está atendendo: é a que volta se algo der errado. */
   let atual: Item | undefined;
+  /** O que está guardado como "em andamento", e a gravação dele: é o que volta para a fila se o IGNIS fechar. */
+  let guardado: Item | undefined;
+  let gravando: Promise<unknown> = Promise.resolve();
+  const guardarMensagem = (item: Item | undefined, mais: Partial<Estado> = {}) => {
+    guardado = item;
+    // A mensagem que volta para a fila se algo der errado é a mesma, com o que foi anotado nela.
+    if (item && atual?.id === item.id) atual = item;
+    return (gravando = gravarEstado(id, { ...mais, emAndamento: item }).catch(() => {}));
+  };
+  /**
+   * Anota na mensagem guardada o que não pode se perder se o IGNIS fechar no meio: a conversa em que ela está
+   * sendo atendida e o que o vigia já fez por ela. É gravado **antes** de chamar o agente.
+   */
+  const anotar = async (mudanca: Pick<Item, "sessao" | "vigia" | "cadeia">) => {
+    await gravando;
+    if (!guardado || guardado.id !== achar(id)?.estado.emAndamento?.id) return;
+    const novo = { ...guardado, ...mudanca };
+    if (JSON.stringify(novo) === JSON.stringify(guardado)) return;
+    await guardarMensagem(novo);
+  };
   const mostrar = () =>
     mudar({ rodando: { ...loja.rodando, [id]: { desde: trecho.em, pedido: trecho.pedido, gatilho: trecho.gatilho, de: trecho.de, esperando: esperandoDe || undefined } } });
   /** Começa uma troca. A mensagem da fila passa a "em andamento", guardada até a resposta. */
@@ -882,7 +950,7 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
     trecho = { em, pedido: texto, gatilho: gatilhoDoTrecho, de: item?.de, guardar, passos: [], negados: new Set() };
     atual = item;
     mostrar();
-    if (item) void gravarEstado(id, { fila: tirarDaFila(achar(id)?.estado.fila ?? [], item.id), emAndamento: item }).catch(() => {});
+    if (item) void guardarMensagem(item, { fila: tirarDaFila(achar(id)?.estado.fila ?? [], item.id) });
   };
   /** Guarda a troca no histórico. */
   const fechar = async (parte: { ok: boolean; texto: string; interrompida?: boolean }) => {
@@ -900,6 +968,7 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
     const historico = cortarHistorico([exec, ...atual.historico]);
     trocar(id, (b) => ({ ...b, historico }));
     await gravar(id, "historico.json", JSON.stringify(historico)).catch(() => {});
+    guardado = undefined;
     await gravarEstado(id, { novos: (atual.estado.novos ?? 0) + novos, emAndamento: undefined }).catch(() => {});
     return exec;
   };
@@ -952,6 +1021,14 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
       // Gravar a troca anterior leva um instante, e o usuário pode ter parado nele.
       if (parados.has(id)) throw PARADO;
       const sessaoNova = conversa.sessao ? null : crypto.randomUUID();
+      // Guardado antes de chamar: se o IGNIS fechar agora, a mensagem volta nesta conversa, com a conta do vigia.
+      await anotar({
+        sessao: conversa.sessao ?? sessaoNova ?? undefined,
+        vigia: ctl.vigia.retomadas || ctl.vigia.gasto ? { retomadas: ctl.vigia.retomadas, gasto: ctl.vigia.gasto } : undefined,
+        // A cadeia é o pedido de onde tudo saiu: guardada, os tetos da equipe continuam contando o mesmo pedido.
+        cadeia: { ...guardado?.cadeia, id: cadeia, n: guardado?.cadeia?.n ?? contada },
+      });
+      if (parados.has(id)) throw PARADO;
       let r: { texto: string; sessao: string | null; negados: string[]; custo: number | null };
       ctl.chamada++;
       ctl.chamando = true;
@@ -979,6 +1056,21 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
         if (ctl.vigia.parar && String(e) === PARADO) {
           conversa.sessao ??= sessaoNova;
           if (ctl.vigia.parar === "desistir") throw ctl.vigia.teto ? noTeto(ctl.vigia.teto) : TRAVOU;
+          if (ctl.vigia.parar === "esperar") {
+            // Um teto desta tarefa foi atingido: paro aqui, digo qual foi e espero você. Nada volta sozinho.
+            const qual = ctl.vigia.teto ? noTeto(ctl.vigia.teto) : TRAVOU;
+            trecho.passos.push({ quem: "Vigia", texto: qual, ok: false });
+            avisarGerente(`parou e espera o usuário: ${qual}`);
+            semResposta.push(envio);
+            envio = AVISO_DE_TRAVADO;
+            // Acorda quando você manda continuar, escreve, ou para o bot.
+            await new Promise<void>((ok) => (ctl.acordar = () => ok()));
+            ctl.acordar = undefined;
+            // O que você escreveu enquanto ele esperava entra agora, em vez de ficar na fila.
+            const espera = achar(id)?.estado;
+            if (!espera?.pausada) ctl.urgente ??= espera?.fila?.find((i) => !i.de && !i.retida && !i.falhas)?.id;
+            continue;
+          }
           trecho.passos.push({ quem: "Vigia", texto: "ficou sem avançar: parei e retomei de onde estava", ok: true });
           avisarGerente(`travou em ${ctl.vigia.passo ?? "um passo que não sei dizer"} e foi retomado de onde parou`);
           semResposta.push(envio);
@@ -1021,7 +1113,7 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
     const chefe = origem && achar(origem.caminho[origem.caminho.length - 1] ?? "");
     const texto = pedido.trim() || "Faça agora o que está descrito na sua função.";
     const de = { id: chefe?.id ?? "", nome: chefe?.config.nome ?? "IGNIS" };
-    void gravarEstado(id, { emAndamento: novoItem(texto, de, { cadeia: { id: cadeia, n: contada }, devolverA: chefe?.id }) }).catch(() => {});
+    void guardarMensagem(novoItem(texto, de, { cadeia: { id: cadeia, n: contada }, devolverA: chefe?.id }));
   }
   /** A equipe trabalhando para ele agora. Se ele deixar de esperar, o resultado vai para a fila dele. */
   let equipe: Leva[] = [];
@@ -1052,7 +1144,8 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
         return;
       }
       const leva: Leva = { nomes: r.pedidos.map((p) => p.nome), rodada: rodada(), cadeia, contada, deBot, modo, feitos: Promise.resolve([]) };
-      leva.feitos = atender(bot, r.pedidos, { caminho, cadeia, deBot }, solto ? () => desistiu : undefined).then((f) => (leva.prontos = f));
+      // A tarefa que espera a vez desiste quando esta execução acaba, seja ela solta ou não: o que você parou não começa.
+      leva.feitos = atender(bot, r.pedidos, { caminho, cadeia, deBot }, () => desistiu).then((f) => (leva.prontos = f));
       pedida = leva;
       contarEquipe([...equipe, leva]);
     };
@@ -1061,8 +1154,16 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
       await fechar({ ok: true, texto: texto || padrao });
       texto = "";
       abrir(CONTINUACAO, "");
-      const aviso = novoItem(`O IGNIS fechou antes de ${esperandoDe} terminar. O que já tinha começado é retomado sozinho e o resultado chega aqui: não peça de novo o que começou.`, { id: "", nome: "IGNIS" });
-      await gravarEstado(id, { sessao: conversa.sessao ?? undefined, pastaDaSessao: c.pasta, emAndamento: aviso }).catch(() => {});
+      // Quem ainda nem tinha começado fica na fila do colega e começa quando chegar a vez: o aviso diz isso,
+      // senão o coordenador acha que tudo já estava em andamento.
+      const naVez = [...new Set((loja.bots ?? []).filter((b) => (b.estado.fila ?? []).some((i) => i.naEspera && i.devolverA === id)).map((b) => b.config.nome))].join(", ");
+      const aviso = novoItem(
+        `O IGNIS fechou antes de ${esperandoDe} terminar. O que já tinha começado é retomado sozinho e o resultado chega aqui: não peça de novo o que começou.${
+          naVez ? ` A tarefa de ${naVez} ainda não tinha começado: ela espera a vez e o resultado também chega aqui.` : ""
+        }`,
+        { id: "", nome: "IGNIS" },
+      );
+      await guardarMensagem({ ...aviso, sessao: conversa.sessao ?? undefined }, { sessao: conversa.sessao ?? undefined, pastaDaSessao: c.pasta });
     };
     /** As levas que terminaram, ou null se chegou mensagem antes. */
     const esperarEquipe = async (): Promise<Leva[] | null> => {
@@ -1138,8 +1239,8 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
     // Com erro, a fila espera: senão o mesmo erro (sem rede, sem limite) queimaria uma mensagem atrás da outra.
     // A que falhou volta para ela (numa só gravação, para não sumir nem dobrar). O que o usuário parou não volta.
     const fila = achar(id)?.estado.fila ?? [];
-    // O "Parar" do usuário vale acima de tudo: uma falha depois não solta a fila que ele parou.
-    const pausa = (p?: Pausa) => (achar(id)?.estado.pausada === "parado" ? "parado" : p);
+    // O "Parar" do usuário (e o limite do plano) vale acima de tudo: uma falha depois não solta a fila que ele parou.
+    const pausa = (p?: Pausa) => pausaDepois(achar(id)?.estado.pausada, p);
     // No limite do plano a fila para e avisa: não insiste sozinha nem troca de conta. Só você (ou a troca de conta) solta.
     const porPlano = e !== PARADO && ehLimiteDoPlano(String(e));
     if (atual && parouDeFora) {
@@ -1163,6 +1264,8 @@ export const rodarBot = naPrincipal("rodarBot", async function(id: string, gatil
   if (primeiro && exec.ok) devolver(primeiro, true, exec.texto);
   // Mensagem atendida: a conta do vigia dela não vale para a próxima.
   if (exec.ok && contasDoVigia.get(id) === ctl.vigia) contasDoVigia.delete(id);
+  // Gravado no fim: o que ela gastou e quantas vezes foi retomada continua valendo na abertura seguinte.
+  await guardarVigia(id);
   controles.delete(id);
   const { [id]: _, ...rodando } = loja.rodando;
   mudar({ rodando });
@@ -1240,20 +1343,30 @@ async function atender(chefe: Bot, pedidos: PedidoDeBot[], origem: Origem, desis
     if (dependeDe(alvo.id, chefe.id)) return falhou(nome, p.texto, "Está ocupado com uma tarefa que depende de você.");
     const espera = esperas.get(chefe.id) ?? [];
     esperas.set(chefe.id, [...espera, alvo.id]);
+    const texto = `Tarefa passada pelo bot ${chefe.config.nome}, seu coordenador:${deBot ? `\n${AVISO_DE_TAREFA_DE_RECADO}` : ""}\n\n${p.texto}`;
+    // Ocupado agora: a tarefa fica guardada na fila dele enquanto espera a vez, para não sumir se o IGNIS fechar.
+    const naVez = loja.rodando[alvo.id]
+      ? novoItem(texto, { id: chefe.id, nome: chefe.config.nome }, { cadeia: { id: origem.cadeia, n: contaDa(origem.cadeia).mensagens }, devolverA: chefe.id, naEspera: true })
+      : undefined;
+    if (naVez) await entrarNaFila(alvo.id, naVez);
+    /** Quem chama agora é este coordenador, não a fila: ela só a guardava. */
+    const tirarDaVez = async () => {
+      const fila = achar(alvo.id)?.estado.fila;
+      if (naVez && fila?.some((i) => i.id === naVez.id)) await gravarEstado(alvo.id, { fila: tirarDaFila(fila, naVez.id) });
+    };
     let e: Execucao | null = null;
     try {
       do {
         await ficarLivre(alvo.id);
         if (desistiu?.() || parados.has(chefe.id)) return falhou(nome, p.texto, "Não começou: o usuário parou você antes de chegar a vez.");
         if (!achar(alvo.id)) return falhou(nome, p.texto, "Foi excluído antes de chegar a vez.");
+        await tirarDaVez();
         chamadosPor.set(alvo.id, chefe.id);
-        e = await rodarBot(alvo.id, `pedido de ${chefe.config.nome}`, {
-          pedido: `Tarefa passada pelo bot ${chefe.config.nome}, seu coordenador:${deBot ? `\n${AVISO_DE_TAREFA_DE_RECADO}` : ""}\n\n${p.texto}`,
-          origem,
-        });
+        e = await rodarBot(alvo.id, `pedido de ${chefe.config.nome}`, { pedido: texto, origem });
         // null com ele ocupado: outra tarefa pegou a vez.
       } while (!e && loja.rodando[alvo.id]);
     } finally {
+      await tirarDaVez();
       const resto = esperas.get(chefe.id) ?? [];
       resto.splice(resto.indexOf(alvo.id), 1);
     }
@@ -1293,6 +1406,10 @@ export async function conferirGatilhos(root: string | null, onFim: (b: Bot, e: E
       // Só a execução que foi conferida: ela pode ter acabado e outra começado.
       if (conta.parar && ctl?.vigia === conta && ctl.chamando) void invoke("bot_stop", { id }).catch(() => {});
     }
+    // O que esta volta mudou nas contas do vigia fica gravado já: fechar o IGNIS agora não apaga nenhum teto.
+    for (const [id] of contasDoVigia) await guardarVigia(id);
+    /** Filas que ficaram de antes e podem sair agora. Quem alguém espera (tarefa de coordenador) vai primeiro. */
+    const voltando: { id: string; espera: boolean }[] = [];
     for (const bot of loja.bots ?? []) {
       const { config: c, id } = bot;
       const pasta = c.pasta || root;
@@ -1305,8 +1422,9 @@ export async function conferirGatilhos(root: string | null, onFim: (b: Bot, e: E
       }
       const estado = achar(id)?.estado ?? bot.estado;
       // Fila que ficou de antes (o IGNIS fechou, ou o bot estava inativo) sai primeiro.
-      if (!loja.rodando[id] && !inativo(bot) && !suspenso && proxima(estado)) {
-        void despachar(id);
+      const vez = !loja.rodando[id] && !inativo(bot) && !suspenso ? proxima(estado) : undefined;
+      if (vez) {
+        voltando.push({ id, espera: !!vez.devolverA });
         continue;
       }
       if (loja.rodando[id] || fechando.has(id) || !pasta || !c.funcao.trim() || inativo(bot)) continue;
@@ -1335,6 +1453,9 @@ export async function conferirGatilhos(root: string | null, onFim: (b: Bot, e: E
         if (head) await gravarEstado(id, { head: `${pasta}|${head}` });
       }).catch(() => {}).finally(() => fechando.delete(id));
     }
+    // Ao abrir, a fila que ficou volta aos poucos: no máximo três por volta do relógio, como as retomadas do
+    // vigia. Quem já está no ar não entra na conta: uma tarefa demorada não pode segurar a fila dos outros.
+    for (const { id } of [...voltando].sort((a, b) => Number(b.espera) - Number(a.espera)).slice(0, AO_MESMO_TEMPO)) void despachar(id);
   } finally {
     conferindo = false;
   }

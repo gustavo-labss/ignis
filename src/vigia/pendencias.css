@@ -85,6 +85,22 @@
   gap: var(--esp-dentro);
 }
 
+/* Janela baixa: o bloco aperta e os botões sobem para a linha do chip, para caber mais de uma tarefa. */
+@media (max-height: 39em) {
+  .pend-item {
+    padding: var(--esp-itens) 0;
+  }
+
+  .pend-campos {
+    gap: 2px var(--esp-itens);
+  }
+
+  .ui-corte.pend-duas {
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+  }
+}
+
 /* Janela estreita: o rótulo sobe para cima do valor e os botões quebram linha. */
 @container (max-width: 26rem) {
   .pend-campos {

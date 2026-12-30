@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MAX_CARTOES, avisosDoVigia, idDoAviso } from "../src/vigia/avisos.ts";
-import { pendencias } from "../src/vigia/pendencias.ts";
+import { LIMITE_DO_PLANO, pendencias } from "../src/vigia/pendencias.ts";
 import { ANTIGA, NOME_DO_TETO, PADRAO, TETOS, conferir, falhou, type Sinal, type Tarefa } from "../src/vigia/regras.ts";
 
 const MIN = 60_000;
@@ -110,6 +110,21 @@ test("na terceira falha igual só aquela é abandonada; desligado, vai até o te
   assert.deepEqual(conferir([s], {}, MIN, { ...PADRAO, desistir: false }).acoes, [{ tipo: "perguntar", tarefa: "c", motivo: "teto" }]);
 });
 
+test("com uma pergunta sua em aberto, a mesma tarefa não é encerrada nem perguntada de novo", () => {
+  // No teto, a execução continua de pé esperando a sua resposta; o relógio segue correndo.
+  const noTeto = conferir([tarefa("a", { retomadas: 3 })], { a: parado(20) }, MIN);
+  assert.deepEqual(noTeto.acoes, [{ tipo: "perguntar", tarefa: "a", motivo: "teto" }]);
+  const esperando = noTeto.tarefas[0];
+  assert.equal(esperando.perguntou, "teto");
+
+  for (const minuto of [2, 20, 60]) {
+    const depois = conferir([esperando], { a: parado(20 + minuto) }, minuto * MIN);
+    assert.deepEqual(depois.acoes, [], `${minuto} min depois, nada de novo é decidido por cima da pergunta`);
+    assert.deepEqual([depois.tarefas[0].estado, depois.tarefas[0].perguntou], [esperando.estado, "teto"]);
+    assert.deepEqual(depois.tarefas[0].falhas, esperando.falhas, "a espera pela sua resposta não soma falha nova");
+  }
+});
+
 test("os tetos somam a equipe toda do mesmo pedido", () => {
   const caro = tarefa("a", { estado: "concluida", gasto: 10 });
   const membro = tarefa("b", { raiz: "a", origem: "a", estado: "erro" });
@@ -155,8 +170,8 @@ test("cada pendência diz pedido, feito, falta e responsável", () => {
   assert.deepEqual(lista.map((p) => [p.item.texto, p.rotulo, p.feito, p.falta]), [
     ["compilar", "Travada, retomando", "Último passo: Bash: npm run build.", "Terminar. Retomada 1 de 3."],
     ["rodar", "No mesmo comando há muito tempo", "Último passo: Bash: npm test.", "Sua decisão: está no mesmo comando há 1 min."],
-    ["compilar", "Terminou com erro", "Parou em: build quebrou.", "Terminar. Toque em Retomar."],
-    ["revisar", "Teto atingido", "Nada registrado ainda.", "Sua decisão: cheguei ao limite do plano nesta tarefa."],
+    ["compilar", "Terminou com erro", "Parou em: build quebrou.", "Terminar. Clique em Retomar."],
+    ["revisar", "Limite do plano", "Nada registrado ainda.", LIMITE_DO_PLANO],
   ]);
   assert.deepEqual(lista.map((p) => p.responsavel).slice(2), ["errou · pedido por você", "plano · pedido por Chefe"]);
   assert.deepEqual(pendencias([bot("anda", {}, { desde: 5, pedido: "x" })]), [], "execução normal não é pendência");
@@ -176,10 +191,10 @@ test("cada pendência que pede ação vira cartão com frase e botões; o que vo
   ]);
   const avisos = avisosDoVigia(lista, agora);
   assert.deepEqual(avisos.map((a) => [a.titulo, a.texto, a.acoes]), [
-    ["Dev", "Dev travou: 10 min sem avançar.", ["parar-e-retomar", "parar", "parar-tudo"]],
-    ["Rev", "Rev travou. Retomei de onde parou.", ["parar", "parar-tudo"]],
-    ["QA", "QA está no mesmo comando há 30 min. Está certo?", ["esperar", "parar", "parar-e-retomar"]],
-    ["Doc", "Doc precisa de você: posso apagar?", ["responder"]],
+    ["Dev", "Travou: 10 min sem avançar.", ["parar-e-retomar", "parar", "parar-tudo"]],
+    ["Rev", "Travou. Retomei de onde parou.", ["parar", "parar-tudo"]],
+    ["QA", "Está no mesmo comando há 30 min. Está certo?", ["esperar", "parar", "parar-e-retomar"]],
+    ["Doc", "Precisa de você: posso apagar?", ["responder"]],
     ["Velho", "Há tarefas interrompidas. Retomar?", ["retomar", "descartar"]],
   ]);
   // Mais do que cabe na pilha: os outros viram "e mais N nas pendências".
@@ -202,9 +217,9 @@ test("teto, falhas iguais e sem sinal têm cartão; esperar a vez ou a sua decis
     bot("Teimoso", { fila: [{ id: "f", texto: "tentar", em: 3, falhas: { erro: "quebrou", iguais: 3, total: 3, em: 3 } }] }),
   ]);
   assert.deepEqual(avisosDoVigia(lista, 10 * MIN).map((a) => [a.texto, a.acoes]), [
-    ["Não consigo saber se Cego avançou.", ["esperar", "parar", "parar-e-retomar"]],
-    ["Cheguei ao limite do plano nesta tarefa.", ["continuar", "parar-aqui"]],
-    ["Parei de tentar: Teimoso falhou 3 vezes do mesmo jeito.", ["ver"]],
+    ["Não consigo saber se ele avançou.", ["esperar", "parar", "parar-e-retomar"]],
+    [LIMITE_DO_PLANO, ["enviar-agora"]],
+    ["Parei de tentar: falhou 3 vezes do mesmo jeito.", ["ver"]],
   ]);
 });
 
@@ -217,7 +232,7 @@ test("o cartão do teto diz qual foi, e o da filha parada não oferece retomar s
   assert.equal(lista[0].falta, `Sua decisão: cheguei ao limite ${NOME_DO_TETO.gasto} nesta tarefa.`);
   assert.deepEqual(avisosDoVigia(lista, 10 * MIN).map((a) => [a.titulo, a.texto, a.acoes]), [
     ["Caro", `Cheguei ao limite ${NOME_DO_TETO.gasto} nesta tarefa.`, ["continuar", "parar-aqui"]],
-    ["Filha", "Filha saiu de uma tarefa que você parou e travou. Não retomo sozinho.", ["parar", "retomar"]],
+    ["Filha", "Saiu de uma tarefa que você parou e travou. Não retomo sozinho.", ["parar", "retomar"]],
   ]);
   // Sem o vigia dizer qual, a retomada continua sendo o teto da execução de agora.
   const semTeto = pendencias([bot("Outro", {}, { desde: 1, pedido: "x", aviso: "teto" })]);

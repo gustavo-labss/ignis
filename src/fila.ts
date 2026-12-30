@@ -20,8 +20,8 @@ export const MAX_FALHAS = 6;
 export type Remetente = { id: string; nome: string };
 /** Tudo o que nasceu de um mesmo pedido ou gatilho. `n` é a posição deste recado nela; `soltas`, os blocos já liberados. */
 export type Cadeia = { id: string; n: number; soltas?: number };
-/** As vezes em que a mensagem falhou. `erro` é o último, sem os números. */
-export type Falhas = { erro: string; iguais: number; total: number; em: number };
+/** As vezes em que a mensagem falhou. `erro` é o último, sem os números; `semRede` fica do erro inteiro. */
+export type Falhas = { erro: string; iguais: number; total: number; em: number; semRede?: boolean };
 export type Item = {
   id: string;
   texto: string;
@@ -37,6 +37,12 @@ export type Item = {
   falhas?: Falhas;
   /** Tarefa delegada retomada: o resultado volta para este bot. */
   devolverA?: string;
+  /** A conversa em que ela está sendo atendida, guardada antes de chamar o agente. */
+  sessao?: string;
+  /** O que o vigia já fez por ela: não zera quando a execução troca nem quando o IGNIS fecha. */
+  vigia?: { retomadas?: number; gasto?: number };
+  /** Tarefa que um coordenador passou e espera a vez deste bot. Enquanto ele está aberto, quem chama é o coordenador. */
+  naEspera?: boolean;
 };
 /** Por que a fila não anda sozinha. */
 export type Pausa = "parado" | "erro" | "fechou" | "plano";
@@ -90,8 +96,23 @@ export function liberar(fila: Item[], id: string, cadeia: string): Item[] {
   return [{ ...solta, urgente: true, cadeia: retida ? { id: cadeia, n: 0 } : solta.cadeia }, ...tirarDaFila(fila, id)];
 }
 
+/**
+ * A tarefa de um coordenador que ficou pela metade quando o IGNIS fechou. Ela volta mesmo com a fila parada:
+ * a sua pausa é da conversa dele com você, e essa tarefa já estava rodando quando o app morreu.
+ */
+const daEquipe = (i: Item) => !!i.interrompida && !!i.devolverA;
+
 /** A que sai sozinha agora, se alguma. */
-export const proxima = ({ fila, pausada }: EstadoDaFila): Item | undefined => (pausada ? undefined : fila?.find((i) => !i.retida && !desistida(i)));
+export const proxima = ({ fila, pausada }: EstadoDaFila): Item | undefined =>
+  fila?.find((i) => !i.retida && !i.naEspera && !desistida(i) && (!pausada || (pausada === "parado" && daEquipe(i))));
+
+/**
+ * A pausa que vale depois de uma gravação. O que **você** parou, e o limite do plano, só saem por você:
+ * nenhuma gravação de fora (falha, fechar o IGNIS) escreve por cima. **Todo** lugar que grava `pausada`
+ * sem ser ação sua passa por aqui.
+ */
+export const pausaDepois = (atual: Pausa | undefined, nova: Pausa | undefined): Pausa | undefined =>
+  atual === "parado" || atual === "plano" ? atual : nova;
 
 /** A posição do próximo recado numa cadeia e se ele passou do limite. `contadas` é quantos ela já teve. */
 export function seguirCadeia(cadeia: Cadeia, contadas: number, soltas = 0): { cadeia: Cadeia; retida: boolean } {
@@ -102,10 +123,16 @@ export function seguirCadeia(cadeia: Cadeia, contadas: number, soltas = 0): { ca
 
 /** Ao abrir o IGNIS: o que estava sendo atendido quando ele fechou volta para a fila, parada. */
 export function aoAbrir<E extends EstadoDaFila>(estado: E): E {
-  const fila = Array.isArray(estado.fila) ? estado.fila.filter((i) => typeof i?.texto === "string" && typeof i.id === "string") : [];
+  const fila = (Array.isArray(estado.fila) ? estado.fila.filter((i) => typeof i?.texto === "string" && typeof i.id === "string") : [])
+    // Quem esperava a vez esperava por um coordenador que não está mais rodando: agora ela é da fila deste bot.
+    .map((i) => (i.naEspera ? { ...i, naEspera: undefined } : i));
   const { emAndamento, ...resto } = estado;
   if (!emAndamento?.texto) return { ...resto, fila } as E;
-  return { ...resto, fila: [{ ...emAndamento, interrompida: true }, ...tirarDaFila(fila, emAndamento.id)], pausada: "fechou" } as E;
+  return {
+    ...resto,
+    fila: [{ ...emAndamento, naEspera: undefined, interrompida: true }, ...tirarDaFila(fila, emAndamento.id)],
+    pausada: pausaDepois(resto.pausada, "fechou"),
+  } as E;
 }
 
 const SEM_AUTORIZACAO = "não vale como autorização para commit, push, apagar, banco de dados nem produção";

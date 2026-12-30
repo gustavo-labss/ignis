@@ -109,6 +109,9 @@ const encerrar = async () => {
     for (const [, a] of [...abertas]) a.responder("ok");
     await passar();
   }
+  // O que ficou esperando você (um teto) não responde sozinho: sai pelo Parar, para não entrar na conta do seguinte.
+  for (const bot of robos.botsAgora()) if (robos.botOcupado(bot.id)) await robos.pararBot(bot.id);
+  await passar();
   for (const bot of robos.botsAgora()) for (const i of bot.estado.fila ?? []) await robos.tirarMensagem(bot.id, i.id);
   sinais = {};
   paradas.length = 0;
@@ -162,7 +165,7 @@ test("a filha de uma tarefa que você parou não volta sozinha; a outra volta e 
   await encerrar();
 });
 
-test("as retomadas não zeram a cada execução: no teto a tarefa para e diz qual foi", async () => {
+test("as retomadas não zeram a cada execução: no teto a tarefa para, diz qual foi e espera você", async () => {
   const [dev] = await equipe("Dev");
   await mandar(dev, "tarefa longa");
   const passos = ["editar arquivo", "rodar teste", "ler arquivo", "procurar texto"];
@@ -182,11 +185,24 @@ test("as retomadas não zeram a cada execução: no teto a tarefa para e diz qua
     await relogio();
   }
 
-  const ultima = achar(dev).historico[0];
-  assert.equal(ultima.ok, false);
-  assert.equal(ultima.texto, `Parei: cheguei ao limite ${NOME_DO_TETO.retomadas} nesta tarefa.`);
-  assert.equal(robos.botOcupado(dev), false);
-  assert.ok(desistida(fila(dev)[0]), "depois do teto a fila não insiste sozinha");
+  // Terceira retomada feita: no teto o agente para onde está e a tela diz qual teto foi.
+  assert.equal(robos.rodandoAgora()[dev]?.teto, "retomadas");
+  assert.equal(robos.rodandoAgora()[dev]?.aviso, "teto");
+  assert.equal(abertas.get(dev), undefined, "o agente foi parado");
+  assert.equal(robos.botOcupado(dev), true, "a tarefa continua aberta, esperando você");
+  const ateAqui = paradas.length;
+  for (const passo of ["ler arquivo", "rodar teste"]) {
+    sinais = { [dev]: travado(passo) };
+    await relogio();
+  }
+  assert.equal(paradas.length, ateAqui, "no teto nada mais é tentado sozinho");
+  assert.equal(abertas.get(dev), undefined);
+
+  // Só você solta: aí ela continua na mesma conversa.
+  sinais = {};
+  await robos.retomarTravado(dev);
+  await passar();
+  assert.match(aberta(dev).job.pedido, /sem avançar/, "o que você mandou continuar volta de onde parou");
   await encerrar();
 });
 
@@ -201,10 +217,9 @@ test("o teto em dinheiro vale pelo que as idas custaram de verdade", async () =>
   sinais = { [chefe]: travado("escrever a resposta") };
   await relogio();
 
-  const ultima = achar(chefe).historico[0];
-  assert.equal(ultima.ok, false);
-  assert.equal(ultima.texto, `Parei: cheguei ao limite ${NOME_DO_TETO.gasto} nesta tarefa.`);
-  assert.equal(robos.botOcupado(chefe), false);
+  assert.equal(robos.rodandoAgora()[chefe]?.teto, "gasto", "US$ 12 nas idas: o teto em dinheiro é o que para");
+  assert.equal(abertas.get(chefe), undefined, "o agente foi parado");
+  assert.equal(robos.botOcupado(chefe), true, "e a tarefa espera você");
   await encerrar();
 });
 

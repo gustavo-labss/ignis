@@ -18,6 +18,7 @@ import { carregarBots } from "./robos";
 import { acompanharJanelas, esperarPrincipal, gravarPendencias } from "./sincronia";
 import { TextoCortavel } from "./ui";
 import { useEditor, type Abertos } from "./useEditor";
+import { Pendencias } from "./vigia/PendenciasNaTela";
 import "./App.css";
 import "./Quadros.css";
 
@@ -111,7 +112,7 @@ function TelaNotas({ onStatus }: Miolo) {
   return <Anotacoes version={0} importadas={0} onStatus={onStatus} />;
 }
 
-function TelaQuadros({ onStatus }: Miolo) {
+function TelaQuadros({ onStatus, rodape }: Miolo) {
   useEffect(() => ligarVizinhos({ onStatus, novaTarefa: () => false, onAnotou: () => {} }), [onStatus]);
   // Com os bots já aqui, a visão de todas as automações abre enquadrada em todas. Se demorarem, abre sem eles.
   const [comBots, setComBots] = useState(false);
@@ -121,10 +122,13 @@ function TelaQuadros({ onStatus }: Miolo) {
     return () => window.clearTimeout(demora);
   }, [onStatus]);
   if (!comBots) return null;
+  const mostrarBot = (id: string) => void emitTo("main", EVENTO_MOSTRAR_BOT, id);
   return (
     <>
-      <Quadros onStatus={onStatus} onAbrirBot={(id) => void emitTo("main", EVENTO_MOSTRAR_BOT, id)} telaCheia={false} />
+      <Quadros onStatus={onStatus} onAbrirBot={mostrarBot} telaCheia={false} />
       <PilhaDeAvisos />
+      {/* Sem a lista aqui, "Responder", "Ver" e "e mais N" dos cartões não teriam quem os atendesse. */}
+      {rodape && createPortal(<Pendencias onStatus={onStatus} onAbrirBot={mostrarBot} />, rodape)}
     </>
   );
 }

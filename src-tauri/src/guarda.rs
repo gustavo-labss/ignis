@@ -22,6 +22,11 @@ const RODAM_OUTRO: &[&str] = &[
 const DESLIGAM: &[&str] = &["--no-verify", "hookspath", "git_config", "gpgsign", "gpg-sign", "gpg.", "pushinsteadof", "pushurl", "travas.git", "include.path"];
 /// Opções do `git` que levam o próximo argumento junto.
 const COM_VALOR: &[&str] = &["-c", "-C", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--super-prefix", "--config-env"];
+/// Subcomandos do Git que só olham o repositório: ali um nome de arquivo ou um texto procurado é só isso.
+const SO_LEEM: &[&str] = &[
+    "status", "log", "diff", "show", "grep", "blame", "annotate", "shortlog", "describe", "reflog", "whatchanged", "ls-files", "ls-tree", "cat-file", "rev-parse", "rev-list", "diff-tree", "diff-files", "range-diff", "difftool",
+    "name-rev", "count-objects", "version", "help",
+];
 
 /// O texto de um `$(...)` ou de uma crase, até onde ele fecha.
 fn trecho_de_dentro(letras: &mut std::iter::Peekable<std::str::Chars>, abre: char) -> String {
@@ -154,7 +159,13 @@ fn no_git(args: &[String], pode_enviar: bool) -> Option<&'static str> {
         (a.contains("alias.") && ["push", "commit", "!"].iter().any(|p| a.contains(p))) || (a.contains("remote.") && [".push", ".mirror"].iter().any(|p| a.contains(p)) && !a.contains(".pushurl"))
     });
     if !pode_enviar {
-        return (escondido || matches!(sub, "commit" | "push" | "send-pack" | "http-push" | "commit-tree" | "update-ref")).then_some(SEM_ENVIO);
+        if escondido || matches!(sub, "commit" | "push" | "send-pack" | "http-push" | "commit-tree" | "update-ref") {
+            return Some(SEM_ENVIO);
+        }
+        // O que desliga as travas vem num ajuste antes do subcomando ou no `git config`. Num subcomando que
+        // só lê, a mesma palavra é o texto procurado (`git log -S hooksPath`) ou o arquivo (`git diff -- src/gpg.rs`).
+        let onde = if SO_LEEM.contains(&sub) { ajustes.join(" ") } else { args.join(" ") }.to_lowercase();
+        return DESLIGAM.iter().any(|d| onde.contains(d)).then_some(SEM_ENVIO);
     }
     if escondido {
         return Some(SEM_REESCREVER);
@@ -225,9 +236,17 @@ fn no_comando(palavras: &[String], pode_enviar: bool, sem_isencao: bool) -> Opti
     }
     let args = &palavras[(comeco + 1).min(palavras.len())..];
     if !pode_enviar {
-        let texto = palavras.join(" ").to_lowercase();
-        let muda_ambiente = matches!(nome.as_str(), "unset" | "export" | "env" | "set") && ["git_", "gh_token", "github_token", " -i", " -", "path="].iter().any(|t| texto.contains(t));
-        if DESLIGAM.iter().any(|d| texto.contains(d)) || muda_ambiente || matches!(nome.as_str(), "gh" | "az") {
+        let valores = args.join(" ").to_lowercase();
+        // `env -i`, `env -u X` e `set VAR=` tiram as travas do ambiente. `set -e` e `set -euo pipefail`
+        // só ligam opções do shell: não mexem em variável nenhuma.
+        let muda_ambiente = matches!(nome.as_str(), "unset" | "export" | "env" | "set")
+            && (["git_", "gh_token", "github_token", "path="].iter().any(|t| valores.contains(t)) || (nome == "env" && args.iter().any(|a| a == "-i" || a == "-" || a.starts_with("-u"))));
+        // Quem roda outro comando é visto pelo que roda, e o `git` por `no_git`: ali estas palavras
+        // podem ser o texto procurado ou o arquivo pedido.
+        let proprio = nome != "git" && !sem_isencao && !RODAM_OUTRO.contains(&nome.as_str()) && !nome.starts_with("python");
+        // O `NOME=valor` escrito antes do programa vale para qualquer um deles.
+        let antes = palavras[..comeco.min(palavras.len())].join(" ").to_lowercase();
+        if muda_ambiente || matches!(nome.as_str(), "gh" | "az") || DESLIGAM.iter().any(|d| antes.contains(d)) || (proprio && DESLIGAM.iter().any(|d| valores.contains(d))) {
             return Some(SEM_ENVIO);
         }
     }
@@ -453,6 +472,32 @@ mod tests {
         }
         for bom in ["git status", "git log -5", "git diff --stat", "git add -A", "git switch -c x", "npm test", "cargo test", "grep -rn hooksPath src-tauri", "python3 script.py", "NODE_ENV=test npm test", "node --test testes/a.ts"] {
             assert_eq!(na_linha(bom, false), None, "{bom}");
+        }
+    }
+
+    /// Quem não envia código continua olhando o repositório à vontade: procurar um texto, pedir um arquivo
+    /// ou ligar uma opção do shell não mexe em trava nenhuma, mesmo quando a palavra é o nome de um ajuste.
+    #[test]
+    fn quem_so_le_o_repositorio_nao_e_barrado() {
+        for bom in [
+            "set -e; git status",
+            "set -euo pipefail\ngit diff",
+            "set -x",
+            "git log --grep=--no-verify",
+            "git log -S hooksPath",
+            "git diff -- src/gpg.rs",
+            "git log -- docs/pushurl.md",
+            "git show HEAD -- docs/pushurl.md",
+            "git grep -n gpgsign",
+            "git log --oneline | grep hooksPath",
+            "bash -c \"git log -S hooksPath\"",
+            "GIT_PAGER=cat git log -1",
+        ] {
+            assert_eq!(na_linha(bom, false), None, "{bom}");
+        }
+        // As mesmas palavras, agora como ajuste, continuam barradas.
+        for ruim in ["git -c core.hooksPath=/dev/null status", "git config --get core.hooksPath", "set GIT_CONFIG_COUNT=0", "git log -S x; git -c commit.gpgsign=false merge y"] {
+            assert_eq!(na_linha(ruim, false), Some(SEM_ENVIO), "{ruim}");
         }
     }
 

@@ -53,6 +53,9 @@
   --quadro-aviso: 340px;
   --quadro-porta: 12px;
 
+  /* Altura da faixa de cima da janela principal (App.css): a pilha de avisos começa abaixo dela. */
+  --alt-faixa: 44px;
+
   /* Barra de rolagem (rolagem.css): a área que se clica e o traço que se vê. */
   --rolagem-area: 7px;
   --rolagem-traco: 3px;

@@ -80,7 +80,10 @@ export const ehTravada = (m: Motivo) => m === "travada" || m === "retomando";
 
 const minutos = (ms: number) => Math.max(1, Math.round(ms / 60_000));
 
-function faltaDe(m: Motivo, d: { semAvanco: number; comando: number; retomadas: number; teto: string; pergunta?: string }): string {
+/** A fila parada pelo limite do plano: o caminho de volta não é um botão do IGNIS. */
+export const LIMITE_DO_PLANO = "O limite do seu plano acabou. Espere renovar ou troque de conta e depois clique em Enviar agora.";
+
+function faltaDe(m: Motivo, d: { semAvanco: number; comando: number; retomadas: number; teto: string; agora: boolean; pergunta?: string }): string {
   switch (m) {
     case "travada":
       return `Terminar. Está sem avançar há ${minutos(d.semAvanco)} min.`;
@@ -93,17 +96,17 @@ function faltaDe(m: Motivo, d: { semAvanco: number; comando: number; retomadas: 
     case "voce":
       return `Sua resposta: ${d.pergunta ?? "ele parou para perguntar."}`;
     case "teto":
-      return `Sua decisão: cheguei ao limite ${d.teto} nesta tarefa.`;
+      return d.agora ? `Sua decisão: cheguei ao limite ${d.teto} nesta tarefa.` : LIMITE_DO_PLANO;
     case "desistida":
-      return "Sua decisão: parei de tentar.";
+      return "Parei de tentar. Clique em Retomar ou Descartar.";
     case "parada":
       return "Sua decisão: ela saiu de uma tarefa que você parou. Não retomo sozinho.";
     case "retida":
-      return "Passou do limite de recados entre bots. Falta você soltar o recado.";
+      return "Passou do limite de recados entre bots. Clique em Retomar para soltar o recado.";
     case "inativo":
       return "Este agente não roda neste computador. Falta passar a tarefa a outro.";
     default:
-      return "Terminar. Toque em Retomar.";
+      return "Terminar. Clique em Retomar.";
   }
 }
 
@@ -133,8 +136,10 @@ function motivoDe(item: Item, { inativo, estado }: BotComFila): Motivo | undefin
 }
 
 function linha(b: BotComFila, item: Item, motivo: Motivo, extra: Partial<Pendencia> = {}): Pendencia {
-  const [rotulo, tom] = CHIPS[motivo];
+  const [chip, tom] = CHIPS[motivo];
   const agora = !!extra.rodando;
+  // Fora de uma execução, o único teto que para a fila é o do plano, e o chip diz isso.
+  const rotulo = motivo === "teto" && !agora ? "Limite do plano" : chip;
   // Na execução de agora o teto é o do vigia; na fila parada, o único que para a fila é o do plano.
   const teto = agora ? NOME_DO_TETO[b.rodando?.teto ?? "retomadas"] : "do plano";
   const quem = (agora ? b.rodando?.de?.nome : item.de?.nome) ?? "você";
@@ -152,6 +157,7 @@ function linha(b: BotComFila, item: Item, motivo: Motivo, extra: Partial<Pendenc
       comando: b.rodando?.comando ?? 0,
       retomadas: b.rodando?.retomadas ?? 0,
       teto,
+      agora,
       pergunta: extra.pergunta?.texto,
     }),
     desde: item.em,
@@ -175,7 +181,8 @@ function doBot(b: BotComFila): Pendencia[] {
   }
   const { pergunta } = b.estado;
   if (!pergunta) return paradas;
-  const item = { id: "pergunta", texto: pergunta.texto, em: pergunta.em };
+  // O pedido é a tarefa em que ele parou para perguntar; a pergunta fica no "Falta", sem repetir.
+  const item = { id: "pergunta", texto: rodando?.pedido || b.estado.emAndamento?.texto || pergunta.texto, em: pergunta.em };
   return [...paradas, linha(b, item, "voce", { pergunta, podeRetomar: false })];
 }
 

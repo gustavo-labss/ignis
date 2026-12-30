@@ -11,10 +11,23 @@ import { gravarAjustes } from "./vigia/ajustes";
 import { MAX_CARTOES, ROTULOS, avisosDoVigia, type AcaoDoAviso, type AvisoDoVigia } from "./vigia/avisos";
 import { pendencias } from "./vigia/pendencias";
 
+/** Quantos cartões cabem sem tapar a tela: em janela baixa, um só, e o resto vira "e mais N". */
+function cabemNaTela() {
+  const [altura, setAltura] = useState(() => window.innerHeight);
+  useEffect(() => {
+    const aoMudar = () => setAltura(window.innerHeight);
+    window.addEventListener("resize", aoMudar);
+    return () => window.removeEventListener("resize", aoMudar);
+  }, []);
+  return altura < 700 ? 1 : MAX_CARTOES;
+}
+
 export function PilhaDeAvisos() {
   const { avisos } = useQuadros();
   const { bots, rodando } = useBots();
   const [fechados, setFechados] = useState<ReadonlySet<string>>(new Set());
+  const [erros, setErros] = useState<ReadonlyMap<string, string>>(new Map());
+  const cabem = cabemNaTela();
   const lista = pendencias((bots ?? []).map((b) => ({ id: b.id, nome: b.config.nome, inativo: !!inativo(b), estado: b.estado, rodando: rodando[b.id] })));
   const doVigia = avisosDoVigia(lista, Date.now(), fechados);
   const ultimo = avisos[avisos.length - 1]?.id ?? doVigia[0]?.id;
@@ -26,18 +39,26 @@ export function PilhaDeAvisos() {
   const fechar = (id: string) => setFechados((f) => new Set(f).add(id));
   const fazer = (acao: AcaoDoAviso, v: AvisoDoVigia) => {
     const { bot, item, rodando: agora } = v.pendencia;
-    const nada = () => {};
-    if (acao === "parar" || (acao === "parar-aqui" && agora)) void pararBot(bot).catch(nada);
-    if (acao === "parar-e-retomar" || (acao === "continuar" && agora)) void retomarTravado(bot).catch(nada);
-    if (acao === "retomar" || (acao === "continuar" && !agora)) void enviarAgora(bot, item.id).catch(nada);
-    if (acao === "descartar") void tirarMensagem(bot, item.id).catch(nada);
-    if (acao === "parar-tudo") {
-      gravarAjustes({ suspenso: true });
-      void pararRetomados().catch(nada);
-    }
-    if (acao === "responder") abrirConversa(bot);
-    if (acao === "ver") abrirPendencias();
-    fechar(v.id);
+    const tarefa = (): Promise<unknown> | undefined => {
+      if (acao === "parar" || (acao === "parar-aqui" && agora)) return pararBot(bot);
+      if (acao === "parar-e-retomar" || (acao === "continuar" && agora)) return retomarTravado(bot);
+      if (acao === "retomar" || acao === "enviar-agora" || (acao === "continuar" && !agora)) return enviarAgora(bot, item.id);
+      if (acao === "descartar") return tirarMensagem(bot, item.id);
+      if (acao === "parar-tudo") {
+        gravarAjustes({ suspenso: true });
+        return pararRetomados();
+      }
+      if (acao === "responder") abrirConversa(bot);
+      if (acao === "ver") abrirPendencias();
+      return undefined;
+    };
+    const feito = tarefa();
+    // Só sai da tela o que deu certo: a falha fica no cartão, como a lista de pendências avisa.
+    if (!feito) return fechar(v.id);
+    void feito.then(
+      () => fechar(v.id),
+      (e: unknown) => setErros((m) => new Map(m).set(v.id, `Não mexi na pendência: ${e}`)),
+    );
   };
 
   const cartoes: AvisoNaTela[] = [
@@ -45,7 +66,7 @@ export function PilhaDeAvisos() {
     ...doVigia.map((v) => ({
       id: v.id,
       titulo: v.titulo,
-      texto: v.texto,
+      texto: erros.has(v.id) ? `${v.texto}\n${erros.get(v.id)}` : v.texto,
       onFechar: () => fechar(v.id),
       acoes: v.acoes.map((a) => (
         <Botao key={a} tamanho="p" onClick={() => fazer(a, v)} dica={a === "parar-e-retomar" ? "Pode repetir o que já foi feito" : undefined}>
@@ -54,13 +75,13 @@ export function PilhaDeAvisos() {
       )),
     })),
   ];
-  const sobra = cartoes.length - MAX_CARTOES;
+  const sobra = cartoes.length - cabem;
   return (
     <Avisos
-      avisos={cartoes.slice(0, MAX_CARTOES)}
+      avisos={cartoes.slice(0, cabem)}
       rodape={
         sobra > 0 ? (
-          <Botao tamanho="p" variante="fantasma" onClick={abrirPendencias}>
+          <Botao tamanho="p" onClick={abrirPendencias}>
             e mais {sobra} nas pendências
           </Botao>
         ) : undefined

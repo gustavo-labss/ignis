@@ -150,6 +150,12 @@ export function Bots({ root, onTerminal, onNovaJanela, onStatus, pedido }: Props
           )}
           <BotaoNovaJanela rotulo="Abrir os bots em outra janela" onClick={onNovaJanela} />
         </div>
+        {/* Enquanto o disco não responde a lista fica vazia: sem esta linha parece que não há bot nenhum. */}
+        {!bots && (
+          <p className="muted" aria-live="polite">
+            Carregando os bots…
+          </p>
+        )}
         {fixados.length > 0 && (
           <div className="bots-fixados">
             {fixados.map((b) => (
@@ -197,7 +203,7 @@ export function Bots({ root, onTerminal, onNovaJanela, onStatus, pedido }: Props
       ) : (
         <div className="bots-vazio">
           <h2 className="ui-titulo">Bots</h2>
-          <p className="muted">Um agente do Claude Code com uma função, memória própria e hora para rodar.</p>
+          <p className="muted">{bots ? "Um agente do Claude Code com uma função, memória própria e hora para rodar." : "Carregando os bots…"}</p>
           <div className="config-acoes">
             {projeto && vagas.length === EQUIPE.length && (
               <Botao variante="primario" className="bots-criar-equipe" desativado={!bots} dica={`Um CTO que coordena, mais Dev, DBA e QA, para ${projeto}`} onClick={criarEquipe}>

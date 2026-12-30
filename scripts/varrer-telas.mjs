@@ -8,6 +8,7 @@
 // Usa o Chrome ou o Edge já instalado (ou o de CHROME=/caminho); não instala nada.
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,8 +17,16 @@ import { acharChrome } from "./lib/chrome.mjs";
 const RAIZ = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SAIDA = resolve(process.argv[2] ?? join(tmpdir(), "ignis-capturas"));
 const SO = process.argv[3] ?? "";
-const PORTA_APP = Number(process.env.PORTA ?? 4178);
-const PORTA_CDP = PORTA_APP + 5155;
+/** A primeira porta livre a partir desta: uma varredura anterior que não saiu limpa não atrapalha esta. */
+const portaLivre = (porta) =>
+  new Promise((pronto) => {
+    const tomada = createServer();
+    tomada.once("error", () => pronto(portaLivre(porta + 1)));
+    tomada.once("listening", () => tomada.close(() => pronto(porta)));
+    tomada.listen(porta, "127.0.0.1");
+  });
+const PORTA_APP = await portaLivre(Number(process.env.PORTA ?? 4178));
+const PORTA_CDP = await portaLivre(PORTA_APP + 5155);
 const CHROME = acharChrome();
 const TAMANHOS = [
   [1440, 900],
@@ -337,10 +346,20 @@ const preview = spawn(process.execPath, [join(RAIZ, "node_modules", "vite", "bin
 const perfil = mkdtempSync(join(tmpdir(), "ignis-chrome-"));
 const chrome = spawn(CHROME, ["--headless=new", `--remote-debugging-port=${PORTA_CDP}`, `--user-data-dir=${perfil}`, ...(process.getuid?.() === 0 ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore" });
 const encerrar = () => {
-  preview.kill();
-  chrome.kill();
-  setTimeout(() => rmSync(perfil, { recursive: true, force: true }), 300);
+  // Pelo nome só: um Chrome sem janela que fica vivo depois de uma varredura interrompida responde
+  // na porta e a varredura seguinte acaba fotografando a tela dele.
+  for (const quem of [preview, chrome]) {
+    quem.kill();
+    quem.kill("SIGKILL");
+  }
+  try {
+    rmSync(perfil, { recursive: true, force: true });
+  } catch {
+    /* o perfil é temporário: se ainda estiver preso, o sistema o apaga depois. */
+  }
 };
+process.on("exit", encerrar);
+process.on("SIGINT", () => process.exit(130));
 
 try {
   let pagina;
@@ -360,6 +379,8 @@ try {
   let id = 0;
   const espera = new Map();
   const erros = [];
+  /** O que o cenário quer contar na varredura sem ser um erro (o caminho do foco, por exemplo). */
+  const notas = [];
   ws.onmessage = (ev) => {
     const m = JSON.parse(ev.data);
     if (m.method === "Runtime.exceptionThrown") erros.push(m.params.exceptionDetails.exception?.description?.slice(0, 200));
@@ -383,9 +404,21 @@ try {
   await enviar("Page.enable");
   await enviar("Page.addScriptToEvaluateOnNewDocument", { source: `(${instalarSimulacao})()` });
 
+  /**
+   * Repete até a página dizer que sim. A lista de bots, os quadros e o Kanban chegam do disco depois
+   * da primeira pintura: sem esperar por eles, a varredura parava no meio por causa do relógio.
+   */
+  const ate = async (expressao, quanto = 4000) => {
+    for (const fim = Date.now() + quanto; ; ) {
+      if (await rodar(expressao)) return true;
+      if (Date.now() >= fim) return false;
+      await sleep(150);
+    }
+  };
+
   // Clica no primeiro elemento visível do seletor cujo texto, aria-label ou título casa.
   const clicar = async (seletor, texto) => {
-    const ok = await rodar(`(() => {
+    const ok = await ate(`(() => {
       const re = new RegExp(${JSON.stringify(texto ?? "")});
       const el = [...document.querySelectorAll(${JSON.stringify(seletor)})].find(
         (e) => e.getClientRects().length && re.test(e.getAttribute("aria-label") || e.textContent.trim()));
@@ -401,8 +434,55 @@ try {
     await sleep(350);
   };
   const aba = (texto) => clicar("[role=tab]", texto);
+  /** Espera a pilha de avisos nascer: ela depende da conferência do vigia, não da pintura da tela. */
+  const temCartao = async () => {
+    if (await ate(`!!document.querySelector(".ui-avisos .ui-aviso")`, 45000)) return void (await sleep(300));
+    const onde = await rodar(`(document.querySelector(".statusbar")?.textContent || "sem barra de baixo").slice(0, 120)`);
+    erros.push(`a pilha de avisos não apareceu; barra de baixo: ${onde}`);
+  };
+
+  /** Anda de Tab em Tab e anota por onde o foco passou até entrar (ou não) no seletor. */
+  const tabearAte = async (seletor, voltas = 40) => {
+    const caminho = [];
+    for (let i = 0; i < voltas; i++) {
+      for (const type of ["rawKeyDown", "keyUp"]) await enviar("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+      const onde = await rodar(`(() => {
+        const a = document.activeElement;
+        if (!a || a === document.body) return null;
+        const nome = (a.getAttribute("aria-label") || a.textContent || "").trim().slice(0, 40);
+        // O elemento focado já responde por :focus-visible: ler o pseudo-elemento devolveria vazio.
+        const estilo = getComputedStyle(a);
+        const contorno = estilo.outlineStyle === "none" ? estilo.boxShadow : \`\${estilo.outlineWidth} \${estilo.outlineColor}\`;
+        return { nome, dentro: !!a.closest(${JSON.stringify(seletor)}), contorno };
+      })()`);
+      if (!onde) continue;
+      caminho.push(onde.nome);
+      if (onde.dentro) {
+        notas.push(`foco pelo teclado chega em "${onde.nome}" com ${caminho.length} Tabs, contorno ${onde.contorno}`);
+        return true;
+      }
+    }
+    erros.push(`foco pelo teclado não chega em ${seletor}: ${caminho.join(" › ")}`);
+    return false;
+  };
+  const focar = async (seletor) => {
+    if (!(await ate(`(() => { const e = document.querySelector(${JSON.stringify(seletor)}); e?.focus(); return !!e; })()`))) erros.push(`não achei: ${seletor}`);
+    await sleep(100);
+  };
+  // O menu do botão direito, no canto de baixo do elemento.
+  const menuDe = async (seletor) => {
+    const achou = await ate(`(() => {
+      const e = document.querySelector(${JSON.stringify(seletor)});
+      if (!e) return false;
+      const r = e.getBoundingClientRect();
+      e.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.bottom }));
+      return true;
+    })()`);
+    if (!achou) erros.push(`não achei: ${seletor}`);
+    await sleep(300);
+  };
   const rolarAte = async (seletor) => {
-    if (!(await rodar(`(() => { const e = document.querySelector(${JSON.stringify(seletor)}); e?.scrollIntoView({ block: "center" }); return !!e; })()`))) erros.push(`não achei: ${seletor}`);
+    if (!(await ate(`(() => { const e = document.querySelector(${JSON.stringify(seletor)}); e?.scrollIntoView({ block: "center" }); return !!e; })()`))) erros.push(`não achei: ${seletor}`);
     await sleep(200);
   };
   // Arrasta uma divisória (0 = esquerda, 1 = direita) até a posição x, com o ponteiro de verdade.
@@ -419,6 +499,11 @@ try {
 
   // Solta na conversa três imagens desenhadas na hora e um arquivo que não entra, para aparecer o aviso.
   const anexarImagens = async (alvo = ".conversa") => {
+    // Sem o alvo não há o que anexar: um aviso na varredura, não uma parada no meio dela.
+    if (!(await ate(`!!document.querySelector(${JSON.stringify(alvo)})`))) {
+      erros.push(`não achei: ${alvo}`);
+      return;
+    }
     await rodar(`(async () => {
       const dados = new DataTransfer();
       for (const [nome, cor] of [["tela.png", "teal"], ["erro.png", "firebrick"], ["esboco.png", "slateblue"]]) {
@@ -486,7 +571,7 @@ try {
     ["git-etiquetas", async () => { await abrirGit(); await clicar(".gg-mais", "^Mais"); }],
     ["git-ambiente", async () => { await abrirGit(); await clicar(".git-barra button", "^Ambiente"); }],
     ["git-enviar", async () => { await abrirGit(); await clicar(".git-barra button", "^Push"); }],
-    ["git-busca", async () => { await abrirGit(); await rodar(`document.querySelector(".git-busca input").focus()`); await enviar("Input.insertText", { text: "porta" }); await sleep(300); }],
+    ["git-busca", async () => { await abrirGit(); await focar(".git-busca input"); await enviar("Input.insertText", { text: "porta" }); await sleep(300); }],
     ["git-nova-worktree", async () => { await abrirGit(); await mostrarLista(); await clicar(".git-lista button", "^Nova worktree$"); }],
     ["kanban", async () => aba("^Kanban")],
     ["kanban-nova-com-anexo", async () => { await aba("^Kanban"); await anexarImagens(".kb-add"); }],
@@ -505,13 +590,15 @@ try {
     ["bots-fila-desistida", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); }, "fila-desistida"],
     ["bots-fila-plano", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); }, "fila-plano"],
     ["pendencias", async () => clicar(".statusbar button", "pendências$"), "fila-desistida"],
-    // O vigia confere a cada 20 segundos: a espera é para a travada aparecer na foto.
-    ["pendencias-vigia", async () => { await sleep(22000); await clicar(".statusbar button", "pendência"); }, "vigia"],
-    ["avisos-do-vigia", async () => sleep(22000), "vigia"],
+    // O vigia confere a cada 20 segundos: a espera é pela travada, que só aparece na conferência.
+    ["pendencias-vigia", async () => { await temCartao(); await clicar(".statusbar button", "pendência"); }, "vigia"],
+    ["avisos-do-vigia", async () => temCartao(), "vigia"],
+    // A mesma pilha, agora só pelo teclado: a foto mostra onde o contorno do foco para.
+    ["avisos-do-vigia-foco", async () => { await temCartao(); await tabearAte(".ui-avisos"); }, "vigia"],
     ["pendencias-suspensa", async () => clicar(".statusbar button", "Vigia parada"), "vigia-parado"],
     ["pendencias-vazia", async () => clicar(".statusbar button", "Vigia parada"), "vigia-vazio"],
     ["bots-configurar", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Configurar"); }],
-    ["bots-rosto", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Configurar"); await rodar(`document.querySelector(".bots-rostos").scrollIntoView({ block: "center" })`); }],
+    ["bots-rosto", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Configurar"); await rolarAte(".bots-rostos"); }],
     ["bots-memoria", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Memória"); }],
     ["quadros-todas", async () => aba("^Quadros")],
     ["quadros-automacao", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^Pegar o próximo"); await clicar("button", "^Mostrar tudo"); }],
@@ -535,9 +622,7 @@ try {
     ["janela-kanban", async () => {}, "", "tela-kanban"],
     ["janela-anotacoes", async () => {}, "", "tela-notas"],
     ["janela-quadros", async () => { await sleep(1500); await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^Pegar o próximo"); await clicar("button", "^Mostrar tudo"); }, "", "tela-quadros"],
-    ["menu-do-item", async () => {
-      await rodar(`(() => { const e = document.querySelector('.menu-principal [aria-label="Kanban"]'); const r = e.getBoundingClientRect(); e.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.bottom })); })()`);
-    }],
+    ["menu-do-item", async () => menuDe('.menu-principal [aria-label="Kanban"]')],
     ["barras-recolhidas", async () => {
       await aba("^Kanban");
       await aba("^Claude");
@@ -553,6 +638,7 @@ try {
     janela = largura;
     for (const [nome, abrir, cenario, qual] of telas) {
       erros.length = 0;
+      notas.length = 0;
       await enviar("Page.navigate", { url: `http://localhost:${PORTA_APP}/?${new URLSearchParams({ ...(cenario && { cenario }), ...(qual && { janela: qual }) })}` });
       await sleep(900);
       await abrir();
@@ -560,7 +646,7 @@ try {
       const foto = await enviar("Page.captureScreenshot", { format: "png" });
       writeFileSync(join(SAIDA, `${nome}-${largura}x${altura}.png`), Buffer.from(foto.result.data, "base64"));
       const achados = await rodar(`(${varrer})()`);
-      relatorio.push(`\n## ${nome} ${largura}x${altura}`, ...achados, ...erros.map((e) => `ERRO  ${e}`));
+      relatorio.push(`\n## ${nome} ${largura}x${altura}`, ...achados, ...notas.map((n) => `nota  ${n}`), ...erros.map((e) => `ERRO  ${e}`));
       await esc();
     }
   }

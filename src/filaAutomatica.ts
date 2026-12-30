@@ -14,8 +14,10 @@ export function comFalha(item: Item, erro: string, agora: number): Item {
   if (ehLimiteDoPlano(erro)) return { ...item, interrompida: true, falhas: { erro: resumo, iguais: antes?.iguais ?? 0, total: antes?.total ?? 0, em: agora } };
   // A rede caída não é culpa do bot e não soma falhas iguais, mas toda tentativa conta no total: com ela
   // também há um teto, e a mensagem não fica repetindo para sempre.
-  const iguais = ehSemRede(erro) ? (antes?.iguais ?? 0) : antes?.erro === resumo ? antes.iguais + 1 : 1;
-  return { ...item, interrompida: true, falhas: { erro: resumo, iguais, total: (antes?.total ?? 0) + 1, em: agora } };
+  // Guardado do erro inteiro: o resumo troca os números por "#" e "529" deixaria de ser reconhecido depois.
+  const semRede = ehSemRede(erro);
+  const iguais = semRede ? (antes?.iguais ?? 0) : antes?.erro === resumo ? antes.iguais + 1 : 1;
+  return { ...item, interrompida: true, falhas: { erro: resumo, iguais, total: (antes?.total ?? 0) + 1, em: agora, ...(semRede && { semRede: true }) } };
 }
 
 /** O que muda na fila nesta volta, ou null. `soltar` diz até que bloco cada cadeia já pode ir. */
@@ -34,7 +36,10 @@ export function destravar({ fila = [], pausada }: EstadoDaFila, agora: number): 
   let segue = pausada === "fechou" && !velha(solta, agora);
   if (pausada === "erro") {
     const falhou = ultimaFalha(solta);
-    segue = !falhou || (!desistida(falhou) && agora - falhou.falhas!.em >= ESPERAS[ehSemRede(falhou.falhas!.erro) ? ESPERAS.length - 1 : Math.min(falhou.falhas!.total, ESPERAS.length) - 1]);
+    const f = falhou?.falhas;
+    // Sem rede, espera o maior intervalo; nas outras, cresce com as tentativas.
+    const espera = f && ESPERAS[f.semRede ?? ehSemRede(f.erro) ? ESPERAS.length - 1 : Math.max(0, Math.min(f.total, ESPERAS.length) - 1)];
+    segue = !falhou || (!desistida(falhou) && agora - f!.em >= espera!);
   }
   if (!segue && !soltar.size) return null;
   return { mudanca: { fila: solta, pausada: segue ? undefined : pausada }, soltar };

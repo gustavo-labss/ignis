@@ -48,7 +48,7 @@ Lida na `origin/main` (`75becf2`, 0.11.0), só pelo código.
 - **RF-14** Se o agente não puder fazer a tarefa (inativo, excluído ou desistência), ela volta para quem passou, com o contexto e a falha. O coordenador escolhe outro membro; se quem passou foi o usuário, o app pergunta. O vigia não escolhe agente.
 - **RF-15** Agente ocupado recebe a tarefa na fila, em vez de ela falhar.
 - **RF-16** Retomar usa as mesmas permissões do agente. O vigia nunca as aumenta.
-- **RF-17** Sem internet ou com o limite do plano esgotado, o vigia espera e tenta depois. Isso não conta como falha nem como retomada.
+- **RF-17** Sem internet, o vigia espera e tenta depois; isso não conta como retomada, e as tentativas sem rede têm teto próprio para não repetirem para sempre. Com o limite do plano esgotado ele **não** tenta de novo sozinho: a fila do agente fica parada e o usuário decide, esperando a renovação ou trocando de conta antes de mandar seguir. *(era "espera e tenta depois" nos dois casos; mudou para combinar com a troca de conta, que é escolha do usuário)*
 - **RF-18** Tarefa interrompida há mais de 24 horas só é retomada se o usuário confirmar. No máximo 3 retomadas rodam ao mesmo tempo.
 
 ### O que o vigia não pode
@@ -87,7 +87,7 @@ Com agentes de teste e relógio simulado, sem gastar tokens.
 - [ ] **CA-5** (RF-4, RF-6, RF-12) Dada uma delegação em andamento e o app encerrado à força, quando reabre, então é retomada e o resultado chega ao coordenador.
 - [ ] **CA-6** (RF-12) Dada uma conversa que não existe mais, então a nova recebe o texto da tarefa e o que já foi entregue.
 - [ ] **CA-7** (RF-14, RF-15) Dado um membro inativo, então a tarefa volta ao coordenador; dado um ocupado, ela espera na fila.
-- [ ] **CA-8** (RF-17) Dado sem internet, então não conta falha e a tarefa segue quando a rede volta.
+- [ ] **CA-8** (RF-17) Dado sem internet, então não conta retomada e a tarefa segue quando a rede volta; dado o limite do plano esgotado, então a fila fica parada com o motivo na tela e só anda quando o usuário manda.
 - [ ] **CA-9** (RF-19, RF-25) Dado um agente que precisa de ok, então há pergunta, os outros seguem e nenhum texto do vigia conta como resposta.
 - [ ] **CA-10** (RF-20) Dada uma tarefa parada pelo usuário, então nem ela nem as que saíram dela voltam.
 - [ ] **CA-11** (RF-21, RF-22) Dada uma cadeia que se repete, então passa de 20 recados e para no teto com pergunta.

@@ -8,7 +8,8 @@ import { conferir, NOME_DO_TETO, type JaFeito, type Sinal, type Tarefa, type Tet
 export type ContaDoVigia = Pick<Tarefa, "retomadas" | "falhas" | "passo" | "peloVigia"> & {
   /** Estimativa de custo das execuções desta tarefa, em dólar. */
   gasto?: number;
-  parar?: "retomar" | "desistir";
+  /** `esperar`: a execução para no teto e fica aguardando você, sem encerrar e sem voltar sozinha. */
+  parar?: "retomar" | "desistir" | "esperar";
   /**
    * O pedido de onde a execução saiu: os tetos de execuções e de gasto somam a equipe toda por ele.
    * É a cadeia da mensagem que está sendo atendida.
@@ -94,7 +95,9 @@ export async function vigiar(rodando: Map<string, ContaDoVigia>, agora = Date.no
   }
   for (const a of r.acoes) {
     if (a.tipo === "retomar") rodando.get(a.tarefa)!.parar = "retomar";
-    // Teto atingido: a execução para e a tela diz qual foi. Desistida: para e não começa de novo.
-    else if (a.motivo === "desistida" || a.motivo === "teto") rodando.get(a.tarefa)!.parar = "desistir";
+    // Teto atingido: o agente para onde está, a tela diz qual teto foi e a tarefa espera você. Nada volta sozinho.
+    else if (a.motivo === "teto") rodando.get(a.tarefa)!.parar = "esperar";
+    // Desistida: para e não começa de novo.
+    else if (a.motivo === "desistida") rodando.get(a.tarefa)!.parar = "desistir";
   }
 }

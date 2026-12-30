@@ -136,6 +136,8 @@ export function conferir(
       if (s.semAvanco === null) return s.comando != null && s.comando < ajustes.travadoMin * 60_000 ? com : perguntar(com, "sem-sinal");
       if ((s.comando ?? 0) >= COMANDO_LONGO) return perguntar(com, "comando");
       if (s.semAvanco < ajustes.travadoMin * 60_000) return com.perguntou ? { ...com, perguntou: undefined } : com;
+      // Já perguntei por esta e espero a sua resposta: não conto falha nem encerro enquanto ela não vem.
+      if (com.perguntou === "teto" || com.perguntou === "desistida" || com.perguntou === "parada") return com;
       // Saiu de uma que o usuário parou: não volta sozinha, pergunta.
       if (parada(t, todas)) return perguntar(com, "parada");
       // Sem vaga agora (Parar tudo, ou três retomadas ao mesmo tempo): ela espera a vez, sem contar falha.

@@ -7,6 +7,7 @@ import { devolverNaFila, enviarAgora, inativo, marcarPergunta, pararBot, pararRe
 import { tempoRelativo } from "../tempo";
 import { Botao, Chip, Icone, Modal, TextoCortavel } from "../ui";
 import { aoPedirConversa, aoPedirPendencias } from "./abrir";
+import { idDoAviso } from "./avisos";
 import { gravarAjustes, lerAjustes } from "./ajustes";
 import { ehTravada, pendencias, type Pendencia } from "./pendencias";
 import "./pendencias.css";
@@ -101,7 +102,7 @@ export function Pendencias({ onStatus, onAbrirBot }: { onStatus: (msg: string) =
         {!lista.length && <p className="ui-nota">Nada pendente.</p>}
         <ul className="pend-lista">
           {lista.map((p) => (
-            <li key={`${p.bot}:${p.item.id}:${p.motivo}`} className={`pend-item${ehTravada(p.motivo) ? " pend-travada" : ""}`}>
+            <li key={idDoAviso(p)} className={`pend-item${ehTravada(p.motivo) ? " pend-travada" : ""}`}>
               <span className="pend-alto">
                 <Chip texto={p.rotulo} tom={p.tom} icone={ehTravada(p.motivo) ? <Icone nome="aviso" /> : undefined} />
                 <span className="pend-titulo">
