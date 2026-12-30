@@ -194,6 +194,13 @@ function instalarSimulacao() {
       { tipo: "imagem", nome: "gravacao-da-tela-de-cadastro-da-agencia.png", motivo: "grande" },
       { tipo: "anotacao", nome: "notas-antigas-da-reuniao.md", motivo: "ilegivel" },
     ];
+  // ?cenario=conta-avisos: o envio terminou, mas duas imagens ficaram pelo caminho: o aviso fica ao lado
+  // da nuvem até o "Entendi" da Conta, com o texto inteiro lá dentro.
+  if (cenario === "conta-avisos")
+    respostas.sync_enviar = [
+      "não consegui ler a imagem gravacao-da-tela-de-cadastro-da-agencia.png: Permission denied (os error 13)",
+      "A nuvem não aceitou a imagem anexos-kanban/3-1-relatorio-do-mes.png: A nuvem respondeu 400: a imagem é grande demais. Ela continua neste computador e vai de novo na próxima sincronização.",
+    ];
   let parar = () => {};
   const semGit = (cmd) => cenario === "sem-git" && /^git_/.test(cmd);
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
@@ -562,6 +569,9 @@ try {
     }, "conta-disco"],
     // Tela 3: o aviso fixo na barra de baixo, sem nenhum modal aberto.
     ["conta-barra-falta-enviar", async () => sleep(900), "conta-falha"],
+    // O aviso da sincronização: na barra fica a contagem, e o texto inteiro espera na Conta.
+    ["conta-barra-com-avisos", async () => sleep(900), "conta-avisos"],
+    ["conta-avisos-na-conta", async () => { await sleep(900); await ajustes("Conta")(); }, "conta-avisos"],
     // As mesmas telas num tema claro: todos os embutidos são escuros, e o contraste muda tudo.
     ["conta-aberta-clara", ajustes("Conta"), "conta-ok", "", "claro"],
     ["conta-pergunta-de-saida-clara", async () => sleep(600), "conta-pergunta", "", "claro"],
