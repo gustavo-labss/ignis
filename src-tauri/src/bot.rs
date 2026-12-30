@@ -352,6 +352,9 @@ fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
     if job.acesso != Access::Tudo {
         cmd.envs([("GH_TOKEN", "bloqueado"), ("GITHUB_TOKEN", "bloqueado")]).envs(ajustes_do_git(&write_locks(base)?));
     }
+    // A conta do Claude deste bot: a fixada nele ou a que estiver em uso quando o trabalho começa.
+    // Trocar de conta no meio não mexe em quem já está rodando.
+    crate::contas::ambiente_do_bot(&job.id)?.aplicar(&mut cmd);
     // O Node do projeto (.nvmrc) na frente: o Claude Code e o npx que ele abrir usam esse.
     // `cwd` vem de `folder`, já na forma simples.
     cmd.env("PATH", platform::project_path(cwd))
@@ -481,6 +484,11 @@ pub fn stop_all() {
 pub struct BotTerm {
     id: String,
     sessao: Option<String>,
+}
+
+/// A conta do Claude com que o terminal deste bot abre: a fixada nele ou a que estiver em uso.
+pub fn conta_do_terminal(bot: &BotTerm) -> String {
+    crate::contas::do_bot(&bot.id)
 }
 
 /// Argumentos extras e pasta do terminal de um bot.

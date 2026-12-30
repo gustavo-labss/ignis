@@ -446,7 +446,18 @@ fn abrir(app: &AppHandle, eu: &Agente, p: &Pedido) -> Result<String, String> {
     crate::abrir_terminal(
         app,
         &state,
-        crate::Abertura { id: id.clone(), model: model.clone(), effort: effort.clone(), cwd, prompt, nome: nome.clone(), pai: Some(eu.id.clone()), extra: Vec::new() },
+        // O ajudante nasce na mesma conta do Claude de quem o abriu, não na que estiver em uso agora.
+        crate::Abertura {
+            id: id.clone(),
+            model: model.clone(),
+            effort: effort.clone(),
+            cwd,
+            prompt,
+            nome: nome.clone(),
+            pai: Some(eu.id.clone()),
+            extra: Vec::new(),
+            conta: crate::conta_do_terminal(&state, &eu.id),
+        },
     )?;
     let _ = app.emit_to(janela(app), "term-agente-abriu", Aberto { id: id.clone(), model, effort, pasta, nome });
     Ok(format!("Terminal aberto: {id}"))

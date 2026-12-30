@@ -187,6 +187,11 @@ pub fn em_uso() -> String {
     agora().em_uso
 }
 
+/// Todas as contas cadastradas, a principal primeiro.
+pub fn ids() -> Vec<String> {
+    agora().contas.into_iter().map(|c| c.id).collect()
+}
+
 /// A conta com que um bot roda: a fixada nele ou a que estiver em uso.
 pub fn do_bot(bot: &str) -> String {
     let r = agora();
@@ -206,11 +211,6 @@ pub fn ambiente(id: &str) -> Result<Ambiente, String> {
 /// O ambiente da conta de um bot.
 pub fn ambiente_do_bot(bot: &str) -> Result<Ambiente, String> {
     ambiente(&do_bot(bot))
-}
-
-/// O ambiente da conta em uso.
-pub fn ambiente_em_uso() -> Result<Ambiente, String> {
-    ambiente(&em_uso())
 }
 
 impl Ambiente {

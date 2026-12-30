@@ -100,6 +100,8 @@ pub struct TermSession {
     nome: Option<String>,
     /// Terminal que abriu este; `None` quando foi a pessoa.
     pai: Option<String>,
+    /// Conta do Claude em que ele abriu. Trocar de conta no IGNIS não mexe num terminal já aberto.
+    conta: String,
 }
 
 #[derive(Serialize, Clone)]
@@ -1031,27 +1033,37 @@ fn ensure_statusline() -> Result<PathBuf, String> {
     Ok(settings)
 }
 
-/// Último JSON de uso salvo pelo script (vazio se ainda não há sessão do app).
+/// Conta do Claude em que um terminal foi aberto: um ajudante nasce na conta de quem o abriu.
+fn conta_do_terminal(state: &AppState, id: &str) -> Option<String> {
+    let terms = state.terms.lock().ok()?;
+    Some(terms.get(id)?.conta.clone())
+}
+
+/// Cada conta do Claude gasta o plano dela: sem conta pedida, vale a que estiver em uso.
+fn conta_do_uso(conta: Option<String>) -> String {
+    conta.filter(|c| !c.is_empty()).unwrap_or_else(contas::em_uso)
+}
+
+/// Último JSON de uso salvo pelo script (vazio se ainda não há sessão do app nessa conta).
 #[tauri::command]
-fn claude_usage() -> String {
+fn claude_usage(conta: Option<String>) -> String {
     status_dir()
         .ok()
-        .and_then(|d| fs::read_to_string(d.join(usage::USAGE_FILE)).ok())
+        .and_then(|d| fs::read_to_string(d.join(usage::usage_file(&conta_do_uso(conta)))).ok())
         .unwrap_or_default()
 }
 
 /// Histórico de amostras (uma linha JSON por amostra, as mais recentes).
 #[tauri::command]
-fn claude_usage_history() -> String {
+fn claude_usage_history(conta: Option<String>) -> String {
     status_dir()
-        .map(|d| usage::read_history(&d.join(usage::HISTORY_FILE)))
+        .map(|d| usage::read_history(&d.join(usage::history_file(&conta_do_uso(conta)))))
         .unwrap_or_default()
 }
 
-/// Uma leitura do arquivo de uso; grava amostra no histórico se a medição for nova.
-fn sample_usage_once() -> Option<()> {
-    let dir = status_dir().ok()?;
-    let file = dir.join(usage::USAGE_FILE);
+/// Uma leitura do arquivo de uso de uma conta; grava amostra no histórico se a medição for nova.
+fn sample_conta_once(dir: &Path, conta: &str) -> Option<()> {
+    let file = dir.join(usage::usage_file(conta));
     let json = fs::read_to_string(&file).ok()?;
     let at = fs::metadata(&file)
         .ok()?
@@ -1061,7 +1073,16 @@ fn sample_usage_once() -> Option<()> {
         .ok()?
         .as_secs();
     let sample = usage::sample_from(&json, at)?;
-    usage::append_sample(&dir.join(usage::HISTORY_FILE), &sample).ok()?;
+    usage::append_sample(&dir.join(usage::history_file(conta)), &sample).ok()?;
+    Some(())
+}
+
+/// Uma leitura por conta: o histórico de cada plano continua crescendo mesmo com o bot noutra conta.
+fn sample_usage_once() -> Option<()> {
+    let dir = status_dir().ok()?;
+    for conta in contas::ids() {
+        let _ = sample_conta_once(&dir, &conta);
+    }
     Some(())
 }
 
@@ -1111,7 +1132,8 @@ fn term_open(
         (None, Some(c)) => (Vec::new(), inside_root(&root_of(&state)?, &c)?),
         (None, None) => (Vec::new(), root_of(&state)?),
     };
-    abrir_terminal(&app, &state, Abertura { id, model, effort, cwd, prompt: None, nome: None, pai: None, extra: bot_args })
+    let conta = bot.as_ref().map(bot::conta_do_terminal);
+    abrir_terminal(&app, &state, Abertura { id, model, effort, cwd, prompt: None, nome: None, pai: None, extra: bot_args, conta })
 }
 
 /// O que abrir: pela pessoa na interface, ou por um agente (ver agentes.rs).
@@ -1126,10 +1148,13 @@ struct Abertura {
     pai: Option<String>,
     /// Argumentos a mais para o Claude Code (o terminal de um bot).
     extra: Vec<String>,
+    /// Conta do Claude a usar; `None` é a que estiver em uso na hora de abrir.
+    conta: Option<String>,
 }
 
 fn abrir_terminal(app: &AppHandle, state: &AppState, abertura: Abertura) -> Result<(), String> {
-    let Abertura { id, model, effort, cwd, prompt, nome, pai, extra } = abertura;
+    let Abertura { id, model, effort, cwd, prompt, nome, pai, extra, conta } = abertura;
+    let conta = conta.unwrap_or_else(contas::em_uso);
     if !safe_token(&id, 64) {
         return Err("Identificador de terminal inválido".into());
     }
@@ -1195,6 +1220,9 @@ fn abrir_terminal(app: &AppHandle, state: &AppState, abertura: Abertura) -> Resu
         for (chave, valor) in agentes::ambiente(&id) {
             cmd.env(chave, valor);
         }
+        // O terminal nasce na conta escolhida e fica nela: trocar de conta depois não mexe no que já está aberto.
+        // O terminal simples é do usuário, não do Claude Code: ele herda o ambiente como está.
+        contas::ambiente(&conta)?.aplicar_no_terminal(&mut cmd);
     }
 
     let child = pair
@@ -1216,7 +1244,7 @@ fn abrir_terminal(app: &AppHandle, state: &AppState, abertura: Abertura) -> Resu
             let _ = child.wait();
             return Err("Já existe um terminal com este identificador".into());
         }
-        terms.insert(id.clone(), TermSession { master: pair.master, writer, child, cwd, history: history.clone(), model, nome, pai });
+        terms.insert(id.clone(), TermSession { master: pair.master, writer, child, cwd, history: history.clone(), model, nome, pai, conta });
     }
 
     // No Windows a leitura não termina quando o processo sai, só quando o terminal é fechado.
