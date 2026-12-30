@@ -7,8 +7,9 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { BotaoIcone, Cartao, Dica, MenuSegmentado, Popover, type ItemMenu, Icone } from "./ui";
+import { emUso, historicoDaConta, usoDaConta, type Contas } from "./contasClaude";
+import { ContaDoUso, useContasVivas } from "./ContasNaTela";
 import "./UsagePanel.css";
 
 type RateWindow = { used_percentage?: number; resets_at?: number | string };
@@ -43,21 +44,24 @@ const BAR_W = 24;
 /** Largura do gráfico antes da primeira medida. */
 const W_INICIAL = 240;
 
+/** O uso é o da conta que estiver em uso: ao trocar de conta, o painel relê. */
 function useClaudeUsage() {
+  const contas = useContasVivas();
+  const conta = emUso(contas).id;
   const [usage, setUsage] = useState<ClaudeUsage | null>(null);
   const [loading, setLoading] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const raw = await invoke<string>("claude_usage");
+      const raw = await usoDaConta(conta);
       setUsage(raw.trim() ? (JSON.parse(raw) as ClaudeUsage) : null);
     } catch {
       setUsage(null);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [conta]);
 
   useEffect(() => {
     load();
@@ -65,7 +69,7 @@ function useClaudeUsage() {
     return () => window.clearInterval(timer);
   }, [load]);
 
-  return { usage, loading, load };
+  return { usage, loading, load, contas, conta };
 }
 
 function clampPct(value: number): number {
@@ -275,7 +279,7 @@ function WeekBars({ days, largura: W }: { days: DayBar[]; largura: number }) {
   );
 }
 
-function UsageChart() {
+function UsageChart({ conta }: { conta: string }) {
   const [samples, setSamples] = useState<Sample[] | null>(null);
   const [range, setRange] = useState<Range>("dia");
   const [hover, setHover] = useState<number | null>(null);
@@ -299,7 +303,8 @@ function UsageChart() {
 
   useEffect(() => {
     let alive = true;
-    invoke<string>("claude_usage_history")
+    setSamples(null);
+    historicoDaConta(conta)
       .then((raw) => {
         if (alive) setSamples(parseHistory(raw));
       })
@@ -309,7 +314,7 @@ function UsageChart() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [conta]);
 
   const end = useMemo(() => Math.floor(Date.now() / 1000), [samples, range]);
   const start = end - RANGE_SECS[range];
@@ -463,11 +468,16 @@ function UsageView({
   usage,
   loading,
   onRefresh,
+  contas,
+  conta,
   solto,
 }: {
   usage: ClaudeUsage | null;
   loading: boolean;
   onRefresh: () => void;
+  contas: Contas;
+  /** Conta de quem é o uso mostrado. */
+  conta: string;
   /** Sem cartão próprio: já está dentro do popover. */
   solto?: boolean;
 }) {
@@ -499,8 +509,10 @@ function UsageView({
         </span>
       </div>
 
+      <ContaDoUso contas={contas} />
+
       {chart ? (
-        <UsageChart />
+        <UsageChart conta={conta} />
       ) : !rl ? (
         <p className="usage-empty">{NO_DATA}</p>
       ) : (
@@ -517,8 +529,8 @@ function UsageView({
 
 /** Cartão de uso da aba Claude. */
 export function UsageCard() {
-  const { usage, loading, load } = useClaudeUsage();
-  return <UsageView usage={usage} loading={loading} onRefresh={load} />;
+  const { usage, loading, load, contas, conta } = useClaudeUsage();
+  return <UsageView usage={usage} loading={loading} onRefresh={load} contas={contas} conta={conta} />;
 }
 
 /** Anel de sessão no rodapé; ao clicar abre o cartão de uso logo acima. */
@@ -543,7 +555,7 @@ function usageTip(left: number | null, week: number | null): string {
 }
 
 export function UsageRing() {
-  const { usage, loading, load } = useClaudeUsage();
+  const { usage, loading, load, contas, conta } = useClaudeUsage();
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
 
@@ -591,7 +603,7 @@ export function UsageRing() {
         alinhar="fim"
         largura={300}
       >
-        <UsageView usage={usage} loading={loading} onRefresh={load} solto />
+        <UsageView usage={usage} loading={loading} onRefresh={load} contas={contas} conta={conta} solto />
       </Popover>
     </>
   );
