@@ -12,6 +12,8 @@ mod entrar;
 mod pasta;
 
 pub use pasta::Ambiente;
+#[cfg(test)]
+pub use pasta::CONFIG_DIR;
 
 use crate::{platform, status_dir};
 use serde::{Deserialize, Serialize};

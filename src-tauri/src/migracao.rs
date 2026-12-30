@@ -31,7 +31,8 @@ pub struct Escolha {
 
 /// Refeitos a cada abertura e com caminho absoluto dentro: copiados, apontariam para a pasta antiga.
 fn refeito(nome: &str) -> bool {
-    nome == "plugin" || nome == "claude-settings.json" || nome.starts_with("statusline.")
+    // `claude-settings-<conta>.json`: um por conta do Claude, refeito a cada terminal aberto.
+    nome == "plugin" || nome.starts_with("claude-settings") || nome.starts_with("statusline.")
 }
 
 /// Travas do Chrome dos bots, que ele refaz sozinho. No Mac são os `Singleton...`, atalhos para um
@@ -435,6 +436,7 @@ mod tests {
         escrever(&antiga, "statusline.sh", "#!/bin/sh\n# caminho antigo aqui");
         escrever(&antiga, "statusline.ps1", "# caminho antigo aqui");
         escrever(&antiga, "claude-settings.json", "{\"statusLine\": {\"command\": \"/caminho/antigo\"}}");
+        escrever(&antiga, "claude-settings-c2.json", "{\"statusLine\": {\"command\": \"/caminho/antigo\"}}");
         escrever(&antiga, "plugin/claude-plugin/plugin.json", "{\"name\": \"icarus\"}");
         antiga
     }
@@ -472,7 +474,7 @@ mod tests {
         ] {
             assert_eq!(nova.get(esperado), antes.get(esperado), "faltou ou mudou: {esperado}");
         }
-        for fora in ["statusline.sh", "statusline.ps1", "claude-settings.json", "plugin/", "plugin/claude-plugin/plugin.json"] {
+        for fora in ["statusline.sh", "statusline.ps1", "claude-settings.json", "claude-settings-c2.json", "plugin/", "plugin/claude-plugin/plugin.json"] {
             assert!(!nova.contains_key(fora), "não devia ter copiado: {fora}");
         }
         assert!(nova.contains_key(MARCADOR), "faltou o marcador");

@@ -338,7 +338,13 @@ fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
     let system = write(base, &job.id, "sistema.md", &job.sistema)?;
     let config = bot_dir(base, &job.id)?.join("permissoes.json");
     let ignis = std::env::current_exe().map(|p| platform::plain(&p)).map_err(|e| e.to_string())?;
-    fs::write(&config, settings(job.acesso, &ignis).to_string()).map_err(|e| e.to_string())?;
+    // A conta do Claude deste bot: a fixada nele ou a que estiver em uso quando o trabalho começa.
+    // Trocar de conta no meio não mexe em quem já está rodando.
+    let conta = crate::contas::ambiente_do_bot(&job.id)?;
+    let mut permissoes = settings(job.acesso, &ignis);
+    // O `settings.json` da pasta aberta não pode trocar a conta nem o endereço dos pedidos.
+    conta.fixar_no_settings(&mut permissoes);
+    fs::write(&config, permissoes.to_string()).map_err(|e| e.to_string())?;
 
     let line = platform::claude_command();
     let mut cmd = platform::background(&line[0]);
@@ -364,9 +370,7 @@ fn run(base: &Path, cwd: &Path, job: &Job) -> Result<Reply, String> {
     if job.acesso != Access::Tudo {
         cmd.envs([("GH_TOKEN", "bloqueado"), ("GITHUB_TOKEN", "bloqueado")]).envs(ajustes_do_git(&write_locks(base)?));
     }
-    // A conta do Claude deste bot: a fixada nele ou a que estiver em uso quando o trabalho começa.
-    // Trocar de conta no meio não mexe em quem já está rodando.
-    crate::contas::ambiente_do_bot(&job.id)?.aplicar(&mut cmd);
+    conta.aplicar(&mut cmd);
     // O Node do projeto (.nvmrc) na frente: o Claude Code e o npx que ele abrir usam esse.
     // `cwd` vem de `folder`, já na forma simples.
     cmd.env("PATH", platform::project_path(cwd))
@@ -642,6 +646,26 @@ mod tests {
         // A guarda vale nos dois, cada um com o seu limite.
         assert_eq!(auto["hooks"]["PreToolUse"][0]["hooks"][0]["args"], serde_json::json!(["guarda", "tudo"]));
         assert_eq!(settings(Access::Comandos, Path::new("/ignis"))["hooks"]["PreToolUse"][0]["hooks"][0]["args"][1], "travado");
+    }
+
+    /// O arquivo do `--settings` leva as permissões do bot e, junto, a conta em que ele roda:
+    /// o `settings.json` da pasta aberta não troca o endereço dos pedidos nem a conta que paga.
+    #[test]
+    fn o_arquivo_de_permissoes_tambem_fixa_a_conta() {
+        let conta = crate::contas::Ambiente {
+            por: vec![(crate::contas::CONFIG_DIR, std::ffi::OsString::from("/dados/contas-claude/c2"))],
+            tirar: Vec::new(),
+        };
+        for a in [Access::Tudo, Access::Leitura, Access::Editar, Access::Comandos] {
+            let mut cfg = settings(a, Path::new("/ignis"));
+            conta.fixar_no_settings(&mut cfg);
+            assert_eq!(cfg["env"]["ANTHROPIC_BASE_URL"], "https://api.anthropic.com", "{a:?}");
+            assert_eq!(cfg["env"]["ANTHROPIC_API_KEY"], "", "{a:?}");
+            assert_eq!(cfg["apiKeyHelper"], "", "{a:?}");
+            // E nada do que já estava no arquivo se perdeu.
+            assert!(cfg["permissions"]["deny"].to_string().contains(".credentials.json"), "{a:?}");
+            assert!(cfg["hooks"]["PreToolUse"][0]["hooks"][0]["args"].is_array(), "{a:?}");
+        }
     }
 
     #[cfg(unix)]

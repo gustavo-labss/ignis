@@ -1023,12 +1023,20 @@ fn migracao_aviso() -> Option<String> {
 /// Cria um script que salva o JSON de status do Claude Code (inclui o uso do plano).
 /// Só grava quando o JSON traz rate_limits (ver usage.rs).
 /// Vale só para os terminais que o app abre, via `--settings`; a configuração global não muda.
-fn ensure_statusline() -> Result<PathBuf, String> {
+///
+/// O mesmo arquivo fixa a conta do terminal: ele vale mais que o `settings.json` da pasta aberta,
+/// que de outro jeito mandaria os pedidos (com o login da conta) para onde quisesse. Como cada
+/// conta tem valores próprios, cada uma tem o arquivo dela.
+fn ensure_statusline(conta: &str, ambiente: &contas::Ambiente) -> Result<PathBuf, String> {
     let dir = status_dir()?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let comando = usage::instalar_statusline(&dir).map_err(|e| e.to_string())?;
-    let settings = dir.join("claude-settings.json");
-    let cfg = serde_json::json!({ "statusLine": { "type": "command", "command": comando } });
+    if !contas::id_valido(conta) {
+        return Err("Conta inválida".into());
+    }
+    let settings = dir.join(format!("claude-settings-{conta}.json"));
+    let mut cfg = serde_json::json!({ "statusLine": { "type": "command", "command": comando } });
+    ambiente.fixar_no_settings(&mut cfg);
     fs::write(&settings, cfg.to_string()).map_err(|e| e.to_string())?;
     Ok(settings)
 }
@@ -1187,6 +1195,10 @@ fn abrir_terminal(app: &AppHandle, state: &AppState, abertura: Abertura) -> Resu
         .openpty(PtySize { rows: 24, cols: 80, pixel_width: 0, pixel_height: 0 })
         .map_err(|e| e.to_string())?;
 
+    // O terminal nasce na conta escolhida e fica nela: trocar de conta depois não mexe no que já
+    // está aberto. O terminal simples é do usuário, não do Claude Code: ele herda o ambiente como está.
+    let ambiente = if is_shell { None } else { Some(contas::ambiente(&conta)?) };
+
     let mut cmd = if is_shell {
         // Shell de login: carrega o PATH do usuário, como um terminal normal.
         let mut c = CommandBuilder::new(shell_bin());
@@ -1201,10 +1213,11 @@ fn abrir_terminal(app: &AppHandle, state: &AppState, abertura: Abertura) -> Resu
         let mut c = CommandBuilder::from_argv(linha);
         c.args(["--model", model.as_str(), "--effort", effort.as_str()]);
         c.args(extra);
-        if let Ok(settings) = ensure_statusline() {
-            c.arg("--settings");
-            c.arg(settings);
-        }
+        // Sem este arquivo o terminal fica sem a barra de estado e, pior, sem a conta fixada:
+        // por isso ele não é opcional como antes.
+        let settings = ensure_statusline(&conta, ambiente.as_ref().ok_or("Conta inválida")?)?;
+        c.arg("--settings");
+        c.arg(settings);
         match agentes::preparar_plugin() {
             Ok(plugin) => {
                 c.arg("--plugin-dir");
@@ -1228,9 +1241,9 @@ fn abrir_terminal(app: &AppHandle, state: &AppState, abertura: Abertura) -> Resu
         for (chave, valor) in agentes::ambiente(&id) {
             cmd.env(chave, valor);
         }
-        // O terminal nasce na conta escolhida e fica nela: trocar de conta depois não mexe no que já está aberto.
-        // O terminal simples é do usuário, não do Claude Code: ele herda o ambiente como está.
-        contas::ambiente(&conta)?.aplicar_no_terminal(&mut cmd);
+        if let Some(ambiente) = &ambiente {
+            ambiente.aplicar_no_terminal(&mut cmd);
+        }
     }
 
     let child = pair

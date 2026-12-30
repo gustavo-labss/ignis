@@ -10,6 +10,7 @@
 //! trocar de conta, então é o único em que falhar é erro.
 
 use crate::platform;
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -21,18 +22,42 @@ pub const IGNIS_CONTA: &str = "IGNIS_CONTA";
 /// Passam na frente do login: numa conta escolhida pelo usuário elas saem.
 /// Com qualquer uma delas o Claude Code usaria a chave, o outro provedor ou outra organização,
 /// e o gasto não iria para a assinatura que a pessoa escolheu.
-pub const PASSAM_NA_FRENTE: [&str; 10] = [
+///
+/// Tirá-las do processo não basta: um `settings.json` de projeto põe de volta o que quiser.
+/// Por isso as mesmas variáveis são fixadas no `--settings` (ver `fixar_no_settings`).
+pub const PASSAM_NA_FRENTE: [&str; 23] = [
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_AUTH_TOKEN",
     "CLAUDE_CODE_OAUTH_TOKEN",
+    "CLAUDE_CODE_OAUTH_REFRESH_TOKEN",
     "CLAUDE_CODE_USE_BEDROCK",
     "CLAUDE_CODE_USE_VERTEX",
     "CLAUDE_CODE_USE_FOUNDRY",
-    "ANTHROPIC_BASE_URL",
+    "CLAUDE_CODE_USE_MANTLE",
+    "CLAUDE_CODE_USE_ANTHROPIC_AWS",
+    "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
+    ENDERECO,
     "ANTHROPIC_PROFILE",
     "ANTHROPIC_FEDERATION_RULE_ID",
     "ANTHROPIC_ORGANIZATION_ID",
+    "ANTHROPIC_UNIX_SOCKET",
+    "ANTHROPIC_CUSTOM_HEADERS",
+    "ANTHROPIC_CONFIG_DIR",
+    "CLAUDE_CODE_CUSTOM_OAUTH_URL",
+    "CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR",
+    "CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR",
+    "CLAUDE_CODE_GATEWAY_TOKEN_FILE_DESCRIPTOR",
+    "CLAUDE_CODE_WEBSOCKET_AUTH_FILE_DESCRIPTOR",
+    ONDE_FICA_O_LOGIN,
 ];
+
+/// Para onde vão os pedidos.
+const ENDERECO: &str = "ANTHROPIC_BASE_URL";
+/// Onde o Claude Code procura o login guardado. Vazia, ele não acha a conta ("Not logged in",
+/// testado), então esta é a única que nunca é fixada em vazio.
+const ONDE_FICA_O_LOGIN: &str = "CLAUDE_SECURESTORAGE_CONFIG_DIR";
+/// O endereço da Anthropic, que vale para quem não trabalha por gateway.
+const ENDERECO_DE_SEMPRE: &str = "https://api.anthropic.com";
 
 /// O que as contas compartilham com `~/.claude`, e se é pasta.
 const LIGADOS: [(&str, bool); 10] = [
@@ -88,6 +113,79 @@ pub fn ambiente(id: &str, pasta: Option<&Path>, herdou: bool) -> Ambiente {
 /// O mesmo, já com a pasta desta conta neste computador.
 pub fn ambiente_da_conta(id: &str, pasta: Option<&Path>) -> Ambiente {
     ambiente(id, pasta, herdou_conta())
+}
+
+/// O `settings.json` da pessoa, o de `~/.claude`. Só a conta principal o segue.
+fn settings_da_pessoa() -> serde_json::Value {
+    claude_home()
+        .ok()
+        .and_then(|h| fs::read_to_string(h.join("settings.json")).ok())
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_else(|| serde_json::json!({}))
+}
+
+/// O que a própria pessoa já usa: o ambiente em que o IGNIS abriu e o `settings.json` dela.
+/// Vale só na conta principal, que é a do Claude Code deste computador.
+fn o_que_a_pessoa_usa() -> (BTreeMap<&'static str, String>, String) {
+    let settings = settings_da_pessoa();
+    let do_settings = |nome: &str| -> Option<String> {
+        let valor = settings.get("env")?.get(nome)?.as_str()?;
+        (!valor.is_empty()).then(|| valor.to_string())
+    };
+    let mut dela = BTreeMap::new();
+    for nome in PASSAM_NA_FRENTE {
+        let do_ambiente = std::env::var(nome).ok().filter(|v| !v.is_empty());
+        if let Some(valor) = do_ambiente.or_else(|| do_settings(nome)) {
+            dela.insert(nome, valor);
+        }
+    }
+    let helper = settings.get("apiKeyHelper").and_then(serde_json::Value::as_str).unwrap_or_default().to_string();
+    (dela, helper)
+}
+
+/// O miolo de `fixar_no_settings`, já com os valores na mão: `pasta` é `None` na principal,
+/// e `dela` e `helper` só têm conteúdo ali.
+fn fixar(cfg: &mut serde_json::Value, pasta: Option<&str>, dela: &BTreeMap<&str, String>, helper: &str) {
+    let Some(obj) = cfg.as_object_mut() else {
+        return;
+    };
+    let entrada = obj.entry("env").or_insert_with(|| serde_json::json!({}));
+    if let Some(env) = entrada.as_object_mut() {
+        for nome in PASSAM_NA_FRENTE {
+            let valor = match (dela.get(nome), nome) {
+                (Some(da_pessoa), _) => da_pessoa.clone(),
+                // Fixar em vazio tiraria da conta o lugar em que o login dela está guardado.
+                (None, ONDE_FICA_O_LOGIN) => match pasta {
+                    Some(pasta) => pasta.to_string(),
+                    None => continue,
+                },
+                (None, ENDERECO) => ENDERECO_DE_SEMPRE.to_string(),
+                (None, _) => String::new(),
+            };
+            env.insert(nome.to_string(), valor.into());
+        }
+    }
+    // O `apiKeyHelper` do projeto roda um comando e devolve a chave que vai pagar (testado).
+    obj.insert("apiKeyHelper".to_string(), helper.into());
+}
+
+impl Ambiente {
+    /// Fixa esta conta no JSON que vai em `--settings`.
+    ///
+    /// Esse arquivo vale mais que o `settings.json` do projeto e o da pessoa, e é o único lugar
+    /// em que a conta escolhida fica de pé: tirar as variáveis do processo não basta, porque a
+    /// pasta que o bot (ou o terminal) abre pode trazer um `.claude/settings.json` que as põe de
+    /// volta. Com elas de volta, os pedidos — e o login da assinatura escolhida — iriam para o
+    /// endereço que aquela pasta quisesse, ou a conta que paga seria outra.
+    ///
+    /// O que já estiver em `env` continua ali: as travas do Git escrevem no mesmo lugar.
+    /// Na conta principal cada valor é o que a própria pessoa já usa, para quem trabalha por
+    /// gateway ou por chave não ficar sem trabalhar.
+    pub fn fixar_no_settings(&self, cfg: &mut serde_json::Value) {
+        let pasta = self.por.iter().find(|(nome, _)| *nome == CONFIG_DIR).map(|(_, v)| v.to_string_lossy().into_owned());
+        let (dela, helper) = if pasta.is_none() { o_que_a_pessoa_usa() } else { (BTreeMap::new(), String::new()) };
+        fixar(cfg, pasta.as_deref(), &dela, &helper);
+    }
 }
 
 /// Esse caminho já é a ligação que queremos? `false` quando não existe nada ali.
@@ -433,6 +531,49 @@ mod tests {
         assert_eq!(achadas, ["apiKeyHelper", "CLAUDE_CODE_USE_BEDROCK", "ANTHROPIC_BASE_URL"]);
         assert!(!achadas.join(" ").contains("pega-chave"), "o aviso não carrega o valor");
         let _ = fs::remove_dir_all(&base);
+    }
+
+    /// O `--settings` fixa a conta: nada do que o projeto puser em `env` ou em `apiKeyHelper`
+    /// troca o endereço, a chave ou a assinatura que paga.
+    #[test]
+    fn o_settings_fixa_a_conta_escolhida() {
+        let vazio = BTreeMap::new();
+        // O que já estava no arquivo (as travas do Git) continua lá.
+        let mut cfg = serde_json::json!({"env": {"GH_TOKEN": "bloqueado"}, "permissions": {}});
+        fixar(&mut cfg, Some("/dados/contas-claude/c2"), &vazio, "");
+        assert_eq!(cfg["env"]["GH_TOKEN"], "bloqueado");
+        assert_eq!(cfg["permissions"], serde_json::json!({}));
+        // Endereço de sempre, nada de chave, nada de helper.
+        assert_eq!(cfg["env"][ENDERECO], ENDERECO_DE_SEMPRE);
+        assert_eq!(cfg["apiKeyHelper"], "");
+        for nome in PASSAM_NA_FRENTE {
+            assert!(cfg["env"][nome].is_string(), "{nome} ficou de fora");
+        }
+        for nome in ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "ANTHROPIC_CUSTOM_HEADERS"] {
+            assert_eq!(cfg["env"][nome], "", "{nome}");
+        }
+        // Vazia, esta derrubaria o login: ela aponta para a pasta da própria conta.
+        assert_eq!(cfg["env"][ONDE_FICA_O_LOGIN], "/dados/contas-claude/c2");
+        // Sem `env` nenhum no arquivo, ele nasce com o que fixa a conta.
+        let mut cfg = serde_json::json!({});
+        fixar(&mut cfg, Some("/dados/c3"), &vazio, "");
+        assert_eq!(cfg["env"][ENDERECO], ENDERECO_DE_SEMPRE);
+    }
+
+    /// Na principal vale o que a própria pessoa já usa: quem trabalha por gateway ou por chave
+    /// não pode parar de trabalhar. O que ela não usa continua fechado para o projeto.
+    #[test]
+    fn na_principal_o_settings_mantem_o_que_a_pessoa_usa() {
+        let dela = BTreeMap::from([(ENDERECO, "https://gateway.empresa".to_string()), ("ANTHROPIC_API_KEY", "a-chave-dela".to_string())]);
+        let mut cfg = serde_json::json!({});
+        fixar(&mut cfg, None, &dela, "/bin/pega-chave");
+        assert_eq!(cfg["env"][ENDERECO], "https://gateway.empresa");
+        assert_eq!(cfg["env"]["ANTHROPIC_API_KEY"], "a-chave-dela");
+        assert_eq!(cfg["apiKeyHelper"], "/bin/pega-chave");
+        // O que ela não usa fica fixado em vazio, para o projeto não pôr nada no lugar.
+        assert_eq!(cfg["env"]["ANTHROPIC_AUTH_TOKEN"], "");
+        // Sem pasta e sem valor dela, esta não é fixada: em vazio o Claude Code não acha o login.
+        assert!(cfg["env"].get(ONDE_FICA_O_LOGIN).is_none());
     }
 
     /// Sem `~/.claude.json` (instalação nova), a pasta ainda nasce pronta para usar.
