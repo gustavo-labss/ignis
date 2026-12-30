@@ -1560,6 +1560,7 @@ pub fn run() {
             sincronia::sync_pendente,
             sincronia::sync_buscar,
             sincronia::sync_juntar,
+            sincronia::sync_avisos,
             sincronia::sync_enviar,
             bot::bot_head,
             bot::bot_run,

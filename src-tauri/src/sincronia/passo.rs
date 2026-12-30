@@ -31,7 +31,17 @@ pub struct Passo {
     pub tirar: Option<Pergunta>,
 }
 
-pub fn juntar_no_disco(base: &Path, conta: &str, mut comum: Arquivos, retrato: dados::Retrato, mut la: Arquivos, resposta: Option<&Resposta>) -> Result<Passo, String> {
+/// Junta e grava. `feitos` recebe cada aviso assim que o que ele conta já está no disco: se a junção parar no
+/// meio, quem chamou ainda tem o que dizer sobre o que foi mexido antes da parada.
+pub fn juntar_no_disco(
+    base: &Path,
+    conta: &str,
+    mut comum: Arquivos,
+    retrato: dados::Retrato,
+    mut la: Arquivos,
+    resposta: Option<&Resposta>,
+    feitos: &mut Vec<String>,
+) -> Result<Passo, String> {
     let dados::Retrato { arquivos: mut daqui, mut de_fora, mut quebrados } = retrato;
     let velha = comum.clone();
     let boa = |a: &Arquivos, n: &String| a.get(n).filter(|t| !super::ilegivel::quebrado(n, t)).cloned();
@@ -62,7 +72,6 @@ pub fn juntar_no_disco(base: &Path, conta: &str, mut comum: Arquivos, retrato: d
     let mut vindo = la.clone();
     // O que a conta trouxe quebrado também fica guardado aqui, com aviso: a cópia é a única coisa que
     // sobra do que foi escrito no outro computador.
-    let mut da_conta = Vec::new();
     for (n, t) in &la {
         if !super::ilegivel::quebrado(n, t) {
             continue;
@@ -70,7 +79,8 @@ pub fn juntar_no_disco(base: &Path, conta: &str, mut comum: Arquivos, retrato: d
         match boa(&velha, n).or_else(|| daqui.get(n).cloned()) {
             Some(bom) => {
                 dados::guardar_da_conta(base, n, t)?;
-                da_conta.push(n.clone());
+                // A cópia já está em "excluidos": o aviso dela vale mesmo que a junção pare logo adiante.
+                feitos.push(format!("A conta trouxe {n} ilegível. Guardei o que veio em \"excluidos\" e mandei de volta a última versão boa deste computador."));
                 vindo.insert(n.clone(), bom);
             }
             // Sem versão boa em lugar nenhum: fica como está nos dois lados.
@@ -115,26 +125,22 @@ pub fn juntar_no_disco(base: &Path, conta: &str, mut comum: Arquivos, retrato: d
         .filter(|(k, v)| daqui.get(*k) != Some(*v))
         .filter_map(|(k, v)| Some((k.strip_prefix("preferencias/")?.trim_end_matches(".json").to_string(), v.clone())))
         .collect();
-    let mut avisos = junto.avisos;
-    avisos.extend(
+    feitos.append(&mut junto.avisos);
+    feitos.extend(
         quebrados
             .iter()
             .filter(|n| mudou.contains(n))
             .map(|n| format!("Não consegui ler {n} neste computador. Guardei o arquivo em \"excluidos\" e trouxe a última versão boa da conta.")),
     );
     // Quebrado aqui e sem versão boa na conta: ninguém tem o que trazer de volta, e nada sobe por cima.
-    avisos.extend(
+    feitos.extend(
         quebrados
             .iter()
             .filter(|n| !la_boa.contains_key(*n))
             .map(|n| format!("Não consegui ler {n} neste computador, e a conta não tem uma versão boa dele. Ele ficou como está e não foi enviado.")),
     );
-    avisos.extend(
-        da_conta
-            .iter()
-            .map(|n| format!("A conta trouxe {n} ilegível. Guardei o que veio em \"excluidos\" e mandei de volta a última versão boa deste computador.")),
-    );
-    avisos.extend(sem_bot_md.iter().map(|n| format!("Não consegui ler {n} neste computador, e a conta não tem uma versão boa dele. O bot ficou como está e não foi enviado.")));
+    feitos.extend(sem_bot_md.iter().map(|n| format!("Não consegui ler {n} neste computador, e a conta não tem uma versão boa dele. O bot ficou como está e não foi enviado.")));
+    let avisos = feitos.clone();
     let mut depois = junto.arquivos;
     // O que ficou de fora sobe como está lá, mas a versão comum fica a de antes: com a de lá, o conserto daqui
     // pareceria a única mudança e passaria por cima do que o outro computador fez.

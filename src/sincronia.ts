@@ -155,9 +155,15 @@ async function umaVez(): Promise<Resultado> {
         } catch (e) {
           // A junção pode ter gravado parte dos arquivos antes de parar. A tela relê tudo: assim ela não
           // grava por cima, com o que estava em memória, o que acabou de chegar do outro computador.
+          // E o que ela chegou a fazer — um arquivo da conta guardado em "excluidos" — é dito agora:
+          // na próxima vez o arquivo já está trocado, e ninguém mais contaria.
+          publicar((await invoke<string[]>("sync_avisos").catch(() => [])) ?? []);
           await reler("tudo");
           throw e;
         }
+        // Os avisos da junção não esperam o envio: o que eles contam já aconteceu no disco daqui, e um
+        // envio que falha (ou que recomeça com MUDOU) levaria junto a única chance de contar.
+        publicar(r.avisos);
         if (r.tirar) return r;
         resposta = null;
         aplicarPrefs(r.prefs);
@@ -239,6 +245,12 @@ export const verSaida = () => mudar({ adiada: false });
  */
 const lidos = new Set<string>();
 const maisAvisos = (novos: string[]) => [...estado.avisos, ...novos.filter((a) => !estado.avisos.includes(a) && !lidos.has(a))];
+/** Põe os avisos à vista agora, em português, sem repetir o que já está lá nem o que já foi lido. */
+function publicar(novos: string[]) {
+  if (!novos.length) return;
+  const avisos = maisAvisos(novos.map((a) => comoFrase(emPortugues(a))));
+  if (avisos.length !== estado.avisos.length) mudar({ avisos });
+}
 export const limparAvisos = () => {
   for (const a of estado.avisos) lidos.add(a);
   mudar({ avisos: [] });

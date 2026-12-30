@@ -58,7 +58,7 @@ impl Pc {
         // Passo 2: junta no disco.
         let comum = comum_com(!nuvem.0.is_empty(), self.comum.clone());
         let retrato = dados::retrato(&self.base).unwrap();
-        let p = juntar_no_disco(&self.base, "conta-de-teste", comum, retrato, la, resposta.as_ref()).unwrap();
+        let p = juntar_no_disco(&self.base, "conta-de-teste", comum, retrato, la, resposta.as_ref(), &mut Vec::new()).unwrap();
         if p.tirar.is_some() {
             return p.tirar;
         }
@@ -402,9 +402,14 @@ fn tarefa_que_sai_do_kanban_fica_guardada() {
 /// Uma passada do meio, sem avançar a versão comum: é o que a interface faz quando a junção falha e ela
 /// recomeça. Serve para ver o que uma segunda passada encontraria.
 fn passo_cru(pc: &Pc, nuvem: &Nuvem, resposta: Option<&Resposta>) -> Result<super::passo::Passo, String> {
+    passo_cru_com(pc, nuvem, resposta, &mut Vec::new())
+}
+
+/// O mesmo, guardando em `feitos` os avisos do que a junção já fez — o que sobra quando ela para no meio.
+fn passo_cru_com(pc: &Pc, nuvem: &Nuvem, resposta: Option<&Resposta>, feitos: &mut Vec<String>) -> Result<super::passo::Passo, String> {
     let la: Arquivos = nuvem.0.iter().filter(|(k, _)| dados::conhecido(k)).map(|(k, v)| (k.clone(), v.clone())).collect();
     let comum = comum_com(!nuvem.0.is_empty(), pc.comum.clone());
-    juntar_no_disco(&pc.base, "conta-de-teste", comum, dados::retrato(&pc.base).unwrap(), la, resposta)
+    juntar_no_disco(&pc.base, "conta-de-teste", comum, dados::retrato(&pc.base).unwrap(), la, resposta, feitos)
 }
 
 /// Um bot com tudo o que ele tem: configuração, memória e conversas.
@@ -412,6 +417,33 @@ fn bot_cheio(pc: &Pc, id: &str) {
     pc.poe(&format!("bots/{id}/bot.md"), &format!("---\nnome: {id}\ngatilho: manual\n---\n\nx\n"));
     pc.poe(&format!("bots/{id}/memoria.md"), "lembra\n");
     pc.poe(&format!("bots/{id}/historico.json"), r#"[{"id":"1","pedido":"a","resposta":"b"}]"#);
+}
+
+/// QA-R1: a junção que para no meio já guardou em "excluidos" o que a conta trouxe quebrado. O erro sozinho
+/// não conta isso, e a cópia é tudo o que sobra do que a outra pessoa escreveu: o aviso sai com a parada.
+#[cfg(unix)]
+#[test]
+fn juncao_que_para_no_meio_ainda_diz_o_que_guardou() {
+    use std::os::unix::fs::PermissionsExt;
+    let (mut mac, mut nuvem) = (Pc::novo("parou-no-meio"), Nuvem::default());
+    mac.poe("kanban.json", &quadro(&[cartao(Path::new(""), "a", false)]));
+    mac.poe("notas/n.md", "# N\n");
+    assert_eq!(mac.sincronizar(&mut nuvem, None), None);
+
+    // A conta volta com o quadro quebrado e uma anotação nova. A pasta das anotações não aceita mais
+    // escrita: a junção guarda o quadro que veio e para na anotação.
+    nuvem.0.insert("kanban.json".into(), "{\"cards\":[{\"id\":\"do-win\"".into());
+    nuvem.0.insert("notas/nova.md".into(), "# Nova\n".into());
+    let notas = mac.base.join("notas");
+    fs::set_permissions(&notas, fs::Permissions::from_mode(0o500)).unwrap();
+    let mut feitos = Vec::new();
+    let r = passo_cru_com(&mac, &nuvem, None, &mut feitos);
+    fs::set_permissions(&notas, fs::Permissions::from_mode(0o700)).unwrap();
+
+    assert!(r.is_err(), "a junção devia ter parado ao gravar a anotação nova");
+    let guardados = fs::read_dir(mac.base.join("excluidos")).map_or(0, |d| d.count());
+    assert_eq!(guardados, 1, "o que a conta trouxe quebrado não ficou guardado");
+    assert!(feitos.iter().any(|a| a.contains("kanban.json") && a.contains("excluidos")), "{feitos:?}");
 }
 
 /// F5/CTO-1: o bot excluído no outro computador sai de uma vez, sem parar a sincronização no meio.

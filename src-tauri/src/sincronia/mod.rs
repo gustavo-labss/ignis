@@ -52,8 +52,11 @@ struct Memoria {
     /// se ela trocar no meio do caminho, o passo seguinte recomeça em vez de misturar duas contas.
     nuvem: Option<(String, Raiz, Arquivos)>,
     envio: Option<(String, Arquivos, Arquivos)>,
+    /// Avisos de uma junção que parou no meio depois de já ter mexido em arquivo daqui. Ficam esperando
+    /// `sync_avisos`: o erro sozinho não conta o que foi feito antes da parada.
+    avisos: Vec<String>,
 }
-static MEMORIA: Mutex<Memoria> = Mutex::new(Memoria { pendente: None, token: None, nuvem: None, envio: None });
+static MEMORIA: Mutex<Memoria> = Mutex::new(Memoria { pendente: None, token: None, nuvem: None, envio: None, avisos: Vec::new() });
 
 fn memoria() -> std::sync::MutexGuard<'static, Memoria> {
     MEMORIA.lock().unwrap_or_else(|e| e.into_inner())
@@ -387,7 +390,15 @@ pub fn sync_juntar(prefs: Prefs, resposta: Option<passo::Resposta>) -> Result<Re
     let comum = comum_com(raiz.existe(), comum(&base, &c.id));
     let retrato = aqui(&base, &prefs)?;
     let mut fora = dados::fora(&base, &retrato.de_fora);
-    let p = passo::juntar_no_disco(&base, &c.id, comum, retrato, la, resposta.as_ref())?;
+    let mut feitos = Vec::new();
+    let p = match passo::juntar_no_disco(&base, &c.id, comum, retrato, la, resposta.as_ref(), &mut feitos) {
+        Ok(p) => p,
+        // Parou no meio com arquivo já trocado aqui: o que foi feito fica guardado para `sync_avisos`.
+        Err(e) => {
+            memoria().avisos.extend(feitos);
+            return Err(e);
+        }
+    };
     if let Some(pergunta) = p.tirar {
         return Ok(Resultado { mudou: Vec::new(), enviar: false, prefs: Prefs::new(), avisos: Vec::new(), tirar: Some(pergunta), fora });
     }
@@ -399,7 +410,16 @@ pub fn sync_juntar(prefs: Prefs, resposta: Option<passo::Resposta>) -> Result<Re
         n.2 = p.la;
     }
     m.envio = Some((c.id.clone(), p.depois, p.comum));
-    Ok(Resultado { mudou: p.mudou, enviar, prefs: p.prefs, avisos: p.avisos, tirar: None, fora })
+    // O que ficou de uma junção que parou antes vai junto, se ninguém o pegou: o usuário ainda não soube dele.
+    let mut avisos = std::mem::take(&mut m.avisos);
+    avisos.extend(p.avisos);
+    Ok(Resultado { mudou: p.mudou, enviar, prefs: p.prefs, avisos, tirar: None, fora })
+}
+
+/// O que a junção fez antes de parar no meio. Vazio quando ela não parou ou nada foi mexido aqui.
+#[tauri::command(async)]
+pub fn sync_avisos() -> Vec<String> {
+    std::mem::take(&mut memoria().avisos)
 }
 
 /// Terceiro passo: envia o que falta na nuvem e traz as imagens que faltam aqui. Devolve os avisos do que
