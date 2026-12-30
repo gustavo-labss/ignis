@@ -4,7 +4,7 @@
 import { useRef, useState } from "react";
 import { pararTudo, trabalhando, type Trabalhando } from "./aoFechar";
 import { enviarAteAcabar } from "./fluxoDeEnvio";
-import { adiarSaida, antesDeFechar, oQueNaoGravou, responderSaida, useSincronia, verSaida, type Pergunta } from "./sincronia";
+import { adiarSaida, antesDeFechar, oQueNaoGravou, planoDeFechar, responderSaida, useSincronia, verSaida, type Pergunta } from "./sincronia";
 import { frasesDaSaida, nomeDoTipo, oQueParaAgora, seVerbo, tituloDeQuemTrabalha, verbo, type Motivo } from "./textosDoEnvio";
 import { Botao, ItemLista, Lista, Modal } from "./ui";
 
@@ -110,20 +110,26 @@ export function useModalDeEnvio({ onConta }: { onConta: () => void }) {
     });
   };
 
-  const aoFechar = async (porque: Motivo = "fechar"): Promise<boolean> => {
+  const aoFechar = (porque: Motivo = "fechar"): Promise<boolean> => {
     // Uma segunda tentativa de fechar com a janela aberta não faz nada.
-    if (decidir.current) return false;
+    if (decidir.current) return Promise.resolve(false);
     setMotivo(porque);
     const ocupados = trabalhando();
-    const plano = await antesDeFechar();
-    if (plano === "fechar" && !ocupados.length) return true;
+    const minha = tentativa.current;
+    // A tentativa ainda é esta, e o usuário não decidiu enquanto gravava e conferia.
+    const atual = () => minha === tentativa.current && !!decidir.current;
     return new Promise<boolean>((resolve) => {
       decidir.current = resolve;
-      // O que o usuário escreveu não chegou ao disco: isso vem antes de bot e de envio.
-      if (plano === "disco") return setSituacao({ tela: "disco", motivos: oQueNaoGravou() });
-      if (ocupados.length) return setSituacao({ tela: "bots", itens: ocupados });
-      if (plano === "pergunta") return setSituacao({ tela: "pergunta" });
-      enviar();
+      // Gravar e conferir podem demorar: a janela aparece sozinha, com os botões, em vez de a tela ficar parada.
+      void planoDeFechar(() => atual() && setSituacao({ tela: "enviando" })).then((plano) => {
+        if (!atual()) return;
+        if (plano === "fechar" && !ocupados.length) return responder(true);
+        // O que o usuário escreveu não chegou ao disco: isso vem antes de bot e de envio.
+        if (plano === "disco") return setSituacao({ tela: "disco", motivos: oQueNaoGravou() });
+        if (ocupados.length) return setSituacao({ tela: "bots", itens: ocupados });
+        if (plano === "pergunta") return setSituacao({ tela: "pergunta" });
+        enviar();
+      });
     });
   };
 

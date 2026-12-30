@@ -277,23 +277,50 @@ let naoGravado: string[] = [];
 /** O motivo de cada gravação que não deu certo na última vez que o app foi fechar. */
 export const oQueNaoGravou = () => naoGravado;
 
+/** Quanto gravar e conferir podem demorar antes de o usuário decidir no lugar deles. */
+export const LIMITE_DE_FECHAR = 5_000;
+/** Depois disto, a janela do fechamento aparece, mesmo que gravar e conferir ainda estejam em pé. */
+export const ESPERA_DA_JANELA = 400;
+const DEMOROU = "A gravação neste computador está demorando. O que você escreveu agora pode não ter sido salvo.";
+
+/** A promessa, com hora para acabar: passado o prazo vale `seDemorar`, e ela segue no seu tempo. */
+function comPrazo<T>(p: Promise<T>, ms: number, seDemorar: T): Promise<T> {
+  return new Promise<T>((pronto) => {
+    const t = setTimeout(() => pronto(seDemorar), ms);
+    void p.then((v) => {
+      clearTimeout(t);
+      pronto(v);
+    });
+  });
+}
+
 /**
  * Grava o que ainda esperava e diz o que falta antes de fechar. Quem chama é que mostra a janela
- * e decide: fechar nunca fica preso esperando a internet.
+ * e decide: fechar nunca fica preso esperando a internet nem o disco.
  */
-export async function antesDeFechar(): Promise<PlanoDeFechar> {
+export async function antesDeFechar(limite = LIMITE_DE_FECHAR): Promise<PlanoDeFechar> {
   // Com ou sem conta: o que ainda esperava para ser gravado no disco vai agora.
-  naoGravado = await gravarPendencias();
+  naoGravado = await comPrazo(gravarPendencias(), limite, [DEMOROU]);
   // O disco recusou o que o usuário acabou de escrever. Fechar agora perderia o texto, então ele vê o motivo.
   if (naoGravado.length) return "disco";
   if (!estado.info?.conta) return "fechar";
   if (estado.pergunta) return "pergunta";
   if (emCurso) return "enviar";
+  // Nem deu para conferir, ou demorou demais: o usuário vê o motivo e escolhe, em vez de fechar como se
+  // estivesse tudo certo.
+  return (await comPrazo(pendente().catch(() => true), limite, true)) ? "enviar" : "fechar";
+}
+
+/**
+ * O mesmo plano, sem deixar a tela parada: passada `espera`, `mostrarJanela` é chamado e o usuário já
+ * tem os botões de voltar ao IGNIS ou fechar assim mesmo, enquanto o resto termina.
+ */
+export async function planoDeFechar(mostrarJanela: () => void, espera = ESPERA_DA_JANELA, limite = LIMITE_DE_FECHAR): Promise<PlanoDeFechar> {
+  const t = setTimeout(mostrarJanela, espera);
   try {
-    return (await pendente()) ? "enviar" : "fechar";
-  } catch {
-    // Nem deu para conferir: o usuário vê o motivo e escolhe, em vez de fechar como se estivesse tudo certo.
-    return "enviar";
+    return await antesDeFechar(limite);
+  } finally {
+    clearTimeout(t);
   }
 }
 

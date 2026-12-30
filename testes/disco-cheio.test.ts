@@ -65,6 +65,38 @@ test("uma tela que não grava não impede as outras de gravarem", async () => {
   }
 });
 
+test("gravação que não termina não deixa a tela parada nem fecha o app calado", async () => {
+  const { carregar, fim } = await comApp((c) => (c === "conta_estado" ? ESTADO : c === "sync_pendente" ? false : null));
+  try {
+    const s = await carregar<typeof import("../src/sincronia")>("/src/sincronia.ts");
+    await s.lerConta();
+
+    // Um disco que não responde: sem prazo, o pedido de fechar ficaria pendurado e a tela, parada.
+    s.participar({ assunto: "notas", gravar: () => new Promise(() => {}) });
+    let janelas = 0;
+    const plano = await s.planoDeFechar(() => janelas++, 10, 80);
+    assert.equal(janelas, 1, "a janela apareceu sem esperar o fim da gravação");
+    assert.equal(plano, "disco", "e o fechar não segue como se estivesse tudo salvo");
+    assert.match(s.oQueNaoGravou()[0] ?? "", /demorando/, `${s.oQueNaoGravou()}`);
+  } finally {
+    await fim();
+  }
+});
+
+test("com tudo rápido, nenhuma janela aparece à toa", async () => {
+  const { carregar, fim } = await comApp((c) => (c === "conta_estado" ? ESTADO : c === "sync_pendente" ? false : null));
+  try {
+    const s = await carregar<typeof import("../src/sincronia")>("/src/sincronia.ts");
+    await s.lerConta();
+    let janelas = 0;
+    s.participar({ assunto: "notas", gravar: () => {} });
+    assert.equal(await s.planoDeFechar(() => janelas++, 50), "fechar");
+    assert.equal(janelas, 0);
+  } finally {
+    await fim();
+  }
+});
+
 test("o envio ao fechar também para para mostrar o que não foi gravado", async () => {
   const disco = { pendente: true };
   const { carregar, fim } = await comApp((c) => {
