@@ -250,6 +250,20 @@ pub fn trazer(base: &Path, citadas: &BTreeSet<String>, indice: &BTreeMap<String,
     Ok(avisos)
 }
 
+/// As imagens que os arquivos citam e que não estão aqui nem inteiras na conta. Quem recebe o cartão vê o
+/// motivo em vez de um espaço vazio: a imagem que passa do limite não entra na conta e fica só no computador
+/// onde ela foi anexada. Vale também para a imagem que ainda está subindo lá: aí o aviso some sozinho na
+/// sincronização seguinte, quando ela chegar.
+pub fn nao_chegaram(base: &Path, citadas: &BTreeSet<String>, indice: &BTreeMap<String, String>) -> Vec<String> {
+    let la = na_nuvem(indice);
+    let limite = MAX_BYTES / 1024 / 1024;
+    citadas
+        .iter()
+        .filter(|n| !la.contains_key(*n) && !arquivo(base, n).exists())
+        .map(|n| format!("A imagem {n} não está neste computador nem na conta. Se ela tiver mais de {limite} MB, ela fica só no computador onde foi anexada."))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

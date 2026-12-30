@@ -95,6 +95,7 @@ impl Pc {
                 Err(e) => self.avisos.push(e),
             }
         }
+        self.avisos.extend(imagens::nao_chegaram(&self.base, &citadas, &nuvem.indice()));
         None
     }
 
@@ -186,6 +187,25 @@ fn vai_para_o_outro_computador_e_volta_sem_perder_nada() {
     mac.tira(PNG);
     mac.sincronizar(&mut nuvem, None);
     assert_eq!(fs::read(mac.base.join(PNG)).unwrap(), png);
+}
+
+#[test]
+fn imagem_que_nao_coube_na_conta_e_avisada_tambem_de_quem_recebe() {
+    let (mut mac, mut win, mut nuvem) = (Pc::novo("mac-g"), Pc::novo("win-g"), Nuvem::default());
+    imagem(&mac.base, PNG, &bytes_de_png(imagens::MAX_BYTES as u32 + 1));
+    mac.poe("kanban.json", &quadro(&[cartao(&mac.base, "a", true)]));
+    assert_eq!(mac.sincronizar(&mut nuvem, None), None);
+    // O cartão vai; a imagem, que passa do limite, fica aqui.
+    assert!(nuvem.0.contains_key("kanban.json"));
+    assert!(!nuvem.0.keys().any(|k| k.starts_with(PNG)), "{:?}", nuvem.0.keys());
+    // Quem tem a imagem no disco não recebe este aviso: lá ela está no lugar.
+    assert!(mac.avisos.is_empty(), "{:?}", mac.avisos);
+
+    assert_eq!(win.sincronizar(&mut nuvem, None), None);
+    assert!(win.le("kanban.json").contains("Tarefa a"));
+    assert!(!win.base.join(PNG).exists());
+    // E quem recebe o cartão sem a imagem fica sabendo por quê.
+    assert!(win.avisos.iter().any(|a| a.contains(PNG) && a.contains("MB")), "{:?}", win.avisos);
 }
 
 #[test]

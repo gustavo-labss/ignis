@@ -405,6 +405,9 @@ pub fn sync_enviar() -> Result<Vec<String>, String> {
             Err(e) => avisos.push(e),
         }
     }
+    // A imagem que o outro computador cita e nunca chegou à conta: sem isto, o cartão fica sem a imagem aqui
+    // e o usuário não tem como saber por quê.
+    avisos.extend(imagens::nao_chegaram(&base, &citadas, &nova.indice));
     Ok(avisos)
 }
 
