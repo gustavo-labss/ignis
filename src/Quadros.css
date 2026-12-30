@@ -91,10 +91,17 @@
   display: none;
 }
 
+/* Coluna mais estreita que isto não mostra nem o título de uma tarefa. É o mesmo mínimo da alça:
+   com um menor, o primeiro passo dela alargava a coluna em vez de estreitá-la. */
+.kanban,
+.daily-board {
+  --coluna-minima: 160px;
+}
+
 .kanban {
   /* A coluna sem largura escolhida: divide o espaço com as outras. Quem escolheu a largura
      recebe o valor em px pela própria tela, coluna a coluna. */
-  --kb-coluna-automatica: minmax(150px, 1fr);
+  --kb-coluna-automatica: minmax(var(--coluna-minima), 1fr);
   flex: 1;
   min-height: 0;
   display: grid;
@@ -251,6 +258,14 @@
   cursor: default;
 }
 
+/* A coluna é estreita: o seletor de prioridade fala miúdo para "Sem prioridade" caber inteiro.
+   O espaço da direita é o da seta. */
+.kb-novo .ig-seletor {
+  height: var(--ui-alt-p);
+  padding: 0 var(--ui-alt-p) 0 var(--esp-dentro);
+  font-size: var(--ui-texto-p);
+}
+
 /* Coluna estreita: em vez de espremer os botões, eles descem para a linha de baixo. */
 .kb-novo-acoes {
   display: flex;
@@ -260,8 +275,14 @@
   gap: var(--esp-dentro);
 }
 
+/* Cancelar e Criar lado a lado até na coluna mais estreita: sem isto, Criar descia uma linha
+   e ficava abaixo da dobra numa janela baixa. */
 .kb-novo-acoes .ui-botao {
   flex: none;
+}
+
+.kb-novo-acoes .ui-botao.ui-p {
+  padding: 0 var(--esp-itens);
 }
 
 /* A coluna é estreita: as miniaturas ficam numa linha que rola de lado, para o campo não sumir. */
@@ -495,11 +516,15 @@
 }
 
 .daily-board {
+  /* Igual ao Kanban: a coluna sem largura escolhida divide o espaço; quem escolheu recebe px
+     pela própria tela. O mínimo é o mesmo da alça. */
+  --daily-coluna-automatica: minmax(var(--coluna-minima), 1fr);
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(3, var(--daily-coluna-automatica));
   gap: var(--esp-itens);
+  overflow-x: auto;
 }
 
 .daily-col {
@@ -507,8 +532,11 @@
   flex-direction: column;
   gap: var(--esp-itens);
   min-height: 0;
+  min-width: 0;
   padding: var(--esp-cartao);
   border-radius: var(--neo-r-card);
+  /* Âncora da alça de largura, que fica em cima da divisa com a coluna seguinte. */
+  position: relative;
 }
 
 .daily-col + .daily-col {
@@ -590,8 +618,17 @@
 
 .kb-etiquetas {
   display: flex;
+  align-items: center;
   flex-wrap: wrap;
   gap: 2px var(--esp-itens);
+}
+
+/* A etiqueta de prioridade são duas letras: ela fica do tamanho delas, para a linha de etiquetas
+   caber na coluna estreita junto com o tipo da tarefa e o projeto. */
+.kb-etiquetas .ui-chip {
+  height: auto;
+  padding: 0 var(--esp-dentro);
+  border-radius: var(--neo-r-campo);
 }
 
 .kb-projeto {

@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent, type PointerEvent } from "react";
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import "./ui.css";
 
 type Props = {
@@ -30,11 +30,25 @@ type Props = {
 export function Divisoria({ rotulo, largura, min, max, mede = "anterior", passo = 16, onMudar, onSoltar, onAuto }: Props) {
   const alca = useRef<HTMLDivElement>(null);
   const limitar = (px: number) => Math.round(Math.min(max, Math.max(min, px)));
-  const agora = () => {
+  const colunaMedida = () => {
     const el = alca.current;
-    const coluna = mede === "pai" ? el?.parentElement : el?.previousElementSibling;
-    return coluna?.getBoundingClientRect().width ?? largura ?? min;
+    return mede === "pai" ? el?.parentElement : (el?.previousElementSibling as HTMLElement | null | undefined);
   };
+  const agora = () => colunaMedida()?.getBoundingClientRect().width ?? largura ?? min;
+
+  // No automático não há largura escolhida para anunciar: vale a que a coluna tem na tela.
+  const [medida, setMedida] = useState<number>();
+  useLayoutEffect(() => {
+    if (largura !== undefined) return;
+    const coluna = colunaMedida();
+    if (!coluna) return;
+    const ver = () => setMedida(Math.round(coluna.getBoundingClientRect().width));
+    ver();
+    if (typeof ResizeObserver === "undefined") return;
+    const olho = new ResizeObserver(ver);
+    olho.observe(coluna);
+    return () => olho.disconnect();
+  }, [largura, mede]);
 
   const arrastar = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
@@ -43,11 +57,17 @@ export function Divisoria({ rotulo, largura, min, max, mede = "anterior", passo 
     const inicio = e.clientX;
     const base = agora();
     const quanto = (ev: globalThis.PointerEvent) => limitar(base + ev.clientX - inicio);
-    const mover = (ev: globalThis.PointerEvent) => onMudar(quanto(ev));
+    // Clicar sem arrastar não escolhe largura nenhuma: a coluna continua como estava.
+    let arrastou = false;
+    const mover = (ev: globalThis.PointerEvent) => {
+      if (ev.clientX === inicio) return;
+      arrastou = true;
+      onMudar(quanto(ev));
+    };
     const soltar = (ev: globalThis.PointerEvent) => {
       alvo.removeEventListener("pointermove", mover);
       alvo.releasePointerCapture(ev.pointerId);
-      onSoltar(quanto(ev));
+      if (arrastou) onSoltar(quanto(ev));
     };
     alvo.setPointerCapture(e.pointerId);
     alvo.addEventListener("pointermove", mover);
@@ -77,9 +97,10 @@ export function Divisoria({ rotulo, largura, min, max, mede = "anterior", passo 
       role="separator"
       aria-orientation="vertical"
       aria-label={rotulo}
-      aria-valuenow={largura}
+      aria-valuenow={largura ?? medida}
       aria-valuemin={min}
       aria-valuemax={max}
+      title={onAuto ? "Arraste; duplo clique volta ao automático" : "Arraste"}
       tabIndex={0}
       onPointerDown={arrastar}
       onKeyDown={tecla}

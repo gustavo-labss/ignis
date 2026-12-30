@@ -64,6 +64,15 @@ export const colunasDaGrade = (colunas: readonly string[], larguras: Larguras, a
 /** Nome da única coluna ajustável das telas de lista e detalhe (Bots, Anotações, Configurações). */
 export const LISTA = "lista";
 
-/** A grade de "lista à esquerda, detalhe à direita": a lista ajustável, o resto no que sobrar. */
-export const gradeDaLista = (larguras: Larguras, automatica: string) =>
-  `${colunasDaGrade([LISTA], larguras, automatica)} minmax(0, 1fr)`;
+/** O detalhe nunca fica com menos que isto: lista larga em painel estreito não o engole. */
+export const DETALHE_MINIMO = 320;
+
+/**
+ * A grade de "lista à esquerda, detalhe à direita": a lista ajustável, o resto no que sobrar.
+ * A lista para de crescer quando o detalhe chega no mínimo, e nunca fica abaixo do mínimo dela.
+ */
+export const gradeDaLista = (larguras: Larguras, automatica: string, min: number) => {
+  const escolhida = larguras[LISTA];
+  const lista = escolhida ? `min(${escolhida}px, max(${min}px, 100% - ${DETALHE_MINIMO}px))` : automatica;
+  return `${lista} minmax(0, 1fr)`;
+};

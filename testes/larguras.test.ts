@@ -45,6 +45,18 @@ test("a grade usa px em quem escolheu e o automático no resto", () => {
     colunasDaGrade(COLUNAS, { doing: 320 }, "minmax(150px, 1fr)"),
     "minmax(150px, 1fr) 320px minmax(150px, 1fr)",
   );
-  assert.equal(gradeDaLista({}, "var(--bots-lista)"), "var(--bots-lista) minmax(0, 1fr)");
-  assert.equal(gradeDaLista({ [LISTA]: 260 }, "var(--bots-lista)"), "260px minmax(0, 1fr)");
+  assert.equal(gradeDaLista({}, "var(--bots-lista)", 220), "var(--bots-lista) minmax(0, 1fr)");
+  assert.equal(
+    gradeDaLista({ [LISTA]: 260 }, "var(--bots-lista)", 220),
+    "min(260px, max(220px, 100% - 320px)) minmax(0, 1fr)",
+  );
+});
+
+test("a lista escolhida larga demais para no mínimo do detalhe", () => {
+  // Painel de 560 px com a lista em 420: sobrariam 140 para o detalhe, menos que o mínimo de 320.
+  // A grade resolve isso sozinha: min(420px, max(220px, 560px - 320px)) = 240px.
+  const grade = gradeDaLista({ [LISTA]: 420 }, "var(--bots-lista)", 220);
+  assert.equal(grade, "min(420px, max(220px, 100% - 320px)) minmax(0, 1fr)");
+  // E a lista nunca cai abaixo do mínimo dela, mesmo num painel estreitíssimo.
+  assert.match(grade, /max\(220px, /);
 });

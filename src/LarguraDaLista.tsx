@@ -11,7 +11,7 @@ export function useLarguraDaLista(onde: string, min: number, max: number, automa
   const largura = useLarguras(onde, [LISTA], min, max);
   return {
     /** Vai no elemento da grade. */
-    estilo: { gridTemplateColumns: gradeDaLista(largura.larguras, automatica) },
+    estilo: { gridTemplateColumns: gradeDaLista(largura.larguras, automatica, min) },
     /** Vai logo depois da lista, como irmã dela. */
     alca: (
       <Divisoria
