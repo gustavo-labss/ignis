@@ -297,14 +297,15 @@ fn marcas_dos_cartoes(arquivos: &mut Arquivos, aqui: &Arquivos, la: &Arquivos) {
         let v: Value = serde_json::from_str(lado.get(nome)?).ok()?;
         Some(v.get("cards")?.as_array()?.clone())
     };
-    let ids = |lado: &Arquivos| -> BTreeSet<String> {
-        cards(lado, "kanban.json").unwrap_or_default().iter().filter_map(id).map(String::from).collect()
+    let ids = |lado: &Arquivos| -> Option<BTreeSet<String>> {
+        Some(cards(lado, "kanban.json")?.iter().filter_map(id).map(String::from).collect())
     };
     let Some(mut arquivo) = arquivos.get(MARCAS).and_then(|t| serde_json::from_str::<Value>(t).ok()) else { return };
     let (Some(_), Some(antes)) = (arquivos.get("kanban.json"), cards(arquivos, MARCAS)) else { return };
-    let ficaram = ids(arquivos);
+    // Quadro que não dá para ler não diz que cartão saiu: sem conseguir lê-lo, as marcas ficam como estão.
+    let Some(ficaram) = ids(arquivos) else { return };
     let mut depois: Vec<Value> = antes.iter().filter(|m| id(m).is_some_and(|i| ficaram.contains(i))).cloned().collect();
-    let lados = [(ids(aqui), cards(aqui, MARCAS)), (ids(la), cards(la, MARCAS))];
+    let lados = [(ids(aqui).unwrap_or_default(), cards(aqui, MARCAS)), (ids(la).unwrap_or_default(), cards(la, MARCAS))];
     let sem_marca: Vec<&String> = ficaram.iter().filter(|i| !depois.iter().any(|m| id(m) == Some(i.as_str()))).collect();
     for i in sem_marca {
         for (n, (quadro, marcas)) in lados.iter().enumerate() {
