@@ -152,7 +152,7 @@ pub fn bot_screen(id: String) -> Result<Option<navegador::Tela>, String> {
 /// Commit em que a pasta está, para perceber um commit novo. None fora de um repositório.
 #[tauri::command(async)]
 pub fn bot_head(folder: String) -> Option<String> {
-    let out = platform::background("git").arg("-C").arg(folder).args(["rev-parse", "HEAD"]).output().ok()?;
+    let out = platform::git(Path::new(&folder), &["rev-parse", "HEAD"]).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 

@@ -175,7 +175,7 @@ pub fn ler(repo: &Path) -> Result<Resumo, String> {
     files.truncate(MAX_FILES);
 
     let base = if head.is_some() { "HEAD" } else { EMPTY_TREE };
-    let stats = git(repo, &["diff", "--numstat", "-z", "-M", "--no-ext-diff", "--no-textconv", base, "--"])
+    let stats = git(repo, &["diff", "--numstat", "-z", "-M", base, "--"])
         .map(|t| parse_numstat(&t))
         .unwrap_or_default();
     let top = linha(repo, &["rev-parse", "--show-toplevel"]).map(PathBuf::from).unwrap_or_else(|| repo.to_path_buf());

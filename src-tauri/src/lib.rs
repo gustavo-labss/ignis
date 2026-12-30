@@ -469,7 +469,7 @@ fn find_repos(root: &Path, dir: &Path, depth: usize, out: &mut Vec<Repo>) {
 
 fn repos_in(root: &Path) -> Vec<Repo> {
     // A própria pasta (ou uma acima dela) já é um repositório.
-    if run_cmd(platform::background("git").arg("-C").arg(root).args(["rev-parse", "--git-dir"])).is_ok() {
+    if run_cmd(&mut platform::git(root, &["rev-parse", "--git-dir"])).is_ok() {
         let name = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         return vec![Repo { path: platform::shown(root), name, worktree: false }];
     }
@@ -510,7 +510,7 @@ const MAX_ARQUIVOS_NOVOS: usize = 2000;
 
 /// O status com os arquivos de dentro das pastas novas: um `.env` ali precisa aparecer antes do commit.
 fn status_at(root: &Path) -> Result<String, String> {
-    let status = |extra: &[&str]| run_cmd(platform::background("git").arg("-C").arg(root).args(["-c", "core.quotePath=false", "status", "--short", "--branch"]).args(extra));
+    let status = |extra: &[&str]| run_cmd(platform::git(root, &["status", "--short", "--branch"]).args(extra));
     let curto = status(&[])?;
     if !curto.lines().any(|l| l.starts_with("?? ") && l.trim_end_matches('"').ends_with('/')) {
         return Ok(curto);
@@ -522,23 +522,19 @@ fn status_at(root: &Path) -> Result<String, String> {
 #[tauri::command(async)]
 fn git_branches(state: State<AppState>) -> Result<String, String> {
     let root = repo_of(&state)?;
-    run_cmd(platform::background("git").arg("-C").arg(&root).args(["branch", "--no-color", "-a"]))
+    run_cmd(&mut platform::git(&root, &["branch", "--no-color", "-a"]))
 }
 
 #[tauri::command(async)]
 fn git_log(state: State<AppState>) -> Result<String, String> {
     let root = repo_of(&state)?;
-    run_cmd(platform::background("git")
-        .arg("-C")
-        .arg(&root)
-        .args(["log", "--oneline", "--decorate", "--no-color", "-n", "30"]))
+    run_cmd(&mut platform::git(&root, &["log", "--oneline", "--decorate", "--no-color", "-n", "30"]))
 }
 
 #[tauri::command(async)]
 fn git_diff(path: Option<String>, state: State<AppState>) -> Result<String, String> {
     let root = repo_of(&state)?;
-    let mut cmd = platform::background("git");
-    cmd.arg("-C").arg(&root).args(["diff", "HEAD", "--no-color"]);
+    let mut cmd = platform::git(&root, &["diff", "HEAD", "--no-color"]);
     if let Some(p) = path {
         let file = inside_root(&root, &p)?;
         cmd.arg("--").arg(file);
@@ -551,7 +547,7 @@ fn git_diff(path: Option<String>, state: State<AppState>) -> Result<String, Stri
 fn git_graph(limit: Option<u32>, state: State<AppState>) -> Result<String, String> {
     let root = repo_of(&state)?;
     let limit = limit.unwrap_or(300).clamp(1, 5000).to_string();
-    run_cmd(platform::background("git").arg("-C").arg(&root).args([
+    run_cmd(&mut platform::git(&root, &[
         "log",
         "--all",
         // Por data, sem mostrar um pai antes do filho: cada página traz o que há de mais novo.
@@ -638,11 +634,8 @@ fn main_branch(root: &Path) -> Option<String> {
 }
 
 fn list_refs(root: &Path, patterns: &[&str]) -> Result<Vec<RawRef>, String> {
-    let mut cmd = platform::background("git");
-    cmd.arg("-C")
-        .arg(root)
-        .args(["for-each-ref", "--sort=-committerdate", "--format=%(refname) %(objectname:short) %(HEAD)"])
-        .args(patterns);
+    let mut cmd = platform::git(root, &["for-each-ref", "--sort=-committerdate", "--format=%(refname) %(objectname:short) %(HEAD)"]);
+    cmd.args(patterns);
     Ok(parse_refs(&run_cmd(&mut cmd)?))
 }
 
@@ -656,13 +649,7 @@ fn branch_diffs_at(root: &Path) -> Result<Vec<BranchDiffFile>, String> {
     let branches: Vec<RawRef> = refs.into_iter().filter(|r| r.name != base && !base.ends_with(&format!("/{}", r.name))).take(MAX_DIFF_BRANCHES).collect();
     let texts = par_map(&branches, |r| {
         let spec = format!("{base}...{}", r.name);
-        run_cmd(platform::background("git").arg("-C").arg(root).args([
-            "diff",
-            "--numstat",
-            "--no-renames",
-            "--no-color",
-            spec.as_str(),
-        ]))
+        run_cmd(&mut platform::git(root, &["diff", "--numstat", "--no-renames", "--no-color", spec.as_str()]))
     });
     let mut out = Vec::new();
     for (r, text) in branches.iter().zip(texts) {
@@ -755,7 +742,7 @@ pub struct WorktreeStatus {
 #[tauri::command(async)]
 fn git_worktrees(state: State<AppState>) -> Result<Vec<WorktreeStatus>, String> {
     let root = repo_of(&state)?;
-    let list = run_cmd(platform::background("git").arg("-C").arg(&root).args(["worktree", "list", "--porcelain"]))?;
+    let list = run_cmd(&mut platform::git(&root, &["worktree", "list", "--porcelain"]))?;
     // Terminais guardam o cwd em que foram abertos; copiamos a lista para soltar o lock logo.
     let sessions: Vec<(String, PathBuf)> = state
         .terms
@@ -812,7 +799,7 @@ pub struct WorktreeDetail {
 #[tauri::command(async)]
 fn git_worktree_details(paths: Vec<String>, state: State<AppState>) -> Result<Vec<WorktreeDetail>, String> {
     let root = repo_of(&state)?;
-    let list = run_cmd(platform::background("git").arg("-C").arg(&root).args(["worktree", "list", "--porcelain"]))?;
+    let list = run_cmd(&mut platform::git(&root, &["worktree", "list", "--porcelain"]))?;
     let envs = ambientes::envs(&root);
     let known: Vec<(String, String)> = parse_worktree_porcelain(&list)
         .into_iter()
@@ -821,13 +808,13 @@ fn git_worktree_details(paths: Vec<String>, state: State<AppState>) -> Result<Ve
         .map(|w| (w.path, w.branch.unwrap_or_default()))
         .collect();
     Ok(par_map(&known, |(path, branch)| {
-        let changes = run_cmd(platform::background("git").arg("-C").arg(path).args(["status", "--porcelain"]))
+        let changes = run_cmd(&mut platform::git(Path::new(path), &["status", "--porcelain"]))
             .map(|s| count_changes(&s))
             .unwrap_or(0);
         let base = ambientes::base_of(branch, &envs);
         let ahead = base.as_ref().and_then(|(_, reference)| {
             let range = format!("{reference}..HEAD");
-            let text = run_cmd(platform::background("git").arg("-C").arg(path).args(["rev-list", "--count", range.as_str()]));
+            let text = run_cmd(&mut platform::git(Path::new(path), &["rev-list", "--count", range.as_str()]));
             parse_count(&text.ok()?)
         });
         WorktreeDetail { path: path.clone(), changes, base: base.map(|(name, _)| name), ahead }
@@ -937,7 +924,7 @@ fn repo_confirmado(state: &AppState, repo: &str) -> Result<PathBuf, String> {
 /// enquanto ela estava aberta. `None` é o Git sem branch (HEAD solto).
 fn branch_confirmada(repo: &Path, branch: Option<&str>) -> Result<(), String> {
     // Vale também antes do primeiro commit. Não usar `symbolic-ref --short`: com uma tag de mesmo nome ele devolve "heads/x".
-    let atual = run_cmd(platform::background("git").arg("-C").arg(repo).args(["branch", "--show-current"])).ok();
+    let atual = run_cmd(&mut platform::git(repo, &["branch", "--show-current"])).ok();
     let atual = atual.as_deref().map(str::trim).filter(|b| !b.is_empty());
     if atual == branch {
         return Ok(());

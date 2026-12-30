@@ -219,3 +219,41 @@ fn pasta_sem_repositorio_da_erro() {
     assert!(refs::ler(&dir).is_err());
     assert!(historico::ler(&dir, 0, 10, None).is_err());
 }
+
+/// O repositório aberto escolhe programas que o git roda no meio das leituras: `core.fsmonitor`
+/// acompanha cada status e o `diff.<nome>.command`/`.textconv` que o `.gitattributes` liga a um
+/// arquivo entra em cada diff. Abrir uma pasta e ver o diff não é pedir para rodar nada.
+#[cfg(unix)]
+#[test]
+fn leitura_nao_roda_o_programa_escolhido_pelo_repositorio() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = repo("programa do repo");
+    // Fora da pasta do repositório e sem espaço no nome: o git roda esses programas pelo shell.
+    let fora = std::env::temp_dir().join(format!("ignis-programa-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&fora);
+    fs::create_dir_all(&fora).unwrap();
+    let marca = fora.join("rodou.txt");
+    let programa = fora.join("programa.sh");
+    fs::write(&programa, format!("#!/bin/sh\nprintf x >> '{}'\nexit 0\n", marca.display())).unwrap();
+    fs::set_permissions(&programa, fs::Permissions::from_mode(0o755)).unwrap();
+
+    commit(&dir, "a.txt", "um\n", "início");
+    let p = programa.to_str().unwrap();
+    ok(&dir, &["config", "core.fsmonitor", p]);
+    ok(&dir, &["config", "diff.deles.command", p]);
+    ok(&dir, &["config", "diff.deles.textconv", p]);
+    write(&dir, ".gitattributes", "* diff=deles\n");
+    write(&dir, "a.txt", "dois\n");
+    // O preparo acima é git de verdade e pode ter rodado o programa; o que vale é daqui para baixo.
+    let _ = fs::remove_file(&marca);
+
+    // Abrir a pasta.
+    crate::status_at(&dir).unwrap();
+    resumo::ler(&dir).unwrap();
+    historico::ler(&dir, 0, 10, None).unwrap();
+    refs::ler(&dir).unwrap();
+    // Ver o diff, que continua mostrando a mudança.
+    let diff = crate::run_cmd(&mut crate::platform::git(&dir, &["diff", "HEAD", "--no-color"])).unwrap();
+    assert!(!marca.exists(), "uma leitura rodou o programa escolhido pelo repositório");
+    assert!(diff.contains("+dois"), "o diff deixou de mostrar a mudança: {diff}");
+}

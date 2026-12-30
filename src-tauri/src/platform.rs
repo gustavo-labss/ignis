@@ -126,6 +126,37 @@ pub fn background(program: impl AsRef<std::ffi::OsStr>) -> Command {
     cmd
 }
 
+/// Os subcomandos que mostram o conteúdo dos arquivos. Só eles aceitam (e precisam de)
+/// `--no-ext-diff` e `--no-textconv`.
+const MOSTRAM_CONTEUDO: [&str; 8] = ["diff", "diff-files", "diff-index", "diff-tree", "log", "show", "blame", "grep"];
+
+/// O git de toda leitura que o IGNIS faz por conta própria: abrir uma pasta, ler o status, montar
+/// o histórico, ver um diff. `args` começa pelo subcomando.
+///
+/// O repositório aberto escolhe programas que o git roda no meio dessas leituras: `core.fsmonitor`
+/// acompanha cada `status`, e os `diff.<nome>.command` e `diff.<nome>.textconv` que o
+/// `.gitattributes` liga a um arquivo entram em cada diff. Abrir uma pasta não é pedir para rodar
+/// nada, então nada disso roda: as travas ficam aqui, num lugar só, e valem também para as
+/// leituras que vierem depois. O que a pessoa manda fazer — o commit dela, com os hooks dela —
+/// não passa por aqui e continua igual.
+///
+/// De quebra, a saída sai sempre na mesma língua e no mesmo formato, porque é lida aqui dentro.
+pub fn git(repo: &Path, args: &[&str]) -> Command {
+    let mut cmd = background("git");
+    cmd.env("LC_ALL", "C").env("GIT_TERMINAL_PROMPT", "0");
+    cmd.args(["-c", "core.fsmonitor=false", "-c", "core.quotePath=false", "-c", "i18n.logOutputEncoding=utf-8"]);
+    cmd.args(["-c", "log.showSignature=false", "-c", "color.ui=false"]);
+    cmd.arg("-C").arg(repo);
+    if let Some((sub, resto)) = args.split_first() {
+        cmd.arg(sub);
+        if MOSTRAM_CONTEUDO.contains(sub) {
+            cmd.args(["--no-ext-diff", "--no-textconv"]);
+        }
+        cmd.args(resto);
+    }
+    cmd
+}
+
 /// Programa e primeiros argumentos para abrir o Claude Code.
 pub fn claude_command() -> Vec<OsString> {
     let names: &[&str] = if cfg!(windows) { &["claude.exe", "claude.cmd"] } else { &["claude"] };
