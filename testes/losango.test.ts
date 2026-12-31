@@ -345,6 +345,9 @@ test("o fundo é escuro por padrão e só aceita escuro ou claro", () => {
 
 test("o palco respeita o teto de quadros, a tela e a janela", () => {
   assert.match(FONTE_COMPONENTE, /const PERIODO = 1000 \/ 30/);
+  // quem só flutua não precisa de 30 quadros: metade deles não muda nada que se veja
+  assert.match(FONTE_COMPONENTE, /const PERIODO_PARADO = 1000 \/ 15/);
+  assert.match(FONTE_COMPONENTE, /periodo = depressa \? PERIODO : PERIODO_PARADO/);
   assert.match(FONTE_COMPONENTE, /visibilitychange/);
   assert.match(FONTE_COMPONENTE, /new IntersectionObserver/);
   // o three entra sob demanda, e não no pacote de abertura

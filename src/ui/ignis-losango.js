@@ -25,7 +25,8 @@
 // Economias do IGNIS (seção 3 do contrato):
 //   · um único contexto WebGL para o app inteiro, no motor;
 //   · um desenho por combinação de estado, tamanho e fundo, copiado para os iguais;
-//   · teto de 30 quadros por segundo, e o laço para quando nada mais se mexe;
+//   · teto de 30 quadros por segundo para quem gira e de 15 para quem só flutua, e o laço para
+//     quando nada mais se mexe;
 //   · pausa fora da tela (IntersectionObserver) e com a janela oculta (visibilitychange);
 //   · solta o contexto e os desenhos quando o último losango sai da tela;
 //   · contexto perdido, sem WebGL ou motor ainda carregando: aparece a reserva, que é o
@@ -75,8 +76,15 @@ const PEQUENO = 24
 /** Daqui para cima cabe respiração; abaixo disso a peça 3D vai no enquadramento justo. */
 const GRANDE = 60
 
-/** No máximo 30 quadros por segundo. */
+/** No máximo 30 quadros por segundo, que é o ritmo de quem gira. */
 const PERIODO = 1000 / 30
+/**
+ * E 15 por segundo quando ninguém gira: a flutuação leva 5,2 s para subir e descer, e nessa
+ * lentidão metade dos quadros não muda nada que se veja — só gasta desenho e bateria.
+ */
+const PERIODO_PARADO = 1000 / 15
+/** O ritmo do quadro seguinte, escolhido pelo que estava se mexendo no quadro anterior. */
+let periodo = PERIODO
 /** Sem nenhum losango na tela por este tempo, o contexto WebGL é devolvido. */
 const ESPERA_PARA_SOLTAR = 8000
 /** Depois de perder o contexto, espera isto antes de tentar montar o motor de novo. */
@@ -218,8 +226,8 @@ function pedeQuadro() {
 function quadro(ms) {
   pedido = 0
   if (situacao !== 'pronto' || oculta()) return
-  // teto de 30 quadros por segundo
-  if (ms - ultimo < PERIODO - 2) {
+  // teto de quadros por segundo: 30 para quem gira, 15 para quem só flutua
+  if (ms - ultimo < periodo - 2) {
     pedeQuadro()
     return
   }
@@ -233,6 +241,9 @@ function desenhaTodos(ms) {
   const dpr = Math.min(2, (typeof devicePixelRatio === 'number' && devicePixelRatio) || 1)
   const grupos = new Map()
   let mexendo = false
+  // Enquanto alguém gira — ou está no meio da passagem — o ritmo é o cheio; se todo mundo só
+  // flutua, metade dos quadros basta.
+  let depressa = false
   for (const el of vivos) {
     // fora da tela, ninguém desenha
     if (!el.visivel || !el.isConnected) continue
@@ -241,8 +252,10 @@ function desenhaTodos(ms) {
     if (!lado) continue
     const estado = el.estado
     const peca = el.peca
-    const { t, desde, fim } = quadroDoMovimento(movimentoDaPeca(peca, estado), el.inicio ?? ms, ms, reduzido)
+    const movimento = movimentoDaPeca(peca, estado)
+    const { t, desde, fim } = quadroDoMovimento(movimento, el.inicio ?? ms, ms, reduzido)
     if (!fim) mexendo = true
+    if (!fim && (movimento === 'gira' || desde < PASSAGEM)) depressa = true
     const pequeno = tamanho < GRANDE
     const chave = chaveDoDesenho(estado, peca, lado, el.fundo, t, fim, pequeno, desde)
     let g = grupos.get(chave)
@@ -268,6 +281,7 @@ function desenhaTodos(ms) {
     }
     for (const el of g.quem) if (refaz || !el.pintada) el.copiaDoRascunho(r.tela)
   }
+  periodo = depressa ? PERIODO : PERIODO_PARADO
   return mexendo
 }
 
