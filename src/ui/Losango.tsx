@@ -1,9 +1,21 @@
 import { createElement } from "react";
 import { textoDoEstado, type EstadoDoLosango } from "../rosto";
+import { ouvirPreferencias, preferencias } from "../preferencias";
 import type { FundoDoLosango } from "./ignis-losango";
-import "./ignis-losango.js";
+import type { PecaDoLosango } from "./pecasDoLosango";
+import { escolheAPeca } from "./ignis-losango.js";
+
+// O componente não conhece o app: quem conta a ele qual peça o usuário escolheu é este embrulho.
+// Vale para as duas janelas, porque `preferencias` já escuta a outra.
+escolheAPeca(preferencias().iconeDosBots);
+ouvirPreferencias(() => escolheAPeca(preferencias().iconeDosBots));
 
 type Props = {
+  /**
+   * A peça 3D. Sem ela, vale a que o usuário escolheu em Configurações — é assim que os bots e
+   * os terminais pedem o losango. A marca no rodapé é a única que pede uma peça fixa.
+   */
+  peca?: PecaDoLosango;
   estado?: EstadoDoLosango;
   /** Lado da caixa em pixels. */
   tamanho?: number;
@@ -17,9 +29,11 @@ type Props = {
 };
 
 /** O losango do IGNIS: é o rosto de bots, de terminais e da marca no rodapé. */
-export function Losango({ estado = "esperando", tamanho = 48, fundo = "escuro", rotulo }: Props) {
+export function Losango({ peca, estado = "esperando", tamanho = 48, fundo = "escuro", rotulo }: Props) {
   const texto = rotulo ?? textoDoEstado(estado);
   return createElement("ignis-losango", {
+    // sem peça, nada de atributo: aí o componente usa a escolha do usuário
+    ...(peca ? { peca } : null),
     estado,
     tamanho,
     fundo,

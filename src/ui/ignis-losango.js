@@ -1,16 +1,21 @@
-// <ignis-losango> — o rosto de bots, terminais e da marca. Hoje são as quatro peças 3D da
-// rodada 3 do Designer, desenhadas em WebGL pelo motor `losango3d.ts`, que entra sob demanda.
+// <ignis-losango> — o rosto de bots, terminais e da marca. São as quatro peças 3D da rodada 3
+// do Designer, desenhadas em WebGL pelo motor `losango3d.ts`, que entra sob demanda.
+//
+// A PEÇA é escolha do usuário (Configurações > Layout) e vale para o app inteiro; o ESTADO
+// manda só no movimento. Qualquer peça funciona com qualquer estado.
 //
 // Atributos:
-//   estado   "trabalhando"  5 Lâminas: leque abrindo e girando, sem parar (padrão)
-//            "esperando"    6B, só as arestas, com flutuação lenta
-//            "duvida"       6A, arestas com o cristal claro dentro: o mais vivo dos parados
-//            "dormindo"     6C, cristal grafite pousado, quase sem movimento
-//            "feliz"        6A com um salto e um giro completo, uma vez, e depois quieta
-//            "raiva"        6C baixa, com tremor curto e contorno bem claro
+//   peca     "5" Folhas, "6A" Completo, "6B" Linhas, "6C" Cristal. Sem o atributo, vale a
+//            escolha do usuário — é assim que os bots e os terminais pedem o losango.
+//   estado   "trabalhando"  gira sem parar (padrão)
+//            "esperando"    flutuação lenta
+//            "duvida"       igual a "esperando": a dúvida aparece nos pontinhos ao lado do nome
+//            "dormindo"     pousada, quase sem movimento
+//            "feliz"        um salto com um giro completo, uma vez, e depois quieta
+//            "raiva"        baixa, com um tremor curto que morre
 //   tamanho  lado da caixa em pixels (de 20 a 96 no app)
 //   fundo    "escuro" (padrão) ou "claro": só diz em que superfície a peça está, para o
-//            contorno aparecer sobre o cinza claro do rodapé
+//            contorno aparecer sobre uma superfície clara
 //
 // Nenhuma peça leva o quadrado cinza atrás, e nenhuma tem rosto ou símbolo: o estado chega a
 // quem não vê a figura pelo `aria-label` que o embrulho React põe (TEXTO_DO_ESTADO, src/rosto.ts).
@@ -26,6 +31,9 @@
 //
 // Desenho e medidas da reserva: ignis-design/preto-e-branco/ESPEC.md (48x48, dois quadrados de 32).
 
+// Com extensão: assim o `node --test` de testes/ resolve o arquivo sem passar pelo Vite.
+import { PECAS, PECA_PADRAO, ehPeca } from './pecasDoLosango.ts'
+
 /** Os estados que o losango sabe mostrar. */
 const ESTADOS = ['trabalhando', 'duvida', 'raiva', 'feliz', 'esperando', 'dormindo']
 
@@ -33,16 +41,21 @@ const ESTADOS = ['trabalhando', 'duvida', 'raiva', 'feliz', 'esperando', 'dormin
 const FUNDOS = ['escuro', 'claro']
 
 /**
- * A peça 3D de cada estado (seção 2 do contrato): 5 = lâminas, 6A = arestas com o cristal
- * dentro, 6B = só as arestas, 6C = só o cristal.
+ * A peça do app inteiro: a que o usuário escolheu em Configurações. Quem põe aqui é o embrulho
+ * React (`Losango.tsx`), que acompanha as preferências; o componente não conhece o app.
  */
-export const PECA_DO_ESTADO = {
-  trabalhando: '5',
-  esperando: '6B',
-  duvida: '6A',
-  dormindo: '6C',
-  feliz: '6A',
-  raiva: '6C',
+let pecaEscolhida = PECA_PADRAO
+
+/** A peça que vale para quem não pede nenhuma. */
+export const pecaDoApp = () => pecaEscolhida
+
+/** Troca a peça de todo mundo que não pediu uma. Valor desconhecido volta ao padrão. */
+export function escolheAPeca(qual) {
+  const nova = ehPeca(qual) ? qual : PECA_PADRAO
+  if (nova === pecaEscolhida) return
+  pecaEscolhida = nova
+  for (const el of vivos) el.atualiza()
+  pedeQuadro()
 }
 
 /**
@@ -54,8 +67,9 @@ export const UMA_VEZ = { feliz: 1.4, raiva: 0.8 }
 /**
  * Quadro representativo de cada estado, para quando nada pode se mexer: o leque aberto, a peça
  * no alto do salto, a raiva já assentada. Nenhum deles pega a peça de perfil.
+ * A dúvida tem o quadro da espera: na figura as duas são a mesma coisa.
  */
-export const POSE = { trabalhando: 2.72, esperando: 0.8, duvida: 1.6, dormindo: 0, feliz: 0.63, raiva: 1.2 }
+export const POSE = { trabalhando: 2.72, esperando: 0.8, duvida: 0.8, dormindo: 0, feliz: 0.63, raiva: 1.2 }
 
 /** Os dois quadrados da referência: 32 de lado, centrados na caixa de 48. */
 const QUADRADO = 'x="8" y="8" width="32" height="32"'
@@ -75,21 +89,21 @@ const ESPERA_PARA_REVIVER = 2000
 /* ---------- reserva: o desenho SVG, parado ---------- */
 
 /**
- * O conteúdo do SVG de um estado. `tamanho` é a largura em pixels: só muda a grossura
+ * O conteúdo do SVG de uma peça. `tamanho` é a largura em pixels: só muda a grossura
  * dos traços; a geometria dos quadrados é sempre a mesma.
  *
  * É a reserva: aparece enquanto o motor 3D carrega, onde não há WebGL e se o contexto se perder.
  * Desenha a silhueta da mesma peça que o 3D mostraria — sem rosto e sem símbolo, como o resto.
- * Duas peças cobrem dois estados cada (6A e 6C), então aqui elas ficam iguais, igual ao 3D.
+ * Ela é parada, e por isso não depende do estado: o estado só manda no movimento.
  */
-export function desenha(estado, tamanho) {
+export function desenha(peca, tamanho) {
   const p = tamanho <= PEQUENO
   const grosso = p ? 4.5 : tamanho >= GRANDE ? 2.5 : 3.5
   const frente = `<rect class="frente" ${QUADRADO}/>`
   const fundo = `<rect class="fundo" ${QUADRADO}/>`
   const arestas = `<rect class="aro" x="10" y="10" width="28" height="28" stroke-width="${grosso}"/>`
 
-  switch (PECA_DO_ESTADO[estado]) {
+  switch (peca) {
     // 5 Lâminas: o leque no meio do giro, quadrado reto na frente e losango atrás.
     case '5':
       return fundo + frente
@@ -124,10 +138,10 @@ const CSS = `
   /* O cristal de dentro da 6A: o mesmo losango, menor e mais apagado. */
   .cristal { fill: currentColor; fill-opacity: .55; transform: rotate(45deg) }
 
-  /* A reserva nunca se mexe. Trabalhando fica no quadro do meio do giro (quadrado reto na
-     frente, losango cinza atrás), que não se confunde com esperando. */
-  .trabalhando .frente { transform: none }
-  .trabalhando .fundo { transform: rotate(45deg) }
+  /* A reserva nunca se mexe. As Folhas ficam no quadro do leque aberto (quadrado reto na
+     frente, losango apagado atrás), que é como a peça aparece de verdade. */
+  .peca-5 .frente { transform: none }
+  .peca-5 .fundo { transform: rotate(45deg) }
 `
 
 /* ---------- quando desenhar ---------- */
@@ -147,12 +161,12 @@ export function quadroDoEstado(estado, inicio, agora, reduzido) {
 
 /**
  * A chave de um desenho. Dois losangos com a mesma chave recebem cópia do mesmo quadro — é
- * daqui que sai "um desenho por combinação de estado e tamanho".
+ * daqui que sai "um desenho por combinação de peça, estado e tamanho".
  */
-export function chaveDoDesenho(estado, lado, fundo, t, fim, pequeno = false) {
+export function chaveDoDesenho(estado, peca, lado, fundo, t, fim, pequeno = false) {
   // `pequeno` entra na chave porque muda o enquadramento: dois tamanhos que arredondam para o mesmo
   // lado em pixels (59,9 e 60,1 com dpr 2) não podem repartir o desenho se um deles for justo.
-  return `${estado}|${fundo}|${lado}|${pequeno ? 'justo' : 'folga'}|${fim ? 'fim' : UMA_VEZ[estado] ? t.toFixed(2) : 'anda'}`
+  return `${peca}|${estado}|${fundo}|${lado}|${pequeno ? 'justo' : 'folga'}|${fim ? 'fim' : UMA_VEZ[estado] ? t.toFixed(2) : 'anda'}`
 }
 
 /* ---------- o palco: um motor, um relógio, um desenho por combinação ---------- */
@@ -218,12 +232,13 @@ function desenhaTodos(ms) {
     const lado = Math.round(tamanho * dpr)
     if (!lado) continue
     const estado = el.estado
+    const peca = el.peca
     const { t, fim } = quadroDoEstado(estado, el.inicio ?? ms, ms, reduzido)
     if (!fim) mexendo = true
     const pequeno = tamanho < GRANDE
-    const chave = chaveDoDesenho(estado, lado, el.fundo, t, fim, pequeno)
+    const chave = chaveDoDesenho(estado, peca, lado, el.fundo, t, fim, pequeno)
     let g = grupos.get(chave)
-    if (!g) grupos.set(chave, (g = { estado, fundo: el.fundo, pequeno, lado, t, fim, quem: [] }))
+    if (!g) grupos.set(chave, (g = { estado, peca, fundo: el.fundo, pequeno, lado, t, fim, quem: [] }))
     g.quem.push(el)
   }
   for (const g of grupos.values()) {
@@ -234,7 +249,7 @@ function desenhaTodos(ms) {
     if (refaz) {
       let ok = false
       try {
-        ok = motor.desenhaPeca(g.estado, r.ctx, g.lado, g.pequeno, g.t, g.fundo === 'claro')
+        ok = motor.desenhaPeca(g.peca, g.estado, r.ctx, g.lado, g.pequeno, g.t, g.fundo === 'claro')
       } catch {
         ok = false
       }
@@ -362,7 +377,7 @@ if (typeof document !== 'undefined' && typeof document.addEventListener === 'fun
 const Base = typeof HTMLElement === 'undefined' ? class {} : HTMLElement
 
 export class IgnisLosango extends Base {
-  static observedAttributes = ['estado', 'tamanho', 'fundo']
+  static observedAttributes = ['peca', 'estado', 'tamanho', 'fundo']
 
   connectedCallback() {
     if (!this.shadowRoot) {
@@ -390,6 +405,17 @@ export class IgnisLosango extends Base {
 
   attributeChangedCallback(_nome, antes, depois) {
     if (antes !== depois && this.isConnected && this.shadowRoot) this.atualiza()
+  }
+
+  /** Sem o atributo (ou com um valor que não existe), vale a peça que o usuário escolheu. */
+  get peca() {
+    const qual = this.getAttribute('peca')
+    return ehPeca(qual) ? qual : pecaEscolhida
+  }
+
+  set peca(valor) {
+    if (valor == null) this.removeAttribute('peca')
+    else this.setAttribute('peca', valor)
   }
 
   get estado() {
@@ -444,8 +470,9 @@ export class IgnisLosango extends Base {
 
   atualiza() {
     const estado = this.estado
+    const peca = this.peca
     const tamanho = this.tamanho
-    const chave = `${estado}|${tamanho}|${this.fundo}`
+    const chave = `${estado}|${peca}|${tamanho}|${this.fundo}`
     if (chave === this.chave) return
     // o gesto que acontece uma vez começa quando o estado entra
     // Arredondado para 1/10 s: dez bots que terminam quase juntos repartem um desenho só, em vez de
@@ -455,8 +482,10 @@ export class IgnisLosango extends Base {
     this.pintada = false
     // a reserva fica sempre pronta por baixo: é ela que aparece se o 3D não puder desenhar
     const svg = this.svg
+    // a classe do estado não pinta nada (a reserva é parada): fica para quem for inspecionar
     for (const velha of ESTADOS) svg.classList.toggle(velha, velha === estado)
-    svg.innerHTML = desenha(estado, tamanho)
+    for (const outra of PECAS) svg.classList.toggle(`peca-${outra.id}`, outra.id === peca)
+    svg.innerHTML = desenha(peca, tamanho)
     if (situacao !== 'pronto') this.mostraReserva()
     pedeQuadro()
   }

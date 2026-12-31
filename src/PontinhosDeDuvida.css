@@ -1,0 +1,46 @@
+/* Os três pontinhos de "esperando sua resposta". Na cor de destaque do tema, sem cor nova. */
+.pontinhos {
+  /* `flex: none` é o que importa: os pontinhos não encolhem com o nome cortado e não empurram
+     a hora, que fica presa à direita pelo `margin-left: auto` dela. */
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  align-items: center;
+  line-height: 0;
+}
+
+.pontinhos i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--accent);
+  opacity: 0.5;
+  animation: pontinhos-pulso 1.4s ease-in-out infinite;
+}
+
+.pontinhos i:nth-child(2) {
+  animation-delay: 0.18s;
+}
+
+.pontinhos i:nth-child(3) {
+  animation-delay: 0.36s;
+}
+
+/* De leve: eles só respiram, não piscam. */
+@keyframes pontinhos-pulso {
+  0%,
+  60%,
+  100% {
+    opacity: 0.5;
+  }
+  30% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pontinhos i {
+    opacity: 1;
+    animation: none;
+  }
+}

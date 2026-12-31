@@ -120,6 +120,15 @@
   font-weight: 600;
 }
 
+/* Nos fixados o nome é uma linha só: os pontinhos de dúvida ficam ao lado dele, e não embaixo. */
+.bots-fixado-nome {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+}
+
 .bots-item {
   gap: 10px;
   width: 100%;

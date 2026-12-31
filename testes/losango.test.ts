@@ -1,4 +1,5 @@
-// O losango: cada estado tem a sua peça 3D, e sem WebGL fica a reserva em SVG, parada.
+// O losango: a peça é escolha do usuário e vale para o app todo, o estado só manda no movimento,
+// e sem WebGL fica a reserva em SVG, parada.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -47,7 +48,8 @@ Object.assign(globalThis, {
   // o motor é pedido sem pressa; aqui sem espera nenhuma
   requestIdleCallback: (fn: () => void) => setTimeout(fn, 0),
 });
-const { IgnisLosango, PECA_DO_ESTADO, POSE, UMA_VEZ, chaveDoDesenho, desenha, quadroDoEstado } = await import("../src/ui/ignis-losango.js");
+const { IgnisLosango, POSE, UMA_VEZ, chaveDoDesenho, desenha, escolheAPeca, pecaDoApp, quadroDoEstado } = await import("../src/ui/ignis-losango.js");
+const { PECAS, PECA_PADRAO } = await import("../src/ui/pecasDoLosango.ts");
 
 const FONTE_COMPONENTE = readFileSync(new URL("../src/ui/ignis-losango.js", import.meta.url), "utf8");
 const FONTE_MOTOR = readFileSync(new URL("../src/ui/losango3d.ts", import.meta.url), "utf8");
@@ -63,23 +65,35 @@ function nova(dele: Record<string, string>) {
 }
 
 const ESTADOS = ["trabalhando", "duvida", "raiva", "feliz", "esperando", "dormindo"] as const;
+const IDS = PECAS.map((p) => p.id);
 
 /* ---------- as peças ---------- */
 
-test("cada estado tem a peça da rodada 3 que o contrato pede", () => {
-  assert.deepEqual(PECA_DO_ESTADO, {
-    trabalhando: "5", // leque abrindo e girando, sem parar
-    esperando: "6B", // só as arestas, flutuação lenta
-    duvida: "6A", // arestas com o cristal claro dentro
-    dormindo: "6C", // cristal grafite pousado
-    feliz: "6A", // um salto e um giro, uma vez
-    raiva: "6C", // baixa, tremor curto, contorno bem claro
-  });
-  // nenhum estado ficou sem peça, e não há peça inventada
-  for (const estado of ESTADOS) assert.ok(PECA_DO_ESTADO[estado], estado);
-  assert.deepEqual([...new Set(Object.values(PECA_DO_ESTADO))].sort(), ["5", "6A", "6B", "6C"]);
+test("as quatro peças da rodada 3 estão num lugar só, e o padrão é a 6A", () => {
+  assert.deepEqual(IDS, ["5", "6A", "6B", "6C"]);
+  assert.equal(PECA_PADRAO, "6A");
+  // cada peça tem nome e explicação para o campo das Configurações
+  for (const p of PECAS) assert.ok(p.nome && p.nota, p.id);
   // o motor sabe construir as quatro, e só elas
-  for (const peca of ["5", "6A", "6B", "6C"]) assert.match(FONTE_MOTOR, new RegExp(`"${peca}":`));
+  const construtores = FONTE_MOTOR.match(/const CONSTRUTORES[\s\S]*?\n\};/)![0];
+  assert.deepEqual([...construtores.matchAll(/"([^"]+)":/g)].map((m) => m[1]), IDS);
+});
+
+test("o desenho não depende mais do estado: acabou o mapa de peça por estado", () => {
+  assert.doesNotMatch(FONTE_COMPONENTE, /PECA_DO_ESTADO/);
+  assert.doesNotMatch(FONTE_MOTOR, /PECA_DO_ESTADO/);
+  // a peça entra no motor por fora, e o estado é só o movimento
+  assert.match(FONTE_MOTOR, /export function desenhaPeca\(peca: PecaDoLosango, estado: EstadoDoLosango/);
+  // um gesto só, que serve às quatro peças, e cada peça atende a todos os estados
+  assert.match(FONTE_MOTOR, /function gesto\(/);
+  for (const estado of ESTADOS) assert.match(FONTE_MOTOR, new RegExp(`${estado}:`), estado);
+});
+
+test("a dúvida não tem mais figura própria: na peça, ela é igual a esperando", () => {
+  assert.equal(POSE.duvida, POSE.esperando);
+  // o movimento dos dois é o mesmo no motor
+  const ritmo = (estado: string) => FONTE_MOTOR.match(new RegExp(`${estado}: \\{([^}]+)\\}`))![1].trim();
+  assert.equal(ritmo("duvida"), ritmo("esperando"));
 });
 
 test("nenhuma peça leva o quadrado cinza atrás, nem rosto, nem símbolo", () => {
@@ -133,37 +147,37 @@ test("com movimento reduzido, cada estado tem um quadro só e nada se mexe", () 
   assert.ok(POSE.trabalhando > 0);
 });
 
-test("um desenho por combinação de estado, tamanho e fundo", () => {
-  const chave = (e: any, lado: number, fundo: any) => chaveDoDesenho(e, lado, fundo, 12.3, false);
+test("um desenho por combinação de peça, estado, tamanho e fundo", () => {
+  const chave = (e: any, peca: any, lado: number, fundo: any) => chaveDoDesenho(e, peca, lado, fundo, 12.3, false);
   // dois losangos iguais pedem o mesmo desenho: um desenha, o outro copia
-  assert.equal(chave("duvida", 48, "escuro"), chave("duvida", 48, "escuro"));
-  assert.notEqual(chave("duvida", 48, "escuro"), chave("duvida", 44, "escuro"));
-  assert.notEqual(chave("duvida", 48, "escuro"), chave("dormindo", 48, "escuro"));
+  assert.equal(chave("duvida", "6A", 48, "escuro"), chave("duvida", "6A", 48, "escuro"));
+  assert.notEqual(chave("duvida", "6A", 48, "escuro"), chave("duvida", "6A", 44, "escuro"));
+  assert.notEqual(chave("duvida", "6A", 48, "escuro"), chave("dormindo", "6A", 48, "escuro"));
+  // a peça separa: o mesmo estado em duas peças são dois desenhos
+  for (const outra of IDS.filter((p) => p !== "6A")) assert.notEqual(chave("duvida", "6A", 48, "escuro"), chave("duvida", outra, 48, "escuro"), outra);
   // o fundo entra na conta: a peça sobre cinza claro tem outro contorno
-  assert.notEqual(chave("duvida", 48, "escuro"), chave("duvida", 48, "claro"));
+  assert.notEqual(chave("duvida", "6A", 48, "escuro"), chave("duvida", "6A", 48, "claro"));
   // nos gestos de uma vez, o ponto do gesto separa; nos sem fim, o relógio é o mesmo para todos
-  assert.notEqual(chaveDoDesenho("feliz", 48, "escuro", 0.2, false), chaveDoDesenho("feliz", 48, "escuro", 0.5, false));
-  assert.equal(chaveDoDesenho("duvida", 48, "escuro", 0.2, false), chaveDoDesenho("duvida", 48, "escuro", 0.5, false));
+  assert.notEqual(chaveDoDesenho("feliz", "6A", 48, "escuro", 0.2, false), chaveDoDesenho("feliz", "6A", 48, "escuro", 0.5, false));
+  assert.equal(chaveDoDesenho("duvida", "6A", 48, "escuro", 0.2, false), chaveDoDesenho("duvida", "6A", 48, "escuro", 0.5, false));
   // acabado o gesto, todo mundo volta a repartir o mesmo quadro parado
-  assert.equal(chaveDoDesenho("feliz", 48, "escuro", 1.4, true), chaveDoDesenho("feliz", 48, "escuro", 1.4, true));
+  assert.equal(chaveDoDesenho("feliz", "6A", 48, "escuro", 1.4, true), chaveDoDesenho("feliz", "6A", 48, "escuro", 1.4, true));
 });
 
 /* ---------- a reserva ---------- */
 
 test("a reserva em SVG desenha a mesma peça do 3D, sem rosto e sem símbolo", () => {
-  const figuras = ESTADOS.map((estado) => desenha(estado, 20));
-  const [trabalhando, duvida, raiva, feliz, esperando, dormindo] = figuras;
-  // Quatro peças para seis estados: quem reparte a peça reparte o desenho, igual ao 3D.
-  assert.equal(duvida, feliz);
-  assert.equal(raiva, dormindo);
+  const figuras = IDS.map((peca) => desenha(peca, 20));
+  const [folhas, completo, linhas, cristal] = figuras;
+  // uma figura por peça, e nenhuma repetida: a reserva segue a peça, não o estado
   assert.equal(new Set(figuras).size, 4);
-  assert.notEqual(trabalhando, esperando);
-  // 6B é só o contorno; 6A é o contorno com o cristal dentro; 6C é a peça cheia.
-  assert.match(esperando, /class="aro"/);
-  assert.doesNotMatch(esperando, /class="cristal"/);
-  assert.match(duvida, /class="aro"[\s\S]*class="cristal"/);
-  assert.match(dormindo, /class="frente"/);
-  assert.match(FONTE_COMPONENTE, /\.trabalhando \.frente \{ transform: none \}/);
+  // 6B é só o contorno; 6A é o contorno com o cristal dentro; 6C é a peça cheia; 5 é o leque.
+  assert.match(linhas, /class="aro"/);
+  assert.doesNotMatch(linhas, /class="cristal"/);
+  assert.match(completo, /class="aro"[\s\S]*class="cristal"/);
+  assert.match(cristal, /class="frente"/);
+  assert.match(folhas, /class="fundo"[\s\S]*class="frente"/);
+  assert.match(FONTE_COMPONENTE, /\.peca-5 \.frente \{ transform: none \}/);
   // nada de "?", "!", certo, máscara ou rosto em nenhuma figura
   for (const figura of figuras) assert.doesNotMatch(figura, /mask|path|glifo|ponto|text/);
   // a reserva nunca se mexe: não sobrou animação nenhuma no CSS
@@ -172,12 +186,12 @@ test("a reserva em SVG desenha a mesma peça do 3D, sem rosto e sem símbolo", (
 
 test("figurinha pequena ganha traço mais grosso que a grande", () => {
   const grossura = (svg: string) => [...svg.matchAll(/stroke-width="([\d.]+)"/g)].map((a) => Number(a[1]));
-  for (const estado of ["esperando", "duvida", "feliz"] as const) {
-    const pequena = grossura(desenha(estado, 20));
-    const grande = grossura(desenha(estado, 96));
-    assert.ok(pequena.length, estado);
-    assert.deepEqual(pequena.length, grande.length, estado);
-    pequena.forEach((p, i) => assert.ok(p > grande[i], `${estado}: ${p} > ${grande[i]}`));
+  for (const peca of ["6A", "6B"] as const) {
+    const pequena = grossura(desenha(peca, 20));
+    const grande = grossura(desenha(peca, 96));
+    assert.ok(pequena.length, peca);
+    assert.deepEqual(pequena.length, grande.length, peca);
+    pequena.forEach((p, i) => assert.ok(p > grande[i], `${peca}: ${p} > ${grande[i]}`));
   }
 });
 
@@ -209,6 +223,49 @@ test("cada estado entra com a sua classe; desconhecido trabalha", () => {
     assert.equal(ESTADOS.filter((e) => svg.classes.has(e)).length, 1, estado);
   }
   assert.ok(nova({ estado: "concluido", tamanho: "24" }).svg.classes.has("trabalhando"));
+});
+
+/* ---------- a peça é trocável ---------- */
+
+test("sem o atributo, o losango usa a peça escolhida; com ele, a do atributo", () => {
+  escolheAPeca(PECA_PADRAO);
+  assert.equal(pecaDoApp(), PECA_PADRAO);
+  const livre = nova({ estado: "esperando", tamanho: "24" });
+  assert.equal(livre.el.peca, PECA_PADRAO);
+  assert.ok(livre.svg.classes.has(`peca-${PECA_PADRAO}`));
+  // a marca do rodapé é assim: ela pede a 6A e não segue a escolha do usuário
+  const fixa = nova({ estado: "esperando", tamanho: "24", peca: "6C" });
+  assert.equal(fixa.el.peca, "6C");
+  assert.ok(fixa.svg.classes.has("peca-6C"));
+  // uma classe de peça por vez, senão dois desenhos brigariam
+  assert.equal(IDS.filter((p) => fixa.svg.classes.has(`peca-${p}`)).length, 1);
+});
+
+test("trocar a peça redesenha quem não pediu peça nenhuma, e só eles", () => {
+  escolheAPeca(PECA_PADRAO);
+  const livre = nova({ estado: "esperando", tamanho: "24" });
+  const fixa = nova({ estado: "esperando", tamanho: "24", peca: "6B" });
+  const antes = livre.svg.innerHTML;
+  escolheAPeca("5");
+  assert.equal(pecaDoApp(), "5");
+  assert.equal(livre.el.peca, "5");
+  assert.ok(livre.svg.classes.has("peca-5"));
+  assert.notEqual(livre.svg.innerHTML, antes);
+  // quem pediu uma peça fica com ela
+  assert.equal(fixa.el.peca, "6B");
+  assert.ok(fixa.svg.classes.has("peca-6B"));
+  escolheAPeca(PECA_PADRAO);
+});
+
+test("peça desconhecida volta ao padrão, e não deixa o losango sem figura", () => {
+  for (const errado of ["7", "", "6a", null, undefined, 6, {}]) {
+    escolheAPeca(errado as never);
+    assert.equal(pecaDoApp(), PECA_PADRAO, String(errado));
+  }
+  // no atributo também: a tela não pode ficar com um buraco por causa de um valor estranho
+  const { el, svg } = nova({ estado: "esperando", tamanho: "24", peca: "7" });
+  assert.equal(el.peca, PECA_PADRAO);
+  assert.match(svg.innerHTML, /<rect/);
 });
 
 test("escrever a propriedade vale como o atributo (é o que o React faz)", () => {

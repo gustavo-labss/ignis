@@ -25,8 +25,10 @@ const TEMA = process.env.TEMA ?? "";
 const QUADROS = Number(process.env.QUADROS ?? 0);
 /** MEDIR=10000: antes da foto, completa a tela até 30 losangos e mede quadros por segundo e CPU por esse tempo. */
 const MEDIR = Number(process.env.MEDIR ?? 0);
-/** AMOSTRA=1: põe por cima da tela as seis peças em tamanho grande, para fotografar uma a uma. */
+/** AMOSTRA=1: põe por cima da tela as quatro peças em todos os estados, para fotografar. */
 const AMOSTRA = process.env.AMOSTRA === "1";
+/** PECA=5: fotografa tudo com a peça escolhida nas Configurações, em vez da padrão. */
+const PECA = process.env.PECA ?? "";
 /** A primeira porta livre a partir desta: uma varredura anterior que não saiu limpa não atrapalha esta. */
 const portaLivre = (porta) =>
   new Promise((pronto) => {
@@ -192,6 +194,9 @@ function instalarSimulacao() {
     localStorage.setItem("ignis.temas.v1", JSON.stringify({ active: temaPedido, custom: [], padrao: 4 }));
     localStorage.setItem("ignis.temaPadrao", "1");
   }
+  // ?peca=5|6A|6B|6C: como quem escolheu outra peça em Configurações > Layout. Sem isso, a padrão.
+  const pecaPedida = new URLSearchParams(location.search).get("peca");
+  if (pecaPedida) localStorage.setItem("ignis.preferencias", JSON.stringify({ iconeDosBots: pecaPedida }));
   // Uma tela na janela dela: ?janela=tela-kanban.
   const janela = new URLSearchParams(location.search).get("janela") ?? "main";
   if (janela === "tela-editor") {
@@ -223,6 +228,9 @@ function instalarSimulacao() {
   // Dois bots sem pasta própria, no alto da lista: um de nome comprido e um de nome curto.
   if (cenario("bot-sem-pasta"))
     listaDeBots.unshift(umBot("b9", "Revisor dos contratos e dos relatórios da agência", "Revisor"), umBot("b8", "Resumo do dia", "Relatórios"));
+  // ?cenario=bots-duvida: o Dev perguntou alguma coisa e espera resposta; os outros, não. É a lista
+  // com e sem os três pontinhos ao lado do nome, lado a lado.
+  if (cenario("bots-duvida")) listaDeBots[1].estado = JSON.stringify({ pergunta: { em: Date.now() - 6 * 60000, texto: "Posso fazer o push da branch de correção?" } });
   // Lista comprida: o botão de abrir pasta tem de ficar preso no alto.
   if (cenario("muitos-bots"))
     for (let i = 1; i <= 16; i++) listaDeBots.push(umBot(`m${i}`, `Bot de exemplo número ${i}`, "Ajudante", "grupo: outros-exemplos\n"));
@@ -750,9 +758,10 @@ try {
   const amostraDasPecas = async () => {
     await rodar(`(() => {
       const estados = ["trabalhando", "esperando", "duvida", "dormindo", "feliz", "raiva"];
+      const pecas = ["5", "6A", "6B", "6C"];
       const caixa = document.createElement("div");
       caixa.id = "amostra-das-pecas";
-      caixa.style.cssText = "position:fixed;inset:0;display:grid;grid-template-columns:repeat(3,1fr);place-items:center;background:var(--bg-1);z-index:99";
+      caixa.style.cssText = "position:fixed;inset:0;display:grid;grid-template-columns:repeat(4,1fr);place-items:center;background:var(--bg-1);z-index:99";
       document.body.append(caixa);
       // O mostruário usa o fundo do tema, qualquer que seja ele: a peça é desenhada para a
       // superfície que estiver atrás, medida pelo brilho da cor (regra da WCAG), como no app.
@@ -760,18 +769,21 @@ try {
       const canais = (getComputedStyle(caixa).backgroundColor.match(/\\d+(\\.\\d+)?/g) ?? ["0", "0", "0"]).slice(0, 3).map(Number);
       const linear = (v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
       const claro = 0.2126 * linear(canais[0]) + 0.7152 * linear(canais[1]) + 0.0722 * linear(canais[2]) > 0.1791;
-      for (const estado of estados) {
-        const celula = document.createElement("div");
-        celula.style.cssText = "display:grid;place-items:center;gap:12px;color:var(--text);font:600 15px system-ui";
-        const peca = document.createElement("ignis-losango");
-        peca.setAttribute("estado", estado);
-        peca.setAttribute("tamanho", "120");
-        peca.setAttribute("fundo", claro ? "claro" : "escuro");
-        // O atributo manda na resolução do desenho; a largura na tela vem do estilo, como no embrulho React.
-        peca.style.width = "120px";
-        celula.append(peca, Object.assign(document.createElement("span"), { textContent: estado }));
-        caixa.append(celula);
-      }
+      // Uma linha por estado, uma coluna por peça: a prova de que qualquer peça faz qualquer estado.
+      for (const estado of estados)
+        for (const qual of pecas) {
+          const celula = document.createElement("div");
+          celula.style.cssText = "display:grid;place-items:center;gap:6px;color:var(--text);font:600 13px system-ui";
+          const peca = document.createElement("ignis-losango");
+          peca.setAttribute("peca", qual);
+          peca.setAttribute("estado", estado);
+          peca.setAttribute("tamanho", "96");
+          peca.setAttribute("fundo", claro ? "claro" : "escuro");
+          // O atributo manda na resolução do desenho; a largura na tela vem do estilo, como no embrulho React.
+          peca.style.width = "96px";
+          celula.append(peca, Object.assign(document.createElement("span"), { textContent: qual + " · " + estado }));
+          caixa.append(celula);
+        }
     })()`);
     await esperarAsPecas();
     await sleep(600);
@@ -1059,6 +1071,8 @@ try {
     ["bots-ignis-configurar", async () => { await aba("^Bots"); await clicar(".bots-fixado", "^Ignis"); await aba("^Configurar"); }],
     ["bots-ignis-skills", async () => { await aba("^Bots"); await clicar(".bots-fixado", "^Ignis"); await aba("^Configurar"); await rolarAte(".bots-prontas"); }],
     ["bots", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); }],
+    // A lista com um bot esperando resposta (o Dev, com os pontinhos) e os outros sem nada.
+    ["bots-com-duvida", async () => aba("^Bots"), "bots-duvida"],
     // Um grupo recolhido: fica só o nome dele. (Com a conversa aberta, a coluna estreita já esconde a lista.)
     ["bots-grupo-recolhido", async () => { await aba("^Bots"); await clicar(".bots-grupo button", "^Recolher"); }],
     ["bots-com-erro", async () => { await aba("^Bots"); await clicar(".bots-item", "DBA"); }],
@@ -1352,7 +1366,7 @@ try {
       if (so && !so.split(" ").includes(`${largura}x${altura}`)) continue;
       erros.length = 0;
       notas.length = 0;
-      await enviar("Page.navigate", { url: `http://127.0.0.1:${PORTA_APP}/?${new URLSearchParams({ ...(cenario && { cenario }), ...(qual && { janela: qual }), ...((tema || TEMA) && { tema: tema || TEMA }) })}` });
+      await enviar("Page.navigate", { url: `http://127.0.0.1:${PORTA_APP}/?${new URLSearchParams({ ...(cenario && { cenario }), ...(qual && { janela: qual }), ...((tema || TEMA) && { tema: tema || TEMA }), ...(PECA && { peca: PECA }) })}` });
       await sleep(900);
       await abrir();
       await sleep(500);

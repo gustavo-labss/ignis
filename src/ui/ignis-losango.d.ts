@@ -4,11 +4,15 @@ import type { EstadoDoLosango } from "../rosto";
 /** Em que superfície a peça está: só muda o tom do contorno. */
 export type FundoDoLosango = "escuro" | "claro";
 
-/** As quatro peças da rodada 3: lâminas, aresta com cristal, só aresta e só cristal. */
-export type PecaDoLosango = "5" | "6A" | "6B" | "6C";
+/** A lista das peças mora em `pecasDoLosango.ts`, que é o único lugar que as conhece. */
+export type { PecaDoLosango } from "./pecasDoLosango";
+import type { PecaDoLosango } from "./pecasDoLosango";
 
-/** A peça 3D de cada estado. */
-export declare const PECA_DO_ESTADO: Record<EstadoDoLosango, PecaDoLosango>;
+/** A peça que vale para quem não pede nenhuma: a que o usuário escolheu nas Configurações. */
+export declare function pecaDoApp(): PecaDoLosango;
+
+/** Troca a peça de todo mundo que não pediu uma. Valor desconhecido volta ao padrão. */
+export declare function escolheAPeca(qual: unknown): void;
 
 /** Gestos que acontecem uma vez e param, em segundos. */
 export declare const UMA_VEZ: Partial<Record<EstadoDoLosango, number>>;
@@ -16,8 +20,8 @@ export declare const UMA_VEZ: Partial<Record<EstadoDoLosango, number>>;
 /** Quadro representativo de cada estado, para quando nada pode se mexer. */
 export declare const POSE: Record<EstadoDoLosango, number>;
 
-/** O conteúdo do SVG de reserva de um estado, na grossura de traço que o tamanho pede. */
-export declare function desenha(estado: EstadoDoLosango, tamanho: number): string;
+/** O conteúdo do SVG de reserva de uma peça, na grossura de traço que o tamanho pede. */
+export declare function desenha(peca: PecaDoLosango, tamanho: number): string;
 
 /** Em que ponto do gesto o estado está, e se ele já acabou. */
 export declare function quadroDoEstado(
@@ -30,13 +34,17 @@ export declare function quadroDoEstado(
 /** A chave de um desenho: quem tem a mesma recebe cópia do mesmo quadro. */
 export declare function chaveDoDesenho(
   estado: EstadoDoLosango,
+  peca: PecaDoLosango,
   lado: number,
   fundo: FundoDoLosango,
   t: number,
   fim: boolean,
+  pequeno?: boolean,
 ): string;
 
 export declare class IgnisLosango extends HTMLElement {
+  get peca(): PecaDoLosango;
+  set peca(valor: PecaDoLosango | null);
   get estado(): EstadoDoLosango;
   set estado(valor: EstadoDoLosango);
   get tamanho(): number;

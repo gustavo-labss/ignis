@@ -4,7 +4,13 @@
 // As peças são as da rodada 3 do Designer (ignis-design/losango-3d/rodada-3/_build/main.js):
 // 5 Lâminas, 6A arestas com o cristal dentro, 6B só as arestas e 6C só o cristal. A geometria,
 // a luz, a sombra e o ritmo vieram de lá; saíram a placa cinza que girava no fundo da 6A/6B e
-// qualquer rosto ou símbolo. O movimento de cada estado está na seção 2 do contrato.
+// qualquer rosto ou símbolo.
+//
+// Quem escolhe a peça é o usuário, e ela vale para o app inteiro. O ESTADO manda só no
+// movimento, e o mesmo movimento serve às quatro peças: `gesto()` mexe a peça por fora (salto,
+// tremor, flutuação, sombra) e devolve a FORÇA, que é o quanto a peça se mexe por dentro —
+// o leque das Lâminas, o balanço da jaula, o giro do cristal. Trabalhando é força cheia,
+// dormindo é quase nada. Nenhum giro passa pelo eixo Y: de perfil as Lâminas viram um risco.
 //
 // Economias (seção 3 do contrato):
 //   · um único contexto WebGL para o app inteiro, num canvas de 512 que nunca entra na página;
@@ -15,7 +21,7 @@
 
 import * as THREE from "three";
 import { ConvexGeometry } from "three/examples/jsm/geometries/ConvexGeometry.js";
-import { PECA_DO_ESTADO, type PecaDoLosango } from "./ignis-losango.js";
+import type { PecaDoLosango } from "./pecasDoLosango";
 import type { EstadoDoLosango } from "../rosto";
 
 /* ---------- medidas da rodada 3 ---------- */
@@ -165,7 +171,11 @@ function chao(): Chao {
 
 /* ---------- cenas ---------- */
 
-type Palco = { scene: THREE.Scene; chao: Chao; peca: THREE.Group };
+/**
+ * `peca` é o que o gesto do estado mexe (salto, tremor, flutuação); `corpo` é o que a peça mexe
+ * por dentro e onde fica a inclinação própria dela. Assim um gesto só serve às quatro peças.
+ */
+type Palco = { scene: THREE.Scene; chao: Chao; peca: THREE.Group; corpo: THREE.Group };
 type Cena = Palco & {
   /** Põe a peça no ponto `t` (segundos) do gesto do estado. */
   anda: (t: number, pequeno: boolean, estado: EstadoDoLosango) => void;
@@ -180,8 +190,10 @@ function base(env: THREE.Texture | null): Palco {
   const c = chao();
   scene.add(c.fundo, c.o);
   const peca = new THREE.Group();
+  const corpo = new THREE.Group();
+  peca.add(corpo);
   scene.add(peca);
-  return { scene, chao: c, peca };
+  return { scene, chao: c, peca, corpo };
 }
 
 function flutua(s: Palco, t: number, T: number, amp: number, larg = 1) {
@@ -191,7 +203,56 @@ function flutua(s: Palco, t: number, T: number, amp: number, larg = 1) {
   s.chao.u.larg.value = larg;
 }
 
-/* ---------- 5. Lâminas (trabalhando) ---------- */
+/* ---------- o movimento, que é do estado e não da peça ---------- */
+
+/**
+ * Para cada estado: a força (o quanto a peça se mexe por dentro), e o compasso e a altura da
+ * flutuação. Trabalhando mexe de verdade, livre flutua, dormindo fica quase parada.
+ * A dúvida é igual a "esperando": ela aparece nos pontinhos ao lado do nome, não na figura.
+ */
+const RITMO: Record<EstadoDoLosango, { forca: number; T: number; amp: number }> = {
+  trabalhando: { forca: 1, T: 6.8, amp: 0.15 },
+  esperando: { forca: 0.4, T: 5.2, amp: 0.13 },
+  duvida: { forca: 0.4, T: 5.2, amp: 0.13 },
+  feliz: { forca: 0.4, T: 5.2, amp: 0.13 },
+  raiva: { forca: 0.4, T: 5.2, amp: 0.13 },
+  dormindo: { forca: 0.12, T: 11, amp: 0.045 },
+};
+
+/**
+ * O gesto do estado, igual para as quatro peças: mexe a peça por fora e acerta a sombra.
+ * Devolve `u`, o relógio de dentro da peça (já na velocidade do estado: é só usar no lugar de
+ * `t`), e `forca`, para quem quiser abrir ou fechar o próprio movimento junto.
+ */
+function gesto(s: Palco, t: number, estado: EstadoDoLosango): { u: number; forca: number } {
+  const r = RITMO[estado] ?? RITMO.esperando;
+  s.peca.position.set(0, 0, 0);
+  s.peca.rotation.set(0, 0, 0);
+  s.chao.u.larg.value = 1;
+  if (estado === "feliz") {
+    // terminou: um salto com um giro completo, uma vez só, e depois quieta. O giro é no eixo da
+    // câmera, e não em Y, para nenhuma peça aparecer de perfil no meio do salto.
+    const u = Math.min(1, t / SALTO);
+    const alto = Math.sin(Math.PI * u);
+    s.peca.position.y = 0.6 * alto;
+    s.peca.rotation.z = suave(u) * TAU;
+    s.chao.u.h.value = 0.4 + 0.6 * alto;
+  } else if (estado === "raiva") {
+    // erro: baixa, com um tremor curto que morre
+    const q = Math.max(0, 1 - t / TREMOR) ** 2;
+    s.peca.position.set(Math.sin(t * 47) * 0.3 * q, -0.26, 0);
+    s.peca.rotation.z = Math.sin(t * 39) * 0.09 * q;
+    s.chao.u.h.value = 0.12;
+    s.chao.u.larg.value = 1.06;
+  } else {
+    flutua(s, t, r.T, r.amp);
+    // dormindo: pousada, bem mais baixa que as outras
+    if (estado === "dormindo") s.peca.position.y -= 0.16;
+  }
+  return { u: t * r.forca, forca: r.forca };
+}
+
+/* ---------- 5. Lâminas ---------- */
 
 const T5 = 3.4;
 const macio = (x: number) => 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, x)));
@@ -206,7 +267,7 @@ function laminas(): Cena {
   for (let k = 0; k < N; k++) {
     const g = placa(R * (1 - 0.025 * k), 0.07, 0.018);
     const m = new THREE.Mesh(g, new THREE.MeshPhysicalMaterial({ metalness: 0.2, roughness: 0.34 }));
-    s.peca.add(m);
+    s.corpo.add(m);
     // filete na borda de cada camada, para separar uma da outra
     const fio = new THREE.LineSegments(new THREE.EdgesGeometry(g, 30), new THREE.LineBasicMaterial({ transparent: true, opacity: 0 }));
     m.add(fio);
@@ -227,28 +288,29 @@ function laminas(): Cena {
         (fio.material as THREE.LineBasicMaterial).color = cinza(claro ? Math.max(0, v - 0.2) : Math.min(1, v * 0.6 + 0.42));
       }
     },
-    anda(t, pequeno) {
-      // leque abrindo e girando, sem parar
-      const abre = 0.5 - 0.5 * Math.cos((t / T5 - 0.3) * TAU);
+    anda(t, pequeno, estado) {
+      const { u } = gesto(s, t, estado);
+      // leque abrindo e girando: o compasso é o do estado, e as lâminas giram em Z, no plano
+      // da tela, então nenhum estado consegue mostrar a peça de perfil
+      const abre = 0.5 - 0.5 * Math.cos((u / T5 - 0.3) * TAU);
       const a = macio(abre);
       const vao = 0.075 + 0.19 * a;
       const meio = (N / 2) * vao;
       L.forEach(({ m, fio }, k) => {
-        const x = t / T5 - k * 0.045;
+        const x = u / T5 - k * 0.045;
         const i = Math.floor(x);
         m.rotation.z = Q + (i + macio((x - i) / 0.72)) * (Math.PI / 2);
         m.position.z = meio - k * vao - vao / 2;
         m.visible = !pequeno || k % 3 === 0;
         (fio.material as THREE.LineBasicMaterial).opacity = 0.25 + 0.55 * a;
       });
-      s.peca.rotation.set(0.05 + 0.07 * a, -0.32 - (pequeno ? 0.14 : 0.3) * a, 0);
-      flutua(s, t, T5 * 2, 0.15);
+      s.corpo.rotation.set(0.05 + 0.07 * a, -0.32 - (pequeno ? 0.14 : 0.3) * a, 0);
     },
     solta: () => solta(s.scene),
   };
 }
 
-/* ---------- 6A e 6B. Aresta de luz (duvida, feliz, esperando) ---------- */
+/* ---------- 6A e 6B. Aresta de luz ---------- */
 
 function aresta(comCristal: boolean): Cena {
   const s = base(estudio([[-5, 3, 3, 1, 8, 3], [5, 1, 2, 0.6, 8, 2], [-2, 4, 5, 4, 2.5, 1.6], [3, -2, 5, 1, 5, 0.7]], 0.08));
@@ -256,7 +318,7 @@ function aresta(comCristal: boolean): Cena {
   const V = [[R, 0, 0], [0, R, 0], [-R, 0, 0], [0, -R, 0], [0, 0, R * 0.62], [0, 0, -R * 0.62]].map((v) => new THREE.Vector3(v[0], v[1], v[2]));
   const E = [[0, 1], [1, 2], [2, 3], [3, 0], [0, 4], [1, 4], [2, 4], [3, 4], [0, 5], [1, 5], [2, 5], [3, 5]];
   const jaula = new THREE.Group();
-  s.peca.add(jaula);
+  s.corpo.add(jaula);
   const tubos = E.map(([a, b], i) => {
     const d = V[b].clone().sub(V[a]);
     const m = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, d.length(), 10, 1), luz);
@@ -274,7 +336,7 @@ function aresta(comCristal: boolean): Cena {
   // O cristal de dentro. A placa cinza que girava no fundo da rodada 3 não existe mais:
   // nenhuma peça leva quadrado nenhum por trás (seção 2 do contrato).
   const miolo = new THREE.Mesh(new THREE.OctahedronGeometry(R * 0.52, 0), facetas(0.47, 0.17, 0.2));
-  s.peca.add(miolo);
+  s.corpo.add(miolo);
   miolo.visible = comCristal;
   let tomAtual = "";
   return {
@@ -298,35 +360,18 @@ function aresta(comCristal: boolean): Cena {
         n.visible = i < 4 || (comCristal && !pequeno);
       });
       miolo.scale.setScalar(pequeno ? 1.15 : 1);
-      if (estado === "feliz") {
-        // um salto e um giro completo, uma vez só, e depois quieta
-        const u = Math.min(1, t / SALTO);
-        const alto = Math.sin(Math.PI * u);
-        jaula.rotation.y = 0;
-        miolo.rotation.y = 0.4;
-        s.peca.rotation.y = suave(u) * TAU;
-        s.peca.position.y = 0.6 * alto;
-        s.chao.u.h.value = 0.4 + 0.6 * alto;
-        s.chao.u.larg.value = 1;
-        return;
-      }
-      s.peca.rotation.y = 0;
-      if (estado === "esperando") {
-        // flutuação lenta, e nada mais
-        jaula.rotation.y = Math.sin((t / 9.5) * TAU) * 0.42;
-        flutua(s, t, 5.2, 0.13);
-        return;
-      }
-      // dúvida: o mais vivo dos parados, porque é o que pede resposta
-      jaula.rotation.y = Math.sin((t / 6.4) * TAU) * 0.6;
-      miolo.rotation.y = -(t / 6.4) * TAU + 0.4;
-      flutua(s, t, 3.2, 0.17);
+      const { u, forca } = gesto(s, t, estado);
+      // a jaula bamboleia e o cristal de dentro roda ao contrário: quanto mais força, mais larga
+      // e mais rápida a volta. É um vaivém, e não um giro inteiro: a jaula tem quatro pontas e,
+      // de perfil, duas delas somem.
+      jaula.rotation.y = Math.sin((u / 7) * TAU) * (0.3 + 0.5 * forca);
+      miolo.rotation.y = -(u / 6.4) * TAU + 0.4;
     },
     solta: () => solta(s.scene),
   };
 }
 
-/* ---------- 6C. Só o cristal (dormindo, raiva) ---------- */
+/* ---------- 6C. Só o cristal ---------- */
 
 function lapidado(raio: number, fundo: number, corte: number) {
   const V = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [-1, 0, 0], [0, -1, 0], [0, 0, -1]].map((v) => new THREE.Vector3(v[0], v[1], v[2]));
@@ -340,10 +385,10 @@ function lapidado(raio: number, fundo: number, corte: number) {
 function cristal(): Cena {
   const s = base(null);
   const joia = new THREE.Mesh(lapidado(R * 1.12, 0.74, 0.06), facetas(0.27, 0.13, 0.15));
-  s.peca.add(joia);
+  s.corpo.add(joia);
   // Contorno: casca um pouco maior, só com as faces de trás, num cinza único em toda a volta.
   const casca = new THREE.Mesh(joia.geometry, new THREE.MeshBasicMaterial({ toneMapped: false, side: THREE.BackSide }));
-  s.peca.add(casca);
+  s.corpo.add(casca);
   let tomAtual = "";
   return {
     ...s,
@@ -358,23 +403,10 @@ function cristal(): Cena {
     anda(t, pequeno, estado) {
       casca.scale.setScalar(pequeno ? 1.12 : 1.025);
       s.peca.scale.setScalar(pequeno ? 0.9 : 1);
-      if (estado === "raiva") {
-        // baixa, com um tremor curto que morre, e parada depois disso
-        const q = Math.max(0, 1 - t / TREMOR) ** 2;
-        joia.rotation.y = 0.36;
-        s.peca.position.set(Math.sin(t * 47) * 0.3 * q, -0.26, 0);
-        s.peca.rotation.z = Math.sin(t * 39) * 0.09 * q;
-        s.chao.u.h.value = 0.12;
-        s.chao.u.larg.value = 1.06;
-      } else {
-        // dormindo: pousada, quase sem movimento. Um balanço lento em vez de giro, senão a
-        // peça chega de perfil e vira um risco — ela precisa ficar sempre larga e calma.
-        joia.rotation.y = 0.36 + Math.sin((t / 18) * TAU) * 0.26;
-        s.peca.position.x = 0;
-        s.peca.rotation.z = 0;
-        flutua(s, t, 11, 0.045);
-        s.peca.position.y -= 0.16;
-      }
+      const { u, forca } = gesto(s, t, estado);
+      // Um balanço, e não um giro inteiro: de perfil a peça fica estreita e vira um risco.
+      // Ela precisa ficar sempre larga e calma, em qualquer estado.
+      joia.rotation.y = 0.36 + Math.sin((u / 7) * TAU) * (0.2 + 0.42 * forca);
       casca.rotation.y = joia.rotation.y;
     },
     solta: () => solta(s.scene),
@@ -470,14 +502,15 @@ function pega(peca: PecaDoLosango): Cena {
 }
 
 /**
- * Desenha a peça do estado, no ponto `t` do gesto, dentro de `ctx` (um canvas 2D de `lado` px).
+ * Desenha `peca` no ponto `t` do gesto de `estado`, dentro de `ctx` (um canvas 2D de `lado` px).
+ * Qualquer peça desenha qualquer estado: a peça é a figura, o estado é o movimento.
  * `pequeno` é a figurinha: traço mais grosso, enquadramento mais justo e redução em dois passos.
  * Devolve `false` quando não dá para desenhar — aí quem chamou mostra a reserva.
  */
-export function desenhaPeca(estado: EstadoDoLosango, ctx: CanvasRenderingContext2D, lado: number, pequeno: boolean, t: number, claro: boolean): boolean {
+export function desenhaPeca(peca: PecaDoLosango, estado: EstadoDoLosango, ctx: CanvasRenderingContext2D, lado: number, pequeno: boolean, t: number, claro: boolean): boolean {
   if (!liga() || !renderizador) return false;
   const r3 = renderizador;
-  const cena = pega(PECA_DO_ESTADO[estado]);
+  const cena = pega(peca);
   const r = Math.min(MAX, Math.max(32, Math.round(lado) * (pequeno ? 4 : 2)));
   cena.tom(claro, estado);
   cena.anda(t, pequeno, estado);
