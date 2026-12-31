@@ -69,6 +69,8 @@ const GRANDE = 60
 const PERIODO = 1000 / 30
 /** Sem nenhum losango na tela por este tempo, o contexto WebGL é devolvido. */
 const ESPERA_PARA_SOLTAR = 8000
+/** Depois de perder o contexto, espera isto antes de tentar montar o motor de novo. */
+const ESPERA_PARA_REVIVER = 2000
 
 /* ---------- reserva: o desenho SVG, parado ---------- */
 
@@ -77,32 +79,30 @@ const ESPERA_PARA_SOLTAR = 8000
  * dos traços; a geometria dos quadrados é sempre a mesma.
  *
  * É a reserva: aparece enquanto o motor 3D carrega, onde não há WebGL e se o contexto se perder.
- * Como ela nunca se mexe, aqui o estado ainda chega pela figura (o "?", o "!" e o certo).
+ * Desenha a silhueta da mesma peça que o 3D mostraria — sem rosto e sem símbolo, como o resto.
+ * Duas peças cobrem dois estados cada (6A e 6C), então aqui elas ficam iguais, igual ao 3D.
  */
 export function desenha(estado, tamanho) {
   const p = tamanho <= PEQUENO
+  const grosso = p ? 4.5 : tamanho >= GRANDE ? 2.5 : 3.5
   const frente = `<rect class="frente" ${QUADRADO}/>`
   const fundo = `<rect class="fundo" ${QUADRADO}/>`
-  // Recorte de verdade (máscara), e não um desenho na cor do fundo: vale sobre bg1, bg2 e bg3.
-  // O id vive dentro do shadow DOM desta instância, então não briga com o das outras.
-  const corte = (d) => `<mask id="corte" maskUnits="userSpaceOnUse" x="0" y="0" width="48" height="48"><rect width="48" height="48" fill="#fff"/>${d}</mask>`
-  const traco = (d, w) => `<path d="${d}" fill="none" stroke="#000" stroke-width="${w}" stroke-linecap="square"/>`
+  const arestas = `<rect class="aro" x="10" y="10" width="28" height="28" stroke-width="${grosso}"/>`
 
-  if (estado === 'trabalhando' || estado === 'esperando') return fundo + frente
-  if (estado === 'dormindo') return `<rect class="oco" x="12" y="12" width="24" height="24" stroke-width="${p ? 4 : tamanho >= GRANDE ? 2.5 : 3}"/>`
-  if (estado === 'duvida') {
-    const w = p ? 5.5 : 4
-    return `<g class="tudo"><rect class="aro" x="10" y="10" width="28" height="28" stroke-width="${p ? 4.5 : 3.5}"/>` +
-      `<path class="glifo" d="M19.5 20C19.5 14.5 28.5 14.5 28.5 20C28.5 23.5 24 23.5 24 27.5" stroke-width="${w}"/>` +
-      `<rect class="ponto" x="${24 - w / 2}" y="${33 - w / 2}" width="${w}" height="${w}"/></g>`
+  switch (PECA_DO_ESTADO[estado]) {
+    // 5 Lâminas: o leque no meio do giro, quadrado reto na frente e losango atrás.
+    case '5':
+      return fundo + frente
+    // 6A: as arestas com o cristal dentro.
+    case '6A':
+      return arestas + `<rect class="cristal" x="18" y="18" width="12" height="12"/>`
+    // 6B: só as arestas.
+    case '6B':
+      return arestas
+    // 6C: a peça cheia.
+    default:
+      return frente
   }
-  if (estado === 'feliz') {
-    return corte(traco('M15 24.5L21.5 31L33 18.5', p ? 6.5 : 5)) + `<g class="tudo"><g mask="url(#corte)">${frente}</g></g>`
-  }
-  // raiva: losango e quadrado cheios viram uma estrela de oito pontas, com o "!" recortado
-  const w = p ? 7 : 6
-  return corte(`<rect x="${24 - w / 2}" y="12" width="${w}" height="16"/><rect x="${24 - w / 2}" y="${p ? 31 : 32}" width="${w}" height="${w}"/>`) +
-    `<g class="tudo"><g mask="url(#corte)">${frente}<rect class="cheio" ${QUADRADO}/></g></g>`
 }
 
 /* ---------- estilo ---------- */
@@ -117,14 +117,12 @@ const CSS = `
   /* classe, e não o atributo "hidden": num <svg> ele não existe como propriedade */
   .escondida { display: none }
 
-  .lz rect, .lz .tudo { transform-origin: 24px 24px }
+  .lz rect { transform-origin: 24px 24px }
   .frente { fill: currentColor; transform: rotate(45deg) }
-  .cheio { fill: currentColor }
   .fundo { fill: currentColor; fill-opacity: .22 }
-  .oco { fill: none; stroke: var(--text-muted, #999); transform: rotate(45deg) }
   .aro { fill: none; stroke: currentColor; transform: rotate(45deg) }
-  .glifo { fill: none; stroke: currentColor; stroke-linecap: square }
-  .ponto { fill: currentColor }
+  /* O cristal de dentro da 6A: o mesmo losango, menor e mais apagado. */
+  .cristal { fill: currentColor; fill-opacity: .55; transform: rotate(45deg) }
 
   /* A reserva nunca se mexe. Trabalhando fica no quadro do meio do giro (quadrado reto na
      frente, losango cinza atrás), que não se confunde com esperando. */
@@ -151,8 +149,10 @@ export function quadroDoEstado(estado, inicio, agora, reduzido) {
  * A chave de um desenho. Dois losangos com a mesma chave recebem cópia do mesmo quadro — é
  * daqui que sai "um desenho por combinação de estado e tamanho".
  */
-export function chaveDoDesenho(estado, lado, fundo, t, fim) {
-  return `${estado}|${fundo}|${lado}|${fim ? 'fim' : UMA_VEZ[estado] ? t.toFixed(2) : 'anda'}`
+export function chaveDoDesenho(estado, lado, fundo, t, fim, pequeno = false) {
+  // `pequeno` entra na chave porque muda o enquadramento: dois tamanhos que arredondam para o mesmo
+  // lado em pixels (59,9 e 60,1 com dpr 2) não podem repartir o desenho se um deles for justo.
+  return `${estado}|${fundo}|${lado}|${pequeno ? 'justo' : 'folga'}|${fim ? 'fim' : UMA_VEZ[estado] ? t.toFixed(2) : 'anda'}`
 }
 
 /* ---------- o palco: um motor, um relógio, um desenho por combinação ---------- */
@@ -220,9 +220,10 @@ function desenhaTodos(ms) {
     const estado = el.estado
     const { t, fim } = quadroDoEstado(estado, el.inicio ?? ms, ms, reduzido)
     if (!fim) mexendo = true
-    const chave = chaveDoDesenho(estado, lado, el.fundo, t, fim)
+    const pequeno = tamanho < GRANDE
+    const chave = chaveDoDesenho(estado, lado, el.fundo, t, fim, pequeno)
     let g = grupos.get(chave)
-    if (!g) grupos.set(chave, (g = { estado, fundo: el.fundo, tamanho, lado, t, fim, quem: [] }))
+    if (!g) grupos.set(chave, (g = { estado, fundo: el.fundo, pequeno, lado, t, fim, quem: [] }))
     g.quem.push(el)
   }
   for (const g of grupos.values()) {
@@ -233,7 +234,7 @@ function desenhaTodos(ms) {
     if (refaz) {
       let ok = false
       try {
-        ok = motor.desenhaPeca(g.estado, r.ctx, g.lado, g.tamanho < GRANDE, g.t, g.fundo === 'claro')
+        ok = motor.desenhaPeca(g.estado, r.ctx, g.lado, g.pequeno, g.t, g.fundo === 'claro')
       } catch {
         ok = false
       }
@@ -267,7 +268,11 @@ function semMotor() {
   for (const el of vivos) el.mostraReserva()
 }
 
-/** O contexto se perdeu ou voltou. Enquanto não volta, todo mundo mostra a reserva. */
+/**
+ * O contexto se perdeu ou voltou. Enquanto não volta, todo mundo mostra a reserva — e, passado um
+ * tempinho, o motor é montado do zero. Perder o contexto é passageiro (o computador dormiu, a placa
+ * de vídeo trocou, o navegador estourou o número de contextos): não pode condenar a sessão inteira.
+ */
 function contextoMudou(ativo) {
   if (ativo) {
     situacao = 'pronto'
@@ -277,7 +282,20 @@ function contextoMudou(ativo) {
   }
   situacao = 'perdido'
   for (const el of vivos) el.mostraReserva()
+  clearTimeout(revive)
+  revive = setTimeout(() => {
+    if (situacao !== 'perdido') return
+    // o módulo já está carregado; `liga()` cria renderizador e cenas de novo
+    if (motor?.liga()) {
+      situacao = 'pronto'
+      for (const el of vivos) el.pintada = false
+      pedeQuadro()
+    } else {
+      semMotor()
+    }
+  }, ESPERA_PARA_REVIVER)
 }
+let revive
 
 /** Busca o motor 3D sob demanda: o three.js não atrasa a abertura do app. */
 function querMotor() {
@@ -430,7 +448,9 @@ export class IgnisLosango extends Base {
     const chave = `${estado}|${tamanho}|${this.fundo}`
     if (chave === this.chave) return
     // o gesto que acontece uma vez começa quando o estado entra
-    if (this.chave.split('|')[0] !== estado) this.inicio = relogio()
+    // Arredondado para 1/10 s: dez bots que terminam quase juntos repartem um desenho só, em vez de
+    // pedirem um render cada. A diferença no gesto não se vê.
+    if (this.chave.split('|')[0] !== estado) this.inicio = Math.round(relogio() / 100) * 100
     this.chave = chave
     this.pintada = false
     // a reserva fica sempre pronta por baixo: é ela que aparece se o 3D não puder desenhar

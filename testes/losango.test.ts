@@ -150,33 +150,35 @@ test("um desenho por combinação de estado, tamanho e fundo", () => {
 
 /* ---------- a reserva ---------- */
 
-test("a reserva em SVG continua existindo e distingue os estados sem cor", () => {
+test("a reserva em SVG desenha a mesma peça do 3D, sem rosto e sem símbolo", () => {
   const figuras = ESTADOS.map((estado) => desenha(estado, 20));
   const [trabalhando, duvida, raiva, feliz, esperando, dormindo] = figuras;
-  // trabalhando e esperando são os mesmos dois quadrados; parados, o CSS vira um deles
-  assert.equal(trabalhando, esperando);
-  assert.equal(new Set(figuras).size, ESTADOS.length - 1);
-  assert.match(dormindo, /class="oco"/);
-  assert.match(duvida, /class="glifo"/);
-  assert.match(feliz, /mask="url\(#corte\)"/);
-  assert.match(raiva, /class="cheio"/);
+  // Quatro peças para seis estados: quem reparte a peça reparte o desenho, igual ao 3D.
+  assert.equal(duvida, feliz);
+  assert.equal(raiva, dormindo);
+  assert.equal(new Set(figuras).size, 4);
+  assert.notEqual(trabalhando, esperando);
+  // 6B é só o contorno; 6A é o contorno com o cristal dentro; 6C é a peça cheia.
+  assert.match(esperando, /class="aro"/);
+  assert.doesNotMatch(esperando, /class="cristal"/);
+  assert.match(duvida, /class="aro"[\s\S]*class="cristal"/);
+  assert.match(dormindo, /class="frente"/);
   assert.match(FONTE_COMPONENTE, /\.trabalhando \.frente \{ transform: none \}/);
+  // nada de "?", "!", certo, máscara ou rosto em nenhuma figura
+  for (const figura of figuras) assert.doesNotMatch(figura, /mask|path|glifo|ponto|text/);
   // a reserva nunca se mexe: não sobrou animação nenhuma no CSS
   assert.doesNotMatch(FONTE_COMPONENTE, /@keyframes|animation:/);
 });
 
 test("figurinha pequena ganha traço mais grosso que a grande", () => {
   const grossura = (svg: string) => [...svg.matchAll(/stroke-width="([\d.]+)"/g)].map((a) => Number(a[1]));
-  for (const estado of ["dormindo", "duvida", "feliz"] as const) {
+  for (const estado of ["esperando", "duvida", "feliz"] as const) {
     const pequena = grossura(desenha(estado, 20));
     const grande = grossura(desenha(estado, 96));
     assert.ok(pequena.length, estado);
     assert.deepEqual(pequena.length, grande.length, estado);
     pequena.forEach((p, i) => assert.ok(p > grande[i], `${estado}: ${p} > ${grande[i]}`));
   }
-  // a raiva não tem traço: o "!" é recortado, e é a largura dele que engorda no pequeno
-  const barra = (svg: string) => Number(svg.match(/<rect x="[\d.]+" y="12" width="([\d.]+)"/)![1]);
-  assert.ok(barra(desenha("raiva", 20)) > barra(desenha("raiva", 96)));
 });
 
 test("sem WebGL o losango cai na reserva, e nunca num buraco", async () => {
@@ -245,6 +247,10 @@ test("o palco respeita o teto de quadros, a tela e a janela", () => {
   // o motor libera o que gastou e tem um contexto só
   assert.match(FONTE_MOTOR, /export function libera/);
   assert.match(FONTE_MOTOR, /webglcontextlost/);
-  assert.match(FONTE_MOTOR, /webglcontextrestored/);
+  // devolver o contexto de verdade: `dispose()` sozinho só limpa os caches de JS
+  assert.match(FONTE_MOTOR, /forceContextLoss\(\)/);
   assert.equal(FONTE_MOTOR.match(/new THREE\.WebGLRenderer/g)?.length, 1);
+  // perder o contexto não condena a sessão: passado um tempo, o motor é montado de novo
+  assert.match(FONTE_COMPONENTE, /ESPERA_PARA_REVIVER/);
+  assert.match(FONTE_COMPONENTE, /situacao !== 'perdido'/);
 });

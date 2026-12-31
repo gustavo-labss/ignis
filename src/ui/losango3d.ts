@@ -51,10 +51,15 @@ function estudio(paineis: number[][], fundo = 0.02): THREE.Texture {
     m.lookAt(0, 0, 0);
     s.add(m);
   }
-  const textura = pmrem!.fromScene(s, 0.015).texture;
+  // Guarda o alvo: descartar só a textura deixa para trás o framebuffer onde o mapa foi gerado.
+  const alvo = pmrem!.fromScene(s, 0.015);
+  alvos.push(alvo);
   solta(s);
-  return textura;
+  return alvo.texture;
 }
+
+/** Os alvos dos mapas de ambiente, para `libera()` devolver todos. */
+const alvos: THREE.WebGLRenderTarget[] = [];
 
 function quadrado(lado: number, raio: number) {
   const a = lado / 2;
@@ -415,13 +420,15 @@ export function liga(): boolean {
     r.setSize(MAX, MAX, false);
     r.setClearColor(0x000000, 0);
     r.toneMapping = THREE.ACESFilmicToneMapping;
-    // Contexto perdido: devolve tudo e avisa, para a reserva entrar no lugar. Voltando, recomeça.
+    // Contexto perdido: a reserva entra no lugar e, pouco depois, o motor nasce de novo do zero.
+    // Não dá para esperar pelo "restored": quem solta o contexto aqui é o próprio `libera()`, e o
+    // canvas perdido some sem deixar rastro. Quem reconstrói é o lado de fora, pelo `avisa`.
     r.domElement.addEventListener("webglcontextlost", (e) => {
       e.preventDefault();
+      if (soltandoDeProposito) return;
       libera();
       avisa?.(false);
     });
-    r.domElement.addEventListener("webglcontextrestored", () => avisa?.(true));
     renderizador = r;
     pmrem = new THREE.PMREMGenerator(r);
     return true;
@@ -430,12 +437,26 @@ export function liga(): boolean {
   }
 }
 
+/** Ligado enquanto somos nós que estamos soltando o contexto, para o aviso de perda não reentrar. */
+let soltandoDeProposito = false;
+
 /** Devolve o contexto, as cenas e a memória: ninguém mais tem losango na tela. */
 export function libera() {
   for (const c of cenas.values()) c.solta();
   cenas.clear();
+  for (const a of alvos) a.dispose();
+  alvos.length = 0;
   pmrem?.dispose();
   pmrem = null;
+  soltandoDeProposito = true;
+  try {
+    // `dispose()` sozinho não devolve o contexto GL: só limpa os caches de JS. Sem isto, cada ida e
+    // volta da tela abandona um contexto, e o navegador só aguenta uns dezesseis.
+    renderizador?.forceContextLoss();
+  } catch {
+    // nada: alguns navegadores não têm a extensão, e aí o contexto cai com o canvas
+  }
+  soltandoDeProposito = false;
   renderizador?.dispose();
   renderizador = null;
   if (meio) meio.width = meio.height = 0;

@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { TEXTO_DO_ESTADO, type EstadoDoLosango } from "../rosto";
+import { textoDoEstado, type EstadoDoLosango } from "../rosto";
 import type { FundoDoLosango } from "./ignis-losango";
 import "./ignis-losango.js";
 
@@ -18,7 +18,7 @@ type Props = {
 
 /** O losango do IGNIS: é o rosto de bots, de terminais e da marca no rodapé. */
 export function Losango({ estado = "esperando", tamanho = 48, fundo = "escuro", rotulo }: Props) {
-  const texto = rotulo ?? TEXTO_DO_ESTADO[estado];
+  const texto = rotulo ?? textoDoEstado(estado);
   return createElement("ignis-losango", {
     estado,
     tamanho,
