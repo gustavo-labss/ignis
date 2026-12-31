@@ -341,6 +341,9 @@ function CabecalhoPainel({
   );
 }
 
+/** O lado do losango na aba. A régua usa a mesma medida, para medir o mesmo que se vê. */
+const LOSANGO_DA_ABA = 20;
+
 /**
  * Abas dos terminais, na linguagem do menu principal (pílula de 40 px, ativa afundada).
  * Os nomes nunca cortam: sem espaço, as abas paradas ficam só com o losango (nome na Dica).
@@ -405,8 +408,9 @@ function AbasTerminais({
           {abas.map((s) => (
             <span key={s.id} className="term-aba">
               <span className="term-aba-nome">
-                {/* Régua invisível, só para medir: sem texto nenhum. */}
-                <Losango tamanho={20} rotulo="" />
+                {/* Régua invisível, só para medir: no lugar do losango vai um vão do mesmo
+                    tamanho, para a peça 3D não gastar desenho onde ninguém a vê. */}
+                <span style={{ flex: "none", width: LOSANGO_DA_ABA }} />
                 <span>{nomeDo(s, pastaAtual)}</span>
               </span>
               <span className="term-aba-fechar" />
@@ -437,7 +441,7 @@ function AbasTerminais({
                     className="term-aba-nome"
                     onClick={() => onEscolher(s.id)}
                   >
-                    <Losango estado={estadoAqui} tamanho={20} rotulo="" />
+                    <Losango estado={estadoAqui} tamanho={LOSANGO_DA_ABA} rotulo="" />
                     {!soIcone && <span>{name}</span>}
                   </button>
                 </Dica>
