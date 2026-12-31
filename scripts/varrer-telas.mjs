@@ -19,6 +19,8 @@ import { acharChrome } from "./lib/chrome.mjs";
 const RAIZ = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SAIDA = resolve(process.argv[2] ?? join(tmpdir(), "ignis-capturas"));
 const SO = process.argv[3] ?? "";
+/** TEMA=ignis: fotografa tudo com um tema escolhido, como quem já tinha o seu antes. */
+const TEMA = process.env.TEMA ?? "";
 /** A primeira porta livre a partir desta: uma varredura anterior que não saiu limpa não atrapalha esta. */
 const portaLivre = (porta) =>
   new Promise((pronto) => {
@@ -175,9 +177,15 @@ function instalarSimulacao() {
   localStorage.setItem("ignis.semConta", "1");
   localStorage.setItem("ignis.quadros.resultados", JSON.stringify({ q1: { g: { ok: true, texto: "", em: 1 }, a: { ok: true, texto: "Já existe um card em andamento, então não comecei outro.\n\niniciou: não\ncard: 14161 em andamento", em: 1 }, c: { ok: true, texto: "", porta: "nao", em: 1 } } }));
   // ?tema=claro: o tema de papel da vitrine, para ver as telas fora do escuro de todos os embutidos.
-  if (new URLSearchParams(location.search).get("tema") === "claro" && window.__TEMA_CLARO) {
+  // ?tema=<id de um tema pronto> (ignis, vscode, …): como quem já tinha escolhido tema antes do
+  // preto e branco chegar. Sem ?tema, vale o padrão de agora.
+  const temaPedido = new URLSearchParams(location.search).get("tema");
+  if (temaPedido === "claro" && window.__TEMA_CLARO) {
     const claro = { id: "claro-de-teste", name: window.__TEMA_CLARO.name, builtin: false, colors: window.__TEMA_CLARO.colors };
     localStorage.setItem("ignis.temas.v1", JSON.stringify({ active: claro.id, custom: [claro], padrao: 4 }));
+    localStorage.setItem("ignis.temaPadrao", "1");
+  } else if (temaPedido) {
+    localStorage.setItem("ignis.temas.v1", JSON.stringify({ active: temaPedido, custom: [], padrao: 4 }));
     localStorage.setItem("ignis.temaPadrao", "1");
   }
   // Uma tela na janela dela: ?janela=tela-kanban.
@@ -926,9 +934,10 @@ try {
     // Com uma conta só, a escolha de conta nem aparece.
     // O seletor com o nome de conta mais comprido escolhido.
     ["bots-configurar-conta-comprida", async () => { await aba("^Bots"); await clicar(".bots-item", "^Dev"); await aba("^Configurar"); await rolarAte('select[aria-label="Conta do Claude"]'); }, "claude-conta-comprida"],
-    ["bots-configurar-contas-uma", async () => { await aba("^Bots"); await clicar(".bots-item", "^Dev"); await aba("^Configurar"); await rolarAte(".bots-rostos"); }, "uma-conta"],
+    // Com uma conta só, a linha "Conta do Claude" nem aparece: a âncora é a linha seguinte.
+    ["bots-configurar-contas-uma", async () => { await aba("^Bots"); await clicar(".bots-item", "^Dev"); await aba("^Configurar"); await rolarAte(".config-linha", "^Continuar a conversa"); }, "uma-conta"],
     ["bots-contas-limite", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await mandar("Revise os commits de hoje."); }, "limite"],
-    ["bots-rosto", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Configurar"); await rolarAte(".bots-rostos"); }],
+    // (A tela do seletor de cor do rosto saiu com o losango: a cor continua gravada, mas não se escolhe mais.)
     ["bots-memoria", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Memória"); }],
     ["quadros-todas", async () => aba("^Quadros")],
     ["quadros-automacao", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^Pegar o próximo"); await clicar("button", "^Mostrar tudo"); }],
@@ -1186,7 +1195,7 @@ try {
       if (so && !so.split(" ").includes(`${largura}x${altura}`)) continue;
       erros.length = 0;
       notas.length = 0;
-      await enviar("Page.navigate", { url: `http://127.0.0.1:${PORTA_APP}/?${new URLSearchParams({ ...(cenario && { cenario }), ...(qual && { janela: qual }), ...(tema && { tema }) })}` });
+      await enviar("Page.navigate", { url: `http://127.0.0.1:${PORTA_APP}/?${new URLSearchParams({ ...(cenario && { cenario }), ...(qual && { janela: qual }), ...((tema || TEMA) && { tema: tema || TEMA }) })}` });
       await sleep(900);
       await abrir();
       await sleep(500);
