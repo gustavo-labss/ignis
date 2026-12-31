@@ -151,7 +151,7 @@ function TelaLayout() {
           ))}
         </select>
       </Linha>
-      <Linha grupo nome="Ícone dos bots" nota="A peça de todos os bots e terminais, nas duas janelas. O estado continua aparecendo no movimento dela.">
+      <Linha grupo nome="Ícone dos bots" nota="O ícone de todos os bots e terminais, nas duas janelas. As Folhas giram enquanto o bot trabalha.">
         <span className="config-pecas">
           {PECAS.map((p) => (
             <Botao

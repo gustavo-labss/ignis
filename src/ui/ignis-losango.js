@@ -2,17 +2,17 @@
 // do Designer, desenhadas em WebGL pelo motor `losango3d.ts`, que entra sob demanda.
 //
 // A PEÇA é escolha do usuário (Configurações > Layout) e vale para o app inteiro; o ESTADO
-// manda só no movimento. Qualquer peça funciona com qualquer estado.
+// escolhe o MOVIMENTO. Qual movimento cada peça faz em cada estado está na lista das peças
+// (pecasDoLosango.ts); peça que não diz nada flutua. Hoje só as Folhas se mexem por dentro, e só
+// enquanto o bot trabalha: as outras três flutuam em todos os estados, à espera dos protótipos
+// novos do Designer.
 //
 // Atributos:
 //   peca     "5" Folhas, "6A" Completo, "6B" Linhas, "6C" Cristal. Sem o atributo, vale a
 //            escolha do usuário — é assim que os bots e os terminais pedem o losango.
-//   estado   "trabalhando"  gira sem parar (padrão)
-//            "esperando"    flutuação lenta
-//            "duvida"       igual a "esperando": a dúvida aparece nos pontinhos ao lado do nome
-//            "dormindo"     pousada, quase sem movimento
-//            "feliz"        um salto com um giro completo, uma vez, e depois quieta
-//            "raiva"        baixa, com um tremor curto que morre
+//   estado   "trabalhando" (padrão), "esperando", "duvida", "dormindo", "feliz" ou "raiva".
+//            A dúvida é igual à espera: ela aparece nos pontinhos ao lado do nome, não na figura.
+//            Quem não vê a figura recebe o estado pelo texto, não pelo movimento.
 //   tamanho  lado da caixa em pixels (de 20 a 96 no app)
 //   fundo    "escuro" (padrão) ou "claro": só diz em que superfície a peça está, para o
 //            contorno aparecer sobre uma superfície clara
@@ -32,7 +32,7 @@
 // Desenho e medidas da reserva: ignis-design/preto-e-branco/ESPEC.md (48x48, dois quadrados de 32).
 
 // Com extensão: assim o `node --test` de testes/ resolve o arquivo sem passar pelo Vite.
-import { PECAS, PECA_PADRAO, ehPeca } from './pecasDoLosango.ts'
+import { PECAS, PECA_PADRAO, ehPeca, movimentoDaPeca, duracaoDoMovimento } from './pecasDoLosango.ts'
 
 /** Os estados que o losango sabe mostrar. */
 const ESTADOS = ['trabalhando', 'duvida', 'raiva', 'feliz', 'esperando', 'dormindo']
@@ -59,17 +59,11 @@ export function escolheAPeca(qual) {
 }
 
 /**
- * Gestos que acontecem uma vez e param, em segundos. Passado isso a peça fica parada e o mesmo
- * quadro serve a todo mundo. Tem que durar mais que o movimento em `losango3d.ts`.
+ * O quadro de quando nada pode se mexer ("reduzir movimento"): o ponto do giro em que o leque
+ * das Folhas está mais aberto. Quem só flutua já está na própria pose de repouso, e para essas
+ * peças o valor só decide a altura da flutuação, que fica parada.
  */
-export const UMA_VEZ = { feliz: 1.4, raiva: 0.8 }
-
-/**
- * Quadro representativo de cada estado, para quando nada pode se mexer: o leque aberto, a peça
- * no alto do salto, a raiva já assentada. Nenhum deles pega a peça de perfil.
- * A dúvida tem o quadro da espera: na figura as duas são a mesma coisa.
- */
-export const POSE = { trabalhando: 2.72, esperando: 0.8, duvida: 0.8, dormindo: 0, feliz: 0.63, raiva: 1.2 }
+export const POSE = 2.72
 
 /** Os dois quadrados da referência: 32 de lado, centrados na caixa de 48. */
 const QUADRADO = 'x="8" y="8" width="32" height="32"'
@@ -100,13 +94,13 @@ export function desenha(peca, tamanho) {
   const p = tamanho <= PEQUENO
   const grosso = p ? 4.5 : tamanho >= GRANDE ? 2.5 : 3.5
   const frente = `<rect class="frente" ${QUADRADO}/>`
-  const fundo = `<rect class="fundo" ${QUADRADO}/>`
   const arestas = `<rect class="aro" x="10" y="10" width="28" height="28" stroke-width="${grosso}"/>`
 
   switch (peca) {
-    // 5 Lâminas: o leque no meio do giro, quadrado reto na frente e losango atrás.
+    // 5 Folhas: o leque aberto, três lâminas desencontradas — é a mesma figura que a peça 3D
+    // mostra quando está parada, e tem que se ver uma a uma até em 20 px.
     case '5':
-      return fundo + frente
+      return `<rect class="folha atras" ${QUADRADO}/><rect class="folha meio" ${QUADRADO}/><rect class="folha" ${QUADRADO}/>`
     // 6A: as arestas com o cristal dentro.
     case '6A':
       return arestas + `<rect class="cristal" x="18" y="18" width="12" height="12"/>`
@@ -133,29 +127,30 @@ const CSS = `
 
   .lz rect { transform-origin: 24px 24px }
   .frente { fill: currentColor; transform: rotate(45deg) }
-  .fundo { fill: currentColor; fill-opacity: .22 }
   .aro { fill: none; stroke: currentColor; transform: rotate(45deg) }
   /* O cristal de dentro da 6A: o mesmo losango, menor e mais apagado. */
   .cristal { fill: currentColor; fill-opacity: .55; transform: rotate(45deg) }
 
-  /* A reserva nunca se mexe. As Folhas ficam no quadro do leque aberto (quadrado reto na
-     frente, losango apagado atrás), que é como a peça aparece de verdade. */
-  .peca-5 .frente { transform: none }
-  .peca-5 .fundo { transform: rotate(45deg) }
+  /* A reserva nunca se mexe. As Folhas ficam no quadro do leque aberto, que é como a peça 3D
+     aparece parada: três lâminas desencontradas, a de trás menor e mais apagada. */
+  .folha { fill: currentColor }
+  .atras { fill-opacity: .24; transform: rotate(48deg) scale(.86) }
+  .meio { fill-opacity: .5; transform: rotate(24deg) scale(.93) }
 `
 
 /* ---------- quando desenhar ---------- */
 
 /**
- * Em que ponto do gesto o estado está: `t` em segundos e `fim` quando nada mais vai se mexer.
- * `inicio` é o relógio de quando o estado entrou, e `agora` é o do quadro.
+ * Em que ponto do movimento a peça está: `t` em segundos e `fim` quando nada mais vai se mexer.
+ * `inicio` é o relógio de quando o estado entrou, e `agora` é o do quadro. Movimento que acaba
+ * (duração maior que zero) congela no último quadro; os de agora não acabam.
  */
-export function quadroDoEstado(estado, inicio, agora, reduzido) {
-  if (reduzido) return { t: POSE[estado] ?? 0, fim: true }
-  const dura = UMA_VEZ[estado]
+export function quadroDoMovimento(movimento, inicio, agora, reduzido) {
+  if (reduzido) return { t: POSE, fim: true }
+  const dura = duracaoDoMovimento(movimento)
   if (!dura) return { t: agora / 1000, fim: false }
   const passado = Math.max(0, agora - inicio) / 1000
-  // o gesto de uma vez só anda em passos de 1/30 s: quem entrou junto reparte o mesmo desenho
+  // o movimento de uma vez só anda em passos de 1/30 s: quem entrou junto reparte o mesmo desenho
   return passado >= dura ? { t: dura, fim: true } : { t: Math.round(passado * 30) / 30, fim: false }
 }
 
@@ -166,7 +161,8 @@ export function quadroDoEstado(estado, inicio, agora, reduzido) {
 export function chaveDoDesenho(estado, peca, lado, fundo, t, fim, pequeno = false) {
   // `pequeno` entra na chave porque muda o enquadramento: dois tamanhos que arredondam para o mesmo
   // lado em pixels (59,9 e 60,1 com dpr 2) não podem repartir o desenho se um deles for justo.
-  return `${peca}|${estado}|${fundo}|${lado}|${pequeno ? 'justo' : 'folga'}|${fim ? 'fim' : UMA_VEZ[estado] ? t.toFixed(2) : 'anda'}`
+  const dura = duracaoDoMovimento(movimentoDaPeca(peca, estado))
+  return `${peca}|${estado}|${fundo}|${lado}|${pequeno ? 'justo' : 'folga'}|${fim ? 'fim' : dura ? t.toFixed(2) : 'anda'}`
 }
 
 /* ---------- o palco: um motor, um relógio, um desenho por combinação ---------- */
@@ -233,7 +229,7 @@ function desenhaTodos(ms) {
     if (!lado) continue
     const estado = el.estado
     const peca = el.peca
-    const { t, fim } = quadroDoEstado(estado, el.inicio ?? ms, ms, reduzido)
+    const { t, fim } = quadroDoMovimento(movimentoDaPeca(peca, estado), el.inicio ?? ms, ms, reduzido)
     if (!fim) mexendo = true
     const pequeno = tamanho < GRANDE
     const chave = chaveDoDesenho(estado, peca, lado, el.fundo, t, fim, pequeno)

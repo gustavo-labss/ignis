@@ -4,9 +4,9 @@ import type { EstadoDoLosango } from "../rosto";
 /** Em que superfície a peça está: só muda o tom do contorno. */
 export type FundoDoLosango = "escuro" | "claro";
 
-/** A lista das peças mora em `pecasDoLosango.ts`, que é o único lugar que as conhece. */
-export type { PecaDoLosango } from "./pecasDoLosango";
-import type { PecaDoLosango } from "./pecasDoLosango";
+/** A lista das peças e dos movimentos mora em `pecasDoLosango.ts`, o único lugar que as conhece. */
+export type { Movimento, PecaDoLosango } from "./pecasDoLosango";
+import type { Movimento, PecaDoLosango } from "./pecasDoLosango";
 
 /** A peça que vale para quem não pede nenhuma: a que o usuário escolheu nas Configurações. */
 export declare function pecaDoApp(): PecaDoLosango;
@@ -14,18 +14,15 @@ export declare function pecaDoApp(): PecaDoLosango;
 /** Troca a peça de todo mundo que não pediu uma. Valor desconhecido volta ao padrão. */
 export declare function escolheAPeca(qual: unknown): void;
 
-/** Gestos que acontecem uma vez e param, em segundos. */
-export declare const UMA_VEZ: Partial<Record<EstadoDoLosango, number>>;
-
-/** Quadro representativo de cada estado, para quando nada pode se mexer. */
-export declare const POSE: Record<EstadoDoLosango, number>;
+/** O quadro de quando nada pode se mexer: o leque das Folhas aberto. */
+export declare const POSE: number;
 
 /** O conteúdo do SVG de reserva de uma peça, na grossura de traço que o tamanho pede. */
 export declare function desenha(peca: PecaDoLosango, tamanho: number): string;
 
-/** Em que ponto do gesto o estado está, e se ele já acabou. */
-export declare function quadroDoEstado(
-  estado: EstadoDoLosango,
+/** Em que ponto do movimento a peça está, e se ele já acabou. */
+export declare function quadroDoMovimento(
+  movimento: Movimento,
   inicio: number,
   agora: number,
   reduzido: boolean,

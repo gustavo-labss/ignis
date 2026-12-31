@@ -48,8 +48,8 @@ Object.assign(globalThis, {
   // o motor é pedido sem pressa; aqui sem espera nenhuma
   requestIdleCallback: (fn: () => void) => setTimeout(fn, 0),
 });
-const { IgnisLosango, POSE, UMA_VEZ, chaveDoDesenho, desenha, escolheAPeca, pecaDoApp, quadroDoEstado } = await import("../src/ui/ignis-losango.js");
-const { PECAS, PECA_PADRAO } = await import("../src/ui/pecasDoLosango.ts");
+const { IgnisLosango, POSE, chaveDoDesenho, desenha, escolheAPeca, pecaDoApp, quadroDoMovimento } = await import("../src/ui/ignis-losango.js");
+const { MOVIMENTOS, MOVIMENTO_PADRAO, PECAS, PECA_PADRAO, duracaoDoMovimento, movimentoDaPeca } = await import("../src/ui/pecasDoLosango.ts");
 
 const FONTE_COMPONENTE = readFileSync(new URL("../src/ui/ignis-losango.js", import.meta.url), "utf8");
 const FONTE_MOTOR = readFileSync(new URL("../src/ui/losango3d.ts", import.meta.url), "utf8");
@@ -82,18 +82,16 @@ test("as quatro peças da rodada 3 estão num lugar só, e o padrão é a 6A", (
 test("o desenho não depende mais do estado: acabou o mapa de peça por estado", () => {
   assert.doesNotMatch(FONTE_COMPONENTE, /PECA_DO_ESTADO/);
   assert.doesNotMatch(FONTE_MOTOR, /PECA_DO_ESTADO/);
-  // a peça entra no motor por fora, e o estado é só o movimento
+  // a peça entra no motor por fora, e o estado só escolhe o movimento
   assert.match(FONTE_MOTOR, /export function desenhaPeca\(peca: PecaDoLosango, estado: EstadoDoLosango/);
-  // um gesto só, que serve às quatro peças, e cada peça atende a todos os estados
-  assert.match(FONTE_MOTOR, /function gesto\(/);
-  for (const estado of ESTADOS) assert.match(FONTE_MOTOR, new RegExp(`${estado}:`), estado);
+  // um gesto de fora só, que serve às quatro peças
+  assert.match(FONTE_MOTOR, /function gesto\(s: Palco, t: number\)/);
+  // e cada peça desenha em qualquer estado
+  for (const peca of IDS) for (const estado of ESTADOS) assert.ok(movimentoDaPeca(peca, estado), `${peca} ${estado}`);
 });
 
 test("a dúvida não tem mais figura própria: na peça, ela é igual a esperando", () => {
-  assert.equal(POSE.duvida, POSE.esperando);
-  // o movimento dos dois é o mesmo no motor
-  const ritmo = (estado: string) => FONTE_MOTOR.match(new RegExp(`${estado}: \\{([^}]+)\\}`))![1].trim();
-  assert.equal(ritmo("duvida"), ritmo("esperando"));
+  for (const peca of IDS) assert.equal(movimentoDaPeca(peca, "duvida"), movimentoDaPeca(peca, "esperando"), peca);
 });
 
 test("nenhuma peça leva o quadrado cinza atrás, nem rosto, nem símbolo", () => {
@@ -106,45 +104,56 @@ test("nenhuma peça leva o quadrado cinza atrás, nem rosto, nem símbolo", () =
   assert.doesNotMatch(FONTE_MOTOR, /glifo|mask=|corte\(/);
 });
 
-test("o gesto que acontece uma vez dura mais do que o movimento no motor", () => {
-  const salto = Number(FONTE_MOTOR.match(/const SALTO = ([\d.]+)/)![1]);
-  const tremor = Number(FONTE_MOTOR.match(/const TREMOR = ([\d.]+)/)![1]);
-  // se o palco declarasse o fim antes da hora, a peça congelaria no meio do salto
-  assert.ok(UMA_VEZ.feliz >= salto, `${UMA_VEZ.feliz} >= ${salto}`);
-  assert.ok(UMA_VEZ.raiva >= tremor, `${UMA_VEZ.raiva} >= ${tremor}`);
+/* ---------- o movimento mora junto da peça ---------- */
+
+test("sem movimento definido para o estado, a peça flutua", () => {
+  assert.equal(MOVIMENTO_PADRAO, "flutua");
+  // estado que nenhuma peça declara, estado inventado, peça inventada, lixo: todos flutuam
+  for (const estado of ["dormindo", "feliz", "raiva", "esperando", "duvida", "andando", "", null, undefined, 7]) {
+    assert.equal(movimentoDaPeca("5", estado), "flutua", String(estado));
+  }
+  for (const peca of ["6A", "6B", "6C"]) for (const estado of ESTADOS) assert.equal(movimentoDaPeca(peca, estado), "flutua", `${peca} ${estado}`);
+  for (const errado of ["7", "", null, undefined, {}]) assert.equal(movimentoDaPeca(errado, "trabalhando"), "flutua", String(errado));
+});
+
+test("só as Folhas giram, e só enquanto o bot trabalha", () => {
+  assert.equal(movimentoDaPeca("5", "trabalhando"), "gira");
+  for (const peca of IDS.filter((p) => p !== "5")) assert.equal(movimentoDaPeca(peca, "trabalhando"), "flutua", peca);
+  // o motor conhece os mesmos movimentos que a lista das peças, e nenhum a mais
+  for (const nome of Object.keys(MOVIMENTOS)) assert.match(FONTE_MOTOR, new RegExp(`"${nome}"|${nome}\\b`), nome);
+  assert.match(FONTE_MOTOR, /function relogio\(t: number, movimento: Movimento, pose: number\)/);
+  // o salto do "terminou", o tremor do "erro" e o quase parado do "dormindo" saíram por ora
+  assert.doesNotMatch(FONTE_MOTOR, /const SALTO|const TREMOR/);
+  // e nenhuma peça olha mais para o estado para se mexer: só recebe o movimento
+  assert.doesNotMatch(FONTE_MOTOR, /anda\(t, pequeno, estado\)/);
+  // três implementações para quatro peças: a 6A e a 6B são a mesma, com e sem o cristal dentro
+  assert.equal(FONTE_MOTOR.match(/anda\(t, pequeno, movimento\)/g)?.length, 3);
 });
 
 /* ---------- quando desenhar ---------- */
 
-test("feliz e raiva acabam e param; os outros estados não param", () => {
-  for (const estado of ["feliz", "raiva"] as const) {
-    const dura = UMA_VEZ[estado]!;
-    const comecou = quadroDoEstado(estado, 1000, 1000, false);
-    assert.equal(comecou.fim, false, estado);
-    assert.equal(comecou.t, 0, estado);
-    // passos de 1/30 s: quem entrou junto reparte o mesmo desenho
-    assert.equal(quadroDoEstado(estado, 1000, 1040, false).t, 1 / 30, estado);
-    assert.equal(quadroDoEstado(estado, 1000, 1033, false).t, 1 / 30, estado);
-    const acabou = quadroDoEstado(estado, 1000, 1000 + dura * 1000 + 1, false);
-    assert.deepEqual(acabou, { t: dura, fim: true }, estado);
+test("nenhum movimento de hoje acaba: a peça não congela sozinha", () => {
+  for (const nome of Object.keys(MOVIMENTOS)) {
+    assert.equal(duracaoDoMovimento(nome), 0, nome);
+    const q = quadroDoMovimento(nome as never, 0, 9e6, false);
+    assert.equal(q.fim, false, nome);
+    assert.equal(q.t, 9000, nome);
   }
-  for (const estado of ["trabalhando", "esperando", "duvida", "dormindo"] as const) {
-    const q = quadroDoEstado(estado, 0, 9e6, false);
-    assert.equal(q.fim, false, estado);
-    assert.equal(q.t, 9000, estado);
-  }
+  // movimento que não existe também não acaba, e não deixa a peça sem relógio
+  assert.equal(duracaoDoMovimento("salta"), 0);
+  assert.equal(quadroDoMovimento("salta" as never, 0, 3000, false).t, 3);
 });
 
-test("com movimento reduzido, cada estado tem um quadro só e nada se mexe", () => {
-  for (const estado of ESTADOS) {
-    const q = quadroDoEstado(estado, 0, 1234, true);
-    assert.equal(q.fim, true, estado);
-    assert.equal(q.t, POSE[estado], estado);
+test("com movimento reduzido, é um quadro só e nada se mexe", () => {
+  for (const nome of Object.keys(MOVIMENTOS)) {
+    const q = quadroDoMovimento(nome as never, 0, 1234, true);
+    assert.equal(q.fim, true, nome);
+    assert.equal(q.t, POSE, nome);
     // o mesmo quadro sempre, por mais que o relógio ande
-    assert.deepEqual(quadroDoEstado(estado, 0, 9e6, true), q, estado);
+    assert.deepEqual(quadroDoMovimento(nome as never, 0, 9e6, true), q, nome);
   }
-  // trabalhando para com o leque aberto, e não no começo, senão vira um losango chapado
-  assert.ok(POSE.trabalhando > 0);
+  // parado, o leque das Folhas fica aberto: é a pose de repouso delas, e não o começo do giro
+  assert.equal(POSE, Number(FONTE_MOTOR.match(/export const REPOUSO_5 = ([\d.]+)/)![1]));
 });
 
 test("um desenho por combinação de peça, estado, tamanho e fundo", () => {
@@ -157,10 +166,10 @@ test("um desenho por combinação de peça, estado, tamanho e fundo", () => {
   for (const outra of IDS.filter((p) => p !== "6A")) assert.notEqual(chave("duvida", "6A", 48, "escuro"), chave("duvida", outra, 48, "escuro"), outra);
   // o fundo entra na conta: a peça sobre cinza claro tem outro contorno
   assert.notEqual(chave("duvida", "6A", 48, "escuro"), chave("duvida", "6A", 48, "claro"));
-  // nos gestos de uma vez, o ponto do gesto separa; nos sem fim, o relógio é o mesmo para todos
-  assert.notEqual(chaveDoDesenho("feliz", "6A", 48, "escuro", 0.2, false), chaveDoDesenho("feliz", "6A", 48, "escuro", 0.5, false));
+  // nos movimentos sem fim, o relógio é o mesmo para todos: um desenho serve a quem está igual
   assert.equal(chaveDoDesenho("duvida", "6A", 48, "escuro", 0.2, false), chaveDoDesenho("duvida", "6A", 48, "escuro", 0.5, false));
-  // acabado o gesto, todo mundo volta a repartir o mesmo quadro parado
+  assert.equal(chaveDoDesenho("trabalhando", "5", 48, "escuro", 0.2, false), chaveDoDesenho("trabalhando", "5", 48, "escuro", 0.5, false));
+  // parado, todo mundo reparte o mesmo quadro
   assert.equal(chaveDoDesenho("feliz", "6A", 48, "escuro", 1.4, true), chaveDoDesenho("feliz", "6A", 48, "escuro", 1.4, true));
 });
 
@@ -176,8 +185,11 @@ test("a reserva em SVG desenha a mesma peça do 3D, sem rosto e sem símbolo", (
   assert.doesNotMatch(linhas, /class="cristal"/);
   assert.match(completo, /class="aro"[\s\S]*class="cristal"/);
   assert.match(cristal, /class="frente"/);
-  assert.match(folhas, /class="fundo"[\s\S]*class="frente"/);
-  assert.match(FONTE_COMPONENTE, /\.peca-5 \.frente \{ transform: none \}/);
+  // 5: o leque aberto, três lâminas em inclinações diferentes — nunca um quadrado chapado
+  const lamina = [...folhas.matchAll(/class="folha([^"]*)"/g)].map((m) => m[1].trim());
+  assert.deepEqual(lamina, ["atras", "meio", ""]);
+  const giro = (classe: string) => Number(FONTE_COMPONENTE.match(new RegExp(`\\.${classe} \\{[^}]*rotate\\(([\\d.]+)deg\\)`))![1]);
+  assert.ok(giro("atras") > giro("meio") && giro("meio") > 0, `${giro("atras")} > ${giro("meio")} > 0`);
   // nada de "?", "!", certo, máscara ou rosto em nenhuma figura
   for (const figura of figuras) assert.doesNotMatch(figura, /mask|path|glifo|ponto|text/);
   // a reserva nunca se mexe: não sobrou animação nenhuma no CSS
