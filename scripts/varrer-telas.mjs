@@ -585,7 +585,14 @@ const perfil = mkdtempSync(join(tmpdir(), "ignis-chrome-"));
 // reserva parada e a foto não mostraria as peças. O SwiftShader desenha por software, na CPU.
 // Com GPU=1 ele tenta a placa de verdade (Metal, no Mac). Serve para medir o custo real; para as
 // fotos o SwiftShader é melhor, porque sai igual em qualquer máquina.
-const VIDEO = process.env.GPU === "1" ? ["--use-gl=angle", "--use-angle=metal"] : ["--enable-unsafe-swiftshader", "--use-gl=angle", "--use-angle=swiftshader"];
+// SEM_WEBGL=1 desliga o WebGL de vez: é o computador que não tem, e aí a foto mostra a reserva
+// em SVG, que é o que esse usuário vê.
+const VIDEO =
+  process.env.SEM_WEBGL === "1"
+    ? ["--disable-webgl", "--disable-webgl2"]
+    : process.env.GPU === "1"
+      ? ["--use-gl=angle", "--use-angle=metal"]
+      : ["--enable-unsafe-swiftshader", "--use-gl=angle", "--use-angle=swiftshader"];
 const chrome = spawn(CHROME, ["--headless=new", `--remote-debugging-port=${PORTA_CDP}`, `--user-data-dir=${perfil}`, ...VIDEO, ...(process.getuid?.() === 0 ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore" });
 /**
  * Segundos de CPU gastos pelo navegador inteiro desde que ele abriu: o processo principal e todos os
@@ -1382,6 +1389,14 @@ try {
       await sleep(300);
     }],
     ["temas", ajustes("Temas")],
+    // Troca de tema com o app aberto, sem recarregar: o contorno das peças tem de acompanhar.
+    // Com TEMA=claro a foto sai indo do tema claro do usuário para o preto e branco escuro.
+    ["temas-trocado-ao-vivo", async () => {
+      await ajustes("Temas")();
+      await clicar(".theme-card .ui-item-principal", "Preto e BrancoPronto");
+      await esc();
+      await aba("^Bots");
+    }, "bots-duvida"],
     ["layout", ajustes("Layout")],
     ["vigia", ajustes("Vigia")],
     ["skills", ajustes("Skills")],

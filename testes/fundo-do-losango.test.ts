@@ -29,8 +29,22 @@ test("cor que não dá para ler conta como escura, que é o fundo da maioria dos
   assert.equal(fundoClaro(""), false);
 });
 
-test("o logo do rodapé não olha o id do tema para escolher o fundo da peça", () => {
-  const fonte = readFileSync(new URL("../src/Logo.tsx", import.meta.url), "utf8");
-  assert.ok(fonte.includes("useFundoDoElemento"), "o logo devia medir a cor real do rodapé");
-  assert.ok(!/PRETO_E_BRANCO_ID|data-tema|tema\.id/.test(fonte), "o logo não pode decidir pelo id do tema");
+test("toda peça mede sozinha a cor do fundo onde está, sem olhar o id do tema", () => {
+  const embrulho = readFileSync(new URL("../src/ui/Losango.tsx", import.meta.url), "utf8");
+  assert.ok(embrulho.includes("useFundoDoElemento"), "o embrulho devia medir a cor real do fundo");
+  assert.match(embrulho, /fundo: superficie/, "a superfície medida devia chegar na peça");
+  assert.match(embrulho, /fundo \?\? medido|fundo\?:/, "quem passar fundo à mão continua mandando");
+
+  // Ninguém decide pelo nome do tema: nos temas do usuário o aplicativo não sabe o nome.
+  for (const arquivo of ["../src/Logo.tsx", "../src/ui/Losango.tsx", "../src/fundoDoElemento.ts"]) {
+    const fonte = readFileSync(new URL(arquivo, import.meta.url), "utf8");
+    assert.ok(!/PRETO_E_BRANCO_ID|data-tema|tema\.id/.test(fonte), `${arquivo} não pode decidir pelo id do tema`);
+  }
+});
+
+test("a medida é no montar e na troca de tema, nunca a cada quadro", () => {
+  const fonte = readFileSync(new URL("../src/fundoDoElemento.ts", import.meta.url), "utf8");
+  assert.ok(fonte.includes("MutationObserver"), "a troca de tema reescreve as cores na raiz; é o que se vigia");
+  assert.match(fonte, /attributeFilter: \["style", "class", "data-theme"\]/);
+  assert.ok(!/requestAnimationFrame|setInterval/.test(fonte), "medir a cada quadro custaria caro");
 });

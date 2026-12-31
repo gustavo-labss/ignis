@@ -1,27 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getVersion } from "@tauri-apps/api/app";
 import { JanelaDeRelato } from "./RelatarErro";
 import { errosRecentes } from "./relatoErro";
 import { Botao, Icone, Losango } from "./ui";
-import { superficieDe, type Superficie } from "./corDoFundo";
-import { useThemeState } from "./themes";
 import "./Logo.css";
-
-/**
- * Em que superfície o elemento está, medida na cor que o fundo tem de verdade. Mede depois de
- * pintar e de novo a cada troca de tema, que é quando o applyTheme reescreve as cores na raiz.
- * Pela cor, e não pelo nome do tema: assim a peça aparece também nos temas claros e nos que o
- * usuário criou, que o aplicativo não tem como conhecer.
- */
-function useFundoDoElemento(ref: RefObject<HTMLElement | null>): Superficie {
-  const tema = useThemeState();
-  const [fundo, setFundo] = useState<Superficie>("escuro");
-  useLayoutEffect(() => {
-    if (ref.current) setFundo(superficieDe(ref.current));
-  }, [ref, tema]);
-  return fundo;
-}
 
 export type InfoDoProjeto = {
   projeto: { pasta: string; branch: string | null; repositorios: number } | null;
@@ -40,8 +23,6 @@ export function Logo({ projeto, recarregando, onRecarregar }: InfoDoProjeto) {
   const caixa = useRef<HTMLDivElement>(null);
   const cartao = useRef<HTMLDivElement>(null);
   const [lugar, setLugar] = useState({ left: 0, bottom: 0 });
-  /** O contorno da peça segue a cor que o rodapé tem de verdade, em qualquer tema. */
-  const fundo = useFundoDoElemento(caixa);
 
   useLayoutEffect(() => {
     if (!aberto) return;
@@ -99,8 +80,9 @@ export function Logo({ projeto, recarregando, onRecarregar }: InfoDoProjeto) {
         <button type="button" className="topo-logo" aria-label="Sobre o IGNIS" aria-expanded={aberto} onClick={() => mudar(true, 0)}>
           {/* A marca é sempre a 6A, escolha o usuário o que escolher para os bots: logo é logo.
               Aqui a peça não é o estado de ninguém — fica num dos estados calmos, porque girando
-              pareceria que o IGNIS está trabalhando. Sem texto. */}
-          <Losango peca="6A" estado="esperando" tamanho={22} fundo={fundo} rotulo="" />
+              pareceria que o IGNIS está trabalhando. Sem texto. O contorno a própria peça mede,
+              na cor que o rodapé tem de verdade. */}
+          <Losango peca="6A" estado="esperando" tamanho={22} rotulo="" />
         </button>
         {/* Fora do rodapé, que corta o que passa da altura dele. */}
         {aberto &&

@@ -1,5 +1,6 @@
-import { createElement } from "react";
+import { createElement, useRef } from "react";
 import { textoDoEstado, type EstadoDoLosango } from "../rosto";
+import { useFundoDoElemento } from "../fundoDoElemento";
 import { ouvirPreferencias, preferencias } from "../preferencias";
 import type { FundoDoLosango } from "./ignis-losango";
 import type { PecaDoLosango } from "./pecasDoLosango";
@@ -19,7 +20,11 @@ type Props = {
   estado?: EstadoDoLosango;
   /** Lado da caixa em pixels. */
   tamanho?: number;
-  /** Em que superfície a peça está: só muda o tom do contorno, para ele aparecer. */
+  /**
+   * Em que superfície a peça está: só muda o tom do contorno, para ele aparecer. Sem isto, a
+   * peça mede sozinha a cor do fundo onde está — é o que vale em qualquer tema, inclusive nos
+   * claros que o usuário cria. Passe um valor só quando já souber a resposta.
+   */
   fundo?: FundoDoLosango;
   /**
    * O texto de quem não vê a figura. Sem ele, sai do estado. Vazio esconde o losango do leitor
@@ -29,14 +34,17 @@ type Props = {
 };
 
 /** O losango do IGNIS: é o rosto de bots, de terminais e da marca no rodapé. */
-export function Losango({ peca, estado = "esperando", tamanho = 48, fundo = "escuro", rotulo }: Props) {
+export function Losango({ peca, estado = "esperando", tamanho = 48, fundo, rotulo }: Props) {
   const texto = rotulo ?? textoDoEstado(estado);
+  const caixa = useRef<HTMLElement>(null);
+  const superficie = useFundoDoElemento(caixa, fundo);
   return createElement("ignis-losango", {
+    ref: caixa,
     // sem peça, nada de atributo: aí o componente usa a escolha do usuário
     ...(peca ? { peca } : null),
     estado,
     tamanho,
-    fundo,
+    fundo: superficie,
     // a peça não tem rosto nem símbolo: o estado só chega por este texto, no leitor de tela e na dica
     ...(texto
       ? { role: "img", "aria-label": texto, title: texto }
