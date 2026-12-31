@@ -1,8 +1,8 @@
 // Os blocos das automações: gatilho, bot, condição e saída. Cada um mostra o que faz, o que falta e como terminou.
 import { memo, useEffect, useState, type ReactNode } from "react";
 import { inativo, type Bot } from "../robos";
-import { rostoDoBot } from "../rosto";
-import { Botao, BotaoIcone, Campo, Engrenagem, Icone, Liga, Seletor, type NomeDeIcone } from "../ui";
+import { RostoDoBot } from "../RostoDoBot";
+import { Botao, BotaoIcone, Campo, Icone, Liga, Seletor, type NomeDeIcone } from "../ui";
 import { falta, type Resultado } from "./fluxo";
 import type { Parte } from "./loja";
 import type { Agente, Bloco, Condicao, Destino, Gatilho, Operador, Quando, Quadro, Saida, TipoDeBloco } from "./modelo";
@@ -159,7 +159,7 @@ function BlocoAgente({ b, estado, resultado, bots, ...resto }: De<Agente>) {
   return (
     <Moldura tipo="agente" estado={estado}>
       <div className="q-quem">
-        {bot && <Engrenagem {...rostoDoBot(bot.config)} estado={estado.rodando ? "trabalhando" : "dormindo"} tamanho={24} ampliavel />}
+        {bot && <RostoDoBot bot={bot} rodando={estado.rodando ? {} : undefined} tamanho={24} />}
         <Seletor rotulo="Bot" rotuloOculto opcoes={opcoes} value={bot ? b.bot : ""} erro={parado || undefined} onChange={(e) => resto.acoes.mudar({ ...b, bot: e.target.value })} />
       </div>
       <Campo multilinha rotulo="O que ele deve fazer" rotuloOculto rows={4} placeholder={bots.length ? "O que ele deve fazer. Vazio: a função dele." : "Crie um bot na tela Bots primeiro."} value={b.pedido} onChange={(e) => resto.acoes.mudar({ ...b, pedido: e.target.value })} />
@@ -225,7 +225,7 @@ export function BlocoResumido({ bloco: b, bots, resultado, rodando }: { bloco: B
   return (
     <Moldura tipo={b.tipo} estado={{ resultado, rodando }} entra={b.tipo !== "gatilho"} sai={b.tipo === "gatilho" || b.tipo === "agente"}>
       <div className="q-resumo">
-        {bot && <Engrenagem {...rostoDoBot(bot.config)} estado={rodando ? "trabalhando" : "dormindo"} tamanho={24} ampliavel />}
+        {bot && <RostoDoBot bot={bot} rodando={rodando ? {} : undefined} tamanho={24} />}
         <span className="q-resumo-titulo ui-corte">{titulo}</span>
       </div>
       {sub && <p className="q-resumo-sub">{sub}</p>}

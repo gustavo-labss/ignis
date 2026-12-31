@@ -2,7 +2,6 @@
 
 use crate::{platform, run_cmd};
 use std::path::Path;
-use std::process::Command;
 
 /// Separador dos campos nas saídas do git.
 pub const SEP: char = '\x1f';
@@ -10,13 +9,9 @@ pub const SEP: char = '\x1f';
 /// Nomes comuns da branch principal, na ordem de preferência.
 const PRINCIPAIS: &[&str] = &["main", "master", "producao", "production", "trunk"];
 
+/// Toda leitura deste módulo sai de `platform::git`: é lá que ficam as travas e o formato da saída.
 pub fn git(repo: &Path, args: &[&str]) -> Result<String, String> {
-    let mut cmd: Command = platform::background("git");
-    // A saída precisa ser igual em qualquer idioma e configuração, porque é lida aqui.
-    cmd.env("LC_ALL", "C").env("GIT_TERMINAL_PROMPT", "0").arg("-C").arg(repo);
-    cmd.args(["-c", "core.quotePath=false", "-c", "i18n.logOutputEncoding=utf-8"]);
-    cmd.args(["-c", "log.showSignature=false", "-c", "color.ui=false"]);
-    run_cmd(cmd.args(args))
+    run_cmd(&mut platform::git(repo, args))
 }
 
 /// Saída de uma linha; `None` quando o git recusa ou não responde nada.

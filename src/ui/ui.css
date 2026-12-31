@@ -289,6 +289,61 @@
   color: var(--error);
 }
 
+/* ----- Avisos (pilha do canto de cima, à direita) ----- */
+.ui-avisos {
+  position: fixed;
+  /* No alto: embaixo a pilha cobria o campo de escrever, o enviar/parar e a fila do bot. Abaixo das abas do
+     bot, da barra do Git e do filtro do Kanban: mais acima, a pilha tapava o nome do bot e as abas dele. */
+  top: calc(var(--alt-faixa, 44px) + var(--alt-abaixo-da-faixa, 128px));
+  right: var(--esp-folga);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-itens);
+  width: var(--quadro-aviso);
+}
+.ui-aviso {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--esp-itens);
+  padding: var(--esp-cartao);
+  border-radius: var(--neo-r-modal);
+  background: var(--bg-2);
+  box-shadow: var(--neo-elevado);
+}
+.ui-aviso > .icone {
+  margin-top: 6px;
+  color: var(--accent);
+}
+.ui-aviso-textos {
+  flex: 1;
+  min-width: 0;
+}
+.ui-aviso-textos p {
+  max-height: 10rem;
+  margin: 0;
+  overflow-y: auto;
+  color: var(--neo-texto-2);
+  font-size: var(--ui-texto-p);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ui-aviso-botoes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--esp-dentro);
+  margin-top: var(--esp-dentro);
+}
+/* O cartão já é bg-2: nele o botão comum some no fundo e parece texto solto. */
+.ui-aviso-botoes .ui-botao:not(:disabled):not([aria-disabled="true"]),
+.ui-avisos > .ui-botao {
+  background: var(--bg-3);
+}
+.ui-aviso-botoes .ui-botao:hover:not(:disabled):not([aria-disabled="true"]),
+.ui-avisos > .ui-botao:hover {
+  background: var(--neo-fundo-hover);
+}
+
 /* ----- Cartão ----- */
 .ui-cartao {
   min-width: 0;
@@ -430,6 +485,10 @@
 .ui-item-sub {
   font-size: var(--ui-texto-p);
   color: var(--neo-texto-2);
+}
+/* A segunda linha conta algo errado com o item: uma conta sem login, por exemplo. */
+.ui-item-sub-erro {
+  color: var(--error);
 }
 .ui-item.ui-ativo .ui-item-titulo {
   color: var(--accent);

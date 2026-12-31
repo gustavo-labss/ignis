@@ -8,10 +8,16 @@
 //! O que mudou foi só onde essa pasta fica no disco (`~/.config/minicode` → `~/.config/ignis`),
 //! e disso cuida `crate::migracao`.
 //!
+//! O último teste é a versão anterior, a 0.11, na mesma conta: ela não conhece os pedaços das
+//! imagens nem a pasta portátil dos anexos. Ela também é SIMULADA, do jeito que ela mexe na conta:
+//! só enxerga os arquivos de `conhecido`, guarda o texto exatamente como recebeu e, ao enviar,
+//! regrava apenas as chaves que conhece — é isso que `nuvem::enviar` faz com `de` e `para`.
+//!
 //! O que NÃO está provado aqui: que a 0.7.0 de verdade, instalada, lê o que o IGNIS enviou.
 //! Isso só uma instalação lado a lado prova.
 
-use super::dados::{aplicar, retrato};
+use super::dados::{aplicar, conhecido, retrato};
+use super::ida_e_volta::{bytes_de_png, cartao, imagem, quadro, Nuvem, Pc, PNG};
 use crate::board::MARCAS;
 use super::juntar::{juntar, Arquivos, ARQUIVADAS};
 use std::fs;
@@ -33,7 +39,7 @@ fn poe(base: &Path, nome: &str, texto: &str) {
 /// O que o computador na 0.7.0 subiu, exatamente como ela monta cada arquivo.
 fn da_070() -> Arquivos {
     let mut a = Arquivos::new();
-    a.insert("kanban.json".into(), r#"{"colunas":[{"id":"fazer","titulo":"A fazer","cartoes":[{"id":"c1","texto":"Trocar o nome","projeto":"/Users/g/projetos/app"}]}]}"#.into());
+    a.insert("kanban.json".into(), r#"{"cards":[],"colunas":[{"id":"fazer","titulo":"A fazer","cartoes":[{"id":"c1","texto":"Trocar o nome","projeto":"/Users/g/projetos/app"}]}]}"#.into());
     a.insert("notas/2026-11-03-reuniao.md".into(), "# Reunião\n\n- combinamos o nome\n".into());
     a.insert("notas/antiga.md".into(), "já arquivada\n".into());
     a.insert(ARQUIVADAS.into(), "antiga\n".into());
@@ -92,7 +98,7 @@ fn o_que_o_ignis_mudou_chega_inteiro_na_070() {
 
     // Agora o usuário mexe no IGNIS.
     poe(&d, "notas/2026-11-03-reuniao.md", "# Reunião\n\n- combinamos o nome\n- IGNIS\n");
-    poe(&d, "kanban.json", r#"{"colunas":[{"id":"fazer","titulo":"A fazer","cartoes":[{"id":"c1","texto":"Trocar o nome","projeto":"/Users/g/projetos/app"},{"id":"c2","texto":"Avisar o time","projeto":"/Users/g/projetos/app"}]}]}"#);
+    poe(&d, "kanban.json", r#"{"cards":[],"colunas":[{"id":"fazer","titulo":"A fazer","cartoes":[{"id":"c1","texto":"Trocar o nome","projeto":"/Users/g/projetos/app"},{"id":"c2","texto":"Avisar o time","projeto":"/Users/g/projetos/app"}]}]}"#);
     poe(&d, "bots/b1/bot.md", "---\nnome: Revisor\npasta: /Users/g/projetos/app\norigem: app\n---\n\nrevisa PR com calma\n");
     poe(&d, "daily/2026-12-28.md", "terminei a etapa 1\n");
 
@@ -157,7 +163,7 @@ fn os_dois_mexeram_na_mesma_coisa_e_nada_se_perde() {
 // roda; o que ela mandaria está escrito à mão, no formato dela.
 
 /// O quadro como a 0.12.0 o grava: só os campos que ela conhece, numa coluna que ela conhece.
-fn quadro(coluna: &str) -> String {
+fn quadro_na_coluna(coluna: &str) -> String {
     format!(
         r#"{{"version":1,"cards":[{{"id":"c1","title":"Qual provedor usar?","description":"","kind":"feature","branch":"","column":"{coluna}","archived":false,"project":"app"}}]}}"#
     )
@@ -169,7 +175,7 @@ const MARCAS_DE_C1: &str = r#"{"versao":1,"cards":[{"id":"c1","duvida":true,"pri
 #[test]
 fn a_012_mexe_no_quadro_e_a_coluna_duvidas_continua_inteira() {
     let mut nuvem = Arquivos::new();
-    nuvem.insert("kanban.json".into(), quadro("doing"));
+    nuvem.insert("kanban.json".into(), quadro_na_coluna("doing"));
     nuvem.insert(MARCAS.into(), MARCAS_DE_C1.into());
 
     // A 0.12.0 só vê o que o `conhecido()` dela aceitava.
@@ -179,7 +185,7 @@ fn a_012_mexe_no_quadro_e_a_coluna_duvidas_continua_inteira() {
     // Ela move o cartão para "Concluído" e envia. `enviar` só mexe nos nomes em que os dois lados
     // diferem, e o de marcas não está em nenhum deles: ele fica na nuvem, intacto.
     let mut dela_depois = dela_antes.clone();
-    dela_depois.insert("kanban.json".into(), quadro("done"));
+    dela_depois.insert("kanban.json".into(), quadro_na_coluna("done"));
     for (nome, texto) in &dela_depois {
         if dela_antes.get(nome) != Some(texto) {
             nuvem.insert(nome.clone(), texto.clone());
@@ -188,9 +194,9 @@ fn a_012_mexe_no_quadro_e_a_coluna_duvidas_continua_inteira() {
     assert_eq!(nuvem[MARCAS], MARCAS_DE_C1, "a 0.12.0 não apaga o que não conhece");
 
     // O computador no IGNIS novo junta o que veio: ele não tinha mexido em nada desde a base.
-    let base: Arquivos = [("kanban.json".to_string(), quadro("doing")), (MARCAS.to_string(), MARCAS_DE_C1.to_string())].into();
+    let base: Arquivos = [("kanban.json".to_string(), quadro_na_coluna("doing")), (MARCAS.to_string(), MARCAS_DE_C1.to_string())].into();
     let junto = juntar(&base, &base, &nuvem, "IGNIS");
-    assert_eq!(junto.arquivos["kanban.json"], quadro("done"), "a coluna escolhida lá vale aqui");
+    assert_eq!(junto.arquivos["kanban.json"], quadro_na_coluna("done"), "a coluna escolhida lá vale aqui");
     assert_eq!(junto.arquivos[MARCAS], MARCAS_DE_C1, "o cartão continua esperando resposta, com a prioridade");
 }
 
@@ -213,7 +219,7 @@ fn os_dois_computadores_mexem_nas_marcas_e_nada_se_perde() {
 }
 
 /// Um cartão do jeito que o quadro grava, com o título que se quiser.
-fn cartao(id: &str, titulo: &str) -> String {
+fn cartao_com_titulo(id: &str, titulo: &str) -> String {
     format!(r#"{{"id":"{id}","title":"{titulo}","description":"","kind":"feature","branch":"","column":"doing","archived":false,"project":"app"}}"#)
 }
 
@@ -244,15 +250,15 @@ fn a_duvida_respondida_aqui_nao_volta_quando_la_mexe_na_prioridade() {
 #[test]
 fn cartao_que_ficou_no_quadro_recupera_as_marcas_de_quem_o_manteve() {
     let base: Arquivos = [
-        ("kanban.json".to_string(), quadro_com(&[cartao("c1", "Qual provedor usar?"), cartao("c2", "Outro")])),
+        ("kanban.json".to_string(), quadro_com(&[cartao_com_titulo("c1", "Qual provedor usar?"), cartao_com_titulo("c2", "Outro")])),
         (MARCAS.to_string(), marcas_com(&[r#"{"id":"c1","duvida":true,"prioridade":"P1"}"#, r#"{"id":"c2","prioridade":"P3"}"#])),
     ]
     .into();
     // Aqui o cartão c1 foi editado; lá ele foi excluído, e com ele as marcas dele.
     let mut aqui = base.clone();
-    aqui.insert("kanban.json".to_string(), quadro_com(&[cartao("c1", "Qual provedor usar mesmo?"), cartao("c2", "Outro")]));
+    aqui.insert("kanban.json".to_string(), quadro_com(&[cartao_com_titulo("c1", "Qual provedor usar mesmo?"), cartao_com_titulo("c2", "Outro")]));
     let la: Arquivos = [
-        ("kanban.json".to_string(), quadro_com(&[cartao("c2", "Outro")])),
+        ("kanban.json".to_string(), quadro_com(&[cartao_com_titulo("c2", "Outro")])),
         (MARCAS.to_string(), marcas_com(&[r#"{"id":"c2","prioridade":"P3"}"#])),
     ]
     .into();
@@ -270,13 +276,13 @@ fn cartao_que_ficou_no_quadro_recupera_as_marcas_de_quem_o_manteve() {
 #[test]
 fn marca_de_cartao_excluido_nos_dois_sai_do_arquivo() {
     let base: Arquivos = [
-        ("kanban.json".to_string(), quadro_com(&[cartao("c1", "Qual provedor usar?"), cartao("c2", "Outro")])),
+        ("kanban.json".to_string(), quadro_com(&[cartao_com_titulo("c1", "Qual provedor usar?"), cartao_com_titulo("c2", "Outro")])),
         (MARCAS.to_string(), marcas_com(&[r#"{"id":"c1","duvida":true}"#, r#"{"id":"c2","prioridade":"P3"}"#])),
     ]
     .into();
     // Lá o c1 foi excluído e aqui ninguém mexeu nele: ele sai, e a marca dele não fica sobrando.
     let la: Arquivos = [
-        ("kanban.json".to_string(), quadro_com(&[cartao("c2", "Outro")])),
+        ("kanban.json".to_string(), quadro_com(&[cartao_com_titulo("c2", "Outro")])),
         (MARCAS.to_string(), marcas_com(&[r#"{"id":"c2","prioridade":"P3"}"#])),
     ]
     .into();
@@ -286,4 +292,54 @@ fn marca_de_cartao_excluido_nos_dois_sai_do_arquivo() {
     let cards = v["cards"].as_array().unwrap();
     assert_eq!(cards.len(), 1);
     assert_eq!(cards[0]["id"], "c2");
+}
+
+/// Um cartão guardado por uma versão antiga: o caminho completo do Mac dela, que não existe aqui.
+const CARTAO_ANTIGO: &str = r#"{"id":"velho","title":"De antes","column":"todo","archived":false,"anexos":["/Users/pessoa/.config/ignis/anexos-kanban/9-0-antiga.png"]}"#;
+
+/// O cartão com imagem depois do título que a 0.11 trocou.
+fn revisado(base: &Path) -> String {
+    cartao(base, "a", true).replace("Tarefa a", "Tarefa a, revisada")
+}
+
+#[test]
+fn a_011_mexe_no_cartao_com_imagem_e_a_imagem_volta_inteira() {
+    let (mut mac, mut win, mut nuvem) = (Pc::novo("mac-011"), Pc::novo("win-011"), Nuvem::default());
+    // Grande o bastante para ir em mais de um pedaço.
+    let png = bytes_de_png(1_500_000);
+    imagem(&mac.base, PNG, &png);
+    mac.poe("kanban.json", &quadro(&[cartao(&mac.base, "a", true)]));
+    assert_eq!(mac.sincronizar(&mut nuvem, None), None);
+    let pedacos: Vec<String> = nuvem.0.keys().filter(|k| k.starts_with(PNG)).cloned().collect();
+    assert_eq!(pedacos.len(), 3, "{:?}", nuvem.0.keys());
+
+    // O computador na 0.11 abre a conta. Dos pedaços da imagem ele nem fica sabendo.
+    let velha: Arquivos = nuvem.0.iter().filter(|(k, _)| conhecido(k)).map(|(k, v)| (k.clone(), v.clone())).collect();
+    assert_eq!(velha.keys().collect::<Vec<_>>(), ["kanban.json"]);
+    assert!(velha["kanban.json"].contains(&format!(r#""anexos":["{PNG}"]"#)), "{}", velha["kanban.json"]);
+
+    // Ela mexe no cartão, acrescenta um cartão dela e regrava o arquivo inteiro. O caminho da imagem
+    // ela não entende, então copia o texto como recebeu.
+    let mexido = format!("{},{CARTAO_ANTIGO}]}}", velha["kanban.json"].replace("Tarefa a", "Tarefa a, revisada").strip_suffix("]}").unwrap());
+    nuvem.0.insert("kanban.json".into(), mexido);
+    assert!(pedacos.iter().all(|p| nuvem.0.contains_key(p)), "a 0.11 só regrava o que conhece: os pedaços ficam");
+
+    // O outro computador, no IGNIS: a imagem chega inteira e o caminho é o da pasta daqui.
+    assert_eq!(win.sincronizar(&mut nuvem, None), None);
+    assert_eq!(fs::read(win.base.join(PNG)).unwrap(), png);
+    let aqui = win.le("kanban.json");
+    assert_eq!(aqui, quadro(&[revisado(&win.base), CARTAO_ANTIGO.to_string()]));
+    // Repare no cartão da versão antiga: ele continua apontando para o Mac dela, letra por letra.
+
+    // De volta ao primeiro computador: a mudança da 0.11 chega e a imagem continua a mesma.
+    assert_eq!(mac.sincronizar(&mut nuvem, None), None);
+    assert_eq!(mac.le("kanban.json"), quadro(&[revisado(&mac.base), CARTAO_ANTIGO.to_string()]));
+    assert_eq!(fs::read(mac.base.join(PNG)).unwrap(), png);
+
+    // E nada fica subindo e descendo à toa por causa do caminho de lá.
+    let antes = nuvem.0.clone();
+    assert_eq!(mac.sincronizar(&mut nuvem, None), None);
+    assert_eq!(win.sincronizar(&mut nuvem, None), None);
+    assert_eq!(nuvem.0, antes);
+    assert_eq!(win.le("kanban.json"), aqui);
 }

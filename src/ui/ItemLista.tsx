@@ -11,6 +11,8 @@ type Props = {
   titulo: string;
   /** Segunda linha, menor. */
   sub?: string;
+  /** A segunda linha conta algo errado com o item (sem login, falhou): fica em tom de erro. */
+  subComErro?: boolean;
   /** Ícone, bolinha ou selo à esquerda. */
   inicio?: ReactNode;
   /** Dados ou botões à direita. Nunca são cortados. */
@@ -23,13 +25,13 @@ type Props = {
 };
 
 /** Linha de lista: o texto usa todo o espaço livre; só corta quando não cabe, e a dica mostra tudo. */
-export function ItemLista({ titulo, sub, inicio, fim, onClick, selecionado, textoCompleto }: Props) {
+export function ItemLista({ titulo, sub, subComErro, inicio, fim, onClick, selecionado, textoCompleto }: Props) {
   const miolo = (
     <>
       {inicio && <span className="ui-item-inicio">{inicio}</span>}
       <span className="ui-item-textos">
         <span className="ui-item-titulo ui-corte">{titulo}</span>
-        {sub && <span className="ui-item-sub ui-corte">{sub}</span>}
+        {sub && <span className={`ui-item-sub ui-corte${subComErro ? " ui-item-sub-erro" : ""}`}>{sub}</span>}
       </span>
     </>
   );

@@ -43,7 +43,7 @@ pub async fn janela_abrir(tela: String, recado: Option<Value>, app: AppHandle) -
     let (nome, titulo, largura, altura) = *TELAS.iter().find(|t| t.0 == tela).ok_or("Tela desconhecida")?;
     let rotulo = format!("{PREFIXO}{nome}");
     if let Some(r) = recado {
-        RECADOS.lock().unwrap_or_else(|e| e.into_inner()).entry(rotulo.clone()).or_default().push(r);
+        guardar_recado(&rotulo, r);
     }
     if let Some(janela) = app.get_webview_window(&rotulo) {
         let _ = janela.unminimize();
@@ -60,10 +60,20 @@ pub async fn janela_abrir(tela: String, recado: Option<Value>, app: AppHandle) -
     app.emit(ABRIU_OU_FECHOU, Solta { tela: nome, aberta: true }).map_err(|e| e.to_string())
 }
 
+/// Guarda o que uma janela precisa receber. Serve para a janela dos bots também, que tem o comando dela.
+pub fn guardar_recado(rotulo: &str, recado: Value) {
+    RECADOS.lock().unwrap_or_else(|e| e.into_inner()).entry(rotulo.to_string()).or_default().push(recado);
+}
+
+/// Tira os recados de uma janela: ela os recebe uma vez só, e fechar e abrir de novo não repete o último.
+pub fn tirar_recados(rotulo: &str) -> Vec<Value> {
+    RECADOS.lock().unwrap_or_else(|e| e.into_inner()).remove(rotulo).unwrap_or_default()
+}
+
 /// Entrega os recados desta janela, uma vez só.
 #[tauri::command]
 pub fn janela_recados(window: WebviewWindow) -> Vec<Value> {
-    RECADOS.lock().unwrap_or_else(|e| e.into_inner()).remove(window.label()).unwrap_or_default()
+    tirar_recados(window.label())
 }
 
 /// Traz para a frente a janela que pediu, mesmo minimizada.
@@ -85,5 +95,33 @@ pub fn contar(window: &WebviewWindow, assunto: &str) {
     let app = window.app_handle();
     if app.webview_windows().len() > 1 {
         let _ = app.emit(DADOS, Mudou { de: window.label(), assunto });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn o_recado_espera_a_janela_nascer_e_so_e_entregue_uma_vez() {
+        let rotulo = "janela-de-teste-espera";
+        assert!(tirar_recados(rotulo).is_empty(), "sem recado, nada a entregar");
+        guardar_recado(rotulo, json!({ "id": "b1", "aba": "conversa" }));
+        guardar_recado(rotulo, json!({ "id": "b2", "aba": "configurar" }));
+        let recados = tirar_recados(rotulo);
+        assert_eq!(recados.len(), 2, "a janela recebe o que a esperava, na ordem");
+        assert_eq!(recados[0]["id"], "b1");
+        assert_eq!(recados[1]["aba"], "configurar");
+        // Fechar e abrir de novo não traz o pedido antigo de volta.
+        assert!(tirar_recados(rotulo).is_empty(), "o recado entregue não volta na próxima abertura");
+    }
+
+    #[test]
+    fn o_recado_de_uma_janela_nao_vai_para_outra() {
+        guardar_recado("janela-de-teste-a", json!("a"));
+        guardar_recado("janela-de-teste-b", json!("b"));
+        assert_eq!(tirar_recados("janela-de-teste-a"), vec![json!("a")]);
+        assert_eq!(tirar_recados("janela-de-teste-b"), vec![json!("b")]);
     }
 }

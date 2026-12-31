@@ -8,9 +8,10 @@ import { contarAsJanelas, useDadosDeFora, useLiberar } from "./entreJanelas";
 import { TelaGit } from "./git/TelaGit";
 import { soltarTela, telaDaqui, useAoFechar, useEvento, usePastaAberta, useRecados, type TelaSolta } from "./janelas";
 import { Kanban, useKanban } from "./Kanban";
+import { EVENTO_MOSTRAR_BOT, type PedidoDeBot } from "./pedidoDeBot";
 import { ultimoNome } from "./platform";
 import { esquecerProblemas } from "./problemas";
-import { AvisosDasAutomacoes } from "./quadros/Avisos";
+import { PilhaDeAvisos } from "./PilhaDeAvisos";
 import { ligarVizinhos } from "./quadros/loja";
 import { Quadros } from "./quadros/Quadros";
 import { RepoSelect, useRepositorios } from "./Repos";
@@ -18,6 +19,7 @@ import { carregarBots } from "./robos";
 import { acompanharJanelas, esperarPrincipal, gravarPendencias } from "./sincronia";
 import { TextoCortavel } from "./ui";
 import { useEditor, type Abertos } from "./useEditor";
+import { Pendencias } from "./vigia/PendenciasNaTela";
 import "./App.css";
 import "./Quadros.css";
 
@@ -25,8 +27,6 @@ import "./Quadros.css";
 export const EVENTO_ARQUIVOS_DEVOLVIDOS = "arquivos-devolvidos";
 /** O arquivo que está na frente na janela do editor, para a árvore e o painel do Claude. */
 export const EVENTO_ARQUIVO_ATIVO = "arquivo-ativo";
-/** Pede que a principal mostre um bot. */
-export const EVENTO_MOSTRAR_BOT = "mostrar-bot";
 /** O que a principal manda para a janela do editor. */
 export type RecadoDoEditor = { tipo: "abrir"; path: string } | ({ tipo: "receber" } & Abertos);
 export type ArquivoAtivo = { path: string; name: string; content: string };
@@ -111,7 +111,7 @@ function TelaNotas({ onStatus }: Miolo) {
   return <Anotacoes version={0} importadas={0} onStatus={onStatus} />;
 }
 
-function TelaQuadros({ onStatus }: Miolo) {
+function TelaQuadros({ onStatus, rodape }: Miolo) {
   useEffect(() => ligarVizinhos({ onStatus, novaTarefa: () => false, onAnotou: () => {} }), [onStatus]);
   // Com os bots já aqui, a visão de todas as automações abre enquadrada em todas. Se demorarem, abre sem eles.
   const [comBots, setComBots] = useState(false);
@@ -121,10 +121,15 @@ function TelaQuadros({ onStatus }: Miolo) {
     return () => window.clearTimeout(demora);
   }, [onStatus]);
   if (!comBots) return null;
+  // Devolve a promessa: o cartão de aviso só se dá por atendido depois que o pedido chega à principal.
+  const mostrarBot = (id: string, aba: PedidoDeBot["aba"]) => emitTo("main", EVENTO_MOSTRAR_BOT, { id, aba } satisfies PedidoDeBot);
   return (
     <>
-      <Quadros onStatus={onStatus} onAbrirBot={(id) => void emitTo("main", EVENTO_MOSTRAR_BOT, id)} telaCheia={false} />
-      <AvisosDasAutomacoes />
+      {/* No quadro o bot é a automação do card: abre onde se ajusta. Nas pendências é a conversa que você responde. */}
+      <Quadros onStatus={onStatus} onAbrirBot={(id) => mostrarBot(id, "configurar")} telaCheia={false} />
+      <PilhaDeAvisos />
+      {/* Sem a lista aqui, "Responder", "Ver" e "e mais N" dos cartões não teriam quem os atendesse. */}
+      {rodape && createPortal(<Pendencias onStatus={onStatus} onAbrirBot={(id) => mostrarBot(id, "conversa")} />, rodape)}
     </>
   );
 }

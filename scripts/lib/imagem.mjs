@@ -1,5 +1,5 @@
 // Imagem sem dependência: lê PNG (8 bits, RGB/RGBA, sem entrelaçar), redimensiona por área,
-// compõe, recorta, grava PNG e ICO. O que vem em .webp passa antes pelo `sips` do macOS.
+// compõe, recorta, grava PNG, ICO e ICNS. O que vem em .webp passa antes pelo `sips` do macOS.
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -293,6 +293,38 @@ export function gravarIco(caminho, imgs) {
     desloc += pngs[i].length;
   });
   writeFileSync(caminho, Buffer.concat([cab, ...pngs]));
+}
+
+/**
+ * Os tamanhos pequenos do .icns (ic04 e ic05) vão em ARGB, como o iconutil grava: um canal de cada
+ * vez, em trechos sem compressão de até 128 bytes (o byte da frente é o tamanho menos um).
+ */
+function argbBuffer({ w, h, px }) {
+  const partes = [Buffer.from("ARGB", "latin1")];
+  for (const canal of [3, 0, 1, 2]) {
+    const dados = Buffer.from({ length: w * h }, (_, i) => px[i * 4 + canal]);
+    for (let i = 0; i < dados.length; i += 128) {
+      const trecho = dados.subarray(i, i + 128);
+      partes.push(Buffer.from([trecho.length - 1]), trecho);
+    }
+  }
+  return Buffer.concat(partes);
+}
+
+/** ICNS do macOS, sem o iconutil: recebe pares [tipo, imagem]. */
+export function gravarIcns(caminho, entradas) {
+  const cabecalho = (tipo, tamanho) => {
+    const b = Buffer.alloc(8);
+    b.write(tipo, 0, "latin1");
+    b.writeUInt32BE(tamanho, 4);
+    return b;
+  };
+  const partes = entradas.map(([tipo, img]) => {
+    const dados = tipo === "ic04" || tipo === "ic05" ? argbBuffer(img) : pngBuffer(img);
+    return Buffer.concat([cabecalho(tipo, dados.length + 8), dados]);
+  });
+  const corpo = Buffer.concat(partes);
+  writeFileSync(caminho, Buffer.concat([cabecalho("icns", corpo.length + 8), corpo]));
 }
 
 /** Grava .webp com o cwebp, quando existir; devolve false se não houver. */

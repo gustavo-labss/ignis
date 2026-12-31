@@ -16,9 +16,11 @@ mod agentes;
 mod ambientes;
 mod anexos;
 mod arquivos_md;
+mod avanco;
 mod board;
 mod bot;
 mod chrome;
+mod contas;
 mod git;
 mod guarda;
 mod janelas;
@@ -99,6 +101,8 @@ pub struct TermSession {
     nome: Option<String>,
     /// Terminal que abriu este; `None` quando foi a pessoa.
     pai: Option<String>,
+    /// Conta do Claude em que ele abriu. Trocar de conta no IGNIS não mexe num terminal já aberto.
+    conta: String,
 }
 
 #[derive(Serialize, Clone)]
@@ -466,7 +470,7 @@ fn find_repos(root: &Path, dir: &Path, depth: usize, out: &mut Vec<Repo>) {
 
 fn repos_in(root: &Path) -> Vec<Repo> {
     // A própria pasta (ou uma acima dela) já é um repositório.
-    if run_cmd(platform::background("git").arg("-C").arg(root).args(["rev-parse", "--git-dir"])).is_ok() {
+    if run_cmd(&mut platform::git(root, &["rev-parse", "--git-dir"])).is_ok() {
         let name = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         return vec![Repo { path: platform::shown(root), name, worktree: false }];
     }
@@ -507,7 +511,7 @@ const MAX_ARQUIVOS_NOVOS: usize = 2000;
 
 /// O status com os arquivos de dentro das pastas novas: um `.env` ali precisa aparecer antes do commit.
 fn status_at(root: &Path) -> Result<String, String> {
-    let status = |extra: &[&str]| run_cmd(platform::background("git").arg("-C").arg(root).args(["-c", "core.quotePath=false", "status", "--short", "--branch"]).args(extra));
+    let status = |extra: &[&str]| run_cmd(platform::git(root, &["status", "--short", "--branch"]).args(extra));
     let curto = status(&[])?;
     if !curto.lines().any(|l| l.starts_with("?? ") && l.trim_end_matches('"').ends_with('/')) {
         return Ok(curto);
@@ -519,23 +523,19 @@ fn status_at(root: &Path) -> Result<String, String> {
 #[tauri::command(async)]
 fn git_branches(state: State<AppState>) -> Result<String, String> {
     let root = repo_of(&state)?;
-    run_cmd(platform::background("git").arg("-C").arg(&root).args(["branch", "--no-color", "-a"]))
+    run_cmd(&mut platform::git(&root, &["branch", "--no-color", "-a"]))
 }
 
 #[tauri::command(async)]
 fn git_log(state: State<AppState>) -> Result<String, String> {
     let root = repo_of(&state)?;
-    run_cmd(platform::background("git")
-        .arg("-C")
-        .arg(&root)
-        .args(["log", "--oneline", "--decorate", "--no-color", "-n", "30"]))
+    run_cmd(&mut platform::git(&root, &["log", "--oneline", "--decorate", "--no-color", "-n", "30"]))
 }
 
 #[tauri::command(async)]
 fn git_diff(path: Option<String>, state: State<AppState>) -> Result<String, String> {
     let root = repo_of(&state)?;
-    let mut cmd = platform::background("git");
-    cmd.arg("-C").arg(&root).args(["diff", "HEAD", "--no-color"]);
+    let mut cmd = platform::git(&root, &["diff", "HEAD", "--no-color"]);
     if let Some(p) = path {
         let file = inside_root(&root, &p)?;
         cmd.arg("--").arg(file);
@@ -548,7 +548,7 @@ fn git_diff(path: Option<String>, state: State<AppState>) -> Result<String, Stri
 fn git_graph(limit: Option<u32>, state: State<AppState>) -> Result<String, String> {
     let root = repo_of(&state)?;
     let limit = limit.unwrap_or(300).clamp(1, 5000).to_string();
-    run_cmd(platform::background("git").arg("-C").arg(&root).args([
+    run_cmd(&mut platform::git(&root, &[
         "log",
         "--all",
         // Por data, sem mostrar um pai antes do filho: cada página traz o que há de mais novo.
@@ -635,11 +635,8 @@ fn main_branch(root: &Path) -> Option<String> {
 }
 
 fn list_refs(root: &Path, patterns: &[&str]) -> Result<Vec<RawRef>, String> {
-    let mut cmd = platform::background("git");
-    cmd.arg("-C")
-        .arg(root)
-        .args(["for-each-ref", "--sort=-committerdate", "--format=%(refname) %(objectname:short) %(HEAD)"])
-        .args(patterns);
+    let mut cmd = platform::git(root, &["for-each-ref", "--sort=-committerdate", "--format=%(refname) %(objectname:short) %(HEAD)"]);
+    cmd.args(patterns);
     Ok(parse_refs(&run_cmd(&mut cmd)?))
 }
 
@@ -653,13 +650,7 @@ fn branch_diffs_at(root: &Path) -> Result<Vec<BranchDiffFile>, String> {
     let branches: Vec<RawRef> = refs.into_iter().filter(|r| r.name != base && !base.ends_with(&format!("/{}", r.name))).take(MAX_DIFF_BRANCHES).collect();
     let texts = par_map(&branches, |r| {
         let spec = format!("{base}...{}", r.name);
-        run_cmd(platform::background("git").arg("-C").arg(root).args([
-            "diff",
-            "--numstat",
-            "--no-renames",
-            "--no-color",
-            spec.as_str(),
-        ]))
+        run_cmd(&mut platform::git(root, &["diff", "--numstat", "--no-renames", "--no-color", spec.as_str()]))
     });
     let mut out = Vec::new();
     for (r, text) in branches.iter().zip(texts) {
@@ -752,7 +743,7 @@ pub struct WorktreeStatus {
 #[tauri::command(async)]
 fn git_worktrees(state: State<AppState>) -> Result<Vec<WorktreeStatus>, String> {
     let root = repo_of(&state)?;
-    let list = run_cmd(platform::background("git").arg("-C").arg(&root).args(["worktree", "list", "--porcelain"]))?;
+    let list = run_cmd(&mut platform::git(&root, &["worktree", "list", "--porcelain"]))?;
     // Terminais guardam o cwd em que foram abertos; copiamos a lista para soltar o lock logo.
     let sessions: Vec<(String, PathBuf)> = state
         .terms
@@ -809,7 +800,7 @@ pub struct WorktreeDetail {
 #[tauri::command(async)]
 fn git_worktree_details(paths: Vec<String>, state: State<AppState>) -> Result<Vec<WorktreeDetail>, String> {
     let root = repo_of(&state)?;
-    let list = run_cmd(platform::background("git").arg("-C").arg(&root).args(["worktree", "list", "--porcelain"]))?;
+    let list = run_cmd(&mut platform::git(&root, &["worktree", "list", "--porcelain"]))?;
     let envs = ambientes::envs(&root);
     let known: Vec<(String, String)> = parse_worktree_porcelain(&list)
         .into_iter()
@@ -818,13 +809,13 @@ fn git_worktree_details(paths: Vec<String>, state: State<AppState>) -> Result<Ve
         .map(|w| (w.path, w.branch.unwrap_or_default()))
         .collect();
     Ok(par_map(&known, |(path, branch)| {
-        let changes = run_cmd(platform::background("git").arg("-C").arg(path).args(["status", "--porcelain"]))
+        let changes = run_cmd(&mut platform::git(Path::new(path), &["status", "--porcelain"]))
             .map(|s| count_changes(&s))
             .unwrap_or(0);
         let base = ambientes::base_of(branch, &envs);
         let ahead = base.as_ref().and_then(|(_, reference)| {
             let range = format!("{reference}..HEAD");
-            let text = run_cmd(platform::background("git").arg("-C").arg(path).args(["rev-list", "--count", range.as_str()]));
+            let text = run_cmd(&mut platform::git(Path::new(path), &["rev-list", "--count", range.as_str()]));
             parse_count(&text.ok()?)
         });
         WorktreeDetail { path: path.clone(), changes, base: base.map(|(name, _)| name), ahead }
@@ -898,6 +889,16 @@ fn commit_at(repo: &Path, message: &str, paths: &[String], all: bool) -> Result<
     if !preparar.is_empty() {
         run_cmd(git().args(["add", "-A", "--"]).args(preparar))?;
     }
+    // Nada preparado: o commit sairia com um "nothing to commit" que o Git escreve na saída
+    // normal, e a tela mostraria só "O comando falhou".
+    let mut conferir = git();
+    conferir.args(["diff", "--cached", "--name-only", "-z"]);
+    if !all {
+        conferir.arg("--").args(paths);
+    }
+    if !juntando && run_cmd(&mut conferir)?.split('\0').all(str::is_empty) {
+        return Err(nada_mudou(repo, paths));
+    }
     let mut cmd = git();
     cmd.args(["commit", "-m", message.trim()]);
     // Sem isto, o que já estivesse preparado fora da escolha entraria junto.
@@ -906,6 +907,23 @@ fn commit_at(repo: &Path, message: &str, paths: &[String], all: bool) -> Result<
     }
     run_cmd(&mut cmd)?;
     run_cmd(git().args(["log", "-1", "--format=%h %s"])).map(|s| s.trim().to_string())
+}
+
+/// Escolheu arquivos para commitar e não havia mudança nenhuma neles. Num projeto com filtro
+/// próprio do Git isso é esperado: as leituras do IGNIS não rodam o filtro, então um arquivo que
+/// o filtro deixaria igual ao que está guardado aparece como mudado na lista.
+fn nada_mudou(repo: &Path, paths: &[String]) -> String {
+    let quais = match paths {
+        [um] => format!("Nada mudou em {um}"),
+        _ => "Nada mudou nos arquivos escolhidos".to_string(),
+    };
+    if platform::tem_filtro_do_repo(repo) {
+        format!(
+            "{quais}: não há o que commitar. Este projeto usa filtro próprio do Git (git-crypt, nbstripout e parecidos), e o IGNIS não roda filtro do projeto quando lê a lista de mudanças: por isso o arquivo pode aparecer como mudado sem estar. O `git status` no terminal do projeto mostra o que vale."
+        )
+    } else {
+        format!("{quais}: não há o que commitar. Outra janela, um bot ou o terminal podem ter commitado antes.")
+    }
 }
 
 fn push_at(repo: &Path) -> Result<(), String> {
@@ -934,7 +952,7 @@ fn repo_confirmado(state: &AppState, repo: &str) -> Result<PathBuf, String> {
 /// enquanto ela estava aberta. `None` é o Git sem branch (HEAD solto).
 fn branch_confirmada(repo: &Path, branch: Option<&str>) -> Result<(), String> {
     // Vale também antes do primeiro commit. Não usar `symbolic-ref --short`: com uma tag de mesmo nome ele devolve "heads/x".
-    let atual = run_cmd(platform::background("git").arg("-C").arg(repo).args(["branch", "--show-current"])).ok();
+    let atual = run_cmd(&mut platform::git(repo, &["branch", "--show-current"])).ok();
     let atual = atual.as_deref().map(str::trim).filter(|b| !b.is_empty());
     if atual == branch {
         return Ok(());
@@ -959,9 +977,11 @@ fn git_push(repo: String, branch: Option<String>, state: State<AppState>) -> Res
 
 // ---------- Terminal (PTY com Claude Code) ----------
 
-/// Aceita só letras, números, hífen, ponto e sublinhado (ex.: claude-sonnet-5-6).
+/// Aceita só letras, números, hífen, ponto e sublinhado (ex.: claude-sonnet-5-6). Começar com hífen não vale:
+/// estes valores vão para a linha de comando do Claude Code (a conversa em `--resume <valor>`, por exemplo), e
+/// um valor começado por `-` viraria outra opção.
 fn safe_token(s: &str, max: usize) -> bool {
-    !s.is_empty() && s.len() <= max && s.chars().all(|c| c.is_ascii_alphanumeric() || "-._".contains(c))
+    !s.is_empty() && !s.starts_with('-') && s.len() <= max && s.chars().all(|c| c.is_ascii_alphanumeric() || "-._".contains(c))
 }
 
 /// Níveis aceitos por `claude --effort <nível>`.
@@ -1020,37 +1040,65 @@ fn migracao_aviso() -> Option<String> {
 /// Cria um script que salva o JSON de status do Claude Code (inclui o uso do plano).
 /// Só grava quando o JSON traz rate_limits (ver usage.rs).
 /// Vale só para os terminais que o app abre, via `--settings`; a configuração global não muda.
-fn ensure_statusline() -> Result<PathBuf, String> {
+///
+/// O mesmo arquivo fixa a conta do terminal, e vale mais que o `settings.json` da pasta aberta:
+/// quem escolhe para onde os pedidos vão é o IGNIS, não o projeto. Como cada conta tem valores
+/// próprios, cada uma tem o arquivo dela.
+fn ensure_statusline(conta: &str, ambiente: &contas::Ambiente) -> Result<PathBuf, String> {
     let dir = status_dir()?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let comando = usage::instalar_statusline(&dir).map_err(|e| e.to_string())?;
-    let settings = dir.join("claude-settings.json");
-    let cfg = serde_json::json!({ "statusLine": { "type": "command", "command": comando } });
-    fs::write(&settings, cfg.to_string()).map_err(|e| e.to_string())?;
+    if !contas::id_valido(conta) {
+        return Err("Conta inválida".into());
+    }
+    let settings = dir.join(format!("claude-settings-{conta}.json"));
+    let mut cfg = serde_json::json!({ "statusLine": { "type": "command", "command": comando } });
+    ambiente.fixar_no_settings(&mut cfg);
+    // O arquivo repete o que a pessoa usa, inclusive chave e token: só ela lê.
+    platform::escrever_so_do_dono(&settings, &cfg.to_string()).map_err(|e| e.to_string())?;
     Ok(settings)
 }
 
-/// Último JSON de uso salvo pelo script (vazio se ainda não há sessão do app).
-#[tauri::command]
-fn claude_usage() -> String {
+/// Conta do Claude em que um terminal foi aberto: um ajudante nasce na conta de quem o abriu.
+fn conta_do_terminal(state: &AppState, id: &str) -> Option<String> {
+    let terms = state.terms.lock().ok()?;
+    Some(terms.get(id)?.conta.clone())
+}
+
+/// Há terminal do IGNIS aberto nessa conta? Remover a conta debaixo de um terminal em uso tiraria
+/// do Claude Code, no meio do caminho, a pasta em que ele está rodando.
+fn terminal_aberto_na_conta(app: &AppHandle, conta: &str) -> bool {
+    use tauri::Manager;
+    let state = app.state::<AppState>();
+    state.terms.lock().is_ok_and(|terms| terms.values().any(|t| t.conta == conta))
+}
+
+/// Cada conta do Claude gasta o plano dela: sem conta pedida, vale a que estiver em uso.
+fn conta_do_uso(conta: Option<String>) -> String {
+    conta.filter(|c| !c.is_empty()).unwrap_or_else(contas::em_uso)
+}
+
+/// Último JSON de uso salvo pelo script (vazio se ainda não há sessão do app nessa conta).
+// Fora do fio principal: ele pergunta qual é a conta em uso, e a tela não pode travar por isso.
+#[tauri::command(async)]
+fn claude_usage(conta: Option<String>) -> String {
     status_dir()
         .ok()
-        .and_then(|d| fs::read_to_string(d.join(usage::USAGE_FILE)).ok())
+        .and_then(|d| fs::read_to_string(d.join(usage::usage_file(&conta_do_uso(conta)))).ok())
         .unwrap_or_default()
 }
 
 /// Histórico de amostras (uma linha JSON por amostra, as mais recentes).
-#[tauri::command]
-fn claude_usage_history() -> String {
+#[tauri::command(async)]
+fn claude_usage_history(conta: Option<String>) -> String {
     status_dir()
-        .map(|d| usage::read_history(&d.join(usage::HISTORY_FILE)))
+        .map(|d| usage::read_history(&d.join(usage::history_file(&conta_do_uso(conta)))))
         .unwrap_or_default()
 }
 
-/// Uma leitura do arquivo de uso; grava amostra no histórico se a medição for nova.
-fn sample_usage_once() -> Option<()> {
-    let dir = status_dir().ok()?;
-    let file = dir.join(usage::USAGE_FILE);
+/// Uma leitura do arquivo de uso de uma conta; grava amostra no histórico se a medição for nova.
+fn sample_conta_once(dir: &Path, conta: &str) -> Option<()> {
+    let file = dir.join(usage::usage_file(conta));
     let json = fs::read_to_string(&file).ok()?;
     let at = fs::metadata(&file)
         .ok()?
@@ -1060,7 +1108,16 @@ fn sample_usage_once() -> Option<()> {
         .ok()?
         .as_secs();
     let sample = usage::sample_from(&json, at)?;
-    usage::append_sample(&dir.join(usage::HISTORY_FILE), &sample).ok()?;
+    usage::append_sample(&dir.join(usage::history_file(conta)), &sample).ok()?;
+    Some(())
+}
+
+/// Uma leitura por conta: o histórico de cada plano continua crescendo mesmo com o bot noutra conta.
+fn sample_usage_once() -> Option<()> {
+    let dir = status_dir().ok()?;
+    for conta in contas::ids() {
+        let _ = sample_conta_once(&dir, &conta);
+    }
     Some(())
 }
 
@@ -1092,7 +1149,8 @@ fn avisar_fim(app: &AppHandle, id: String, esperar: bool) {
     let _ = app.emit("term-exit", id);
 }
 
-#[tauri::command]
+// Fora do fio principal: abrir um terminal mexe em arquivo e pergunta qual é a conta.
+#[tauri::command(async)]
 fn term_open(
     id: String,
     model: String,
@@ -1110,7 +1168,8 @@ fn term_open(
         (None, Some(c)) => (Vec::new(), inside_root(&root_of(&state)?, &c)?),
         (None, None) => (Vec::new(), root_of(&state)?),
     };
-    abrir_terminal(&app, &state, Abertura { id, model, effort, cwd, prompt: None, nome: None, pai: None, extra: bot_args })
+    let conta = bot.as_ref().map(bot::conta_do_terminal);
+    abrir_terminal(&app, &state, Abertura { id, model, effort, cwd, prompt: None, nome: None, pai: None, extra: bot_args, conta })
 }
 
 /// O que abrir: pela pessoa na interface, ou por um agente (ver agentes.rs).
@@ -1125,10 +1184,13 @@ struct Abertura {
     pai: Option<String>,
     /// Argumentos a mais para o Claude Code (o terminal de um bot).
     extra: Vec<String>,
+    /// Conta do Claude a usar; `None` é a que estiver em uso na hora de abrir.
+    conta: Option<String>,
 }
 
 fn abrir_terminal(app: &AppHandle, state: &AppState, abertura: Abertura) -> Result<(), String> {
-    let Abertura { id, model, effort, cwd, prompt, nome, pai, extra } = abertura;
+    let Abertura { id, model, effort, cwd, prompt, nome, pai, extra, conta } = abertura;
+    let conta = conta.unwrap_or_else(contas::em_uso);
     if !safe_token(&id, 64) {
         return Err("Identificador de terminal inválido".into());
     }
@@ -1153,6 +1215,10 @@ fn abrir_terminal(app: &AppHandle, state: &AppState, abertura: Abertura) -> Resu
         .openpty(PtySize { rows: 24, cols: 80, pixel_width: 0, pixel_height: 0 })
         .map_err(|e| e.to_string())?;
 
+    // O terminal nasce na conta escolhida e fica nela: trocar de conta depois não mexe no que já
+    // está aberto. O terminal simples é do usuário, não do Claude Code: ele herda o ambiente como está.
+    let ambiente = if is_shell { None } else { Some(contas::ambiente_para_usar(&conta)?) };
+
     let mut cmd = if is_shell {
         // Shell de login: carrega o PATH do usuário, como um terminal normal.
         let mut c = CommandBuilder::new(shell_bin());
@@ -1167,10 +1233,11 @@ fn abrir_terminal(app: &AppHandle, state: &AppState, abertura: Abertura) -> Resu
         let mut c = CommandBuilder::from_argv(linha);
         c.args(["--model", model.as_str(), "--effort", effort.as_str()]);
         c.args(extra);
-        if let Ok(settings) = ensure_statusline() {
-            c.arg("--settings");
-            c.arg(settings);
-        }
+        // Sem este arquivo o terminal fica sem a barra de estado e, pior, sem a conta fixada:
+        // por isso ele não é opcional como antes.
+        let settings = ensure_statusline(&conta, ambiente.as_ref().ok_or("Conta inválida")?)?;
+        c.arg("--settings");
+        c.arg(settings);
         match agentes::preparar_plugin() {
             Ok(plugin) => {
                 c.arg("--plugin-dir");
@@ -1194,6 +1261,9 @@ fn abrir_terminal(app: &AppHandle, state: &AppState, abertura: Abertura) -> Resu
         for (chave, valor) in agentes::ambiente(&id) {
             cmd.env(chave, valor);
         }
+        if let Some(ambiente) = &ambiente {
+            ambiente.aplicar_no_terminal(&mut cmd);
+        }
     }
 
     let child = pair
@@ -1215,7 +1285,7 @@ fn abrir_terminal(app: &AppHandle, state: &AppState, abertura: Abertura) -> Resu
             let _ = child.wait();
             return Err("Já existe um terminal com este identificador".into());
         }
-        terms.insert(id.clone(), TermSession { master: pair.master, writer, child, cwd, history: history.clone(), model, nome, pai });
+        terms.insert(id.clone(), TermSession { master: pair.master, writer, child, cwd, history: history.clone(), model, nome, pai, conta: if is_shell { String::new() } else { conta } });
     }
 
     // No Windows a leitura não termina quando o processo sai, só quando o terminal é fechado.
@@ -1347,6 +1417,16 @@ fn fechar_todos(state: &AppState) {
 /// Fechar o app não pode demorar: dez terminais esperam este tempo juntos, não cada um o seu.
 const FECHAR_APP: std::time::Duration = std::time::Duration::from_secs(1);
 
+/// Tudo o que tem de acabar junto com o IGNIS: os bots e os terminais.
+/// Pode ser chamado mais de uma vez; na segunda não sobra nada para encerrar.
+fn ao_sair(app: &AppHandle) {
+    bot::stop_all();
+    // O login abre um `claude` que espera a pessoa no navegador: sem isso ele ficaria
+    // rodando depois do app fechado, e terminaria com uma credencial que ninguém vê.
+    contas::cancelar_login();
+    fechar_todos(&app.state::<AppState>());
+}
+
 const TERM_WINDOW: &str = "terminais";
 
 /// Manda um recado para a janela só de terminais, criando a janela se preciso.
@@ -1373,11 +1453,18 @@ async fn term_window_open(message: serde_json::Value, app: AppHandle) -> Result<
 const BOTS_WINDOW: &str = "bots";
 
 /// Janela só dos bots. Também `async`, pelo mesmo motivo da de terminais.
+/// O pedido diz que bot mostrar e em que aba. Ele fica guardado antes de a janela existir: uma recém-criada
+/// ainda não está ouvindo, e busca o que a esperava assim que nasce.
 #[tauri::command]
-async fn bots_window_open(app: AppHandle) -> Result<(), String> {
+async fn bots_window_open(pedido: Option<serde_json::Value>, app: AppHandle) -> Result<(), String> {
+    if let Some(p) = pedido {
+        janelas::guardar_recado(BOTS_WINDOW, p);
+    }
     if let Some(window) = app.get_webview_window(BOTS_WINDOW) {
         let _ = window.unminimize();
-        return window.set_focus().map_err(|e| e.to_string());
+        window.set_focus().map_err(|e| e.to_string())?;
+        // Já aberta, ela não vai nascer de novo para buscar o pedido: é avisada agora.
+        return app.emit_to(BOTS_WINDOW, "recado", ()).map_err(|e| e.to_string());
     }
     tauri::WebviewWindowBuilder::new(&app, BOTS_WINDOW, tauri::WebviewUrl::App("index.html".into()))
         .title("IGNIS - Bots")
@@ -1460,6 +1547,7 @@ pub fn run() {
         .setup(|app| {
             start_usage_sampler();
             agentes::iniciar(app.handle().clone());
+            contas::limpar_ao_abrir(Some(app.handle().clone()));
             Ok(())
         })
         // Fechar a janela principal encerra o app, mesmo com a de terminais aberta.
@@ -1468,8 +1556,7 @@ pub fn run() {
                 return;
             }
             if window.label() == "main" {
-                bot::stop_all();
-                fechar_todos(&window.app_handle().state::<AppState>());
+                ao_sair(window.app_handle());
                 window.app_handle().exit(0);
             } else if window.label() == TERM_WINDOW {
                 // O item Terminais volta para o menu da principal.
@@ -1554,10 +1641,12 @@ pub fn run() {
             sincronia::sync_pendente,
             sincronia::sync_buscar,
             sincronia::sync_juntar,
+            sincronia::sync_avisos,
             sincronia::sync_enviar,
             bot::bot_head,
             bot::bot_run,
             bot::bot_stop,
+            bot::bot_sinais,
             arquivos_md::skills_list,
             arquivos_md::skill_save,
             arquivos_md::skill_rename,
@@ -1585,9 +1674,24 @@ pub fn run() {
             board::note_archive,
             board::daily_delete,
             board::duvidas_no_icone,
+            contas::contas_claude_listar,
+            contas::contas_claude_usar,
+            contas::contas_claude_do_bot,
+            contas::contas_claude_entrar,
+            contas::contas_claude_codigo,
+            contas::contas_claude_cancelar,
+            contas::contas_claude_remover,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|app, evento| {
+            // Nem toda saída passa pelo fechamento da janela principal: o Encerrar do Dock, o
+            // instalador da atualização e o Cmd+Q com a janela já fechada saem direto. Sem isto,
+            // os bots e os terminais continuariam rodando depois de o app sumir da tela.
+            if matches!(evento, tauri::RunEvent::Exit) {
+                ao_sair(app);
+            }
+        });
 }
 
 #[cfg(test)]
@@ -1857,6 +1961,16 @@ mod tests {
         }
     }
 
+    /// O valor vai para a linha de comando do Claude Code (a conversa entra em `--resume <valor>`): começando
+    /// com hífen, ele seria lido como outra opção, e não como o valor que devia ser.
+    #[test]
+    fn safe_token_recusa_valor_que_parece_opcao() {
+        for ruim in ["-", "--", "-p", "--resume", "--dangerously-skip-permissions", "-dir"] {
+            assert!(!safe_token(ruim, 64), "deveria recusar {ruim:?}");
+        }
+        assert!(safe_token("a-b", 64), "hífen no meio continua valendo");
+    }
+
     #[test]
     fn valid_effort_aceita_os_niveis_do_cli_e_recusa_o_resto() {
         for ok in ["low", "medium", "high", "xhigh", "max"] {
@@ -2091,6 +2205,34 @@ mod git_painel_tests {
         git_ok(&repo, &["checkout", "-q", "--detach"]);
         assert!(branch_confirmada(&repo, None).is_ok());
         assert!(branch_confirmada(&repo, Some("feat/x")).unwrap_err().contains("nenhuma"));
+        let _ = fs::remove_dir_all(&repo);
+    }
+
+    /// Projeto com filtro próprio do Git (git-crypt, nbstripout): as leituras do IGNIS não rodam
+    /// esse filtro, então um arquivo que ele deixaria igual ao guardado aparece como mudado. Quem
+    /// clica em commitar só esse arquivo precisa entender o que houve, e não "O comando falhou".
+    #[cfg(unix)]
+    #[test]
+    fn commitar_arquivo_que_so_o_filtro_do_projeto_muda_explica_o_que_houve() {
+        let repo = temp_repo("commit-filtro");
+        git_ok(&repo, &["config", "user.name", "teste"]);
+        git_ok(&repo, &["config", "user.email", "teste@exemplo.invalid"]);
+        git_ok(&repo, &["config", "commit.gpgsign", "false"]);
+        // O filtro do projeto guarda o arquivo de outro jeito, como o git-crypt faz.
+        git_ok(&repo, &["config", "filter.segredo.clean", "sed s/a/b/"]);
+        git_ok(&repo, &["config", "filter.segredo.smudge", "cat"]);
+        git_ok(&repo, &["config", "filter.segredo.required", "true"]);
+        fs::write(repo.join(".gitattributes"), "* filter=segredo\n").unwrap();
+        fs::write(repo.join("f.txt"), "aaa\n").unwrap();
+        git_ok(&repo, &["add", "."]);
+        git_ok(&repo, &["commit", "-q", "-m", "inicial"]);
+
+        // Um toque no arquivo: para o IGNIS ele aparece como mudado, porque a leitura não roda o
+        // filtro. Nada mudou de verdade, e o commit não tem o que levar.
+        fs::write(repo.join("f.txt"), "aaa\n").unwrap();
+        let erro = commit_at(&repo, "um toque", &["f.txt".into()], false).unwrap_err();
+        assert!(erro.contains("f.txt") && erro.contains("filtro"), "o erro não explica o que houve: {erro}");
+        assert!(!erro.contains("O comando falhou"), "{erro}");
         let _ = fs::remove_dir_all(&repo);
     }
 

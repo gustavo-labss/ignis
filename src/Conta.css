@@ -63,6 +63,10 @@
   color: var(--error);
 }
 
+.statusbar .nuvem-pendente {
+  color: var(--warning);
+}
+
 .statusbar .nuvem-sem-conta {
   color: var(--text-muted);
 }
@@ -81,6 +85,89 @@
   .statusbar .nuvem-sincronizando svg {
     animation: none;
   }
+}
+
+/* Andamento do envio ao fechar: sem porcentagem, só o sinal de que está indo. */
+.envio-andamento {
+  overflow: hidden;
+  height: 4px;
+  margin-top: var(--esp-blocos);
+  border-radius: 2px;
+  background: var(--linha);
+}
+
+.envio-andamento span {
+  display: block;
+  width: 40%;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+  animation: envio-corre 1.2s ease-in-out infinite;
+}
+
+@keyframes envio-corre {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .envio-andamento span {
+    width: 100%;
+    animation: none;
+    /* Parada e cheia, a barra parecia envio concluído: apagada, lê-se como "em andamento". */
+    opacity: 0.35;
+  }
+}
+
+/* Tela 4: a pergunta de saída, que lista o que não está mais na conta. */
+.envio-saida {
+  display: flex;
+  flex-direction: column;
+  gap: var(--esp-itens);
+}
+
+.envio-saida p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.envio-saida-tipo {
+  margin-top: var(--esp-itens);
+  color: var(--neo-texto);
+  font-weight: 600;
+}
+
+/* Lista curta e sem ação: as linhas podem ser mais baixas que um item clicável. */
+.envio-saida .ui-item,
+.envio-saida .ui-item .ui-item-principal {
+  min-height: 24px;
+}
+
+.envio-saida .ui-item {
+  padding-left: 12px;
+}
+
+/* "Tirar daqui" fica longe do botão principal, para não ser clicado sem querer. */
+.ui-modal-rodape .envio-saida-longe {
+  margin-right: auto;
+}
+
+/* Telas 3 e 5: o aviso fixo ao lado da nuvem, enquanto o problema existir. */
+.statusbar .nuvem-aviso {
+  max-width: 340px;
+}
+
+/* Vermelho só quando o envio falhou mesmo: uma pergunta a responder ou um aviso pedem atenção, não susto. */
+.statusbar .nuvem-aviso-erro {
+  color: var(--error);
+}
+
+.statusbar .nuvem-aviso-atencao {
+  color: var(--warning);
 }
 
 /* Na tela inicial. */

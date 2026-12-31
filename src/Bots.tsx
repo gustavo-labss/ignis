@@ -24,14 +24,17 @@ import {
   useBots,
   type Bot,
   type Config,
+  type Execucao,
 } from "./robos";
-import { CORES, TIPOS, formaDoTipo, rostoDoBot, tipoDaForma } from "./rosto";
+import { CORES } from "./rosto";
+import { RostoDoBot } from "./RostoDoBot";
 import type { Remetente } from "./fila";
 import { esteComputador } from "./computador";
 import { participar } from "./sincronia";
 import { ConversaBot, andamento, type Rodando } from "./ConversaBot";
 import { semPastaParaTrabalhar } from "./semPasta";
 import { semMarcas } from "./Marcado";
+import { limiteDoPlano, textoDoLimite } from "./limiteDoPlano";
 import { NavegadorDoBot } from "./NavegadorDoBot";
 import { EQUIPE } from "./equipe";
 import { EFFORTS, MODELS } from "./claudeOptions";
@@ -39,8 +42,9 @@ import { COLECOES, listarSkills, nomeLivre, nomeSeguro, type ArquivoMd } from ".
 import { SKILLS_DA_IGNIS, trocadaPeloUsuario } from "./ignisSkills";
 import { AbrirPastaOuArquivo } from "./AbrirPastaOuArquivo";
 import { EscolhaDaConta } from "./EscolhaDaConta";
-import { Botao, BotaoIcone, BotaoNovaJanela, Campo, Dica, Engrenagem, MenuSegmentado, Icone, TextoCortavel } from "./ui";
+import { Botao, BotaoIcone, BotaoNovaJanela, Campo, Dica, MenuSegmentado, Icone, TextoCortavel } from "./ui";
 import { useGruposFechados } from "./gruposFechados";
+import { contaFixa, fixarContaDoBot, itensDeConta, notaDaContaDoBot, useContas, varias } from "./contasClaude";
 import { useTroca } from "./useTroca";
 import { useLarguraDaLista } from "./LarguraDaLista";
 import "./Bots.css";
@@ -75,7 +79,7 @@ type Props = {
   onNovaJanela?: () => void;
   onStatus: (msg: string) => void;
   /** Bot que outra tela pediu para mostrar. */
-  pedido?: { id: string } | null;
+  pedido?: { id: string; aba?: Aba } | null;
 };
 
 /** Página dos bots: a lista à esquerda e, à direita, a conversa, a configuração e a memória do escolhido. */
@@ -94,8 +98,20 @@ export function Bots({ root, semPasta, onAbrirPasta, onAbrirArquivo, onTerminal,
     setAba(nova);
   };
   useEffect(() => {
-    if (pedido) abrir(pedido.id, "configurar");
+    if (pedido) abrir(pedido.id, pedido.aba ?? "conversa");
   }, [pedido]);
+  // A leitura do disco pode falhar: sem isto a lista ficava em "Carregando os bots…" para sempre.
+  const [erroAoLer, setErroAoLer] = useState<string | null>(null);
+  const [tentativa, setTentativa] = useState(0);
+  useEffect(() => {
+    if (bots) return;
+    let vivo = true;
+    void carregarBots().then(
+      () => vivo && setErroAoLer(null),
+      (e) => vivo && setErroAoLer(String(e)),
+    );
+    return () => void (vivo = false);
+  }, [bots, tentativa]);
   const novos = bot?.estado.novos ?? 0;
   useEffect(() => {
     if (aberto && aba === "conversa" && novos) void marcarVisto(aberto).catch(() => {});
@@ -169,13 +185,29 @@ export function Bots({ root, semPasta, onAbrirPasta, onAbrirArquivo, onTerminal,
           )}
           <BotaoNovaJanela rotulo="Abrir os bots em outra janela" onClick={onNovaJanela} />
         </div>
+        {/* Enquanto o disco não responde a lista fica vazia: sem esta linha parece que não há bot nenhum.
+            A frase fica só aqui: ao lado ela saía de novo, lado a lado, em tela larga. */}
+        {!bots && (
+          <p className="muted" aria-live="polite">
+            {erroAoLer ? (
+              <>
+                Não consegui ler os bots.{" "}
+                <Botao tamanho="p" onClick={() => setTentativa((n) => n + 1)}>
+                  Tentar de novo
+                </Botao>
+              </>
+            ) : (
+              "Carregando os bots…"
+            )}
+          </p>
+        )}
         {fixados.length > 0 && (
           <div className="bots-fixados">
             {fixados.map((b) => (
               <Dica key={b.id} texto={nomeEPapel(b.config)} soCortado bloco>
                 <button className={`bots-fixado${b.id === aberto ? " ativo" : ""}${inativo(b) ? " inativo" : ""}`} aria-current={b.id === aberto} onClick={() => abrir(b.id)}>
                   <span className="bots-rosto">
-                    <Engrenagem {...rostoDoBot(b.config)} estado={rodando[b.id] ? "trabalhando" : "dormindo"} tamanho={44} />
+                    <RostoDoBot bot={b} rodando={rodando[b.id]} tamanho={44} />
                     <Contador n={b.estado.novos} />
                   </span>
                   <span className="ui-corte">{b.config.nome}</span>
@@ -285,15 +317,35 @@ const quandoFoi = (ms: number) => {
 /** O que a dica mostra quando o nome ou o papel não cabe. */
 const nomeEPapel = (c: Bot["config"]) => [c.nome, c.papel].filter(Boolean).join(" · ");
 
+/** Por que o bot parou, na barra de baixo. Vai depois do nome dele. */
+export const recadoDaParada = (e: Execucao): string =>
+  limiteDoPlano(e.texto) ? textoDoLimite(e.texto, e.em).barra : `não terminou: ${e.texto}`;
+
+/**
+ * O começo do último resultado, na lista. A parada no limite do plano sai em português, com a
+ * hora de voltar quando a mensagem traz; o inglês do Claude Code vai na dica, para conferir.
+ */
+function previaDaUltima(ultima: Execucao): { texto: string; titulo?: string } {
+  if (ultima.ok || !limiteDoPlano(ultima.texto)) return { texto: semMarcas(ultima.texto) };
+  return { texto: textoDoLimite(ultima.texto, ultima.em).lista, titulo: ultima.texto };
+}
+
 /** Linha da lista: rosto, nome, papel, hora e o começo do último resultado. */
 function ItemBot({ bot, ativo, rodando, onAbrir }: { bot: Bot; ativo: boolean; rodando: Rodando; onAbrir: () => void }) {
   const { config: c, historico, estado } = bot;
   const ultima = historico[0];
+  const previa: { texto: string; titulo?: string } = rodando
+    ? { texto: andamento(rodando) }
+    : inativo(bot)
+      ? { texto: `Inativo aqui${c.origem ? ` · ${c.origem}` : ""}` }
+      : ultima
+        ? previaDaUltima(ultima)
+        : { texto: descreverGatilho(c) };
   return (
     <Dica texto={nomeEPapel(c)} soCortado bloco>
       <button className={`bots-item${ativo ? " ativo" : ""}${inativo(bot) ? " inativo" : ""}`} aria-current={ativo} onClick={onAbrir}>
         <span className="bots-rosto">
-          <Engrenagem {...rostoDoBot(c)} estado={rodando ? "trabalhando" : "dormindo"} tamanho={34} />
+          <RostoDoBot bot={bot} rodando={rodando} tamanho={34} />
           <Contador n={estado.novos} />
         </span>
         <span className="bots-item-texto">
@@ -302,7 +354,9 @@ function ItemBot({ bot, ativo, rodando, onAbrir }: { bot: Bot; ativo: boolean; r
             {c.papel && <span className="bots-papel ui-corte">{c.papel}</span>}
             {ultima && <span className="bots-hora">{quandoFoi(ultima.em)}</span>}
           </span>
-          <span className="ui-corte bots-previa">{rodando ? andamento(rodando) : inativo(bot) ? `Inativo aqui${c.origem ? ` · ${c.origem}` : ""}` : ultima ? semMarcas(ultima.texto) : descreverGatilho(c)}</span>
+          <span className="ui-corte bots-previa" title={previa.titulo}>
+            {previa.texto}
+          </span>
         </span>
       </button>
     </Dica>
@@ -352,7 +406,7 @@ function Detalhe({ bot, aba, onAba, rodando, root, onAbrirPasta, onTerminal, onS
     // Deixa Configurar guardar o que faltava antes de ele começar.
     await new Promise((r) => window.setTimeout(r));
     const e = pedido ? await mandarMensagem(bot.id, pedido, de) : await rodarBot(bot.id, "manual");
-    if (e && e !== "fila") onStatus(e.ok ? `${config.nome} respondeu.` : `${config.nome} não terminou: ${e.texto}`);
+    if (e && e !== "fila") onStatus(e.ok ? `${config.nome} respondeu.` : `${config.nome} ${recadoDaParada(e)}`);
     return e;
   };
 
@@ -362,7 +416,7 @@ function Detalhe({ bot, aba, onAba, rodando, root, onAbrirPasta, onTerminal, onS
         <Botao className="bots-voltar" tamanho="p" variante="fantasma" onClick={onExcluido}>
           ‹ Bots
         </Botao>
-        <Engrenagem {...rostoDoBot(config)} estado={rodando ? "trabalhando" : "dormindo"} tamanho={30} />
+        <RostoDoBot bot={bot} rodando={rodando} tamanho={30} />
         <h2 className="ui-titulo">
           <TextoCortavel texto={config.nome} />
         </h2>
@@ -482,8 +536,9 @@ function Linha({ nome, nota, children }: { nome: string; nota?: string; children
 }
 
 function Escolha({ nome, valor, itens, onMudar }: { nome: string; valor: string; itens: { id: string; nome: string }[]; onMudar: (v: string) => void }) {
+  // O escolhido pode ser comprido demais para a coluna (um e-mail inteiro): o nome todo fica na dica.
   return (
-    <select className="seletor" aria-label={nome} value={valor} onChange={(e) => onMudar(e.target.value)}>
+    <select className="seletor" aria-label={nome} title={itens.find((i) => i.id === valor)?.nome} value={valor} onChange={(e) => onMudar(e.target.value)}>
       {itens.map((i) => (
         <option key={i.id} value={i.id}>
           {i.nome}
@@ -514,6 +569,7 @@ type ConfigurarProps = {
 };
 
 function Configurar({ bot, onStatus, onFazer, semPasta, onTerminal, onExportar, onExcluido }: ConfigurarProps) {
+  const contas = useContas();
   const [c, setC] = useRascunho(
     bot.config,
     (v) => salvarConfig(bot.id, { ...v, nome: v.nome.trim() || "Bot" }),
@@ -545,7 +601,10 @@ function Configurar({ bot, onStatus, onFazer, semPasta, onTerminal, onExportar, 
     c.gatilho === "manual"
       ? undefined
       : noutro
-        ? `Roda sozinho no computador ${c.computador}.`
+        ? // "outro": chegou pela conta sem dizer de qual computador é, e aqui ele não dispara sozinho.
+          c.computador === "outro"
+          ? "Roda sozinho em outro computador."
+          : `Roda sozinho no computador ${c.computador}.`
         : "Só neste computador e com o IGNIS aberto. Um horário perdido ainda roda em até 4 horas.";
   const mudar = (parte: Partial<Config>) => setC({ ...c, ...parte });
 
@@ -678,14 +737,18 @@ function Configurar({ bot, onStatus, onFazer, semPasta, onTerminal, onExportar, 
             <Escolha nome="Esforço" valor={c.esforco} itens={EFFORTS.map((e) => ({ id: e.id, nome: e.name }))} onMudar={(esforco) => mudar({ esforco })} />
           </span>
         </Linha>
+        {varias(contas) && (
+          <Linha nome="Conta do Claude" nota={notaDaContaDoBot(contas, bot.id)}>
+            <Escolha
+              nome="Conta do Claude"
+              valor={contaFixa(contas, bot.id)}
+              itens={itensDeConta(contas)}
+              onMudar={(conta) => void fixarContaDoBot(bot.id, conta).catch((e) => onStatus(`Não salvei a conta: ${e}`))}
+            />
+          </Linha>
+        )}
         <Linha nome="Rosto">
           <span className="bots-rostos">
-            {TIPOS.map((tipo) => (
-              // Clicar no tipo que já vale não regrava a forma salva.
-              <button key={tipo} type="button" aria-label={`Engrenagem ${tipo}`} aria-pressed={tipoDaForma(c.forma) === tipo} onClick={() => tipoDaForma(c.forma) !== tipo && mudar({ forma: formaDoTipo(tipo) })}>
-                <Engrenagem tipo={tipo} cor={c.cor} tamanho={24} />
-              </button>
-            ))}
             {Array.from({ length: CORES }, (_, cor) => (
               <button key={cor} type="button" aria-label={`Cor ${cor + 1}`} aria-pressed={c.cor === cor} onClick={() => mudar({ cor })}>
                 <i style={{ background: `var(--lane-${cor})` }} />

@@ -1,269 +1,385 @@
+// <ignis-engrenagem> — engrenagem com um foguinho de rosto, em SVG, com volume 3D macio. Sem canvas e sem dependências.
+//
+// Atributos:
+//   tipo        "calma" | "curiosa" | "animada" (muda a cor e o ritmo)
+//   estado      "trabalhando"  voa dentro da roda girando (padrão)
+//               "duvida"       o chat respondeu com uma pergunta
+//               "raiva"        deu erro
+//               "feliz"        terminou bem
+//               "esperando"    acordada, sem nada para fazer
+//               "dormindo"     parada
+//   cor         da engrenagem e do fogo, em hexadecimal, como "#12b886" (sem ela, vale a cor do tipo)
+//   sem-sombra  tira a sombra do chão
+//
+// O desenho é o original; no IGNIS entraram só duas economias, além do movimento reduzido:
+// fora da tela a animação pausa, e a pequena que não está fazendo nada fica parada.
+
+const COR_DO_TIPO = { calma: '#45b8cc', curiosa: '#9a6bf0', animada: '#ff5c9e' }
+const ESTADOS = ['trabalhando', 'duvida', 'raiva', 'feliz', 'esperando', 'dormindo']
+const CX = 60
+const CY = 60
+const FURO = 32
+
+// ---------- cores ----------
+
+function paraHsl(hex) {
+  let h = String(hex || '').trim().replace(/^#/, '')
+  if (/^[0-9a-f]{3}$/i.test(h)) h = h.replace(/./g, '$&$&')
+  if (!/^[0-9a-f]{6}$/i.test(h)) return null
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255)
+  const max = Math.max(r, g, b)
+  const min = Math.min(r, g, b)
+  const d = max - min
+  const l = (max + min) / 2
+  const s = d ? d / (1 - Math.abs(2 * l - 1)) : 0
+  let m = 0
+  if (d) {
+    if (max === r) m = ((g - b) / d + 6) % 6
+    else if (max === g) m = (b - r) / d + 2
+    else m = (r - g) / d + 4
+  }
+  return [m * 60, s * 100, l * 100]
+}
+
+/** De uma cor só, tira todos os tons do desenho. */
+function paleta(hex, tipo) {
+  const [h, s, l0] = paraHsl(hex) || paraHsl(COR_DO_TIPO[tipo])
+  const l = Math.min(68, Math.max(46, l0)) // cor escura ou clara demais continua legível
+  const tom = (ds, nl) => `hsl(${h.toFixed(1)} ${Math.min(100, s * ds).toFixed(1)}% ${nl.toFixed(1)}%)`
+  // Amarelo, verde e ciano brilham mais: o fogo dessas cores escurece para os olhos brancos aparecerem.
+  const f = l - 13 * Math.max(0, Math.cos(((h - 120) * Math.PI) / 210))
+  return {
+    base: tom(0.92, l + 3),
+    claro: tom(1, Math.min(92, l + 26)),
+    escuro: tom(0.85, l * 0.36),
+    fundo: tom(0.6, 13),
+    'fundo-luz': tom(0.6, 24),
+    // O fogo usa a cor da engrenagem, mais viva. O miolo não clareia demais, para o rosto branco aparecer.
+    'fogo-ponta': tom(1.25, f - 5),
+    'fogo-base': tom(1.25, f + 4),
+    'fogo-miolo': tom(1.25, Math.min(68, f + 9)),
+    'fogo-luz': tom(1.2, Math.min(94, l + 32)),
+    'fogo-sombra': tom(1.1, l * 0.42),
+  }
+}
+
+// ---------- formas ----------
+
+/** Contorno da engrenagem: 8 dentes macios e um furo no meio. */
+const ENGRENAGEM = (() => {
+  const pts = []
+  for (let i = 0; i < 8; i++) {
+    for (const [graus, raio] of [[-16, 44], [-10, 56], [10, 56], [16, 44]]) {
+      const a = ((i * 45 + graus) * Math.PI) / 180
+      pts.push([CX + raio * Math.sin(a), CY - raio * Math.cos(a)])
+    }
+  }
+  const rumo = (a, b, dist) => {
+    const t = Math.min(0.48, dist / Math.hypot(b[0] - a[0], b[1] - a[1]))
+    return `${(a[0] + (b[0] - a[0]) * t).toFixed(2)} ${(a[1] + (b[1] - a[1]) * t).toFixed(2)}`
+  }
+  return pts.map((p, i) => {
+    const antes = pts[(i + pts.length - 1) % pts.length]
+    const depois = pts[(i + 1) % pts.length]
+    return `${i ? 'L' : 'M'}${rumo(p, antes, 6.5)}Q${p[0].toFixed(2)} ${p[1].toFixed(2)} ${rumo(p, depois, 6.5)}`
+  }).join('') + `ZM${CX - FURO} ${CY}a${FURO} ${FURO} 0 1 0 ${FURO * 2} 0a${FURO} ${FURO} 0 1 0 ${-FURO * 2} 0Z`
+})()
+
 /**
- * <ignis-engrenagem tipo="calma | curiosa | animada" estado="trabalhando | parado | dormindo | concluido | erro" cor="#7a22f0">
- * Mascotes 3D em canvas, sem dependências. O tamanho vem do CSS (width).
- * `parado` é acordado sem girar. Ícone pequeno que não está fazendo nada é desenhado uma vez e fica quieto.
- * `cor` é opcional e troca a cor padrão do tipo. `sem-sombra` serve para ícones pequenos.
- * Todas as instâncias dividem um único contexto WebGL.
+ * Línguas de fogo que nascem no corpo, sobem afinando e somem.
+ * O filtro "junta" funde tudo numa chama só e amacia as pontas.
  */
+function linguas(ritmo) {
+  // x: onde nasce; l: largura; a: altura; vira: para que lado a ponta se curva; sobe: quanto sobe
+  const uma = (x, l, a, vira, sobe, inicio) => {
+    const ciclo = 1.9 * ritmo
+    const forma = `M${x - l} 68C${x - l} ${68 - a * 0.45} ${x - vira} ${68 - a * 0.55} ${x + vira} ${68 - a}C${x + vira * 0.6 + l * 0.5} ${68 - a * 0.65} ${x + l} ${68 - a * 0.4} ${x + l} 68Z`
+    return `<path class="lingua" d="${forma}" style="--sobe:${-sobe}px;--dx:${vira * 0.5}px;animation-duration:${ciclo.toFixed(2)}s;animation-delay:calc(var(--atraso) - ${(ciclo * inicio).toFixed(2)}s)"/>`
+  }
+  return `<g fill="url(#fogo)" filter="url(#macio)"><g filter="url(#junta)">
+    <path d="M60.5 84C47 84 39 75 39 64C39 57 43 52 48 49C54 47 58 43 61 38C64 43 68 47 73 50C79 53 82 58 82 64C82 75 74 84 60.5 84Z"/>
+    ${uma(59, 14, 38, 4, 13, 0)}${uma(63, 13, 36, -4, 13, 0.5)}
+    ${uma(50, 10, 25, -2, 11, 0.3)}${uma(71, 10, 26, 2, 11, 0.8)}
+  </g></g>
+  <path class="miolo" d="M60.5 80C50 80 45 73 46 65C47 59 51 58 54 55C57 56 60 53 61 49C63 54 71 57 74 62C78 70 73 80 60.5 80Z" filter="url(#difuso)"/>`
+}
 
-/** Para criar outro personagem, acrescente uma linha. rosto: 0 oval, 1 olhos grandes, 2 sorridente. */
-export const TIPOS = {
-  calma: { cor: '#7420f2', brilho: '#4a7dff', dentes: 8, rosto: 0 },
-  curiosa: { cor: '#1f74ff', brilho: '#35d0ff', dentes: 6, rosto: 1 },
-  animada: { cor: '#ff5433', brilho: '#ffa63d', dentes: 7, rosto: 2 },
-}
-const rgb = h => { const n = parseInt(h.slice(1).replace(/^(.)(.)(.)$/, '$1$1$2$2$3$3'), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255].map(v => v / 255) }
+// O rosto é o do primeiro protótipo: dois olhos ovais, sem boca, em branco.
+const ACORDADA = '<g class="olhos"><ellipse cx="52.3" cy="65" rx="3.3" ry="6.4"/><ellipse cx="68.7" cy="65" rx="3.3" ry="6.4"/></g>'
 
-const FRAG = `precision highp float;
-uniform vec2 res; uniform float ang, awake, open, breath, aa, big, teeth, kind, mood, dark; uniform vec2 look, tilt; uniform vec3 col, glow;
-mat2 rot(float a){float c=cos(a),s=sin(a);return mat2(c,-s,s,c);}
-// contorno: um disco com dentes largos de cantos redondos
-float gear(vec2 p){
-  float r=length(p),k=3.14159265/teeth,a=mod(atan(p.y,p.x)+k,2.*k)-k;
-  vec2 q=abs(r*vec2(cos(a),sin(a))-vec2(.72,0.))-vec2(.27,1.42/teeth)+.10;
-  float t=length(max(q,0.))+min(max(q.x,q.y),0.)-.10,d=r-.77,h=max(.16-abs(d-t),0.)/.16;
-  return min(d,t)-h*h*.04;
+const ROSTO = {
+  trabalhando: ACORDADA,
+  esperando: ACORDADA,
+  dormindo: '<path d="M46.8 63.5Q52.3 75.5 57.8 63.5Q52.3 67.5 46.8 63.5ZM63.2 63.5Q68.7 75.5 74.2 63.5Q68.7 67.5 63.2 63.5Z"/>',
+  duvida: '<g class="olhar"><ellipse cx="52.3" cy="67" rx="3.1" ry="4.2"/><ellipse cx="68.7" cy="65" rx="3.6" ry="7"/></g><path class="linha sobrancelha" d="M64 54.5Q69 50.5 73.5 54.5"/>',
+  raiva: '<path d="M48.2 61L57 66.2Q56.8 73 52.8 73Q48.2 73 48.2 61ZM72.8 61L64 66.2Q64.2 73 68.2 73Q72.8 73 72.8 61Z"/>',
+  feliz: '<path d="M46.8 66.5Q52.3 55.5 57.8 66.5Q52.3 61 46.8 66.5ZM63.2 66.5Q68.7 55.5 74.2 66.5Q68.7 61 63.2 66.5ZM54.5 69.5H66.5Q66 77.5 60.5 77.5Q55 77.5 54.5 69.5Z"/>',
 }
-float map(vec3 p){
-  vec3 q=p;q.xy*=rot(ang);
-  float R=.15,l=length(p.xy);
-  vec2 d=vec2(gear(q.xy)+R,abs(q.z)-.10-.09*(1.-min(l*l,1.)));
-  return min(max(d.x,d.y),0.)+length(max(d,0.))-R;
-}
-vec3 nor(vec3 p){vec2 e=vec2(.004,-.004);return normalize(e.xyy*map(p+e.xyy)+e.yyx*map(p+e.yyx)+e.yxy*map(p+e.yxy)+e.xxx*map(p+e.xxx));}
-float box(vec3 d,vec3 c,float a,float b){return smoothstep(a,b,dot(d,normalize(c)));}
-float ell(vec2 p,vec2 r){float k=length(p/r);return k*(k-1.)/max(length(p/(r*r)),1e-4);}
-vec4 shade(vec2 uv,float px){
-  vec3 ro=vec3(0,0,5.),rd=normalize(vec3(uv,-5.));
-  ro.yz*=rot(tilt.y);rd.yz*=rot(tilt.y);ro.xz*=rot(tilt.x);rd.xz*=rot(tilt.x);
-  float t=4.3;bool hit=false;
-  for(int i=0;i<64;i++){float h=map(ro+rd*t);if(h<.0015){hit=true;break;}t+=h*.8;if(t>5.8)break;}
-  if(!hit)return vec4(0.);
-  vec3 p=ro+rd*t,n=nor(p),r=reflect(rd,n);
-  float fr=pow(1.-max(dot(n,-rd),0.),3.),dif=max(dot(n,normalize(vec3(-.4,.8,.7))),0.);
-  vec3 c=col*(.56+.42*dif+.14*p.y);
-  c=mix(c,glow,.22*smoothstep(.2,1.3,-p.x+p.y));
-  c=mix(c,glow,box(r,vec3(-1.,.25,.5),.35,1.)*.55+fr*.25);
-  c*=1.-.28*box(r,vec3(.5,-1.,.2),.2,1.);
-  c+=vec3(1.)*(box(r,vec3(-.45,.85,.8),.90,.99)*.55+box(r,vec3(.75,.7,.4),.94,1.)*.22);
-  c*=mix(.74,1.,awake);
-  if(n.z>0.){
-    vec2 m=(p.xy-look*.05)/big,f=vec2(abs(m.x),m.y);
-    float s=1.-open,eye,pup=1.,mouth;
-    // olho fechado: arco para baixo, igual nos três
-    vec2 z=f-vec2(.21,.0);z.y-=.06*(z.x*z.x/.01-.6);
-    float shut=ell(z,vec2(.105,.028));
-    if(kind<.5){                                    // calma
-      vec2 e=f-vec2(.2,.06);eye=ell(e,vec2(.08,max(.155*open,.02)));
-      vec2 q=m+vec2(0.,.2);q.y-=5.*q.x*q.x-.012;mouth=ell(q,vec2(.08,.02));
-    }else if(kind<1.5){                             // curiosa
-      vec2 e=f-vec2(.23,.07);eye=ell(e,vec2(.175,max(.185*open,.02)));
-      vec2 q=vec2(m.x-sign(m.x)*.23,m.y-.07)-look*vec2(.055,.05);pup=max(ell(q,vec2(.085,.095)),eye);
-      mouth=ell(m+vec2(0.,.24),vec2(.042,.045));
-    }else{                                          // animada
-      vec2 e=f-vec2(.23,.10);e.y+=.075*(e.x*e.x/.011-.5);eye=ell(e,vec2(.115,.03));
-      vec2 q=m+vec2(0.,.11);mouth=max(ell(q,vec2(.16,.20)),q.y);
-    }
-    eye=mix(shut,eye,smoothstep(.0,.35,open));
-    mouth=mix(ell(m+vec2(0.,.2),vec2(.04,.032+.014*breath)),mouth,awake);
-    if(big>1.2&&kind<1.5)mouth=1.;
-    if(mood>1.5){                                   // erro: olhos em X e boca triste
-      vec2 e=abs(f-vec2(.22,.07));eye=max(abs(e.x-e.y)*.707-.036,max(e.x,e.y)-.115);pup=1.;
-      vec2 q=m+vec2(0.,.23);q.y+=4.*q.x*q.x-.03;mouth=max(ell(q,vec2(.13,.034)),abs(m.x)-.12);
-    }else if(mood>.5){                              // concluido: olhos de alegria e boca aberta
-      vec2 e=f-vec2(.22,.07);e.y+=.09*(e.x*e.x/.012-.5);eye=ell(e,vec2(.13,.042));pup=1.;
-      vec2 q=m+vec2(0.,.11);mouth=max(ell(q,vec2(.15,.17)),q.y);
-    }
-    // corpo claro: a cara escurece, senão some (e a pupila clareia dentro do olho escuro)
-    vec3 white=vec3(1.)*(.9+.12*dif),ink=col*.16;
-    c=mix(c,mix(white,ink,dark),smoothstep(px,-px,min(eye,mouth)));
-    c=mix(c,mix(ink,white,dark),smoothstep(px,-px,pup)*smoothstep(.2,.5,open));
-  }
-  return vec4(clamp(c,0.,1.),1.);
-}
-void main(){
-  float px=2.2/res.x;vec2 f=gl_FragCoord.xy;vec4 s=vec4(0.);float n=0.;
-  for(int y=0;y<3;y++)for(int x=0;x<3;x++){
-    if(float(x)>=aa||float(y)>=aa)continue;
-    s+=shade(((f+(vec2(float(x),float(y))+.5)/aa-.5)/res-.5)*2.2,px);n+=1.;
-  }
-  gl_FragColor=s/n;
-}`
-let G // contexto único
-function gl() {
-  if (G !== undefined) return G
-  const cv = document.createElement('canvas'), g = cv.getContext('webgl', { alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: true })
-  if (!g) return (G = null)
-  const p = g.createProgram()
-  for (const [t, s] of [[g.VERTEX_SHADER, 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}'], [g.FRAGMENT_SHADER, FRAG]]) {
-    const sh = g.createShader(t); g.shaderSource(sh, s); g.compileShader(sh)
-    if (!g.getShaderParameter(sh, g.COMPILE_STATUS)) { console.error(g.getShaderInfoLog(sh)); return (G = null) }
-    g.attachShader(p, sh)
-  }
-  g.linkProgram(p); g.useProgram(p)
-  g.bindBuffer(g.ARRAY_BUFFER, g.createBuffer()); g.bufferData(g.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), g.STATIC_DRAW)
-  g.enableVertexAttribArray(0); g.bindAttribLocation(p, 0, 'p'); g.vertexAttribPointer(g.getAttribLocation(p, 'p'), 2, g.FLOAT, false, 0, 0)
-  const u = Object.fromEntries(['res', 'ang', 'awake', 'open', 'breath', 'aa', 'big', 'teeth', 'kind', 'mood', 'dark', 'col', 'glow', 'look', 'tilt'].map(n => [n, g.getUniformLocation(p, n)]))
-  cv.addEventListener('webglcontextlost', () => { G = undefined })
-  return (G = { cv, g, u })
-}
-/** Sem WebGL: a mesma figura, plana. */
-function flat(x, S, o, d) {
-  const k = S / 2.2
-  x.save(); x.translate(S / 2, S / 2); x.scale(k, k)
-  const g = x.createLinearGradient(-.8, -.9, .5, .7); g.addColorStop(0, d.brilho); g.addColorStop(.5, d.cor); x.fillStyle = g
-  x.save(); x.rotate(o.ang); x.beginPath()
-  for (let i = 0; i <= 240; i++) { const a = i / 240 * Math.PI * 2, c = Math.cos(a * d.dentes), R = .88 + .12 * c / Math.sqrt(.15 + c * c); x.lineTo(Math.cos(a) * R, Math.sin(a) * R) }
-  x.fill(); x.restore()
-  x.scale(o.big, o.big) // nos ícones pequenos a cara cresce, como no 3D
-  const tinta = d.claro ? d.escuro : '#fff', pupila = d.claro ? '#fff' : '#0a1a3a'
-  x.fillStyle = x.strokeStyle = tinta; x.lineWidth = .05; x.lineCap = 'round'
-  if (o.mood) { // concluido e erro, iguais nos três
-    x.lineWidth = .08; x.beginPath()
-    for (const s of [-1, 1]) {
-      if (o.mood === 2) for (const t of [-1, 1]) { x.moveTo(s * .22 - .08, -.07 - t * .08); x.lineTo(s * .22 + .08, -.07 + t * .08) }
-      else { x.moveTo(s * .22 - .1, -.03); x.quadraticCurveTo(s * .22, -.19, s * .22 + .1, -.03) }
-    }
-    x.stroke(); x.beginPath()
-    if (o.mood === 2) { x.arc(0, .32, .12, Math.PI + .5, -.5); x.stroke() } else { x.arc(0, .11, .16, 0, Math.PI); x.fill() }
-    x.restore(); return
-  }
-  for (const s of [-1, 1]) {
-    x.beginPath()
-    if (o.open < .3) { x.arc(s * .21, -.06, .1, .5, Math.PI - .5); x.stroke() }
-    else if (d.rosto === 2) { x.arc(s * .23, -.03, .11, Math.PI + .4, -.4); x.stroke() }
-    else { x.ellipse(s * .21, -.07, d.rosto ? .175 : .08, (d.rosto ? .185 : .155) * o.open, 0, 0, 7); x.fill(); if (d.rosto) { x.beginPath(); x.fillStyle = pupila; x.arc(s * .21, -.07, .085, 0, 7); x.fill(); x.fillStyle = tinta } }
-  }
-  x.beginPath(); if (o.awake > .5) { if (d.rosto === 2) { x.arc(0, .11, .17, 0, Math.PI); x.fill() } else { x.arc(0, .13, .09, .7, Math.PI - .7); x.stroke() } } else { x.arc(0, .2, .035, 0, 7); x.fill() }
-  x.restore()
-}
-const calm = matchMedia('(prefers-reduced-motion:reduce)'), all = new Set()
-let raf, last = 0
-// Só quem mudou ou está se mexendo é redesenhado; sem ninguém se mexendo, o laço para.
-function loop(t) {
-  raf = 0
-  const dt = Math.min(.05, (t - last) / 1000 || .016); last = t
-  let live = false
-  for (const e of all) if (e._vis && (e._sujo || e._vivo())) { e._step(dt); if (e._vivo()) live = true }
-  if (live) raf = requestAnimationFrame(loop)
-}
-const kick = () => { raf ||= requestAnimationFrame(loop) }
-const sujar = e => { e._sujo = true; kick() }
-const todos = () => all.forEach(sujar)
-calm.addEventListener('change', todos); document.addEventListener('visibilitychange', todos); addEventListener('resize', todos)
-const seen = new IntersectionObserver(es => es.forEach(e => { e.target._vis = e.isIntersecting; sujar(e.target) }))
-const sized = new ResizeObserver(es => es.forEach(e => sujar(e.target)))
 
-const ESTADOS = { trabalhando: 'trabalhando', parado: 'parada', dormindo: 'dormindo', concluido: 'terminou', erro: 'com erro' }
-const TREME = .5 // segundos que ela balança ao dar erro
+const INTERROGACAO = 'M94 15Q94 6.5 102 6.5Q110 6.5 110 13.5Q110 18 105.5 20.5Q102 22.5 102 26M102 34.5V34.6'
 
-export class IgnisEngrenagem extends HTMLElement {
-  static observedAttributes = ['estado', 'tipo', 'cor', 'nitidez']
-  constructor() {
-    super()
-    this.attachShadow({ mode: 'open' }).innerHTML = '<style>:host{display:inline-block;flex:none;width:64px;aspect-ratio:1;vertical-align:middle}canvas{width:100%;height:100%;display:block}</style><canvas></canvas>'
-    this.cv = this.shadowRoot.querySelector('canvas'); this.x = this.cv.getContext('2d')
-    Object.assign(this, { t: Math.random() * 9, ang: 0, spin: 0, awake: 0, hop: 0, vh: 0, treme: 0, blink: 2, lx: 0, ly: 0, gx: 0, gy: 0, nx: 0, _sujo: true })
+/**
+ * Dá volume a uma forma chapada: luz em cima à esquerda, sombra embaixo à direita.
+ * O filtro fica por fora do que gira, então a luz não roda junto com os dentes.
+ */
+function volume(id, luz, sombra, forca) {
+  const camada = (nome, borrao, dx, dy, cor, opacidade) => `
+    <feGaussianBlur in="SourceAlpha" stdDeviation="${borrao}"/>
+    <feOffset dx="${dx}" dy="${dy}" result="${nome}o"/>
+    <feFlood flood-color="${cor}" flood-opacity="${opacidade}"/>
+    <feComposite operator="out" in2="${nome}o"/>
+    <feComposite operator="in" in2="SourceAlpha" result="${nome}"/>`
+  return `
+  <filter id="${id}" x="-45%" y="-45%" width="190%" height="190%" color-interpolation-filters="sRGB">
+    ${camada('a', 12, -10, -16, sombra, 0.6 * forca)}
+    ${camada('b', 2.6, -2.5, -3.5, sombra, 0.6 * forca)}
+    ${camada('c', 2.4, 2.2, 3.2, luz, 0.7 * forca)}
+    ${camada('d', 0.9, 1.1, 1.7, '#fff', 0.4 * forca)}
+    <feMerge>
+      <feMergeNode in="SourceGraphic"/><feMergeNode in="a"/><feMergeNode in="b"/>
+      <feMergeNode in="c"/><feMergeNode in="d"/>
+    </feMerge>
+  </filter>`
+}
+
+// ---------- estilo ----------
+
+const CSS = `
+  :host { display: inline-block; width: 48px; aspect-ratio: 1; line-height: 0; flex-shrink: 0 }
+  :host([hidden]) { display: none }
+  .palco, .chama, .corpo { display: grid; width: 100%; height: 100% }
+  .palco > *, .chama > *, .corpo > * { grid-area: 1 / 1; width: 100%; height: 100%; overflow: visible }
+  .palco { animation: entra .35s ease-out }
+
+  .chama, .corpo { transform-origin: 50% 74% }
+  .engrenagem { transform-origin: 50% 50% }
+  .olhos, .sobrancelha, .marca { transform-box: fill-box; transform-origin: 50% 50% }
+  .roda { transform-origin: ${CX}px ${CY}px; fill: var(--base); fill-rule: evenodd }
+  .fogo1 { stop-color: var(--fogo-ponta) }
+  .fogo2 { stop-color: var(--fogo-base) }
+  .miolo { fill: var(--fogo-miolo) }
+  .brilho { stop-color: var(--fogo-base) }
+  .rosto { fill: #fff; position: relative; z-index: 1; filter: drop-shadow(0 0 1px rgb(0 0 0 / .5)) }
+  .linha { fill: none; stroke: #fff; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round }
+  .marca { fill: none; stroke: #ffd454; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round }
+  .borda { fill: none; stroke: #14121c; stroke-width: 12; stroke-linecap: round; stroke-linejoin: round }
+  .engrenagem, .chama, .corpo, .roda, .olhos, .olhar, .sobrancelha, .marca { animation-delay: var(--atraso) }
+
+  /* Trabalhando: voa dentro da roda, com a chama ficando para trás. --volta é o tempo de uma volta no ar. */
+  .trabalhando { --volta: 3.4s }
+  .calma.trabalhando { --volta: 4.6s }
+  .animada.trabalhando { --volta: 2.4s }
+  .trabalhando .roda { animation: gira calc(var(--volta) * 2) linear infinite }
+  .trabalhando .chama { animation: voa var(--volta) ease-in-out infinite }
+  .trabalhando .corpo { transform-origin: 50% 52%; animation: rastro calc(var(--volta) / 2) ease-in-out infinite alternate }
+  .trabalhando .olhos, .esperando .olhos { animation: pisca 4.2s linear infinite }
+
+  /* Dúvida: inclina a cabeça, olha em volta e a roda hesita. */
+  .duvida .roda { animation: hesita 3.2s ease-in-out infinite }
+  .duvida .corpo { animation: inclina 3.2s ease-in-out infinite }
+  .duvida .olhar { animation: procura 3.2s ease-in-out infinite }
+  .duvida .sobrancelha { animation: ergue 3.2s ease-in-out infinite }
+  .duvida .marca { animation: pulsa 1.6s ease-in-out infinite }
+
+  /* Raiva: fogo vermelho e alto, tudo treme. */
+  .raiva { --fogo-luz: #ffc06a; --fogo-sombra: #8a0d08 }
+  .raiva .brilho { stop-color: #ff4a1c }
+  .raiva .fogo1 { stop-color: #c40d12 }
+  .raiva .fogo2 { stop-color: #ff4a1c }
+  .raiva .miolo { fill: #f2521c }
+  .raiva .engrenagem { animation: treme 1.8s linear infinite }
+  .raiva .corpo { animation: ferve .5s ease-in-out infinite alternate }
+
+  /* Feliz: pulinhos. */
+  .feliz .roda { animation: gira 10s linear infinite }
+  .feliz .chama { animation: comemora .5s ease-out infinite alternate }
+  .feliz .corpo { animation: gingado 1s ease-in-out infinite alternate }
+
+  /* Dormindo: para, escurece um pouco, o fogo baixa e cochila. */
+  .dormindo .engrenagem, .dormindo .forma { filter: saturate(.9) brightness(.9) }
+  .dormindo .corpo { animation: respira 3.6s ease-in-out infinite }
+
+  .lingua { transform-box: fill-box; transform-origin: 50% 100%; animation: sobe 1.9s linear infinite }
+  @keyframes sobe {
+    0% { transform: scale(.9, .35) }
+    40% { transform: translate(0, calc(var(--sobe) * .3)) scale(.85, 1) }
+    100% { transform: translate(var(--dx), calc(var(--sobe) * 1.6)) scale(.12, .45) }
   }
-  get estado() { const e = this.getAttribute('estado'); return Object.hasOwn(ESTADOS, e) ? e : 'trabalhando' }
-  set estado(v) { this.setAttribute('estado', v) }
-  get tipo() { return TIPOS[this.getAttribute('tipo')] ? this.getAttribute('tipo') : 'calma' }
-  set tipo(v) { this.setAttribute('tipo', v) }
-  get cor() { return this.getAttribute('cor') || TIPOS[this.tipo].cor }
-  set cor(v) { v ? this.setAttribute('cor', v) : this.removeAttribute('cor') }
-  _look() {
-    const d = TIPOS[this.tipo], c = this.getAttribute('cor'), own = /^#([\da-f]{3}|[\da-f]{6})$/i.test(c || '')
-    const v = rgb(own ? c : d.cor), w = own ? v.map(z => z + (1 - z) * .4) : rgb(d.brilho), css = a => `rgb(${a.map(z => Math.round(z * 255))})`
-    // claro demais para a cara branca aparecer (luminância relativa)
-    const [r, g, b] = v.map(z => z <= .04045 ? z / 12.92 : ((z + .055) / 1.055) ** 2.4), claro = .2126 * r + .7152 * g + .0722 * b > .6
-    this.d = { ...d, cor: css(v), brilho: css(w), v, w, claro, escuro: css(v.map(z => z * .16)), z: css(v.map(z => z + (1 - z) * .55)) }
+  @keyframes entra { from { transform: scale(.86) } 60% { transform: scale(1.05) } }
+  @keyframes gira { to { transform: rotate(360deg) } }
+  @keyframes voa {
+    0%, 100% { transform: translate(-3.5%, 1%) }
+    25% { transform: translate(0, -4%) rotate(-5deg) }
+    50% { transform: translate(4.5%, 0) }
+    75% { transform: translate(0, 4%) rotate(5deg) }
   }
-  // quem entra na tela já nasce no estado dele, sem a transição
-  connectedCallback() { this.setAttribute('role', 'img'); this._look(); this._label(); this.spin = this._gira(); this.awake = this._acorda(); all.add(this); seen.observe(this); sized.observe(this) }
-  disconnectedCallback() { all.delete(this); seen.unobserve(this); sized.unobserve(this) }
-  attributeChangedCallback(n, a, b) {
-    if (a === b) return
-    this._look(); this._label()
-    if (n === 'estado' && this.isConnected) {
-      if (b === 'concluido' || (a === 'dormindo' && b !== 'dormindo' && b !== 'erro')) { this.vh = 3.4; this.blink = 1.4 }
-      this.treme = b === 'erro' ? TREME : 0
-    }
-    sujar(this)
+  @keyframes rastro {
+    from { transform: rotate(-36deg) }
+    to { transform: rotate(-29deg) }
   }
-  _label() { this.setAttribute('aria-label', `Engrenagem ${this.tipo} ${ESTADOS[this.estado]}`) }
-  _gira() { return this.estado === 'trabalhando' ? 1 : 0 }
-  _acorda() { return this.estado === 'dormindo' ? 0 : 1 }
-  /** Precisa do próximo quadro? Os grandes piscam e respiram; os pequenos só enquanto mudam ou trabalham. */
-  _vivo() {
-    if (calm.matches) return false
-    return this.clientWidth >= 60 || this.estado === 'trabalhando' || this.treme > 0 || Math.abs(this.hop) > .002 || Math.abs(this.vh) > .02 ||
-      Math.abs(this.spin - this._gira()) > .01 || Math.abs(this.awake - this._acorda()) > .01
+  @keyframes pisca { 0%, 93%, 100% { transform: none } 96.5% { transform: scaleY(.1) } }
+  @keyframes hesita { 0%, 100% { transform: rotate(-7deg) } 50% { transform: rotate(9deg) } }
+  @keyframes inclina { 0%, 100% { transform: rotate(-3deg) } 35%, 75% { transform: rotate(9deg) } }
+  @keyframes procura {
+    0%, 100% { transform: translate(-1.5px, 0) }
+    35%, 75% { transform: translate(2px, -1.8px) }
   }
-  _step(dt) {
-    const work = this._gira(), up = this._acorda(), still = calm.matches
-    if (still) { this.awake = up; this.spin = work; this.t = 3; this.hop = this.vh = this.treme = this.lx = this.ly = 0 }
-    else {
-      const to = (v, g, s) => v + (g - v) * (1 - Math.exp(-dt * s))
-      this.t += dt
-      this.spin = to(this.spin, work, work ? 3 : 1.6)       // demora a parar, arranca rápido
-      this.awake = to(this.awake, up, up ? 9 : 2.6)
-      this.treme = Math.max(0, this.treme - dt)
-      this.ang -= dt * 1.5 * this.spin
-      this.vh += (-90 * this.hop - 9 * this.vh) * dt; this.hop += this.vh * dt
-      this.blink -= dt; if (this.blink < -.16) this.blink = 1.6 + Math.random() * 3
-      this.nx -= dt; if (this.nx < 0) { this.nx = .5 + Math.random() * 1.2; this.gx = Math.random() * 2 - 1; this.gy = Math.random() * .9 - .6 }
-      this.lx = to(this.lx, this.gx * work, 12); this.ly = to(this.ly, this.gy * work, 12)
-    }
-    // vai parar aqui: assenta tudo, para o desenho parado não ficar no meio de uma piscada
-    const parou = !this._vivo()
-    if (parou) { this.awake = up; this.spin = work; this.hop = this.vh = this.lx = this.ly = 0 }
-    this._draw(parou)
+  @keyframes ergue { 0%, 100% { transform: none } 35%, 75% { transform: translateY(-2px) } }
+  @keyframes pulsa { 0%, 100% { transform: scale(.92) rotate(-4deg) } 50% { transform: scale(1.08) rotate(6deg) } }
+  @keyframes treme {
+    0%, 45%, 100% { transform: none }
+    5%, 15%, 25%, 35% { transform: translateX(-2.5%) rotate(-2deg) }
+    10%, 20%, 30%, 40% { transform: translateX(2.5%) rotate(2deg) }
   }
-  _draw(still) {
-    // `nitidez` desenha com mais pontos quem é ampliado por fora (o zoom dos Quadros)
-    const css = this.clientWidth, dpr = Math.min(devicePixelRatio || 1, 2) * (Number(this.getAttribute('nitidez')) || 1), S = Math.min(1024, Math.round(css * dpr)); if (!S) return
-    this._sujo = false
-    if (this.cv.width !== S) this.cv.width = this.cv.height = S
-    const x = this.x, a = this.awake, s = 1 - a, t = this.t, br = still ? 0 : Math.sin(t * 1.7), bl = this.blink < 0 && !still ? Math.abs(this.blink + .08) / .08 : 1
-    const mood = this.estado === 'concluido' ? 1 : this.estado === 'erro' ? 2 : 0
-    const o = { ang: this.ang, awake: a, mood, big: css < 30 ? 1.5 : css < 60 ? 1.3 : 1, open: Math.max(0, Math.min(1, (a - .12) / .8)) * bl }
-    x.clearRect(0, 0, S, S)
-    const lift = this.hop * .5 + (still ? 0 : a * Math.sin(t * 3.1) * .008) - s * .02
-    const shake = this.treme / TREME, side = Math.sin((1 - shake) * Math.PI * 6) * shake * .07
-    if (!this.hasAttribute('sem-sombra')) {
-      x.save(); x.translate(S * .5, S * .935); x.scale(1, .13)
-      const g = x.createRadialGradient(0, 0, 0, 0, 0, S * .34); g.addColorStop(0, `rgba(20,6,60,${.42 - Math.max(0, lift) * 1.2})`); g.addColorStop(1, 'rgba(20,6,60,0)')
-      x.fillStyle = g; x.fillRect(-S / 2, -S * 3, S, S * 6); x.restore()
-    }
-    const k = gl(), sx = 1 + s * br * .012 - this.hop * .35, sy = 1 + s * br * .028 + this.hop * .35
-    x.save(); x.translate(S * (.5 + side), S * (.93 - lift)); x.scale(sx, sy); x.translate(0, -S * .43); x.rotate(-s * .16); x.scale(.95, .95); x.translate(-S / 2, -S / 2)
-    if (k) {
-      const { g, u, cv } = k
-      if (cv.width < S || cv.height < S) cv.width = cv.height = Math.max(S, cv.width)
-      const H = cv.height
-      g.viewport(0, 0, S, S); g.enable(g.SCISSOR_TEST); g.scissor(0, 0, S, S); g.clearColor(0, 0, 0, 0); g.clear(g.COLOR_BUFFER_BIT)
-      g.uniform2f(u.res, S, S); g.uniform1f(u.ang, o.ang); g.uniform1f(u.awake, a); g.uniform1f(u.open, o.open); g.uniform1f(u.breath, br)
-      g.uniform1f(u.aa, S < 130 ? 3 : 2); g.uniform1f(u.big, o.big); g.uniform1f(u.mood, mood); g.uniform1f(u.dark, this.d.claro ? 1 : 0); g.uniform2f(u.look, this.lx, this.ly)
-      g.uniform1f(u.teeth, this.d.dentes); g.uniform1f(u.kind, this.d.rosto); g.uniform3fv(u.col, this.d.v); g.uniform3fv(u.glow, this.d.w)
-      g.uniform2f(u.tilt, .12 + a * this.lx * .08, -.08 - s * .1 + a * this.ly * .05)
-      g.drawArrays(g.TRIANGLES, 0, 3)
-      x.drawImage(cv, 1, H - S + 1, S - 2, S - 2, 1, 1, S - 2, S - 2)
-    } else flat(x, S, o, this.d)
-    x.restore()
-    // selo de pronto, no canto: o que se lê mesmo num ícone de 20 px
-    if (mood === 1) {
-      const R = S * (css < 60 ? .23 : .15) // nos grandes a cara já diz; o selo encolhe
-      x.save(); x.translate(S * .99 - R, S * .99 - R); x.fillStyle = this.d.claro ? this.d.escuro : '#fff'; x.beginPath(); x.arc(0, 0, R, 0, 7); x.fill()
-      x.strokeStyle = this.d.cor; x.lineWidth = R * .35; x.lineCap = x.lineJoin = 'round'
-      x.beginPath(); x.moveTo(-R * .48, 0); x.lineTo(-R * .13, R * .35); x.lineTo(R * .52, -R * .35); x.stroke(); x.restore()
-    }
-    // zzz
-    if (s > .5) for (let i = 0; i < 3; i++) {
-      const p = still ? .3 + i * .22 : (t * .28 + i / 3) % 1, al = Math.sin(p * Math.PI) * (s - .5) * 2, z = S * (.04 + p * .055)
-      const X = S * (.74 + p * .19 + Math.sin(p * 7) * .012), Y = S * (.25 - p * .19)
-      x.save(); x.translate(X, Y); x.rotate(.12 + p * .15); x.globalAlpha = al; x.strokeStyle = this.d.z; x.lineWidth = z * .24; x.lineCap = x.lineJoin = 'round'
-      x.beginPath(); x.moveTo(-z / 2, -z / 2); x.lineTo(z / 2, -z / 2); x.lineTo(-z / 2, z / 2); x.lineTo(z / 2, z / 2); x.stroke(); x.restore()
-    }
+  @keyframes ferve { from { transform: translateX(-1%) scale(1.02, 1.04) } to { transform: translateX(1%) scale(1.05, 1.14) } }
+  @keyframes comemora { from { transform: scale(1.05, .92) } to { transform: translateY(-7%) } }
+  @keyframes gingado { from { transform: rotate(-6deg) } to { transform: rotate(6deg) } }
+  @keyframes respira { 0%, 100% { transform: scale(.94, .78) } 50% { transform: scale(.92, .85) } }
+  .fora * { animation-play-state: paused !important }
+  .quieta * { animation: none !important }
+  .quieta .dormindo .corpo { transform: scale(.93, .8) }
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important }
+    .trabalhando .corpo { transform: rotate(-33deg) }
+    .dormindo .corpo { transform: scale(.93, .8) }
+  }
+`
+
+// ---------- componente ----------
+
+/** Daqui para cima a figura respira mesmo sem fazer nada; abaixo, só se mexe quem tem o que dizer. */
+const GRANDE = 60
+
+/** A pequena que só espera ou dorme não precisa de quadro nenhum. */
+export function ficaParada(estado, largura) {
+  return (estado === 'esperando' || estado === 'dormindo') && largura < GRANDE
+}
+
+// Um observador para todas: fora da tela, pausa; mudou de tamanho, confere de novo se precisa se mexer.
+let naTela
+let tamanhos
+function observar(elemento) {
+  if (typeof IntersectionObserver !== 'undefined') {
+    naTela ||= new IntersectionObserver((es) => es.forEach((e) => e.target.shadowRoot.lastElementChild.classList.toggle('fora', !e.isIntersecting)))
+    naTela.observe(elemento)
+  }
+  if (typeof ResizeObserver !== 'undefined') {
+    tamanhos ||= new ResizeObserver((es) => es.forEach((e) => e.target.aquieta()))
+    tamanhos.observe(elemento)
   }
 }
-if (!customElements.get('ignis-engrenagem')) customElements.define('ignis-engrenagem', IgnisEngrenagem)
+
+// Três camadas separadas: a chama balança sem obrigar a redesenhar a engrenagem.
+function desenha(tipo, estado, sombra) {
+  // Ritmo das línguas de fogo: menor é mais rápido.
+  const r = { trabalhando: 0.7, raiva: 0.45, feliz: 0.75, dormindo: 1.8 }[estado] ?? 1
+  const ritmo = r * { calma: 1.2, curiosa: 1, animada: 0.85 }[tipo]
+  const voando = estado === 'trabalhando'
+  // Voando, o fogo encolhe um pouco para ter espaço dentro da roda.
+  const lugar = `transform="translate(${voando ? '60 84' : '60 89'}) scale(${voando ? 0.86 : 1.1}) translate(-60.5 -84)"`
+  return `
+  <div class="palco ${tipo} ${estado}" aria-hidden="true">
+    <svg class="engrenagem" viewBox="0 0 120 120">
+      <defs>
+        ${volume('metal', 'var(--claro)', 'var(--escuro)', 1)}
+        <radialGradient id="fundo" cx=".6" cy=".72" r=".7">
+          <stop offset="0" stop-color="var(--fundo-luz)"/><stop offset="1" stop-color="var(--fundo)"/>
+        </radialGradient>
+        <radialGradient id="brilho">
+          <stop class="brilho" offset="0" stop-opacity=".6"/><stop class="brilho" offset="1" stop-opacity="0"/>
+        </radialGradient>
+        <radialGradient id="chao"><stop offset="0" stop-opacity=".5"/><stop offset="1" stop-opacity="0"/></radialGradient>
+      </defs>
+      ${sombra ? '<ellipse cx="60" cy="117" rx="44" ry="7" fill="url(#chao)"/>' : ''}
+      <circle cx="${CX}" cy="${CY}" r="${FURO + 2}" fill="url(#fundo)"/>
+      ${estado === 'dormindo' ? '' : `<circle cx="${CX}" cy="${CY + 6}" r="${FURO}" fill="url(#brilho)"/>`}
+      <g filter="url(#metal)"><g class="roda"><path d="${ENGRENAGEM}"/></g></g>
+    </svg>
+    <div class="chama">
+      <div class="corpo">
+      <svg class="forma" viewBox="0 0 120 120">
+        <defs>
+          ${volume('macio', 'var(--fogo-luz)', 'var(--fogo-sombra)', 0.75)}
+          <linearGradient id="fogo" gradientUnits="userSpaceOnUse" x1="0" y1="24" x2="0" y2="84">
+            <stop class="fogo1" offset="0"/><stop class="fogo2" offset="1"/>
+          </linearGradient>
+          <filter id="junta" x="-30%" y="-40%" width="160%" height="170%" color-interpolation-filters="sRGB">
+            <feGaussianBlur stdDeviation="2"/>
+            <feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 13 -5.2"/>
+          </filter>
+          <filter id="difuso" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="2.2"/></filter>
+        </defs>
+        <g ${lugar}>
+          ${linguas(ritmo)}
+        </g>
+      </svg>
+      <svg class="rosto" viewBox="0 0 120 120"><g ${lugar}><g${voando ? ' transform="rotate(22 60.5 66)"' : ''}>${ROSTO[estado]}</g></g></svg>
+      </div>
+    </div>
+    ${estado === 'duvida' ? `<svg viewBox="0 0 120 120"><g class="marca"><path class="borda" d="${INTERROGACAO}"/><path d="${INTERROGACAO}"/></g></svg>` : ''}
+  </div>`
+}
+
+// No servidor (SSR) não existe HTMLElement; a classe só é usada no navegador.
+const Base = typeof HTMLElement === 'undefined' ? class {} : HTMLElement
+
+export class IgnisEngrenagem extends Base {
+  static observedAttributes = ['tipo', 'estado', 'cor', 'sem-sombra']
+
+  connectedCallback() {
+    if (!this.shadowRoot) {
+      this.attachShadow({ mode: 'open' }).innerHTML = `<style>${CSS}</style><div style="display:contents"></div>`
+      // Cada uma começa num ponto diferente: a lista não se mexe toda junta.
+      this.atraso = `${(-Math.random() * 10).toFixed(2)}s`
+    }
+    this.atualiza()
+    observar(this)
+  }
+
+  disconnectedCallback() {
+    naTela?.unobserve(this)
+    tamanhos?.unobserve(this)
+  }
+
+  aquieta() {
+    this.shadowRoot.lastElementChild.classList.toggle('quieta', ficaParada(this.estado, this.clientWidth))
+  }
+
+  attributeChangedCallback(_nome, antes, depois) {
+    if (antes !== depois && this.isConnected && this.shadowRoot) this.atualiza()
+  }
+
+  get estado() {
+    const situacao = this.getAttribute('estado')
+    return ESTADOS.includes(situacao) ? situacao : 'trabalhando'
+  }
+
+  // o React escreve a propriedade, e não o atributo, quando ela existe: sem isto a tela quebra
+  set estado(valor) {
+    this.setAttribute('estado', valor)
+  }
+
+  atualiza() {
+    const pedido = this.getAttribute('tipo')
+    const tipo = Object.hasOwn(COR_DO_TIPO, pedido ?? '') ? pedido : 'calma'
+    const estado = this.estado
+    const sombra = !this.hasAttribute('sem-sombra')
+    const palco = this.shadowRoot.lastElementChild
+
+    palco.style.setProperty('--atraso', this.atraso)
+    for (const [nome, valor] of Object.entries(paleta(this.getAttribute('cor'), tipo))) {
+      palco.style.setProperty(`--${nome}`, valor)
+    }
+    // Trocar só a cor não redesenha, então a animação não dá salto.
+    const chave = `${tipo}|${estado}|${sombra}`
+    if (chave !== this.chave) {
+      this.chave = chave
+      palco.innerHTML = desenha(tipo, estado, sombra)
+    }
+    this.aquieta()
+  }
+}
+
+if (typeof customElements !== 'undefined' && !customElements.get('ignis-engrenagem')) {
+  customElements.define('ignis-engrenagem', IgnisEngrenagem)
+}

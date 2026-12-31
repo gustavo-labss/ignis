@@ -1,6 +1,6 @@
 //! Terceira revisão do CTO IGNIS para o Kanban (6b8b8dc). Cada teste diz o que deveria acontecer.
 use super::juntar::{juntar, Arquivos};
-use super::{copia_do_dia, dados, proteger};
+use super::{copias, dados, proteger};
 use crate::board::MARCAS;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -45,7 +45,7 @@ fn passo(base: &Path, comum: &Arquivos, la: &Arquivos) -> Arquivos {
     proteger(&mut comum, &daqui);
     let junto = juntar(&comum, &daqui, la, "IGNIS");
     if junto.arquivos != daqui {
-        copia_do_dia(base, &daqui).unwrap();
+        copias::do_dia(base, "teste", &daqui).unwrap();
     }
     dados::aplicar(base, &daqui, &junto.arquivos).unwrap();
     junto.arquivos

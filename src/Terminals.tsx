@@ -312,7 +312,7 @@ function CabecalhoPainel({
   const { bots } = useBots();
   return (
     <>
-      <Engrenagem {...rostoAtual(s, bots)} estado={estadoNoTerminal(estado)} tamanho={24} />
+      <Engrenagem {...rostoAtual(s, bots)} estado={estadoNoTerminal(estado, s.ended)} tamanho={24} />
       <span className={`estado-dot ${estado}`} aria-hidden="true" />
       <span className="term-pane-nome">
         <Dica texto={name} soCortado focavel bloco>
@@ -433,7 +433,7 @@ function AbasTerminais({
                     className="term-aba-nome"
                     onClick={() => onEscolher(s.id)}
                   >
-                    <Engrenagem {...rostoAtual(s, bots)} estado={estadoNoTerminal(estados[s.id] ?? "parado")} tamanho={20} />
+                    <Engrenagem {...rostoAtual(s, bots)} estado={estadoNoTerminal(estados[s.id] ?? "parado", s.ended)} tamanho={20} />
                     {!soIcone && <span>{name}</span>}
                   </button>
                 </Dica>

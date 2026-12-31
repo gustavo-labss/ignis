@@ -111,8 +111,11 @@ fn pedir(url: &str, token: Option<&str>, corpo: Option<&Value>) -> Result<(u16, 
             // Só anotações passam desse tamanho; senha e token nunca vão para um arquivo.
             let dir = status_dir()?.join("sincronia");
             std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            super::so_do_dono(&dir, 0o700);
             let arquivo = dir.join(format!("envio-{}.tmp", std::process::id()));
             std::fs::write(&arquivo, texto).map_err(|e| e.to_string())?;
+            // O que vai subir passa por aqui: só o dono lê.
+            super::so_do_dono(&arquivo, 0o600);
             config += &format!("data-binary = {}\n", aspas(&format!("@{}", platform::shown(&arquivo))));
             temporario = Some(arquivo);
         }
@@ -274,7 +277,7 @@ impl Banco {
         match (codigo, erro(&r)) {
             (200 | 404, _) => Ok((codigo, r)),
             (401, _) => Err(ENTRAR.into()),
-            (403, _) => Err("A nuvem recusou o acesso. Confirme seu email ou confira as regras do Firestore.".into()),
+            (403, _) => Err("A nuvem não deu acesso a esta conta. Confirme o e-mail da conta pelo link que ela recebeu e entre de novo; se já confirmou, a conta não está liberada para guardar dados na nuvem.".into()),
             (409, _) | (_, ("FAILED_PRECONDITION" | "ABORTED" | "ALREADY_EXISTS", _)) => Err(MUDOU.into()),
             (429, _) => Err("A nuvem chegou ao limite de uso de hoje. Tento de novo mais tarde.".into()),
             (_, (_, m)) => Err(format!("A nuvem respondeu {codigo}: {m}")),

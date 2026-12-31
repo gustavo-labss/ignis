@@ -3,7 +3,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { newId, tituloDaNota } from "./board";
 import { Daily } from "./Daily";
+import { comoMotivo } from "./erros";
+import { arquivoDaNota, gravarNota } from "./gravarTexto";
 import { telaDaqui } from "./janelas";
+import { doDisco, oQueFaltou } from "./pendencias";
 import { participar } from "./sincronia";
 import { Botao, BotaoNovaJanela, Dica } from "./ui";
 import { useLarguraDaLista } from "./LarguraDaLista";
@@ -40,23 +43,27 @@ export function Anotacoes({ version, importadas, onStatus, onNovaJanela }: Props
     const nota = pendente.current;
     if (!nota) return gravando.current;
     pendente.current = null;
-    gravando.current = invoke("note_save", { id: nota.id, text: nota.text }).catch((e) => {
-      pendente.current ??= nota;
-      onStatus(`Não consegui salvar a anotação: ${e}`);
-    });
+    // O que o disco recusar fica esperando em `pendencias`, uma por anotação: salvar outra não
+    // apaga esta, e trocar de anotação não leva junto o que não foi gravado.
+    gravando.current = gravarNota(nota.id, nota.text).then((motivo) => void (motivo && onStatus(motivo)));
     return gravando.current;
   }, [onStatus]);
 
   const ler = useCallback(async () => {
     try {
       const lidas = await invoke<Nota[]>("notes_list");
+      // O que o disco recusou volta à tela; se a conta trouxe algo mais novo, vale o da conta.
+      const doDiscoOuFalha = lidas.map((n) => ({ ...n, text: doDisco(arquivoDaNota(n.id), n.text) }));
       // O que está sendo escrito agora vale mais que o disco.
       const p = pendente.current;
-      const outras = p ? [p, ...lidas.filter((n) => n.id !== p.id)] : lidas;
-      // Uma recém-criada, ainda em branco, não está no disco.
-      setNotas((prev) => [...(prev ?? []).filter((n) => !n.text.trim() && !outras.some((o) => o.id === n.id)), ...outras]);
+      const outras = p ? [p, ...doDiscoOuFalha.filter((n) => n.id !== p.id)] : doDiscoOuFalha;
+      // Uma recém-criada, ainda em branco, não está no disco; uma que o disco recusou também não.
+      setNotas((prev) => [
+        ...(prev ?? []).filter((n) => (!n.text.trim() || oQueFaltou(arquivoDaNota(n.id))) && !outras.some((o) => o.id === n.id)),
+        ...outras,
+      ]);
     } catch (e) {
-      onStatus(`Não consegui ler as anotações: ${e}`);
+      onStatus(`Não consegui ler as anotações: ${comoMotivo(e)}.`);
     }
   }, [onStatus]);
 

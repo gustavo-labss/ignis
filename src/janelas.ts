@@ -89,19 +89,27 @@ export const soltarTela = (tela: TelaSolta, recado?: unknown) => invoke<void>("j
 /** Traz esta janela para a frente. */
 export const mostrarEstaJanela = () => invoke<void>("janela_mostrar").catch(() => {});
 
-/** Os recados desta janela: os que esperavam ela nascer e os que chegarem depois. */
+/**
+ * Os recados desta janela: os que esperavam ela nascer e os que chegarem depois. O app entrega cada um uma
+ * vez só, então fechar e abrir a janela não repete o último. Devolve como parar de ouvir.
+ */
+export function ouvirRecados<T>(f: (recado: T) => unknown) {
+  let vivo = true;
+  const buscar = async () => {
+    for (const r of await invoke<T[]>("janela_recados").catch(() => [])) if (vivo) await f(r);
+  };
+  const unlisten = ouvir("recado", buscar);
+  // Só depois de estar ouvindo, para nenhum recado cair no intervalo.
+  unlisten.then(buscar);
+  return () => {
+    vivo = false;
+    unlisten.then((fn) => fn());
+  };
+}
+
+/** O mesmo, enquanto a tela existe e sempre com a função mais nova. */
 export function useRecados<T>(f: (recado: T) => unknown) {
   const ref = useRef(f);
   ref.current = f;
-  useEffect(() => {
-    const buscar = async () => {
-      for (const r of await invoke<T[]>("janela_recados").catch(() => [])) await ref.current(r);
-    };
-    const unlisten = ouvir("recado", buscar);
-    // Só depois de estar ouvindo, para nenhum recado cair no intervalo.
-    unlisten.then(buscar);
-    return () => {
-      unlisten.then((fn) => fn());
-    };
-  }, []);
+  useEffect(() => ouvirRecados<T>((r) => ref.current(r)), []);
 }

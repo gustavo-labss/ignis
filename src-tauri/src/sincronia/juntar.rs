@@ -120,7 +120,7 @@ fn resumo(texto: &str) -> u32 {
     texto.bytes().fold(0x811c_9dc5, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193))
 }
 
-fn titulo(texto: &str) -> &str {
+pub(super) fn titulo(texto: &str) -> &str {
     texto.lines().map(|l| l.trim_start_matches(['#', '-', '*', ' ', '\t']).trim()).find(|l| !l.is_empty()).unwrap_or("Sem título")
 }
 
@@ -221,16 +221,36 @@ fn valor(chave: &str, base: Option<&Value>, aqui: &Value, la: &Value) -> Value {
             }
             Value::Object(out)
         }
+        // Os anexos de uma tarefa: cada computador pode ter posto o seu na mesma tarefa, e ficam os dois.
+        (Value::Array(a), Value::Array(l)) if chave == "anexos" => Value::Array(anexos(base, a, l)),
         (Value::Array(a), Value::Array(l)) if a.iter().chain(l).all(|v| id(v).is_some()) => {
             let vazio = Vec::new();
             Value::Array(por_id(base.and_then(Value::as_array).unwrap_or(&vazio), a, l))
         }
-        // A descrição de uma tarefa é texto escrito à mão: ficam as duas.
+        // A descrição de uma tarefa é texto escrito à mão: linhas diferentes se juntam, como na anotação,
+        // e só quando os dois mexeram na mesma linha é que ficam as duas versões.
         (Value::String(a), Value::String(l)) if chave == "description" && !a.trim().is_empty() && !l.trim().is_empty() => {
-            Value::String(format!("{a}\n\n--- versão do outro computador ---\n{l}"))
+            let (junto, brigou) = texto(base.and_then(Value::as_str).unwrap_or(""), a, l, false);
+            Value::String(if brigou { format!("{a}\n\n--- versão do outro computador ---\n{l}") } else { junto })
         }
         _ => aqui.clone(),
     }
+}
+
+/// Lista sem `id`, item por item: fica o que está nos dois lados e o que entrou em qualquer um deles.
+/// Sai o que saiu de um lado e o outro não tocou. A ordem é a daqui, com os de lá no fim.
+fn anexos(base: Option<&Value>, aqui: &[Value], la: &[Value]) -> Vec<Value> {
+    let vazio = Vec::new();
+    let b = base.and_then(Value::as_array).unwrap_or(&vazio);
+    let tem = |l: &[Value], v: &Value| l.contains(v);
+    let fica = |v: &Value| (tem(aqui, v) && tem(la, v)) || !tem(b, v);
+    let mut out: Vec<Value> = aqui.iter().filter(|v| fica(v)).cloned().collect();
+    for v in la.iter().filter(|v| fica(v)) {
+        if !out.contains(v) {
+            out.push(v.clone());
+        }
+    }
+    out
 }
 
 /// Um item que pode existir ou não em cada lado. Apagado de um lado só some se o outro não mexeu nele.
@@ -357,7 +377,7 @@ pub fn montar_bot(campos: &[(String, String)], funcao: &str) -> String {
     format!("---\n{}\n---\n\n{funcao}", topo.join("\n"))
 }
 
-fn campo<'a>(bot: &'a str, nome: &str) -> Option<&'a str> {
+pub(super) fn campo<'a>(bot: &'a str, nome: &str) -> Option<&'a str> {
     bot.lines().skip(1).take_while(|l| *l != "---").find_map(|l| l.split_once(':').filter(|(k, _)| *k == nome)).map(|(_, v)| v.trim())
 }
 
@@ -376,8 +396,37 @@ fn bot(t: &Tres) -> (String, bool) {
     (montar_bot(&campos, if brigou { &fa } else { &junto }), brigou)
 }
 
-/// Conversas guardadas por bot, como em src/robos.ts.
+/// Conversas guardadas por bot, como em src/historico.ts.
 const MAX_CONVERSAS: usize = 50;
+
+/// Teto duro: nem com muitas continuações o arquivo cresce sem parar. Igual a src/historico.ts.
+const TETO_CONVERSAS: usize = 2 * MAX_CONVERSAS;
+
+/// Gatilho da troca que continua a resposta anterior, como em src/historico.ts.
+const CONTINUACAO: &str = "continuação";
+
+/// O mesmo corte de `cortarHistorico` (src/historico.ts): a continuação não gasta vaga, ela conta junto
+/// com o pedido que a originou, que vem logo depois dela na lista.
+fn cortar(todas: &mut Vec<Value>) {
+    let continuacao = |v: &Value| v["gatilho"].as_str() == Some(CONTINUACAO);
+    let mut pedidos = 0;
+    for i in 0..todas.len().min(TETO_CONVERSAS) {
+        if continuacao(&todas[i]) {
+            continue;
+        }
+        pedidos += 1;
+        // Passou do limite: sai este pedido e as continuações dele, que estão logo antes.
+        if pedidos > MAX_CONVERSAS {
+            let mut corte = i;
+            while corte > 0 && continuacao(&todas[corte - 1]) {
+                corte -= 1;
+            }
+            todas.truncate(corte);
+            return;
+        }
+    }
+    todas.truncate(TETO_CONVERSAS);
+}
 
 /// As conversas dos dois computadores, da mais nova para a mais antiga. Cada uma é reconhecida pela hora.
 fn conversas(t: &Tres) -> String {
@@ -390,7 +439,7 @@ fn conversas(t: &Tres) -> String {
         }
     }
     todas.sort_by_key(|v| std::cmp::Reverse(hora(v)));
-    todas.truncate(MAX_CONVERSAS);
+    cortar(&mut todas);
     serde_json::to_string(&todas).unwrap_or_default()
 }
 
@@ -500,6 +549,47 @@ mod tests {
     }
 
     #[test]
+    fn descricao_mudada_em_linhas_diferentes_junta_sem_falar_em_outro_computador() {
+        let q = |d: &str| format!(r#"{{"version":1,"cards":[{{"id":"1","title":"a","column":"todo","description":{}}}]}}"#, Value::String(d.to_string()));
+        let descricao = |r: &Juntado| serde_json::from_str::<Value>(&r.arquivos["kanban.json"]).unwrap()["cards"][0]["description"].as_str().unwrap().to_string();
+        let base = q("passo 1\npasso 2\npasso 3\n");
+        // Cada computador escreveu numa linha: as duas ficam, como numa anotação.
+        let r = faz(
+            &[("kanban.json", &base)],
+            &[("kanban.json", &q("passo 1, com o link\npasso 2\npasso 3\n"))],
+            &[("kanban.json", &q("passo 1\npasso 2\npasso 3, com a data\n"))],
+        );
+        assert_eq!(descricao(&r), "passo 1, com o link\npasso 2\npasso 3, com a data\n");
+        // Na mesma linha é briga de verdade: ficam as duas versões, e nada se perde.
+        let briga = faz(
+            &[("kanban.json", &base)],
+            &[("kanban.json", &q("passo 1 daqui\npasso 2\npasso 3\n"))],
+            &[("kanban.json", &q("passo 1 de lá\npasso 2\npasso 3\n"))],
+        );
+        let d = descricao(&briga);
+        assert!(d.contains("passo 1 daqui") && d.contains("passo 1 de lá") && d.contains("versão do outro computador"), "{d}");
+    }
+
+    #[test]
+    fn imagem_posta_nos_dois_computadores_na_mesma_tarefa_fica_inteira() {
+        let q = |anexos: &str| format!(r#"{{"version":1,"cards":[{{"id":"1","title":"a","column":"todo","anexos":[{anexos}]}}]}}"#);
+        let foto = |n: &str| format!(r#""anexos-kanban/{n}.png""#);
+        let base = q(&foto("velha"));
+        let aqui = q(&format!("{},{}", foto("velha"), foto("do-mac")));
+        let la = q(&format!("{},{}", foto("velha"), foto("do-windows")));
+        let r = faz(&[("kanban.json", &base)], &[("kanban.json", &aqui)], &[("kanban.json", &la)]);
+        let v: Value = serde_json::from_str(&r.arquivos["kanban.json"]).unwrap();
+        let anexos: Vec<&str> = v["cards"][0]["anexos"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+        assert_eq!(anexos, ["anexos-kanban/velha.png", "anexos-kanban/do-mac.png", "anexos-kanban/do-windows.png"]);
+
+        // Tirada de um lado, sem o outro mexer, ela sai mesmo; e a nova do outro lado continua.
+        let r = faz(&[("kanban.json", &base)], &[("kanban.json", &q(""))], &[("kanban.json", &la)]);
+        let v: Value = serde_json::from_str(&r.arquivos["kanban.json"]).unwrap();
+        let anexos: Vec<&str> = v["cards"][0]["anexos"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+        assert_eq!(anexos, ["anexos-kanban/do-windows.png"]);
+    }
+
+    #[test]
     fn bot_junta_configuracao_e_memoria_e_nao_fica_pela_metade() {
         let md = |modelo: &str, papel: &str, f: &str| format!("---\nnome: CTO\nmodelo: {modelo}\npapel: {papel}\n---\n\n{f}\n");
         let (b, a, l) = (md("m1", "p1", "um\n\ndois"), md("m2", "p1", "um\n\ndois!"), md("m1", "p2", "um!\n\ndois"));
@@ -539,6 +629,35 @@ mod tests {
         let v: Vec<Value> = serde_json::from_str(&r.arquivos["bots/x/historico.json"]).unwrap();
         assert_eq!(v.iter().map(|x| x["em"].as_i64().unwrap()).collect::<Vec<_>>(), [3, 2, 1]);
         assert_eq!(v[0]["texto"], "aqui");
+    }
+
+    #[test]
+    fn historico_dos_dois_lados_guarda_50_pedidos_com_as_continuacoes() {
+        // 60 pedidos; as dez mais novas e a de número 51 têm uma continuação, que é mais nova que o pedido.
+        let mut itens: Vec<Value> = Vec::new();
+        for i in 0..60i64 {
+            let em = (60 - i) * 10;
+            if i < 10 || i == 50 {
+                itens.push(serde_json::json!({"em": em + 1, "gatilho": "continuação"}));
+            }
+            itens.push(serde_json::json!({"em": em}));
+        }
+        let lado = |resto: usize| {
+            let meu: Vec<&Value> = itens.iter().enumerate().filter(|(i, _)| i % 2 == resto).map(|(_, v)| v).collect();
+            serde_json::to_string(&meu).unwrap()
+        };
+        let (aqui, la) = (lado(0), lado(1));
+        let r = faz(
+            &[("bots/x/bot.md", "b"), ("bots/x/historico.json", "[]")],
+            &[("bots/x/bot.md", "b"), ("bots/x/historico.json", &aqui)],
+            &[("bots/x/bot.md", "b"), ("bots/x/historico.json", &la)],
+        );
+        let v: Vec<Value> = serde_json::from_str(&r.arquivos["bots/x/historico.json"]).unwrap();
+        let pedidos = v.iter().filter(|x| x["gatilho"].as_str() != Some("continuação")).count();
+        assert_eq!((pedidos, v.len()), (50, 60));
+        // O pedido mais antigo que ficou é o quinquagésimo; a continuação do seguinte saiu junto com ele.
+        assert_eq!(v.last().unwrap()["em"], 110);
+        assert!(!v.iter().any(|x| x["em"] == 101));
     }
 
     #[test]

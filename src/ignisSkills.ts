@@ -31,6 +31,14 @@ export const SKILLS_DA_IGNIS: readonly SkillDaIgnis[] = [
 - Se um bot falhar, mude algo antes de repetir: mais contexto, tarefa menor ou outro bot. Na segunda falha igual, conte ao usuário.`,
   },
   {
+    nome: "Terminar e deixar o projeto em dia",
+    resumo: "Vai até a tarefa acabar e deixa documento, teste e tela conferindo com o código.",
+    texto: `- Acabou é a tarefa inteira feita e provada. O que ficou pela metade, termine; se não der, diga em uma linha o que falta e por quê.
+- Na mesma entrega, deixe em dia o que descreve o projeto: o documento de continuar, a spec do que mudou, os testes e as telas da parte mexida.
+- Mudou o comportamento e não atualizou teste nem documento? Ainda não acabou.
+- Nada disto passa por cima do usuário: commit, push, juntar branches, apagar e gastar continuam esperando o ok dele.`,
+  },
+  {
     nome: "Conferir antes de dizer pronto",
     resumo: "Só diz que funcionou depois de ver a prova.",
     texto: `- "Pronto" e "funciona" pedem prova desta vez: rode o teste ou o comando que mostra, e leia o resultado inteiro.

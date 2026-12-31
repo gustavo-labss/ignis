@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ask } from "@tauri-apps/plugin-dialog";
 import { Botao, BotaoIcone, BotaoNovaJanela, Campo, Chip, Divisoria, ItemLista, Lista, Modal, Icone, Seletor } from "./ui";
+import { BotaoRelatar } from "./RelatarErro";
 import { KINDS, comImagens, formatKanban, gravarImagemDoCard, makeCard, moveCard, parseKanban, readBoard, writeBoard } from "./board";
 import type { Card, KindId, NewCard } from "./board";
 import * as duvidas from "./duvidas";
@@ -15,6 +16,7 @@ import { BotaoAnexarImagem, ImagensDaTarefa, chaveDoCard } from "./KanbanImagens
 import { NovoCartao, aoApertarOMais } from "./KanbanNovoCartao";
 import { colunasDaGrade, useLarguras } from "./larguras";
 import { guardarAnexos, mudarRascunho, useRascunhoDoBot } from "./rascunhos";
+import { useQuadroGravado } from "./gravacaoDoQuadro";
 
 const FILE = "kanban.json";
 const FILTRO_KEY = "ignis.kanbanDoProjeto";
@@ -32,7 +34,6 @@ export function useKanban(projeto: string, version: number, onStatus: (msg: stri
   // Conta as mudanças locais, para ignorar uma leitura que começou antes delas.
   const edits = useRef(0);
 
-  const gravando = useRef<Promise<unknown>>(Promise.resolve());
   // O que veio do arquivo de marcas, para regravá-lo sem perder campo que esta versão não conhece.
   const guardado = useRef<marcas.Marca[]>([]);
   // A última versão do arquivo de marcas que chegou ao disco. É com ela que a próxima mudança se
@@ -43,6 +44,16 @@ export function useKanban(projeto: string, version: number, onStatus: (msg: stri
   const podeGravarMarcas = useRef(true);
   // Mexer no quadro nesta janela não pede atenção: quem moveu o cartão está olhando para a tela.
   const mexiAqui = useRef(false);
+  // Quem espera resposta vai num arquivo à parte: ver src/duvidas.ts. Ele só é regravado quando o
+  // que está no disco ficou diferente — e nunca quando não deu para ler o que havia lá.
+  const quadro = useQuadroGravado(async (next) => {
+    await writeBoard(FILE, formatKanban(next));
+    const marcar = podeGravarMarcas.current ? marcas.montarArquivo(next, guardado.current) : "";
+    if (!marcar || marcar === noDisco.current) return;
+    await writeBoard(marcas.ARQUIVO, marcar);
+    noDisco.current = marcar;
+    guardado.current = marcas.lerArquivo(marcar);
+  }, onStatus);
   const ler = useCallback(async (vale: () => boolean) => {
     try {
       // O quadro não depende do arquivo de marcas: um problema nele vira aviso, não tela vazia.
@@ -77,11 +88,11 @@ export function useKanban(projeto: string, version: number, onStatus: (msg: stri
   // Nada muda aqui enquanto a sincronização grava: quem chega nessa hora espera em `update`.
   const reler = useCallback(async () => {
     // O que foi mudado aqui vai para o disco antes, senão a leitura o apagaria da tela.
-    await gravando.current;
+    await quadro.feito();
     const seen = edits.current;
     await ler(() => seen === edits.current);
-  }, [ler]);
-  useEffect(() => participar({ assunto: "kanban", gravar: () => gravando.current, reler }), [reler]);
+  }, [quadro, ler]);
+  useEffect(() => participar({ assunto: "kanban", gravar: quadro.aoFechar, reler }), [quadro, reler]);
 
   const update = (change: (cards: Card[]) => Card[]): boolean => {
     if (!ready) return false;
@@ -97,19 +108,7 @@ export function useKanban(projeto: string, version: number, onStatus: (msg: stri
     mexiAqui.current = true;
     cardsRef.current = next;
     setCards(next);
-    // Quem espera resposta vai num arquivo à parte: ver src/duvidas.ts. Ele só é regravado quando
-    // o que está no disco ficou diferente — e nunca quando não deu para ler o que havia lá.
-    // Uma gravação de cada vez, e a comparação só na vez dela: a anterior já deu certo ou já falhou.
-    gravando.current = gravando.current
-      .then(async () => {
-        await writeBoard(FILE, formatKanban(next));
-        const marcar = podeGravarMarcas.current ? marcas.montarArquivo(next, guardado.current) : "";
-        if (!marcar || marcar === noDisco.current) return;
-        await writeBoard(marcas.ARQUIVO, marcar);
-        noDisco.current = marcar;
-        guardado.current = marcas.lerArquivo(marcar);
-      })
-      .catch((e) => onStatus(`Não consegui salvar o kanban: ${e}`));
+    void quadro.gravar(next);
     return true;
   };
   const updateRef = useRef(update);
@@ -211,6 +210,7 @@ export function Kanban({ board, onNovaJanela }: Props) {
         <p className="muted">
           O arquivo <code>kanban.json</code> está quebrado. Nada foi alterado.
         </p>
+        <BotaoRelatar erro={`Não consegui ler o quadro: ${error}`} />
       </div>
     );
   }

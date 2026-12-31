@@ -1,6 +1,6 @@
 //! Segunda revisão do CTO IGNIS para o Kanban (a3e242c). Cada teste diz o que deveria acontecer.
 use super::juntar::{juntar, Arquivos};
-use super::{copia_do_dia, dados, proteger};
+use super::{copias, dados, proteger};
 use crate::board::MARCAS;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -45,7 +45,7 @@ fn passo(base: &Path, comum: &Arquivos, la: &Arquivos) -> Arquivos {
     proteger(&mut comum, &daqui);
     let junto = juntar(&comum, &daqui, la, "IGNIS");
     if junto.arquivos != daqui {
-        copia_do_dia(base, &daqui).unwrap();
+        copias::do_dia(base, "teste", &daqui).unwrap();
     }
     dados::aplicar(base, &daqui, &junto.arquivos).unwrap();
     junto.arquivos
@@ -55,7 +55,7 @@ fn passo(base: &Path, comum: &Arquivos, la: &Arquivos) -> Arquivos {
 
 fn quebrado_com_copia_de_hoje(nome: &str, comum: &Arquivos, la: &Arquivos) {
     let d = pasta(nome);
-    copia_do_dia(&d, &lado(&quadro(&["a", "b"]), Some(DUAS))).unwrap();
+    copias::do_dia(&d, "teste", &lado(&quadro(&["a", "b"]), Some(DUAS))).unwrap();
     fs::write(d.join("kanban.json"), quadro(&["a", "b"])).unwrap();
     fs::write(d.join(MARCAS), QUEBRADO).unwrap();
     passo(&d, comum, la);

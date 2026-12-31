@@ -68,6 +68,8 @@ export const useQuadros = () =>
     () => loja,
   );
 const achar = (id: string) => loja.quadros?.find((q) => q.id === id);
+/** As automações que estão rodando agora, pelo nome. Fora do React, para o fechamento do app. */
+export const quadrosRodando = () => Object.keys(loja.rodando).map((id) => ({ id, nome: achar(id)?.nome ?? "Automação" }));
 
 // ---------- O que o resto do IGNIS faz por uma automação ----------
 

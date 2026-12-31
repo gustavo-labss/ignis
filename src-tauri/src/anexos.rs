@@ -24,7 +24,7 @@ pub(crate) fn pasta(bot: &Path) -> PathBuf {
 }
 
 /// A extensão pelo começo do arquivo: o nome sozinho não garante que é imagem.
-fn formato(bytes: &[u8]) -> Option<&'static str> {
+pub(crate) fn formato(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some("png")
     } else if bytes.starts_with(b"\xff\xd8\xff") {

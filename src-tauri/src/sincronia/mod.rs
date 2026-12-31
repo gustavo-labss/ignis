@@ -5,12 +5,23 @@
 //! Entre eles a interface grava o que falta e relê o que mudou.
 
 mod cofre;
+mod copias;
 mod dados;
 /// Ida e volta com a versão 0.7.0, que ainda se chama Icarus.
 #[cfg(test)]
 mod entre_versoes;
+/// Dois computadores quando um arquivo não dá para ler ou está fora de formato.
+#[cfg(test)]
+mod estragado;
+/// Ida e volta entre dois computadores, com imagens, sem tocar na nuvem de verdade.
+#[cfg(test)]
+mod ida_e_volta;
+pub mod ilegivel;
+mod imagens;
 mod juntar;
 mod nuvem;
+mod passo;
+mod saidas;
 /// As provas que a revisão do CTO pediu para o quadro e as marcas dele.
 #[cfg(test)]
 mod provas_cto_kanban;
@@ -49,11 +60,15 @@ struct Memoria {
     /// Entrou, mas ainda falta confirmar o email ou escolher o que fazer com o que já está aqui.
     pendente: Option<Sessao>,
     token: Option<(String, String, Instant)>,
-    /// O que veio da nuvem no `buscar`, e o que o `juntar` deixou para enviar.
-    nuvem: Option<(Raiz, Arquivos)>,
-    envio: Option<Arquivos>,
+    /// O que veio da nuvem no `buscar`, e o que o `juntar` deixou para enviar. O id da conta vai junto:
+    /// se ela trocar no meio do caminho, o passo seguinte recomeça em vez de misturar duas contas.
+    nuvem: Option<(String, Raiz, Arquivos)>,
+    envio: Option<(String, Arquivos, Arquivos)>,
+    /// Avisos de uma junção que parou no meio depois de já ter mexido em arquivo daqui. Ficam esperando
+    /// `sync_avisos`: o erro sozinho não conta o que foi feito antes da parada.
+    avisos: Vec<String>,
 }
-static MEMORIA: Mutex<Memoria> = Mutex::new(Memoria { pendente: None, token: None, nuvem: None, envio: None });
+static MEMORIA: Mutex<Memoria> = Mutex::new(Memoria { pendente: None, token: None, nuvem: None, envio: None, avisos: Vec::new() });
 
 fn memoria() -> std::sync::MutexGuard<'static, Memoria> {
     MEMORIA.lock().unwrap_or_else(|e| e.into_inner())
@@ -63,10 +78,26 @@ fn conta(base: &Path) -> Option<Conta> {
     serde_json::from_str(&fs::read_to_string(base.join("conta.json")).ok()?).ok()
 }
 
+/// Deixa a pasta (0700) ou o arquivo (0600) só para o dono do computador: o que a sincronização guarda é o
+/// conteúdo do usuário. No Windows a pasta do usuário já não é de outros.
+pub(super) fn so_do_dono(caminho: &Path, modo: u32) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(caminho, fs::Permissions::from_mode(modo));
+    }
+    #[cfg(not(unix))]
+    let _ = (caminho, modo);
+}
+
 fn guardar(arquivo: &Path, texto: &str) -> Result<(), String> {
-    fs::create_dir_all(arquivo.parent().ok_or("Caminho inválido")?).map_err(|e| e.to_string())?;
+    let pasta = arquivo.parent().ok_or("Caminho inválido")?;
+    fs::create_dir_all(pasta).map_err(|e| e.to_string())?;
+    so_do_dono(pasta, 0o700);
     let tmp = arquivo.with_extension("tmp");
-    fs::write(&tmp, texto).and_then(|()| fs::rename(&tmp, arquivo)).map_err(|e| format!("{}: {e}", arquivo.display()))
+    fs::write(&tmp, texto).map_err(|e| format!("{}: {e}", arquivo.display()))?;
+    so_do_dono(&tmp, 0o600);
+    fs::rename(&tmp, arquivo).map_err(|e| format!("{}: {e}", arquivo.display()))
 }
 
 /// Token para falar com a nuvem, renovado quando está para vencer.
@@ -161,8 +192,14 @@ pub struct Troca {
 const PREFS: &str = "preferencias-guardadas.json";
 
 /// Troca o que está em uso pelo que é de `para`, guardando o de agora como de `de`.
-fn trocar(base: &Path, de: &str, para: &str, prefs: &Prefs) -> Result<Prefs, String> {
+/// `firmar` anota qual conta passa a valer e roda logo depois das pastas: fechar o app no meio não
+/// pode deixar o nome de uma conta sobre a pasta de outra. Se ela falhar, as pastas voltam.
+fn trocar(base: &Path, de: &str, para: &str, prefs: &Prefs, firmar: impl Fn() -> Result<(), String>) -> Result<Prefs, String> {
     dados::trocar_conta(base, de, para)?;
+    if let Err(e) = firmar() {
+        let _ = dados::trocar_conta(base, para, de);
+        return Err(e);
+    }
     guardar(&dados::guardado(base, de).join(PREFS), &serde_json::to_string(prefs).map_err(|e| e.to_string())?)?;
     Ok(fs::read_to_string(dados::guardado(base, para).join(PREFS)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default())
 }
@@ -184,21 +221,42 @@ pub fn conta_usar(levar: Option<bool>, prefs: Prefs) -> Result<Troca, String> {
     if !crate::safe_token(&nova.id, 128) {
         return Err("Resposta inesperada do servidor".into());
     }
-    let atual = conta(&base);
-    let conhecida = dados::guardado(&base, &nova.id).is_dir();
+    let troca = usar_com(&base, &nova, &renovar, levar, &prefs, cofre::guardar)?;
+    if !troca.perguntar {
+        // O token da entrada pode ser de antes da confirmação do email: o próximo pedido busca um novo.
+        *memoria() = Memoria::default();
+    }
+    Ok(troca)
+}
+
+/// O que `conta_usar` faz no disco. `no_cofre` entra por parâmetro para o teste não tocar no cofre real.
+fn usar_com(
+    base: &Path,
+    nova: &Conta,
+    renovar: &str,
+    levar: Option<bool>,
+    prefs: &Prefs,
+    no_cofre: impl Fn(&str, &str) -> Result<(), String>,
+) -> Result<Troca, String> {
+    let atual = conta(base);
+    let conhecida = dados::guardado(base, &nova.id).is_dir();
+    // Falta escolher se o que foi feito sem conta vai para ela: nada muda ainda, nem no cofre.
+    if atual.is_none() && !conhecida && levar.is_none() && dados::tem_dados(base) {
+        return Ok(Troca { perguntar: true, prefs: None });
+    }
+    // O cofre primeiro: recusado ou travado, as pastas ficam onde estão. Trocadas antes, a conta
+    // anotada em conta.json ficaria usando a pasta da outra, e o que é de uma subiria para a outra.
+    no_cofre(&nova.id, renovar)?;
+    let texto = serde_json::to_string(nova).map_err(|e| e.to_string())?;
+    let firmar = || guardar(&base.join("conta.json"), &texto);
     let mut troca = Troca::default();
     match &atual {
         // Só entrou de novo na mesma conta.
-        Some(c) if c.id == nova.id => {}
-        Some(c) => troca.prefs = Some(trocar(&base, &c.id, &nova.id, &prefs)?),
-        None if conhecida || levar == Some(false) => troca.prefs = Some(trocar(&base, dados::SEM_CONTA, &nova.id, &prefs)?),
-        None if levar.is_none() && dados::tem_dados(&base) => return Ok(Troca { perguntar: true, prefs: None }),
-        None => {}
+        Some(c) if c.id == nova.id => firmar()?,
+        Some(c) => troca.prefs = Some(trocar(base, &c.id, &nova.id, prefs, &firmar)?),
+        None if conhecida || levar == Some(false) => troca.prefs = Some(trocar(base, dados::SEM_CONTA, &nova.id, prefs, &firmar)?),
+        None => firmar()?,
     }
-    cofre::guardar(&nova.id, &renovar)?;
-    guardar(&base.join("conta.json"), &serde_json::to_string(&nova).map_err(|e| e.to_string())?)?;
-    // O token da entrada pode ser de antes da confirmação do email: o próximo pedido busca um novo.
-    *memoria() = Memoria::default();
     Ok(troca)
 }
 
@@ -208,8 +266,9 @@ pub fn conta_sair(prefs: Prefs) -> Result<Prefs, String> {
     let base = status_dir()?;
     parado()?;
     let c = conta(&base).ok_or("Nenhuma conta em uso")?;
-    let novas = trocar(&base, &c.id, dados::SEM_CONTA, &prefs)?;
-    fs::remove_file(base.join("conta.json")).map_err(|e| e.to_string())?;
+    // Tirar o nome da conta vai junto com as pastas: se ficasse para depois e falhasse, os dados sem
+    // conta ficariam em uso com o nome dela.
+    let novas = trocar(&base, &c.id, dados::SEM_CONTA, &prefs, || fs::remove_file(base.join("conta.json")).map_err(|e| e.to_string()))?;
     let _ = cofre::apagar(&c.id);
     *memoria() = Memoria::default();
     Ok(novas)
@@ -233,6 +292,7 @@ pub fn conta_excluir(senha: String) -> Result<(), String> {
         dados::trocar_conta(&base, &format!("excluida-{}", c.id), dados::SEM_CONTA)?;
     }
     let _ = fs::remove_file(arquivo_base(&base, &c.id));
+    let _ = fs::remove_file(arquivo_imagens(&base, &c.id));
     fs::remove_file(base.join("conta.json")).map_err(|e| e.to_string())?;
     *memoria() = Memoria::default();
     Ok(())
@@ -243,6 +303,33 @@ pub fn conta_excluir(senha: String) -> Result<(), String> {
 /// A última versão que este computador e a nuvem tiveram em comum.
 fn arquivo_base(base: &Path, conta: &str) -> PathBuf {
     base.join("sincronia").join(format!("{conta}.json"))
+}
+
+/// As imagens que já estão inteiras na conta. Guardado aqui para saber o que falta enviar sem usar a rede.
+fn arquivo_imagens(base: &Path, conta: &str) -> PathBuf {
+    base.join("sincronia").join(format!("{conta}.imagens.json"))
+}
+
+fn imagens_na_conta(base: &Path, conta: &str) -> BTreeSet<String> {
+    fs::read_to_string(arquivo_imagens(base, conta)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+fn anotar_imagens(base: &Path, conta: &str, indice: &nuvem::Indice) {
+    let la: BTreeSet<String> = imagens::na_nuvem(indice).into_keys().collect();
+    if let Ok(t) = serde_json::to_string(&la) {
+        let _ = guardar(&arquivo_imagens(base, conta), &t);
+    }
+}
+
+/// A conta de agora ainda é esta? Entre dois pedidos à nuvem a pessoa pode ter trocado, saído ou excluído a
+/// conta: as pastas já são de outra, e nada mais pode ser gravado aqui nem enviado para lá. `MUDOU` faz a
+/// sincronização recomeçar do zero, com a conta que estiver valendo.
+fn mesma_conta(base: &Path, id: &str) -> Result<(), String> {
+    if conta(base).map(|a| a.id).as_deref() == Some(id) {
+        Ok(())
+    } else {
+        Err(MUDOU.to_string())
+    }
 }
 
 fn comum(base: &Path, conta: &str) -> Arquivos {
@@ -262,7 +349,12 @@ pub fn sync_pendente(prefs: Prefs) -> Result<bool, String> {
     let Some(c) = conta(&base) else { return Ok(false) };
     let (r, comum) = (aqui(&base, &prefs)?, comum(&base, &c.id));
     let nomes: BTreeSet<&String> = r.arquivos.keys().chain(comum.keys()).filter(|n| !r.de_fora.contains(*n)).collect();
-    Ok(nomes.into_iter().any(|n| r.arquivos.get(n) != comum.get(n)))
+    if nomes.into_iter().any(|n| r.arquivos.get(n) != comum.get(n)) {
+        return Ok(true);
+    }
+    // Os textos podem estar iguais e ainda faltar uma imagem na conta.
+    let ja = imagens_na_conta(&base, &c.id);
+    Ok(!imagens::falta_subir(&base, &imagens::citadas(&r.arquivos), &ja).is_empty())
 }
 
 /// Primeiro passo: vê o que há na nuvem e baixa o que este computador não tem.
@@ -279,7 +371,10 @@ pub fn sync_buscar() -> Result<(), String> {
     let faltam: Vec<&String> = nomes.iter().filter(|n| !igual(n)).copied().collect();
     let mut la = if faltam.is_empty() { Arquivos::new() } else { nuvem::baixar(&c.id, &t, &raiz, &faltam)? };
     la.extend(nomes.iter().filter(igual).filter_map(|n| Some(((*n).clone(), comum.get(*n)?.clone()))));
-    memoria().nuvem = Some((raiz, la));
+    // A conta pode ter saído enquanto a rede respondia: nada desta é gravado na pasta da seguinte.
+    mesma_conta(&base, &c.id)?;
+    anotar_imagens(&base, &c.id, &raiz.indice);
+    memoria().nuvem = Some((c.id, raiz, la));
     Ok(())
 }
 
@@ -291,61 +386,132 @@ pub struct Resultado {
     /// Preferências que vieram diferentes.
     prefs: Prefs,
     avisos: Vec<String>,
+    /// Sairiam muitas coisas daqui: nada foi gravado até o usuário responder.
+    tirar: Option<saidas::Pergunta>,
+    /// O que existe aqui e não cabe na conta. Fica como está, mas o usuário precisa saber.
+    fora: Vec<dados::Fora>,
 }
 
 /// Segundo passo: junta o que mudou nos dois lados e grava aqui. Rápido, sem rede.
 #[tauri::command(async)]
-pub fn sync_juntar(prefs: Prefs) -> Result<Resultado, String> {
+pub fn sync_juntar(prefs: Prefs, resposta: Option<passo::Resposta>) -> Result<Resultado, String> {
     let base = status_dir()?;
     let c = conta(&base).ok_or(ENTRAR)?;
-    let (raiz, mut la) = memoria().nuvem.clone().ok_or(MUDOU)?;
-    let mut comum = comum_com(raiz.existe(), comum(&base, &c.id));
+    // O que veio da nuvem é da conta de agora, ou a sincronização recomeça.
+    let (raiz, la) = memoria().nuvem.clone().filter(|(id, _, _)| *id == c.id).map(|(_, r, l)| (r, l)).ok_or(MUDOU)?;
+    let comum = comum_com(raiz.existe(), comum(&base, &c.id));
     let retrato = aqui(&base, &prefs)?;
-    let daqui = retrato.arquivos;
-    // O que não dá para ler aqui fica como está nos dois lados.
-    let mut intocados = Arquivos::new();
-    for n in &retrato.de_fora {
-        comum.remove(n);
-        if let Some(t) = la.remove(n) {
-            intocados.insert(n.clone(), t);
+    let mut fora = dados::fora(&base, &retrato.de_fora);
+    let mut feitos = Vec::new();
+    let p = match passo::juntar_no_disco(&base, &c.id, comum, retrato, la, resposta.as_ref(), &mut feitos) {
+        Ok(p) => p,
+        // Parou no meio com arquivo já trocado aqui: o que foi feito fica guardado para `sync_avisos`.
+        Err(e) => {
+            memoria().avisos.extend(feitos);
+            return Err(e);
         }
+    };
+    if let Some(pergunta) = p.tirar {
+        return Ok(Resultado { mudou: Vec::new(), enviar: false, prefs: Prefs::new(), avisos: Vec::new(), tirar: Some(pergunta), fora });
     }
-    proteger(&mut comum, &daqui);
-    let junto = juntar::juntar(&comum, &daqui, &la, &platform::computador());
-    if junto.arquivos != daqui {
-        copia_do_dia(&base, &daqui)?;
-    }
-    let (mudou, do_disco) = dados::aplicar(&base, &daqui, &junto.arquivos)?;
-    let mut avisos = junto.avisos;
-    avisos.extend(do_disco);
-    let novas = |k: &String, v: &String| k.starts_with("preferencias/") && daqui.get(k) != Some(v);
-    let prefs = junto.arquivos.iter().filter(|(k, v)| novas(k, v)).map(|(k, v)| (k["preferencias/".len()..].trim_end_matches(".json").to_string(), v.clone())).collect();
-    let mut depois = junto.arquivos;
-    depois.extend(intocados.clone());
-    la.extend(intocados);
-    let enviar = depois != la;
+    fora.extend(dados::imagens_de_fora(&imagens::grandes(&base, &imagens::citadas(&p.depois))));
+    let faltam = imagens::falta_subir(&base, &imagens::citadas(&p.depois), &imagens_na_conta(&base, &c.id));
+    let enviar = p.depois != p.la || !faltam.is_empty();
     let mut m = memoria();
-    if let Some(n) = m.nuvem.as_mut() {
-        n.1 = la;
+    if let Some(n) = m.nuvem.as_mut().filter(|n| n.0 == c.id) {
+        n.2 = p.la;
     }
-    m.envio = Some(depois);
-    Ok(Resultado { mudou, enviar, prefs, avisos })
+    m.envio = Some((c.id.clone(), p.depois, p.comum));
+    // O que ficou de uma junção que parou antes vai junto, se ninguém o pegou: o usuário ainda não soube dele.
+    let mut avisos = std::mem::take(&mut m.avisos);
+    avisos.extend(p.avisos);
+    Ok(Resultado { mudou: p.mudou, enviar, prefs: p.prefs, avisos, tirar: None, fora })
 }
 
-/// Terceiro passo: envia o que falta na nuvem. `MUDOU`: o outro computador gravou nesse meio-tempo, e é preciso recomeçar.
+/// O que a junção fez antes de parar no meio. Vazio quando ela não parou ou nada foi mexido aqui.
 #[tauri::command(async)]
-pub fn sync_enviar() -> Result<(), String> {
+pub fn sync_avisos() -> Vec<String> {
+    std::mem::take(&mut memoria().avisos)
+}
+
+/// Terceiro passo: envia o que falta na nuvem e traz as imagens que faltam aqui. Devolve os avisos do que
+/// ficou pendente. `MUDOU`: o outro computador gravou nesse meio-tempo, e é preciso recomeçar.
+#[tauri::command(async)]
+pub fn sync_enviar() -> Result<Vec<String>, String> {
     let base = status_dir()?;
     let c = conta(&base).ok_or(ENTRAR)?;
-    let (raiz, la, depois) = {
+    let (raiz, la, depois, comum) = {
         let mut m = memoria();
-        let (raiz, la) = m.nuvem.take().ok_or(MUDOU)?;
-        (raiz, la, m.envio.take().ok_or(MUDOU)?)
+        let (id, raiz, la) = m.nuvem.take().ok_or(MUDOU)?;
+        let (id_envio, depois, comum) = m.envio.take().ok_or(MUDOU)?;
+        // Nada é enviado com o que foi buscado por outra conta.
+        if id != c.id || id_envio != c.id {
+            return Err(MUDOU.to_string());
+        }
+        (raiz, la, depois, comum)
     };
-    if la != depois {
-        nuvem::enviar(&c.id, &token(&c.id)?, &raiz, &la, &depois, &platform::computador())?;
+    let t = token(&c.id)?;
+    let eu = platform::computador();
+    // Os textos primeiro: é o que o usuário escreveu, e nenhuma imagem com problema os segura.
+    let mut nova = if la == depois { raiz.clone() } else { nuvem::enviar(&c.id, &t, &raiz, &la, &depois, &eu)? };
+    // A conta pode ter trocado enquanto a nuvem respondia: a versão comum e as imagens iriam para a pasta de outra.
+    mesma_conta(&base, &c.id)?;
+    // Só depois de a nuvem aceitar: um envio que parou no meio não pode dizer que já está tudo lá.
+    guardar(&arquivo_base(&base, &c.id), &serde_json::to_string(&comum).map_err(|e| e.to_string())?)?;
+    anotar_imagens(&base, &c.id, &nova.indice);
+
+    // As imagens citadas lá, e as que sumiram daqui, chegam como arquivo. É aqui, e não no passo da busca,
+    // porque com uma pergunta de pé este passo não acontece: até o usuário responder, nada é gravado.
+    let do_texto = imagens::citadas(&depois);
+    let mut citadas = do_texto.clone();
+    citadas.extend(imagens::citadas(&dados::retrato(&base)?.arquivos));
+    let mut avisos = imagens::trazer(&base, &citadas, &nova.indice, |p| nuvem::baixar(&c.id, &t, &raiz, p))?;
+
+    // E as que faltam lá sobem uma de cada vez, sem todas na memória.
+    let vazio = Arquivos::new();
+    // A que está aqui e não deu nem para abrir não entra na lista: ela vira aviso, com o motivo certo.
+    avisos.extend(imagens::nao_deu_para_ler(&base, &do_texto, imagens::na_nuvem(&nova.indice).keys()));
+    let faltam = imagens::falta_subir(&base, &do_texto, imagens::na_nuvem(&nova.indice).keys());
+    subir_imagens(&base, &c.id, faltam, &mut nova, &mut avisos, |r, pedacos| nuvem::enviar(&c.id, &t, r, &vazio, pedacos, &eu))?;
+    // A imagem que o outro computador cita e nunca chegou à conta: sem isto, o cartão fica sem a imagem aqui
+    // e o usuário não tem como saber por quê.
+    avisos.extend(imagens::nao_chegaram(&base, &citadas, &nova.indice));
+    Ok(avisos)
+}
+
+/// Um erro da nuvem que vale para a sincronização inteira, e não só para a imagem que estava subindo.
+fn para_tudo(e: &str) -> bool {
+    e == ENTRAR || e == MUDOU || e == nuvem::SEM_REDE || e.contains("limite de uso")
+}
+
+/// As imagens que faltam na conta sobem uma a uma. A que não puder ser lida aqui, e a que a nuvem recusar,
+/// viram aviso com o nome do arquivo e as outras continuam subindo: uma imagem só não pode segurar o resto.
+/// Sem internet, sessão vencida, limite da conta e "outro computador gravou" param o envio, como antes.
+fn subir_imagens(
+    base: &Path,
+    conta: &str,
+    nomes: Vec<String>,
+    nova: &mut nuvem::Raiz,
+    avisos: &mut Vec<String>,
+    enviar: impl Fn(&nuvem::Raiz, &Arquivos) -> Result<nuvem::Raiz, String>,
+) -> Result<(), String> {
+    for nome in nomes {
+        // Cada imagem é um pedido à nuvem, e a conta pode trocar entre um e outro.
+        mesma_conta(base, conta)?;
+        match imagens::pedacos(base, &nome) {
+            Ok(None) => {}
+            Ok(Some(pedacos)) => match enviar(nova, &pedacos) {
+                Ok(r) => {
+                    *nova = r;
+                    anotar_imagens(base, conta, &nova.indice);
+                }
+                Err(e) if para_tudo(&e) => return Err(e),
+                Err(e) => avisos.push(format!("A nuvem não aceitou a imagem {nome}: {e} Ela continua neste computador e vai de novo na próxima sincronização.")),
+            },
+            Err(e) => avisos.push(e),
+        }
     }
-    guardar(&arquivo_base(&base, &c.id), &serde_json::to_string(&depois).map_err(|e| e.to_string())?)
+    Ok(())
 }
 
 /// Nuvem sem nada desta conta não quer dizer que o usuário apagou tudo no outro computador: pode ser uma exclusão de
@@ -359,7 +525,7 @@ fn comum_com(nuvem_existe: bool, comum: Arquivos) -> Arquivos {
 fn proteger(comum: &mut Arquivos, daqui: &Arquivos) {
     comum.retain(|k, _| !k.starts_with("preferencias/") || daqui.contains_key(k));
     for tipo in ["daily/", "notas/", "skills/", "quadros/", "bots/", "kanban.json", crate::board::MARCAS] {
-        let tinha = comum.keys().filter(|k| k.starts_with(tipo)).count();
+        let tinha = comum.keys().filter(|k| k.starts_with(tipo) && (tipo != "bots/" || k.ends_with("/bot.md"))).count();
         let minimo = if tipo.ends_with('/') { 3 } else { 1 };
         if tinha >= minimo && !daqui.keys().any(|k| k.starts_with(tipo)) {
             comum.retain(|k, _| !k.starts_with(tipo));
@@ -367,44 +533,89 @@ fn proteger(comum: &mut Arquivos, daqui: &Arquivos) {
     }
 }
 
-const COPIAS: usize = 15;
-
-/// Uma cópia por dia do que havia aqui, antes da primeira mudança que vem de fora.
-fn copia_do_dia(base: &Path, daqui: &Arquivos) -> Result<(), String> {
-    let dir = base.join("copias");
-    let hoje = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() / 86_400);
-    let arquivo = dir.join(format!("{}.json", data(hoje)));
-    if arquivo.exists() || daqui.is_empty() {
-        return Ok(());
-    }
-    guardar(&arquivo, &serde_json::to_string_pretty(daqui).map_err(|e| e.to_string())?)?;
-    let mut velhas: Vec<PathBuf> = fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
-    velhas.sort();
-    for v in velhas.iter().rev().skip(COPIAS) {
-        let _ = fs::remove_file(v);
-    }
-    Ok(())
-}
-
-/// AAAA-MM-DD a partir dos dias desde 1970.
-fn data(dias: u64) -> String {
-    let z = dias as i64 + 719_468;
-    let era = z / 146_097;
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let (d, m) = (doy - (153 * mp + 2) / 5 + 1, if mp < 10 { mp + 3 } else { mp - 9 });
-    format!("{:04}-{m:02}-{d:02}", yoe + era * 400 + i64::from(m <= 2))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// Uma pasta de dados só deste teste. O cofre, a nuvem e os dados de verdade não são tocados.
+    fn pasta(nome: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("ignis-conta-{nome}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn poe(base: &Path, nome: &str, texto: &str) {
+        guardar(&base.join(nome), texto).unwrap();
+    }
+
+    /// Conta "a" em uso, com uma anotação; conta "b" já conhecida, guardada ao lado.
+    fn duas_contas(nome: &str) -> PathBuf {
+        let d = pasta(nome);
+        poe(&d, "conta.json", r#"{"id":"a","email":"a@exemplo.test"}"#);
+        poe(&d, "notas/1.md", "do a");
+        poe(&dados::guardado(&d, "b"), "notas/2.md", "do b");
+        d
+    }
+
+    fn conta_b() -> Conta {
+        Conta { id: "b".into(), email: "b@exemplo.test".into() }
+    }
+
     #[test]
-    fn data_da_copia() {
-        assert_eq!((data(0), data(20_815), data(19_782)), ("1970-01-01".into(), "2026-12-28".into(), "2024-02-29".into()));
+    fn cofre_que_recusa_na_troca_nao_move_as_pastas() {
+        let d = duas_contas("cofre-recusa");
+        let erro = usar_com(&d, &conta_b(), "renovar-b", None, &Prefs::new(), |_, _| Err("cofre travado".into())).err();
+        assert_eq!(erro.as_deref(), Some("cofre travado"));
+        assert_eq!(conta(&d).unwrap().id, "a", "a conta anotada mudou sem o cofre");
+        assert_eq!(fs::read_to_string(d.join("notas/1.md")).unwrap(), "do a", "a pasta em uso trocou sem o cofre");
+        assert!(!d.join("notas/2.md").exists(), "o que é de b entrou na pasta de a");
+        assert_eq!(fs::read_to_string(dados::guardado(&d, "b").join("notas/2.md")).unwrap(), "do b");
+        assert!(!dados::guardado(&d, "a").join("notas/1.md").exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn com_o_cofre_a_troca_vai_ate_o_fim() {
+        let d = duas_contas("cofre-aceita");
+        let guardado = Mutex::new(Vec::new());
+        usar_com(&d, &conta_b(), "renovar-b", None, &Prefs::new(), |c, s| {
+            guardado.lock().unwrap().push((c.to_string(), s.to_string()));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(*guardado.lock().unwrap(), vec![("b".to_string(), "renovar-b".to_string())]);
+        assert_eq!(conta(&d).unwrap().id, "b");
+        assert_eq!(fs::read_to_string(d.join("notas/2.md")).unwrap(), "do b");
+        assert_eq!(fs::read_to_string(dados::guardado(&d, "a").join("notas/1.md")).unwrap(), "do a");
+        assert!(!d.join("notas/1.md").exists());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn so_perguntar_nao_mexe_em_nada_nem_no_cofre() {
+        let d = pasta("perguntar");
+        poe(&d, "notas/1.md", "sem conta");
+        let troca = usar_com(&d, &conta_b(), "renovar-b", None, &Prefs::new(), |_, _| panic!("o cofre não entra em quem só pergunta")).unwrap();
+        assert!(troca.perguntar);
+        assert!(conta(&d).is_none());
+        assert_eq!(fs::read_to_string(d.join("notas/1.md")).unwrap(), "sem conta");
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    /// Entre dois pedidos à nuvem a pessoa pode trocar de conta, sair ou excluí-la. Daí em diante o envio para,
+    /// em vez de gravar a versão comum e as imagens de uma conta na pasta de outra.
+    #[test]
+    fn conta_que_troca_no_meio_do_envio_para_o_que_falta() {
+        let d = duas_contas("troca-no-envio");
+        assert!(mesma_conta(&d, "a").is_ok());
+        // Trocou de conta no meio.
+        poe(&d, "conta.json", r#"{"id":"b","email":"b@exemplo.test"}"#);
+        assert_eq!(mesma_conta(&d, "a").err().as_deref(), Some(MUDOU));
+        // Saiu da conta no meio.
+        fs::remove_file(d.join("conta.json")).unwrap();
+        assert_eq!(mesma_conta(&d, "a").err().as_deref(), Some(MUDOU));
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]

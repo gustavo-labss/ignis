@@ -1,15 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CORES, FORMAS, TIPOS, corDe, estadoNoTerminal, formaDe, formaDoTipo, rostoAtual, rostoDoBot, rostoDoTerminal, tipoDaForma } from "../src/rosto.ts";
+import { CORES, FELIZ_MS, FORMAS, TIPOS, corDe, estadoDoBot, estadoNoTerminal, fezPergunta, formaDe, rostoAtual, rostoDoBot, rostoDoTerminal, tipoDaForma } from "../src/rosto.ts";
 
 test("toda forma salva vira um dos três tipos, sempre o mesmo, e os três aparecem", () => {
   const tipos = FORMAS.map(tipoDaForma);
   assert.deepEqual(tipos, FORMAS.map(tipoDaForma));
   assert.deepEqual([...new Set(tipos)].sort(), [...TIPOS].sort());
-});
-
-test("escolher um tipo grava uma forma que volta a ser aquele tipo", () => {
-  for (const tipo of TIPOS) assert.equal(tipoDaForma(formaDoTipo(tipo)), tipo);
 });
 
 test("o bot mantém a forma e a cor que já tinha", () => {
@@ -27,9 +23,41 @@ test("o tipo do terminal diz o que roda nele, e a cor sai do identificador", () 
   assert.equal(cores.size, CORES);
 });
 
-test("terminal parado dorme; os avisos continuam", () => {
-  assert.equal(estadoNoTerminal("parado"), "dormindo");
-  for (const e of ["trabalhando", "concluido", "erro"] as const) assert.equal(estadoNoTerminal(e), e);
+test("terminal aberto e parado espera; encerrado, dorme; os avisos continuam", () => {
+  assert.equal(estadoNoTerminal("parado"), "esperando");
+  assert.equal(estadoNoTerminal("parado", true), "dormindo");
+  assert.equal(estadoNoTerminal("trabalhando"), "trabalhando");
+  assert.equal(estadoNoTerminal("concluido"), "feliz");
+  assert.equal(estadoNoTerminal("erro", true), "raiva");
+});
+
+test("o rosto do bot segue o que está acontecendo com ele", () => {
+  const ultima = { em: 1000, ms: 500, ok: true, texto: "Feito." };
+  const agora = 1500 + FELIZ_MS + 1;
+  const e = (sinais: Parameters<typeof estadoDoBot>[0]) => estadoDoBot(sinais, agora);
+  assert.equal(e({}), "esperando");
+  assert.equal(e({ rodando: {} }), "trabalhando");
+  assert.equal(e({ rodando: { esperando: "Dev" } }), "esperando");
+  assert.equal(e({ pausada: "parado", ultima }), "dormindo");
+  assert.equal(e({ inativo: true, rodando: {} }), "dormindo");
+  assert.equal(e({ pausada: "erro", ultima }), "raiva");
+  assert.equal(e({ ultima: { ...ultima, ok: false, texto: "Sem internet" } }), "raiva");
+  assert.equal(e({ ultima: { ...ultima, ok: false, texto: "Parado por você" } }), "esperando");
+  assert.equal(e({ ultima: { ...ultima, texto: "Fiz o resto.\n\n**Autoriza o commit?**" } }), "duvida");
+  // a pergunta guardada no bot vale mesmo sem "?" no texto
+  assert.equal(e({ ultima, pergunta: true }), "duvida");
+  assert.equal(e({ pergunta: true, rodando: { esperando: "Dev" } }), "duvida");
+  assert.equal(e({ pergunta: true, rodando: {} }), "trabalhando");
+  assert.equal(e({ pergunta: true, pausada: "parado" }), "dormindo");
+  // terminou bem: comemora enquanto não foi visto, ou por alguns segundos
+  assert.equal(e({ ultima, novos: 1 }), "feliz");
+  assert.equal(estadoDoBot({ ultima }, 1501), "feliz");
+  assert.equal(e({ ultima }), "esperando");
+});
+
+test("só conta como pergunta a que fecha a resposta", () => {
+  for (const t of ["Posso subir?", "1. Aprova?\n2. Manda as imagens?  \n", "(ou quer que eu pare?)"]) assert.equal(fezPergunta(t), true, t);
+  for (const t of ["Perguntei por quê? Já resolvi.", "Pronto.", ""]) assert.equal(fezPergunta(t), false, t);
 });
 
 test("o terminal de um bot acompanha a troca de rosto; sem o bot, fica o de quando abriu", () => {

@@ -9,7 +9,7 @@
 // vírgula), a janela escolhe qual das janelas do IGNIS, e os tamanhos limitam a quais fotos ela entra.
 // Usa o Chrome ou o Edge já instalado (ou o de CHROME=/caminho); não instala nada.
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
@@ -19,8 +19,16 @@ import { acharChrome } from "./lib/chrome.mjs";
 const RAIZ = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const SAIDA = resolve(process.argv[2] ?? join(tmpdir(), "ignis-capturas"));
 const SO = process.argv[3] ?? "";
-const PORTA_APP = Number(process.env.PORTA ?? 4178);
-const PORTA_CDP = PORTA_APP + 5155;
+/** A primeira porta livre a partir desta: uma varredura anterior que não saiu limpa não atrapalha esta. */
+const portaLivre = (porta) =>
+  new Promise((pronto) => {
+    const tomada = createServer();
+    tomada.once("error", () => pronto(portaLivre(porta + 1)));
+    tomada.once("listening", () => tomada.close(() => pronto(porta)));
+    tomada.listen(porta, "127.0.0.1");
+  });
+const PORTA_APP = await portaLivre(Number(process.env.PORTA ?? 4178));
+const PORTA_CDP = await portaLivre(PORTA_APP + 5155);
 const CHROME = acharChrome();
 const TAMANHOS = [
   [1440, 900],
@@ -69,6 +77,16 @@ function instalarSimulacao() {
   const status = [`## ${longa}...origin/${longa} [ahead 2]`, ` M ${arquivos[0]}`, `A  ${arquivos[1]}`, "?? notas-de-reuniao-sobre-o-fluxo-de-entrada.md", " D antigo.js"].join("\n");
   const diff = `diff --git a/${arquivos[0]} b/${arquivos[0]}\n--- a/${arquivos[0]}\n+++ b/${arquivos[0]}\n@@ -1,3 +1,4 @@\n import React from "react";\n-const antigo = true;\n+const novoValorComUmNomeBemExplicativoParaVerComoALinhaSeComporta = "entrada por provedor externo";\n+export default novoValorComUmNomeBemExplicativoParaVerComoALinhaSeComporta;\n`;
   const usoEm = (dias) => Math.floor(Date.now() / 1000) + dias * 86400;
+  // Duas contas do Claude, com o bot b1 fixado na segunda. ?cenario=uma-conta deixa só a principal.
+  const contas = {
+    emUso: "principal",
+    contas: [
+      { id: "principal", email: "pessoa.de.exemplo.com.nome.comprido@exemplo.com.br", plano: "Max 20x", conectada: true },
+      { id: "c2", email: "segunda.conta.de.exemplo@exemplo.com.br", plano: "Pro", conectada: false },
+    ],
+    bots: { b1: "c2" },
+    avisos: [],
+  };
   const respostas = {
     startup_folder: raiz,
     current_workspace: raiz,
@@ -108,7 +126,7 @@ function instalarSimulacao() {
       id: `b${i}`, memoria: "Usa tabulação no código.\nOs testes rodam com npm test.",
       bot: `---\nversao: 2\nnome: ${n} projeto-de-demonstracao\nacesso: tudo\npapel: ${["Orquestrador", "Desenvolvedor", "Banco de dados", "Revisor e auditor"][i]}\ngrupo: projeto-de-demonstracao\npasta: ${raiz}\norigem: projeto-de-demonstracao\n${i ? "" : "coordena: sim\n"}---\n\nConduz a equipe do projeto.\n`,
       // A mais nova foi com imagens anexadas, no formato de src/anexos.ts.
-      historico: i ? "[]" : JSON.stringify([1, 2, 3].map((k) => ({ em: Date.now() - k * 3600000, pedido: "Corrija a agência que some ao salvar" + (k === 1 ? `\n\nImagens anexadas a esta mensagem (abra cada uma com a ferramenta Read):\n${raiz}/anexos/1767000000000-0-tela-de-cadastro-da-agencia-com-nome.png\n${raiz}/anexos/1767000000000-1-erro.png` : ""), texto: "Feito. Mudei `Agencia.java` e o teste passou.\n\n- validação no servidor\n- mensagem na tela", ok: true, ms: 184000, gatilho: "" }))),
+      historico: i === 2 ? JSON.stringify([{ em: Date.now() - 3600000, pedido: "Atualize as dependências.", texto: "O Claude Code saiu com erro (código 1): API Error: 500 Internal server error", ok: false, ms: 4000, gatilho: "" }]) : i ? "[]" : JSON.stringify([1, 2, 3].map((k) => ({ em: Date.now() - k * 3600000, pedido: "Corrija a agência que some ao salvar" + (k === 1 ? `\n\nImagens anexadas a esta mensagem (abra cada uma com a ferramenta Read):\n${raiz}/anexos/1767000000000-0-tela-de-cadastro-da-agencia-com-nome.png\n${raiz}/anexos/1767000000000-1-erro.png` : ""), texto: "Feito. Mudei `Agencia.java` e o teste passou.\n\n- validação no servidor\n- mensagem na tela", ok: true, ms: 184000, gatilho: "" }))),
       estado: "{}",
     }))],
     quadros_list: [
@@ -133,8 +151,16 @@ function instalarSimulacao() {
     // Um quadrado de uma cor, no lugar da imagem guardada.
     kanban_anexo_ler: "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'%3E%3Crect width='8' height='8' fill='teal'/%3E%3C/svg%3E",
     claude_version: "2.1.0 (Claude Code)",
-    claude_usage: JSON.stringify({ five_hour: { used_percentage: 38, resets_at: usoEm(0.1) }, seven_day: { used_percentage: 71, resets_at: usoEm(3) }, updated_at: usoEm(0) }),
-    claude_usage_history: JSON.stringify([0, 1, 2, 3, 4, 5].map((i) => ({ at: usoEm(i - 6), five_hour: 10 + i * 9, seven_day: 20 + i * 8 }))),
+    // Como o IGNIS grava: o uso num JSON com rate_limits, e o histórico em JSONL, uma amostra por linha.
+    claude_usage: JSON.stringify({ rate_limits: { five_hour: { used_percentage: 38, resets_at: usoEm(0.1) }, seven_day: { used_percentage: 71, resets_at: usoEm(3) } }, updated_at: usoEm(0) }),
+    claude_usage_history: Array.from({ length: 84 }, (_, i) => {
+      const t = Math.floor(Date.now() / 1000) - (83 - i) * 2 * 3600;
+      return JSON.stringify({ t, five_hour: 20 + ((i * 7) % 60), seven_day: Math.min(95, 20 + i) });
+    }).join("\n"),
+    contas_claude_listar: contas,
+    contas_claude_usar: contas,
+    contas_claude_do_bot: contas,
+    contas_claude_remover: contas,
     list_dir: [
       { name: "componentes-de-interface-compartilhados-entre-as-telas", path: `${raiz}/componentes`, is_dir: true },
       { name: "FormularioDeEntradaComProvedorExternoERenovacaoDeSessao.tsx", path: `${raiz}/Formulario.tsx`, is_dir: false },
@@ -148,6 +174,12 @@ function instalarSimulacao() {
   localStorage.clear();
   localStorage.setItem("ignis.semConta", "1");
   localStorage.setItem("ignis.quadros.resultados", JSON.stringify({ q1: { g: { ok: true, texto: "", em: 1 }, a: { ok: true, texto: "Já existe um card em andamento, então não comecei outro.\n\niniciou: não\ncard: 14161 em andamento", em: 1 }, c: { ok: true, texto: "", porta: "nao", em: 1 } } }));
+  // ?tema=claro: o tema de papel da vitrine, para ver as telas fora do escuro de todos os embutidos.
+  if (new URLSearchParams(location.search).get("tema") === "claro" && window.__TEMA_CLARO) {
+    const claro = { id: "claro-de-teste", name: window.__TEMA_CLARO.name, builtin: false, colors: window.__TEMA_CLARO.colors };
+    localStorage.setItem("ignis.temas.v1", JSON.stringify({ active: claro.id, custom: [claro], padrao: 4 }));
+    localStorage.setItem("ignis.temaPadrao", "1");
+  }
   // Uma tela na janela dela: ?janela=tela-kanban.
   const janela = new URLSearchParams(location.search).get("janela") ?? "main";
   if (janela === "tela-editor") {
@@ -197,6 +229,31 @@ function instalarSimulacao() {
   if (cenario("barra-cheia")) barras(["editor", "bots"], ["arquivos", "kanban", "notas", "quadros", "graph", "terminals"], ["claude"]);
   // ?cenario=fila: mensagens esperando no primeiro bot sem pasta própria, ou no CTO. A primeira sai sozinha
   // e fica rodando, sem resposta; sem pasta nenhuma, a fila inteira espera.
+  // ?cenario=uma-conta: como fica antes de o usuário acrescentar a segunda conta do Claude.
+  if (cenario("uma-conta")) {
+    for (const cmd of ["contas_claude_listar", "contas_claude_usar", "contas_claude_do_bot", "contas_claude_remover"]) {
+      respostas[cmd] = { emUso: "principal", contas: [contas.contas[0]], bots: {} };
+    }
+  }
+  // ?cenario=chave-por-cima: o settings.json de todas as contas traz o que passa na frente do login.
+  if (cenario("chave-por-cima")) {
+    for (const cmd of ["contas_claude_listar", "contas_claude_usar", "contas_claude_do_bot", "contas_claude_remover"]) {
+      // Uma parte está no arquivo da pessoa e outra no ambiente em que o IGNIS abriu: a saída é outra.
+      respostas[cmd] = { ...contas, avisos: ["apiKeyHelper", "ANTHROPIC_API_KEY"], avisosDoAmbiente: ["ANTHROPIC_BASE_URL"] };
+    }
+  }
+  // ?cenario=claude-conta-comprida: o bot fixado na conta de nome mais comprido, para ver o seletor cheio.
+  if (cenario("claude-conta-comprida")) {
+    for (const cmd of ["contas_claude_listar", "contas_claude_usar", "contas_claude_do_bot", "contas_claude_remover"]) {
+      respostas[cmd] = { ...contas, bots: { b1: "principal" } };
+    }
+  }
+  // No limite do plano, a segunda conta está logada: é ela que o "Continuar com" oferece.
+  if (cenario("limite")) {
+    for (const cmd of ["contas_claude_listar", "contas_claude_usar", "contas_claude_do_bot", "contas_claude_remover"]) {
+      respostas[cmd] = { ...contas, contas: contas.contas.map((c) => ({ ...c, conectada: true })) };
+    }
+  }
   if (cenario("fila")) {
     const imagem = `\n\nImagens anexadas a esta mensagem (abra cada uma com a ferramenta Read):\n${raiz}/anexos/1767000000000-0-erro.png`;
     const alvo = listaDeBots.find((b) => !/\npasta: /.test(b.bot)) ?? listaDeBots[0];
@@ -227,14 +284,75 @@ function instalarSimulacao() {
     }),
   });
   // ?cenario=marcas-quebradas: o arquivo de marcas acabou no meio. O quadro abre, com aviso.
-  if (cenario === "marcas-quebradas") respostas.duvidas_read = respostas.duvidas_read.slice(0, 60);
+  if (cenario("marcas-quebradas")) respostas.duvidas_read = respostas.duvidas_read.slice(0, 60);
   // ?cenario=duvida-de-outro-projeto: a única dúvida esperando é de outro projeto.
-  if (cenario === "duvida-de-outro-projeto") {
+  if (cenario("duvida-de-outro-projeto")) {
     const quadro = JSON.parse(respostas.board_read);
     // Os outros cartões são do projeto aberto, para o filtro deixar só a dúvida de fora.
     for (const c of quadro.cards) c.project = c.id === "c3" ? "site-da-agencia" : raiz.split("/").pop();
     respostas.board_read = JSON.stringify(quadro);
   }
+  // ?cenario=fila-erro e fila-desistida: a que falhou, antes e depois de o IGNIS parar de tentar.
+  // ?cenario=fila-plano: a mesma fila parada pelo limite do plano, que não tenta de novo sozinha.
+  if (cenario("fila-erro") || cenario("fila-desistida") || cenario("fila-plano")) {
+    const vezes = cenario("fila-desistida") ? 3 : 1;
+    respostas.bots_list[1][0].estado = JSON.stringify({ pausada: cenario("fila-plano") ? "plano" : "erro", pergunta: vezes === 3 ? { em: 5, texto: "Posso fazer o push da branch de correção?" } : undefined, fila: [
+      { id: "f0", em: 1, texto: "Corrija a agência que some ao salvar", interrompida: true, falhas: { erro: cenario("fila-plano") ? "limite do plano" : "sem rede", iguais: cenario("fila-plano") ? 0 : vezes, total: vezes, em: Date.now() } },
+      ...(vezes === 3 ? [{ id: "f3", em: 4, texto: "Revisão pronta.", retida: true, cadeia: { id: "x", n: 81 }, de: { id: "b3", nome: "QA projeto-de-demonstracao" } }] : []),
+    ] });
+  }
+  // ?cenario=vigia: o CTO travado e retomado pelo vigia, o Dev esperando você e mais três paradas.
+  // vigia-parado é o mesmo com o "Parar tudo" ligado; vigia-vazio, nada pendente e o vigia parado.
+  if (cenario("vigia") || cenario("vigia-parado") || cenario("vigia-vazio")) {
+    // Intervalo curto para a conferência do vigia caber na foto; o resto é o padrão.
+    localStorage.setItem("ignis.vigia", JSON.stringify({ ligado: true, intervaloMin: 0.3, suspenso: !cenario("vigia") }));
+    const hora = 3600000;
+    if (!cenario("vigia-vazio")) {
+      respostas.bots_list[1][0].estado = JSON.stringify({ fila: [{ id: "f0", em: Date.now() - 14 * 60000, texto: "Corrija a agência que some ao salvar" }] });
+      respostas.bots_list[1][1].estado = JSON.stringify({ pergunta: { em: Date.now() - 6 * 60000, texto: "Posso fazer o push da branch de correção?" } });
+      respostas.bots_list[1][2].estado = JSON.stringify({ pausada: "fechou", fila: [
+        { id: "f1", em: Date.now() - 30 * hora, texto: "Reindexe as tabelas de atendimento", interrompida: true },
+        { id: "f2", em: Date.now() - 28 * hora, texto: "Confira o plano de consulta do relatório de horas" },
+      ] });
+      respostas.bots_list[1][3].estado = JSON.stringify({ pausada: "plano", fila: [{ id: "f3", em: Date.now() - 2 * hora, texto: "Revise o relatório de horas e aponte os erros", de: { id: "b0", nome: "CTO projeto-de-demonstracao" } }] });
+    }
+    // O sinal que o Rust daria: o CTO está há 12 minutos sem avançar, no mesmo passo.
+    respostas.bot_sinais = { b0: { semAvanco: 12 * 60000, passo: "Bash: npm run build" } };
+  }
+  // ?cenario=conta-*: com a conta aberta, para as telas de envio ao fechar (spec 002).
+  if ([...escolhidos].some((c) => c.startsWith("conta-"))) {
+    respostas.conta_estado = { computador: "PC-DE-EXEMPLO", conta: { id: "u1", email: "pessoa@exemplo.com" }, nuvem: true, embutida: true, email: "pessoa@exemplo.com" };
+    respostas.sync_pendente = true;
+    respostas.sync_juntar = { mudou: [], enviar: true, prefs: {}, avisos: [], tirar: null, fora: [] };
+  }
+  if (cenario("conta-pergunta"))
+    respostas.sync_juntar.tirar = { chave: "k1", total: 12, grupos: [
+      { tipo: "anotacao", nomes: ["Ideias para a próxima versão, com um título bem comprido", "Lista de pedidos da agência", "Assuntos da próxima reunião", "Rascunho do contrato", "Contas do mês", "Telefones úteis", "Senhas antigas"] },
+      { tipo: "tarefa", nomes: ["Corrigir a agência que some ao salvar", "Gerar o relatório", "Página de login"] },
+      { tipo: "bot", nomes: ["DBA projeto-de-demonstracao", "QA projeto-de-demonstracao"] },
+    ] };
+  // ?cenario=conta-disco: o disco recusa o que o usuário escreve, e fechar precisa avisar antes.
+  // ?cenario=conta-falha-disco: os dois ao mesmo tempo, o envio e o disco, para a tela do envio não
+  // dizer que está tudo salvo aqui quando não está.
+  if (cenario("conta-disco")) respostas.sync_pendente = false;
+  // ?cenario=conta-atualizar: há versão nova, e o envio ao atualizar fala em atualizar, não em fechar.
+  if (cenario("conta-atualizar")) {
+    respostas.atualizacao_ver = 13;
+    respostas.atualizacao_baixar = 13;
+    respostas["plugin:dialog|message"] = "Yes"; // o "sim" da confirmação do atualizar
+  }
+  if (cenario("conta-fora"))
+    respostas.sync_juntar.fora = [
+      { tipo: "imagem", nome: "gravacao-da-tela-de-cadastro-da-agencia.png", motivo: "grande" },
+      { tipo: "anotacao", nome: "notas-antigas-da-reuniao.md", motivo: "ilegivel" },
+    ];
+  // ?cenario=conta-avisos: o envio terminou, mas duas imagens ficaram pelo caminho: o aviso fica ao lado
+  // da nuvem até o "Entendi" da Conta, com o texto inteiro lá dentro.
+  if (cenario("conta-avisos"))
+    respostas.sync_enviar = [
+      "não consegui ler a imagem gravacao-da-tela-de-cadastro-da-agencia.png: Permission denied (os error 13)",
+      "A nuvem não aceitou a imagem anexos-kanban/3-1-relatorio-do-mes.png: A nuvem respondeu 400: a imagem é grande demais. Ela continua neste computador e vai de novo na próxima sincronização.",
+    ];
   let parar = () => {};
   const semGit = (cmd) => cenario("sem-git") && /^git_/.test(cmd);
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
@@ -266,8 +384,27 @@ function instalarSimulacao() {
         if (args.job.id !== "b0") return new Promise(() => {});
         return { texto: `Passei a correção ao Dev.\n\n<delegar para="Dev projeto-de-demonstracao">Corrija a agência que some ao salvar.</delegar>`, sessao: "s1", negados: [] };
       }
-      if (cmd === "bot_run" && cenario("fila")) return new Promise((_, falhar) => (parar = () => falhar("Parado por você")));
+      if (cmd === "bot_run" && (cenario("fila") || cenario("conta-bots") || ["vigia", "vigia-parado", "vigia-vazio"].some(cenario))) return new Promise((_, falhar) => (parar = () => falhar("Parado por você")));
+      // O envio que não termina, o que falha por falta de internet e o que pede para entrar de novo.
+      if (cmd === "sync_buscar" && (cenario("conta-enviando") || cenario("conta-atualizar"))) return new Promise(() => {});
+      if (cmd === "sync_buscar" && (cenario("conta-falha") || cenario("conta-falha-disco"))) throw "SEM_REDE";
+      if (cmd === "sync_buscar" && cenario("conta-sessao")) throw "ENTRAR";
+      if (cmd === "note_save" && (cenario("conta-disco") || cenario("conta-falha-disco"))) throw "não há espaço no disco";
+      // ?cenario=limite: o plano da conta em uso acabou no meio do trabalho.
+      // A hora de voltar é sempre daqui a duas horas: a foto mostra o recado com hora, que é o
+      // caso de quem acabou de esbarrar no limite.
+      if (cmd === "bot_run" && cenario("limite")) throw `Claude AI usage limit reached|${Math.floor(Date.now() / 1000) + 7200}`;
       if (cmd === "bot_stop") parar();
+      // ?cenario=contas-ilegiveis: o contas.json está no disco e não abre. A lista não vem, e a
+      // seção precisa dizer o que houve em vez de parecer uma instalação nova.
+      if (cmd === "contas_claude_listar" && cenario("contas-ilegiveis")) {
+        throw "Não consegui ler a lista de contas do Claude. Confira quem pode ler o arquivo contas.json, dentro de contas-claude na pasta de dados do IGNIS, e tente de novo.";
+      }
+      // O login de uma conta do Claude só termina no navegador: aqui ele fica esperando, como de verdade.
+      if (cmd === "contas_claude_entrar") {
+        setTimeout(() => window.__emitir("contas-claude-endereco", "https://claude.ai/oauth/authorize?code=1&client_id=ignis-exemplo"), 200);
+        return new Promise(() => {});
+      }
       return cmd in respostas ? respostas[cmd] : cmd.startsWith("plugin:event") ? 1 : null;
     },
   };
@@ -420,10 +557,20 @@ preview.on("exit", () => (previewCaiu = true));
 const perfil = mkdtempSync(join(tmpdir(), "ignis-chrome-"));
 const chrome = spawn(CHROME, ["--headless=new", `--remote-debugging-port=${PORTA_CDP}`, `--user-data-dir=${perfil}`, ...(process.getuid?.() === 0 ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore" });
 const encerrar = () => {
-  preview.kill();
-  chrome.kill();
-  setTimeout(() => rmSync(perfil, { recursive: true, force: true }), 300);
+  // Pelo nome só: um Chrome sem janela que fica vivo depois de uma varredura interrompida responde
+  // na porta e a varredura seguinte acaba fotografando a tela dele.
+  for (const quem of [preview, chrome]) {
+    quem.kill();
+    quem.kill("SIGKILL");
+  }
+  try {
+    rmSync(perfil, { recursive: true, force: true });
+  } catch {
+    /* o perfil é temporário: se ainda estiver preso, o sistema o apaga depois. */
+  }
 };
+process.on("exit", encerrar);
+process.on("SIGINT", () => process.exit(130));
 
 try {
   let pagina;
@@ -444,6 +591,8 @@ try {
   let id = 0;
   const espera = new Map();
   const erros = [];
+  /** O que o cenário quer contar na varredura sem ser um erro (o caminho do foco, por exemplo). */
+  const notas = [];
   ws.onmessage = (ev) => {
     const m = JSON.parse(ev.data);
     if (m.method === "Runtime.exceptionThrown") erros.push(m.params.exceptionDetails.exception?.description?.slice(0, 200));
@@ -465,11 +614,25 @@ try {
   };
   await enviar("Runtime.enable");
   await enviar("Page.enable");
-  await enviar("Page.addScriptToEvaluateOnNewDocument", { source: `(${instalarSimulacao})()` });
+  // O tema claro é lido aqui e entregue à página: dentro dela não há acesso a arquivo.
+  const temaClaro = readFileSync(join(RAIZ, "vitrine", "tema-claro.json"), "utf8");
+  await enviar("Page.addScriptToEvaluateOnNewDocument", { source: `window.__TEMA_CLARO = ${temaClaro};\n(${instalarSimulacao})()` });
+
+  /**
+   * Repete até a página dizer que sim. A lista de bots, os quadros e o Kanban chegam do disco depois
+   * da primeira pintura: sem esperar por eles, a varredura parava no meio por causa do relógio.
+   */
+  const ate = async (expressao, quanto = 4000) => {
+    for (const fim = Date.now() + quanto; ; ) {
+      if (await rodar(expressao)) return true;
+      if (Date.now() >= fim) return false;
+      await sleep(150);
+    }
+  };
 
   // Clica no primeiro elemento visível do seletor cujo texto, aria-label ou título casa.
   const clicar = async (seletor, texto) => {
-    const ok = await rodar(`(() => {
+    const ok = await ate(`(() => {
       const re = new RegExp(${JSON.stringify(texto ?? "")});
       const el = [...document.querySelectorAll(${JSON.stringify(seletor)})].find(
         (e) => e.getClientRects().length && re.test(e.getAttribute("aria-label") || e.textContent.trim()));
@@ -487,12 +650,65 @@ try {
   };
   const esc = () => tecla("Escape", 27);
   const aba = (texto) => clicar("[role=tab]", texto);
+  /** Espera a pilha de avisos nascer: ela depende da conferência do vigia, não da pintura da tela. */
+  const temCartao = async () => {
+    if (await ate(`!!document.querySelector(".ui-avisos .ui-aviso")`, 45000)) return void (await sleep(300));
+    const onde = await rodar(`(document.querySelector(".statusbar")?.textContent || "sem barra de baixo").slice(0, 120)`);
+    erros.push(`a pilha de avisos não apareceu; barra de baixo: ${onde}`);
+  };
+
+  /** Anda de Tab em Tab e anota por onde o foco passou até entrar (ou não) no seletor. */
+  const tabearAte = async (seletor, voltas = 40) => {
+    const caminho = [];
+    for (let i = 0; i < voltas; i++) {
+      for (const type of ["rawKeyDown", "keyUp"]) await enviar("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+      const onde = await rodar(`(() => {
+        const a = document.activeElement;
+        if (!a || a === document.body) return null;
+        const nome = (a.getAttribute("aria-label") || a.textContent || "").trim().slice(0, 40);
+        // O elemento focado já responde por :focus-visible: ler o pseudo-elemento devolveria vazio.
+        const estilo = getComputedStyle(a);
+        const contorno = estilo.outlineStyle === "none" ? estilo.boxShadow : \`\${estilo.outlineWidth} \${estilo.outlineColor}\`;
+        return { nome, dentro: !!a.closest(${JSON.stringify(seletor)}), contorno };
+      })()`);
+      if (!onde) continue;
+      caminho.push(onde.nome);
+      if (onde.dentro) {
+        notas.push(`foco pelo teclado chega em "${onde.nome}" com ${caminho.length} Tabs, contorno ${onde.contorno}`);
+        return true;
+      }
+    }
+    erros.push(`foco pelo teclado não chega em ${seletor}: ${caminho.join(" › ")}`);
+    return false;
+  };
+  // O menu do botão direito, no canto de baixo do elemento.
+  const menuDe = async (seletor) => {
+    const achou = await ate(`(() => {
+      const e = document.querySelector(${JSON.stringify(seletor)});
+      if (!e) return false;
+      const r = e.getBoundingClientRect();
+      e.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.bottom }));
+      return true;
+    })()`);
+    if (!achou) erros.push(`não achei: ${seletor}`);
+    await sleep(300);
+  };
   const rolarAte = async (seletor, texto) => {
     const achar = texto
       ? `[...document.querySelectorAll(${JSON.stringify(seletor)})].find((x) => x.getClientRects().length && new RegExp(${JSON.stringify(texto)}).test(x.getAttribute("aria-label") || x.textContent.trim()))`
       : `document.querySelector(${JSON.stringify(seletor)})`;
-    if (!(await rodar(`(() => { const e = ${achar}; e?.scrollIntoView({ block: "center" }); return !!e; })()`))) erros.push(`não achei: ${seletor} ${texto ?? ""}`);
+    if (!(await ate(`(() => { const e = ${achar}; e?.scrollIntoView({ block: "center" }); return !!e; })()`))) erros.push(`não achei: ${seletor} ${texto ?? ""}`);
     await sleep(200);
+  };
+  // Espera um elemento aparecer (um modal que só vem depois de uma conversa com o Rust, por exemplo).
+  const esperarPor = async (seletor) => {
+    if (!(await ate(`!!document.querySelector(${JSON.stringify(seletor)})`, 6000))) erros.push(`não apareceu: ${seletor}`);
+    await sleep(300);
+  };
+  // O pedido de fechar a janela, como o botão do sistema faria.
+  const fechar = async () => {
+    await rodar(`__emitir("tauri://close-requested", null)`);
+    await sleep(900);
   };
   // Arrasta a alça `qual` dentre as de `seletor` até a posição x, com o ponteiro de verdade.
   const arrastarAlca = async (seletor, qual, x) => {
@@ -528,8 +744,8 @@ try {
 
   // Solta na conversa três imagens desenhadas na hora e um arquivo que não entra, para aparecer o aviso.
   const anexarImagens = async (alvo = ".conversa") => {
-    // Sem o alvo não há onde soltar: um aviso na varredura, não uma parada no meio dela.
-    if (!(await rodar(`!!document.querySelector(${JSON.stringify(alvo)})`))) {
+    // Sem o alvo não há o que anexar: um aviso na varredura, não uma parada no meio dela.
+    if (!(await ate(`!!document.querySelector(${JSON.stringify(alvo)})`))) {
       erros.push(`não achei: ${alvo}`);
       return;
     }
@@ -564,7 +780,7 @@ try {
   };
   // Põe o foco no elemento, pelo teclado, e devolve se achou.
   const focar = async (seletor, texto) => {
-    const ok = await rodar(`(() => {
+    const ok = await ate(`(() => {
       const re = new RegExp(${JSON.stringify(texto ?? "")});
       const el = [...document.querySelectorAll(${JSON.stringify(seletor)})].find(
         (e) => e.getClientRects().length && re.test(e.getAttribute("aria-label") || e.textContent.trim()));
@@ -598,11 +814,6 @@ try {
       return true;
     })()`);
     if (!ok) erros.push(`não achei o projeto: ${texto}`);
-    await sleep(350);
-  };
-  const botaoDireito = async (seletor) => {
-    const ok = await rodar(`(() => { const e = document.querySelector(${JSON.stringify(seletor)}); if (!e) return false; const r = e.getBoundingClientRect(); e.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.bottom })); return true; })()`);
-    if (!ok) erros.push(`não achei: ${seletor}`);
     await sleep(350);
   };
   const menuNoLado = async () => {
@@ -661,7 +872,7 @@ try {
     ["git-etiquetas", async () => { await abrirGit(); await clicar(".gg-mais", "^Mais"); }],
     ["git-ambiente", async () => { await abrirGit(); await clicar(".git-barra button", "^Ambiente"); }],
     ["git-enviar", async () => { await abrirGit(); await clicar(".git-barra button", "^Push"); }],
-    ["git-busca", async () => { await abrirGit(); await rodar(`document.querySelector(".git-busca input").focus()`); await enviar("Input.insertText", { text: "porta" }); await sleep(300); }],
+    ["git-busca", async () => { await abrirGit(); await focar(".git-busca input"); await enviar("Input.insertText", { text: "porta" }); await sleep(300); }],
     ["git-nova-worktree", async () => { await abrirGit(); await mostrarLista(); await clicar(".git-lista button", "^Nova worktree$"); }],
     ["kanban", async () => aba("^Kanban")],
     ["kanban-nova", async () => { await aba("^Kanban"); await clicar(".kb-head button", "^Nova tarefa em Fazendo$"); }],
@@ -685,14 +896,39 @@ try {
     ["bots", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); }],
     // Um grupo recolhido: fica só o nome dele. (Com a conversa aberta, a coluna estreita já esconde a lista.)
     ["bots-grupo-recolhido", async () => { await aba("^Bots"); await clicar(".bots-grupo button", "^Recolher"); }],
+    ["bots-com-erro", async () => { await aba("^Bots"); await clicar(".bots-item", "DBA"); }],
+    ["relato-de-erro", async () => { await aba("^Bots"); await clicar(".bots-item", "DBA"); await clicar("button", "^Criar issue$"); }],
+    ["relato-pelo-rodape", async () => { await rodar(`document.querySelector(".topo-logo").click()`); await sleep(300); await clicar("button", "^Relatar um erro$"); }],
     ["bots-com-anexo", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await anexarImagens(); }],
     // A lista de bots alargada pela alça, com o bot aberto no que sobrou.
     ["bots-lista-larga", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await arrastarAlca(".bots > .ui-divisoria", 0, 760); }],
     ["bots-rodando-com-fila", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await mandar("Quando acabar, atualize o README."); }, "fila"],
     ["bots-equipe-trabalhando", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await mandar("Corrija a agência que some ao salvar."); }, "equipe"],
     ["bots-fila-parada", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await clicar(".compositor button", "^Parar$"); }, "fila"],
+    ["bots-fila-erro", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); }, "fila-erro"],
+    ["bots-fila-desistida", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); }, "fila-desistida"],
+    ["bots-fila-plano", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); }, "fila-plano"],
+    ["pendencias", async () => clicar(".statusbar button", "pendências$"), "fila-desistida"],
+    // O vigia confere a cada 20 segundos: a espera é pela travada, que só aparece na conferência.
+    ["pendencias-vigia", async () => { await temCartao(); await clicar(".statusbar button", "pendência"); }, "vigia"],
+    ["avisos-do-vigia", async () => temCartao(), "vigia"],
+    // A mesma pilha, agora só pelo teclado: a foto mostra onde o contorno do foco para.
+    ["avisos-do-vigia-foco", async () => { await temCartao(); await tabearAte(".ui-avisos"); }, "vigia"],
+    // "Responder" nas pendências leva à conversa do bot, com a pergunta à vista, não à aba de configurar.
+    ["pendencias-responder", async () => { await temCartao(); await clicar(".statusbar button", "pendência"); await clicar(".pend-botoes button", "^Responder$"); }, "vigia"],
+    // A pendência parada pelo limite do plano, no fim da lista: o botão diz "Enviar agora" e o "Falta" cabe inteiro.
+    ["pendencias-plano", async () => { await temCartao(); await clicar(".statusbar button", "pendência"); await rolarAte(".pend-lista li:last-child"); }, "vigia"],
+    ["pendencias-suspensa", async () => clicar(".statusbar button", "Vigia parada"), "vigia-parado"],
+    ["pendencias-vazia", async () => clicar(".statusbar button", "Vigia parada"), "vigia-vazio"],
     ["bots-configurar", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Configurar"); }],
-    ["bots-rosto", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Configurar"); await rodar(`document.querySelector(".bots-rostos").scrollIntoView({ block: "center" })`); }],
+    // O Dev está fixado na segunda conta do Claude.
+    ["bots-configurar-contas", async () => { await aba("^Bots"); await clicar(".bots-item", "^Dev"); await aba("^Configurar"); await rolarAte('select[aria-label="Conta do Claude"]'); }],
+    // Com uma conta só, a escolha de conta nem aparece.
+    // O seletor com o nome de conta mais comprido escolhido.
+    ["bots-configurar-conta-comprida", async () => { await aba("^Bots"); await clicar(".bots-item", "^Dev"); await aba("^Configurar"); await rolarAte('select[aria-label="Conta do Claude"]'); }, "claude-conta-comprida"],
+    ["bots-configurar-contas-uma", async () => { await aba("^Bots"); await clicar(".bots-item", "^Dev"); await aba("^Configurar"); await rolarAte(".bots-rostos"); }, "uma-conta"],
+    ["bots-contas-limite", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await mandar("Revise os commits de hoje."); }, "limite"],
+    ["bots-rosto", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Configurar"); await rolarAte(".bots-rostos"); }],
     ["bots-memoria", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await aba("^Memória"); }],
     ["quadros-todas", async () => aba("^Quadros")],
     ["quadros-automacao", async () => { await aba("^Quadros"); await clicar(".q-alto .ui-botao", "^Todas"); await clicar(".q-lista button", "^Pegar o próximo"); await clicar("button", "^Mostrar tudo"); }],
@@ -707,6 +943,9 @@ try {
       await aba("^Claude");
     }],
     // Kanban e Anotações moram na barra da esquerda: abertos por ela, vão para o meio com aba no dock.
+    // O efeito do Dock: o ponteiro parado sobre um ícone da barra de cima e da lateral.
+    ["dock-cima", async () => sobre(".barra-cima .barra-item", "^Git"), "paginas"],
+    ["dock-lado", async () => sobre(".barra-esquerda .barra-item", "Kanban"), "paginas"],
     ["abas-no-dock", async () => {
       await clicar("button", "^Configurações$");
       await aba("^Kanban");
@@ -730,14 +969,14 @@ try {
     }],
     // "Mandar para" uma lateral: o ícone muda de barra e a página vai para o meio, com aba.
     ["abas-mandar-para", async () => {
-      await botaoDireito('.menu-principal [aria-label^="Kanban"]');
+      await menuDe('.menu-principal [aria-label^="Kanban"]');
       await clicar("button", "^Mandar para: Barra da direita$");
     }],
     // "Abrir barra" numa lateral só com página: ela vai para o meio, e a coluna não abre.
     ["abas-abrir-barra", async () => {
-      await botaoDireito('[aria-label^="Claude"]');
+      await menuDe('[aria-label^="Claude"]');
       await clicar("button", "^Remover Claude");
-      await botaoDireito('.menu-principal [aria-label^="Kanban"]');
+      await menuDe('.menu-principal [aria-label^="Kanban"]');
       await clicar("button", "^Mandar para: Barra da direita$");
       await clicar(".menu-principal .barra-fechar", "^Fechar Kanban$");
       await clicar("button", "^Abrir barra da direita$");
@@ -757,8 +996,82 @@ try {
     ["abrir-pasta-mais", async () => sobre(".sidebar-top button", "^Abrir pasta ou arquivo$")],
     ["abrir-pasta-menu", async () => clicar(".sidebar-top button", "^Abrir pasta ou arquivo$")],
     ["conta", ajustes("Conta")],
+    ["conta-aberta", ajustes("Conta"), "conta-ok"],
+    ["conta-nao-viajou", ajustes("Conta"), "conta-fora"],
+    ["conta-pergunta-de-saida", async () => sleep(600), "conta-pergunta"],
+    ["conta-fechar-enviando", fechar, "conta-enviando"],
+    ["conta-fechar-sem-internet", fechar, "conta-falha"],
+    ["conta-fechar-entrar-de-novo", fechar, "conta-sessao"],
+    // Tela 4 ao fechar: com a pergunta adiada (Esc), fechar avisa que ela continua lá.
+    ["conta-fechar-com-pergunta", async () => { await esc(); await fechar(); }, "conta-pergunta"],
+    // Tela 7: o mesmo envio, pedido pelo botão Atualizar; os botões falam em atualizar.
+    // A pergunta às outras janelas espera 1,5 s por quem não responde, e só então vem o modal.
+    // A barra do Git também põe um "Atualizar" aqui: o botão da versão nova é o primário.
+    ["conta-atualizar-enviando", async () => { await clicar(".statusbar-fim .ui-botao-primario", "^Atualizar$"); await esperarPor(".envio-andamento, .ui-modal"); }, "conta-atualizar"],
+    // O disco recusou a anotação: fechar mostra o motivo, com voltar ou fechar mesmo assim.
+    ["conta-fechar-sem-disco", async () => {
+      await listaDeNotas();
+      await clicar(".nota-item", "Ideias");
+      await rodar(`document.querySelector(".nota textarea")?.focus()`);
+      await enviar("Input.insertText", { text: " e mais uma linha escrita agora." });
+      await sleep(900);
+      await fechar();
+    }, "conta-disco"],
+    // O envio falhou e o disco também: a Conta não pode dizer que está tudo salvo neste computador.
+    ["conta-nao-salvo-na-conta", async () => {
+      await listaDeNotas();
+      await clicar(".nota-item", "Ideias");
+      await rodar(`document.querySelector(".nota textarea")?.focus()`);
+      await enviar("Input.insertText", { text: " e mais uma linha escrita agora." });
+      await sleep(900);
+      await ajustes("Conta")();
+    }, "conta-falha-disco"],
+    // Tela 3: o aviso fixo na barra de baixo, sem nenhum modal aberto.
+    ["conta-barra-falta-enviar", async () => sleep(900), "conta-falha"],
+    // O aviso da sincronização: na barra fica a contagem, e o texto inteiro espera na Conta.
+    ["conta-barra-com-avisos", async () => sleep(900), "conta-avisos"],
+    ["conta-avisos-na-conta", async () => { await sleep(900); await ajustes("Conta")(); }, "conta-avisos"],
+    // As mesmas telas num tema claro: todos os embutidos são escuros, e o contraste muda tudo.
+    ["conta-aberta-clara", ajustes("Conta"), "conta-ok", "", "", "claro"],
+    ["conta-pergunta-de-saida-clara", async () => sleep(600), "conta-pergunta", "", "", "claro"],
+    ["conta-fechar-sem-internet-clara", fechar, "conta-falha", "", "", "claro"],
+    ["conta-fechar-com-bots", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); await mandar("Corrija a agência que some ao salvar."); await fechar(); }, "conta-bots"],
+    // De qual conta é o uso, e a troca rápida: no cartão da aba e no anel do rodapé.
+    ["uso-contas", async () => aba("^Claude")],
+    ["uso-contas-historico", async () => { await aba("^Claude"); await clicar(".usage-actions button", "^Mostrar histórico$"); }],
+    ["uso-contas-anel", async () => clicar(".usage-ring", "^Uso do Claude$")],
+    ["contas-claude", ajustes("Contas do Claude")],
+    ["contas-claude-uma", ajustes("Contas do Claude"), "uma-conta"],
+    ["contas-claude-chave", ajustes("Contas do Claude"), "chave-por-cima"],
+    // O contas.json não abre: a seção diz o que houve e onde olhar, em vez de ficar vazia.
+    ["contas-claude-ilegivel", ajustes("Contas do Claude"), "contas-ilegiveis"],
+    // O login não termina sozinho: fica mostrando o endereço, o código e o cancelar.
+    ["contas-claude-entrando", async () => {
+      await ajustes("Contas do Claude")();
+      await clicar(".config-acoes button", "^Adicionar conta$");
+    }],
+    // O que o cartão do login responde ("Endereço copiado", ou a falha) sai junto dele.
+    ["contas-claude-copiado", async () => {
+      await ajustes("Contas do Claude")();
+      await clicar(".config-acoes button", "^Adicionar conta$");
+      await sleep(400);
+      await clicar(".contas-login button", "^Copiar endereço$");
+      await sleep(200);
+      await rodar(`(() => { const e = document.querySelector(".config.divide-tela"); if (e) e.scrollTop = e.scrollHeight; return document.body.innerText.includes("Endereço copiado"); })()`);
+      await sleep(200);
+    }],
+    // Cancelar não acaba na hora: enquanto o Claude Code sai da conta, a tela fica em
+    // "Cancelando…" e "Adicionar conta" não aceita clique.
+    ["contas-claude-cancelando", async () => {
+      await ajustes("Contas do Claude")();
+      await clicar(".config-acoes button", "^Adicionar conta$");
+      await sleep(400);
+      await clicar(".contas-login button", "^Cancelar$");
+      await sleep(300);
+    }],
     ["temas", ajustes("Temas")],
     ["layout", ajustes("Layout")],
+    ["vigia", ajustes("Vigia")],
     ["skills", ajustes("Skills")],
     ["skills-lista-larga", async () => { await ajustes("Skills")(); await clicar(".skills-lista button", "^revisar"); await arrastarAlca(".skills > .ui-divisoria", 0, janela - 420); }, "", "", "1440x900"],
     ["exportar", ajustes("Exportar")],
@@ -840,7 +1153,7 @@ try {
       // O menu da barra é um só para todos os itens: errando o item, ele abre do mesmo jeito, só que sem as
       // opções dele, e a foto parece certa. Então achar o item pelo rótulo e, depois, conferir que o menu que
       // abriu é mesmo o dele — só o do item traz "Remover <nome>".
-      const achou = await rodar(`(() => {
+      const achou = await ate(`(() => {
         const e = document.querySelector('.menu-principal [aria-label="Kanban"]');
         if (!e) return false;
         const r = e.getBoundingClientRect();
@@ -868,18 +1181,19 @@ try {
   for (const [largura, altura] of TAMANHOS) {
     await enviar("Emulation.setDeviceMetricsOverride", { width: largura, height: altura, deviceScaleFactor: 1, mobile: false });
     janela = largura;
-    for (const [nome, abrir, cenario, qual, so] of telas) {
+    for (const [nome, abrir, cenario, qual, so, tema] of telas) {
       // Há tela que só existe num tamanho de janela (o "+N" aparece quando a barra enche).
       if (so && !so.split(" ").includes(`${largura}x${altura}`)) continue;
       erros.length = 0;
-      await enviar("Page.navigate", { url: `http://127.0.0.1:${PORTA_APP}/?${new URLSearchParams({ ...(cenario && { cenario }), ...(qual && { janela: qual }) })}` });
+      notas.length = 0;
+      await enviar("Page.navigate", { url: `http://127.0.0.1:${PORTA_APP}/?${new URLSearchParams({ ...(cenario && { cenario }), ...(qual && { janela: qual }), ...(tema && { tema }) })}` });
       await sleep(900);
       await abrir();
       await sleep(500);
       const foto = await enviar("Page.captureScreenshot", { format: "png" });
       writeFileSync(join(SAIDA, `${nome}-${largura}x${altura}.png`), Buffer.from(foto.result.data, "base64"));
       const achados = await rodar(`(${varrer})()`);
-      relatorio.push(`\n## ${nome} ${largura}x${altura}`, ...achados, ...erros.map((e) => `ERRO  ${e}`));
+      relatorio.push(`\n## ${nome} ${largura}x${altura}`, ...achados, ...notas.map((n) => `nota  ${n}`), ...erros.map((e) => `ERRO  ${e}`));
       await esc();
     }
   }

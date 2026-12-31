@@ -44,7 +44,7 @@ struct Ref {
 }
 
 fn refs(repo: &Path) -> Result<Vec<Ref>, String> {
-    let text = run_cmd(platform::background("git").arg("-C").arg(repo).args([
+    let text = run_cmd(&mut platform::git(repo, &[
         "for-each-ref",
         "--sort=-committerdate",
         "--format=%(refname)%1f%(objectname)%1f%(committerdate:iso-strict)%1f%(authorname)%1f%(subject)",
@@ -114,9 +114,7 @@ struct History {
 
 impl History {
     fn read(repo: &Path) -> Result<Self, String> {
-        let text = run_cmd(
-            platform::background("git").arg("-C").arg(repo).args(["rev-list", "--parents", MAX_COMMITS, "--branches", "--remotes=origin"]),
-        )?;
+        let text = run_cmd(&mut platform::git(repo, &["rev-list", "--parents", MAX_COMMITS, "--branches", "--remotes=origin"]))?;
         let mut h = History { index: HashMap::new(), parents: Vec::new() };
         for line in text.lines() {
             let mut ids = line.split(' ').map(|hash| h.id(hash)).collect::<Vec<_>>().into_iter();

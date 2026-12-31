@@ -63,7 +63,7 @@ fn branch_url(kind: Kind, web: &str, branch: &str) -> String {
 }
 
 fn git(repo: &Path, args: &[&str]) -> Result<String, String> {
-    run_cmd(platform::background("git").arg("-C").arg(repo).args(args))
+    run_cmd(&mut platform::git(repo, args))
 }
 
 fn remote_of(repo: &Path) -> Option<(Kind, String)> {
