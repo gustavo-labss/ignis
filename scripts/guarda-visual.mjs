@@ -35,6 +35,7 @@ const DONOS = [
   "src/git/medidas.css",
   "src/themes.ts",
   "src/temaIgnis.ts",
+  "src/temaPretoEBranco.ts",
 ];
 
 /* ---------- escala ---------- */

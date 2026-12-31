@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { getVersion } from "@tauri-apps/api/app";
 import { JanelaDeRelato } from "./RelatarErro";
 import { errosRecentes } from "./relatoErro";
-import { Botao, Engrenagem, Icone } from "./ui";
+import { Botao, Icone, Losango } from "./ui";
 import "./Logo.css";
 
 export type InfoDoProjeto = {
@@ -78,8 +78,8 @@ export function Logo({ projeto, recarregando, onRecarregar }: InfoDoProjeto) {
         }}
       >
         <button type="button" className="topo-logo" aria-label="Sobre o IGNIS" aria-expanded={aberto} onClick={() => mudar(true, 0)}>
-          {/* Gira enquanto o cartão está aberto. */}
-          <Engrenagem estado={aberto ? "trabalhando" : "esperando"} tamanho={22} />
+          {/* Sempre parado: girando, pareceria que o IGNIS está trabalhando. */}
+          <Losango estado="esperando" tamanho={22} />
         </button>
         {/* Fora do rodapé, que corta o que passa da altura dele. */}
         {aberto &&

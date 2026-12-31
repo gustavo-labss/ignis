@@ -11,6 +11,11 @@
   object-fit: contain;
   user-select: none;
 }
+/* No tema preto e branco o planeta também fica em cinza: é a única peça da interface
+   que tem cor própria, num desenho pronto que não vale a pena duplicar. */
+[data-tema="preto-e-branco"] .marca-planeta {
+  filter: grayscale(1);
+}
 .marca-nome {
   display: block;
   flex: 0 0 auto;

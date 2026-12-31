@@ -1,14 +1,11 @@
-/** A aparência dos bots e dos terminais: que engrenagem, em que cor e com que expressão. Sem tela. */
+/** O que os bots e os terminais estão fazendo, e com que expressão o losango mostra isso. Sem tela. */
 
-export type Tipo = "calma" | "curiosa" | "animada";
-export type EstadoDaEngrenagem = "trabalhando" | "duvida" | "raiva" | "feliz" | "esperando" | "dormindo";
-/** `cor` é o número de uma das faixas do grafo, que cada tema define. */
-export type Rosto = { tipo: Tipo; cor: number };
+export type EstadoDoLosango = "trabalhando" | "duvida" | "raiva" | "feliz" | "esperando" | "dormindo";
 /** O que um terminal aberto está fazendo. */
 export type Estado = "parado" | "trabalhando" | "concluido" | "erro";
-const NO_TERMINAL: Record<Estado, EstadoDaEngrenagem> = { parado: "esperando", trabalhando: "trabalhando", concluido: "feliz", erro: "raiva" };
+const NO_TERMINAL: Record<Estado, EstadoDoLosango> = { parado: "esperando", trabalhando: "trabalhando", concluido: "feliz", erro: "raiva" };
 /** Terminal aberto e parado espera; com a sessão encerrada, dorme. */
-export const estadoNoTerminal = (estado: Estado, encerrado = false): EstadoDaEngrenagem =>
+export const estadoNoTerminal = (estado: Estado, encerrado = false): EstadoDoLosango =>
   encerrado && estado === "parado" ? "dormindo" : NO_TERMINAL[estado];
 
 /** Por quanto tempo o bot comemora um resultado que já foi visto. */
@@ -31,7 +28,7 @@ export type SinaisDoBot = {
 };
 
 /** O rosto do bot, tirado do que está acontecendo com ele de verdade. */
-export function estadoDoBot({ rodando, inativo, pausada, novos, pergunta, ultima }: SinaisDoBot, agora: number): EstadoDaEngrenagem {
+export function estadoDoBot({ rodando, inativo, pausada, novos, pergunta, ultima }: SinaisDoBot, agora: number): EstadoDoLosango {
   if (inativo) return "dormindo";
   // esperando a equipe, ele não está fazendo nada
   if (rodando && !rodando.esperando) return "trabalhando";
@@ -46,30 +43,16 @@ export function estadoDoBot({ rodando, inativo, pausada, novos, pergunta, ultima
   return novos || agora < ultima.em + ultima.ms + FELIZ_MS ? "feliz" : "esperando";
 }
 
-export const TIPOS: readonly Tipo[] = ["calma", "curiosa", "animada"];
-
-/** Os nomes gravados no arquivo do bot. Continuam os de antes: quem sincroniza com uma versão antiga não perde o rosto. */
+/**
+ * `forma` e `cor` do arquivo do bot. Desde o losango nenhum dos dois muda o desenho — todos os
+ * bots usam a mesma figura —, mas continuam sendo gravados e lidos: quem sincroniza com uma
+ * versão anterior do IGNIS não pode perder o que estava no arquivo dele.
+ */
 export const FORMAS = ["nuvem", "quadrado-grafite", "quadrado-champanhe", "pentagono", "hexagono", "lua", "estrela", "triangulo"] as const;
 export type Forma = (typeof FORMAS)[number];
 export const CORES = 6;
 
 const soma = (texto: string) => [...texto].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9973, 7);
-/** Rosto inicial, tirado do nome: o mesmo nome dá sempre o mesmo. */
+/** Valor inicial, tirado do nome: o mesmo nome dá sempre o mesmo. */
 export const formaDe = (nome: string): Forma => FORMAS[soma(nome) % FORMAS.length];
 export const corDe = (nome: string) => soma(`${nome}cor`) % CORES;
-
-export const tipoDaForma = (forma: Forma): Tipo => TIPOS[FORMAS.indexOf(forma) % TIPOS.length];
-
-export const rostoDoBot = (c: { forma: Forma; cor: number }): Rosto => ({ tipo: tipoDaForma(c.forma), cor: c.cor });
-
-/** Terminal que não é de bot: o tipo diz o que roda nele, a cor sai do identificador. */
-export function rostoDoTerminal(id: string, natureza: "claude" | "shell" | "comando"): Rosto {
-  const tipo: Tipo = natureza === "claude" ? "calma" : natureza === "shell" ? "curiosa" : "animada";
-  return { tipo, cor: corDe(id) };
-}
-
-/** O terminal de um bot acompanha o rosto dele; sem o bot à mão, fica o de quando abriu. */
-export function rostoAtual(terminal: { rosto: Rosto; bot?: { id: string } }, bots: { id: string; config: { forma: Forma; cor: number } }[] | null): Rosto {
-  const bot = terminal.bot && bots?.find((b) => b.id === terminal.bot?.id);
-  return bot ? rostoDoBot(bot.config) : terminal.rosto;
-}

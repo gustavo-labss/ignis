@@ -1,11 +1,14 @@
 #!/usr/bin/env node
-// Gera os ícones do aplicativo (src-tauri/icons): a engrenagem do IGNIS acordada e parada, sem placa
-// nem fundo.
+// Gera os ícones do aplicativo (src-tauri/icons): o losango do IGNIS parado, sem placa nem fundo.
 //
-// A figura é a do próprio componente (src/ui/ignis-engrenagem.js), fotografada no Chrome ou no Edge
+// A figura é a do próprio componente (src/ui/ignis-losango.js), fotografada no Chrome ou no Edge
 // já instalado, com o movimento desligado e o fundo transparente. Nada é redesenhado aqui.
 //
-// Margem: a engrenagem não encosta na borda do arquivo. Ela ocupa a mesma área visível da 0.7.0,
+// ATENÇÃO: os ícones que estão em src-tauri/icons continuam sendo os da engrenagem. A troca do
+// losango não os regerou de propósito: o ícone do aplicativo só muda com o Gustavo aprovando
+// uma proposta do desenho (ignis-design/preto-e-branco). Este script é o caminho quando for a hora.
+//
+// Margem: o losango não encosta na borda do arquivo. Ele ocupa a mesma área visível da 0.7.0,
 // medida ponto a ponto: 414 de 512 (margem de 9,6 % de cada lado), e o mesmo no 1024 e nos
 // tamanhos do Windows. Fora dela, tudo transparente. No macOS isso importa: o sistema desenha
 // sombra em volta do ícone e corta quem vai até a borda.
@@ -29,16 +32,17 @@ const conferir = process.argv.includes("--conferir");
 const FRACAO = 414 / 512; // área visível da 0.7.0, medida ponto a ponto
 const FOTO = 1024;
 
-/** A engrenagem parada, fotografada em FOTO x FOTO. */
+/** O losango parado, fotografado em FOTO x FOTO. */
 function desenhar() {
   const tmp = mkdtempSync(join(tmpdir(), "ignis-icone-"));
-  const componente = readFileSync(join(RAIZ, "src", "ui", "ignis-engrenagem.js"), "utf8").replace(/^export /gm, "");
+  const componente = readFileSync(join(RAIZ, "src", "ui", "ignis-losango.js"), "utf8").replace(/^export /gm, "");
   const pagina = join(tmp, "icone.html");
   const foto = join(tmp, "foto.png");
+  // Fora do aplicativo não há tema: o branco é a cor do losango, como em fundo escuro.
   writeFileSync(
     pagina,
-    `<meta charset="utf-8"><style>html,body{margin:0;background:transparent}ignis-engrenagem{display:block;width:${FOTO}px}</style>
-<ignis-engrenagem tipo="calma" estado="esperando" sem-sombra></ignis-engrenagem><script>${componente}</script>`,
+    `<meta charset="utf-8"><style>html,body{margin:0;background:transparent}ignis-losango{display:block;width:${FOTO}px;color:#fff}</style>
+<ignis-losango estado="esperando" tamanho="${FOTO}"></ignis-losango><script>${componente}</script>`,
   );
   execFileSync(
     acharChrome(),
@@ -70,7 +74,7 @@ function aparar(img) {
   return recortar(img, Math.round((x0 + x1 - lado) / 2), Math.round((y0 + y1 - lado) / 2), lado, lado);
 }
 
-/** Ícone no tamanho de arquivo pedido: a engrenagem centrada, com a margem transparente. */
+/** Ícone no tamanho de arquivo pedido: o losango centrado, com a margem transparente. */
 function iconeEm(caixa, figura) {
   const lado = Math.round(caixa * FRACAO);
   const canto = Math.round((caixa - lado) / 2);
@@ -109,7 +113,7 @@ function principal() {
   };
 
   if (conferir) {
-    // A mesma fila em fundo escuro e em claro: sem placa, a engrenagem tem que aparecer nos dois.
+    // A mesma fila em fundo escuro e em claro: sem placa, o losango tem que aparecer nos dois.
     const tira = novo(760, 360, [11, 18, 36, 255]);
     compor(tira, novo(760, 180, [243, 243, 243, 255]), 0, 180);
     let x = 24;

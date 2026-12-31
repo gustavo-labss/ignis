@@ -481,7 +481,7 @@ function varrer() {
     achados.push(`eixo  ${rotulo}  dif=${dif.toFixed(1)}  ${vistos.map(([n, y]) => `${n}=${y.toFixed(1)}`).join(" ")}`);
   };
   linhaDe("faixa", [
-    ["logo", ".topbar ignis-engrenagem"], ["IGNIS", ".topbar .brand"], ["abrirPasta", ".topbar-inicio .ui-botao"],
+    ["logo", ".topbar ignis-losango"], ["IGNIS", ".topbar .brand"], ["abrirPasta", ".topbar-inicio .ui-botao"],
     ["pasta", ".root-name"], ["branch", ".root-branch .ui-chip, .root-branch-icone"], ["menu", ".view-switch [role=tablist]"],
   ]);
   linhaDe("cabecalhos", [
@@ -489,7 +489,7 @@ function varrer() {
     ["abasArquivo", ".view:not(.hidden) .abas-trilho"], ["abasTerminal", ".view:not(.hidden) .term-bar [role=tablist]"],
     ["menuDireita", ".panel-top [role=tablist]"], ["recolherDir", ".panel-top button[aria-expanded]"],
   ]);
-  const naFaixa = [...document.querySelectorAll(".topbar ignis-engrenagem, .brand, .topbar-inicio .ui-botao, .root-name, .root-branch, .view-switch [role=tablist]")]
+  const naFaixa = [...document.querySelectorAll(".topbar ignis-losango, .brand, .topbar-inicio .ui-botao, .root-name, .root-branch, .view-switch [role=tablist]")]
     .filter((e) => e.getClientRects().length && !e.matches(".brand"))
     .map((e) => e.getBoundingClientRect())
     .sort((a, b) => a.left - b.left);

@@ -1,7 +1,8 @@
 import { useSyncExternalStore } from "react";
 import type { ITheme } from "@xterm/xterm";
 // Com extensão: assim o `node --test` de testes/ resolve o arquivo sem passar pelo Vite.
-import { IGNIS, IGNIS_ID } from "./temaIgnis.ts";
+import { IGNIS } from "./temaIgnis.ts";
+import { PRETO_E_BRANCO, PRETO_E_BRANCO_ID } from "./temaPretoEBranco.ts";
 
 // Temas do IGNIS. Cada tema é um conjunto de cores (tokens). Os mesmos valores alimentam
 // a interface (variáveis CSS), o editor (CodeMirror), os terminais (xterm) e o grafo de branches.
@@ -70,8 +71,8 @@ const ANSI_NAMES = [
 export const GRAFITE_ID = "grafite";
 /** O tema do VS Code, que era o padrão da 0.7.0. Só vale quando está gravado como escolha. */
 export const VSCODE_ID = "vscode";
-/** Tema de quem não tem escolha gravada: o IGNIS. */
-export const DEFAULT_ID = IGNIS_ID;
+/** Tema de quem não tem escolha gravada: o IGNIS Preto e Branco. */
+export const DEFAULT_ID = PRETO_E_BRANCO_ID;
 
 // Grafite: a paleta aprovada do logo (ignis-design/paleta.md).
 const GRAFITE: Theme = {
@@ -285,7 +286,7 @@ const VSCODE: Theme = {
 };
 
 /** Um tema pronto novo é uma linha aqui. */
-export const BUILTIN_THEMES: Theme[] = [IGNIS, VSCODE, DRACULA_DARK, OCEANO, GRAFITE, DRACULA, NORD];
+export const BUILTIN_THEMES: Theme[] = [PRETO_E_BRANCO, IGNIS, VSCODE, DRACULA_DARK, OCEANO, GRAFITE, DRACULA, NORD];
 
 // ---------- Aplicação ao vivo ----------
 
@@ -315,7 +316,10 @@ export function onAccent(accent: string): string {
 
 /** Escreve as cores como variáveis CSS na raiz: a interface inteira muda sem recarregar. */
 export function applyTheme(theme: Theme): void {
-  const style = document.documentElement.style;
+  const raiz = document.documentElement;
+  // Qual tema está valendo, para o pouco que depende do tema e não de uma cor (a marca em cinza).
+  raiz.dataset.tema = theme.id;
+  const style = raiz.style;
   for (const [key, value] of Object.entries(theme.colors)) {
     style.setProperty(cssVarName(key), value);
   }
@@ -350,7 +354,12 @@ export function terminalTheme(c: ThemeColors): ITheme {
 
 const STORAGE_KEY = "ignis.temas.v1";
 
-/** Aumenta quando o tema padrão muda. Quem estava num padrão antigo passa para o novo uma vez; depois, a escolha vale. */
+/**
+ * Aumenta quando o tema padrão muda **e** quem estava no padrão anterior deve ser levado junto.
+ * Continua 4 na chegada do preto e branco, de propósito: o tema IGNIS ficou tempo suficiente
+ * no ar para alguém o ter escolhido, e trocar o tema de quem escolheu não é coisa de aplicativo.
+ * Quem não tem nada gravado abre no preto e branco; os outros mudam em Configurações > Temas.
+ */
 const PADRAO = 4;
 const PADROES_ANTIGOS = [GRAFITE_ID, "dracula", "oceano", "dracula-dark", VSCODE_ID];
 type Stored = { active: string; custom: Theme[]; padrao: number };
@@ -371,11 +380,13 @@ export const MARCA_PADRAO_IGNIS = "ignis.temaPadrao";
  * Qual tema vale na abertura.
  *
  * `ativo` é o tema guardado depois da migração de `padrao`, e é `null` quando não há nada
- * guardado. Sem nada guardado vale o IGNIS, sempre: a conta apaga as chaves ao entrar ou sair
- * quando o outro lado não tem preferências, e isso não pode virar uma volta para o VS Code.
- * Na primeira passagem (`jaPassou` falso), quem estava no `vscode`, que era o padrão da 0.7.0,
- * também vem para o IGNIS, uma vez só. Depois do marcador, o tema gravado manda: quem escolheu
- * `vscode` à mão fica nele. Qualquer outro tema fica como está, inclusive tema próprio.
+ * guardado. Sem nada guardado vale o tema padrão de agora, sempre: a conta apaga as chaves ao
+ * entrar ou sair quando o outro lado não tem preferências, e isso não pode virar uma volta para
+ * o VS Code. Na primeira passagem (`jaPassou` falso), quem estava no `vscode`, que era o padrão
+ * da 0.7.0, também vem para o padrão de agora, uma vez só. Depois do marcador, o tema gravado
+ * manda: quem escolheu `vscode` à mão fica nele. Qualquer outro tema fica como está, inclusive
+ * tema próprio e o tema IGNIS, que já foi o padrão — quem está nele escolheu ou foi trazido uma
+ * vez, e o preto e branco não o tira de lá; para mudar, é um clique em Configurações > Temas.
  *
  * Função pura: o teste confere cada caso sem depender do armazenamento.
  */
@@ -464,7 +475,7 @@ export function listThemes(): Theme[] {
 }
 
 export function findTheme(id: string): Theme {
-  return listThemes().find((t) => t.id === id) ?? IGNIS;
+  return listThemes().find((t) => t.id === id) ?? PRETO_E_BRANCO;
 }
 
 /** Tema em uso agora: o de pré-visualização (ao passar o mouse) ou o ativo. */

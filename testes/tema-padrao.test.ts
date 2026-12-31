@@ -1,12 +1,16 @@
-// Passagem para o tema IGNIS: uma vez por computador, sem levar ninguém junto por engano.
+// Qual tema vale na abertura: o padrão só alcança quem não escolheu, e nunca leva ninguém junto
+// por engano.
 //
 // O que está em jogo: o tema escolhido à mão não pode ser trocado, e o tema próprio tem de
 // atravessar a 0.7.0 inteiro. Por isso cada caso da regra tem teste.
+// Desde 30/12 o padrão é o preto e branco; o tema IGNIS, que foi padrão antes, continua
+// valendo para quem está nele (ninguém é arrastado para o preto e branco).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { guardado, limpar } from "./ambiente.ts";
 import { escolherTemaPadrao, MARCA_PADRAO_IGNIS, BUILTIN_THEMES, makeCustom, exportThemeJson, parseThemeJson } from "../src/themes.ts";
 import { IGNIS_ID } from "../src/temaIgnis.ts";
+import { PRETO_E_BRANCO_ID } from "../src/temaPretoEBranco.ts";
 import { aplicarPrefs } from "../src/prefsDaConta.ts";
 
 const CHAVE = "ignis.temas.v1";
@@ -16,17 +20,18 @@ limpar();
 
 // ---------- A regra, caso a caso ----------
 
-test("sem tema salvo vai para o IGNIS", () => {
-  assert.equal(escolherTemaPadrao(null, false), IGNIS_ID);
+test("sem tema salvo vai para o padrão de agora, o preto e branco", () => {
+  assert.equal(escolherTemaPadrao(null, false), PRETO_E_BRANCO_ID);
 });
 
-test("quem está no vscode, que é o padrão da 0.7.0, vai para o IGNIS", () => {
-  assert.equal(escolherTemaPadrao("vscode", false), IGNIS_ID);
+test("quem está no vscode, que é o padrão da 0.7.0, vai para o padrão de agora", () => {
+  assert.equal(escolherTemaPadrao("vscode", false), PRETO_E_BRANCO_ID);
 });
 
-test("quem escolheu outro tema pronto fica nele", () => {
+test("quem escolheu outro tema pronto fica nele, inclusive o IGNIS", () => {
   assert.equal(escolherTemaPadrao("nord", false), "nord");
   assert.equal(escolherTemaPadrao("grafite", false), "grafite");
+  assert.equal(escolherTemaPadrao(IGNIS_ID, false), IGNIS_ID);
 });
 
 test("tema próprio fica", () => {
@@ -38,10 +43,10 @@ test("com o marcador no lugar, o tema gravado fica como está", () => {
   assert.equal(escolherTemaPadrao("nord", true), "nord");
 });
 
-test("sem nada gravado, o IGNIS vale mesmo com o marcador já no lugar", () => {
+test("sem nada gravado, o padrão de agora vale mesmo com o marcador já no lugar", () => {
   // Acontece de verdade: entrar ou sair da conta apaga o tema guardado quando o outro
   // lado não tem preferências. O VS Code só volta quando está gravado como escolha.
-  assert.equal(escolherTemaPadrao(null, true), IGNIS_ID);
+  assert.equal(escolherTemaPadrao(null, true), PRETO_E_BRANCO_ID);
 });
 
 // ---------- A regra ligada no armazenamento ----------
@@ -66,10 +71,10 @@ function jaAbriuAntes() {
   guardado.setItem(MARCA_PADRAO_IGNIS, "1");
 }
 
-test("primeira abertura sem nada guardado: entra no IGNIS e deixa o marcador", async () => {
+test("primeira abertura sem nada guardado: entra no preto e branco e deixa o marcador", async () => {
   limpar();
   const { ativo } = await abrir();
-  assert.equal(ativo, IGNIS_ID);
+  assert.equal(ativo, PRETO_E_BRANCO_ID);
   assert.equal(guardado.getItem(MARCA_PADRAO_IGNIS), "1");
   assert.equal(JSON.parse(guardado.getItem(CHAVE)!).padrao, PADRAO);
 });
@@ -83,11 +88,11 @@ test("segunda abertura não mexe mais: quem voltou para o vscode continua nele",
   assert.equal(ativo, "vscode");
 });
 
-test("quem vinha de um padrão antigo (padrao < 4) entra no IGNIS", async () => {
+test("quem vinha de um padrão antigo (padrao < 4) entra no padrão de agora", async () => {
   limpar();
   guardado.setItem(CHAVE, JSON.stringify({ active: "grafite", custom: [], padrao: 3 }));
   const { ativo } = await abrir();
-  assert.equal(ativo, IGNIS_ID);
+  assert.equal(ativo, PRETO_E_BRANCO_ID);
   assert.equal(JSON.parse(guardado.getItem(CHAVE)!).padrao, PADRAO);
 });
 
@@ -111,7 +116,7 @@ test("o marcador não entra no JSON do tema, que é o que sobe para a conta", as
   assert.match(guardado.getItem(CHAVE)!, /^\{(?!.*temaPadrao).*\}$/s);
 });
 
-// ---------- Nada gravado depois do marcador: continua valendo o IGNIS ----------
+// ---------- Nada gravado depois do marcador: vale o padrão de agora ----------
 
 test("entrar numa conta sem preferências guardadas não leva de volta para o vscode", async () => {
   jaAbriuAntes();
@@ -119,37 +124,45 @@ test("entrar numa conta sem preferências guardadas não leva de volta para o vs
   const { temas } = await abrir();
   // É o que a conta faz quando o outro lado não tem nada: apaga as chaves e avisa as telas.
   aplicarPrefs({}, true);
-  assert.equal(temas.getActiveId(), IGNIS_ID);
+  // Sem nada gravado, cai no padrão de agora — e não num padrão antigo.
+  assert.equal(temas.getActiveId(), PRETO_E_BRANCO_ID);
 });
 
-test("JSON do tema ilegível cai no IGNIS", async () => {
+test("quem já está no tema IGNIS não é arrastado para o preto e branco", async () => {
   jaAbriuAntes();
-  guardado.setItem(CHAVE, "{isto não é json");
+  guardado.setItem(CHAVE, JSON.stringify({ active: IGNIS_ID, custom: [], padrao: PADRAO }));
   const { ativo } = await abrir();
   assert.equal(ativo, IGNIS_ID);
 });
 
-test("id de tema desconhecido cai no IGNIS", async () => {
+test("JSON do tema ilegível cai no padrão de agora", async () => {
   jaAbriuAntes();
-  const { temas } = await abrir();
-  assert.equal(temas.findTheme("tema-que-nao-existe").id, IGNIS_ID);
+  guardado.setItem(CHAVE, "{isto não é json");
+  const { ativo } = await abrir();
+  assert.equal(ativo, PRETO_E_BRANCO_ID);
 });
 
-test("apagar o tema próprio em uso volta para o IGNIS", async () => {
+test("id de tema desconhecido cai no padrão de agora", async () => {
+  jaAbriuAntes();
+  const { temas } = await abrir();
+  assert.equal(temas.findTheme("tema-que-nao-existe").id, PRETO_E_BRANCO_ID);
+});
+
+test("apagar o tema próprio em uso volta para o padrão de agora", async () => {
   jaAbriuAntes();
   const { temas } = await abrir();
   const meu = makeCustom("Meu tema", BUILTIN_THEMES.find((t) => t.id === "nord")!.colors, "meu");
   temas.saveCustom(meu);
   temas.setActive(meu.id);
   temas.deleteCustom(meu.id);
-  assert.equal(temas.getActiveId(), IGNIS_ID);
+  assert.equal(temas.getActiveId(), PRETO_E_BRANCO_ID);
 });
 
-test("padrão antigo (padrao < 4) chegando depois do marcador entra no IGNIS", async () => {
+test("padrão antigo (padrao < 4) chegando depois do marcador entra no padrão de agora", async () => {
   jaAbriuAntes();
   guardado.setItem(CHAVE, JSON.stringify({ active: "grafite", custom: [], padrao: 3 }));
   const { ativo } = await abrir();
-  assert.equal(ativo, IGNIS_ID);
+  assert.equal(ativo, PRETO_E_BRANCO_ID);
 });
 
 test("quem gravou o vscode com padrao 4 continua nele", async () => {
@@ -167,7 +180,7 @@ test("tema próprio sobrevive à ida e volta pela 0.7.0", async () => {
   // Como a 0.7.0 grava: ela não conhece o id ignis e deixa o ativo em vscode.
   guardado.setItem(CHAVE, JSON.stringify({ active: "vscode", custom: [meu], padrao: PADRAO }));
   const { ativo } = await abrir();
-  assert.equal(ativo, IGNIS_ID);
+  assert.equal(ativo, PRETO_E_BRANCO_ID);
   const depois = JSON.parse(guardado.getItem(CHAVE)!) as { custom: { id: string; colors: Record<string, string> }[] };
   assert.equal(depois.custom.length, 1);
   assert.deepEqual(depois.custom[0].colors, meu.colors);
@@ -177,8 +190,17 @@ test("tema próprio sobrevive à ida e volta pela 0.7.0", async () => {
   assert.deepEqual(lido.ok && lido.colors, meu.colors);
 });
 
-test("o tema IGNIS tem as mesmas chaves dos outros temas prontos", () => {
-  const ignis = BUILTIN_THEMES.find((t) => t.id === IGNIS_ID)!;
+test("os temas do IGNIS têm as mesmas chaves dos outros temas prontos", () => {
   const vscode = BUILTIN_THEMES.find((t) => t.id === "vscode")!;
-  assert.deepEqual(Object.keys(ignis.colors), Object.keys(vscode.colors));
+  for (const id of [IGNIS_ID, PRETO_E_BRANCO_ID]) {
+    const nosso = BUILTIN_THEMES.find((t) => t.id === id)!;
+    assert.deepEqual(Object.keys(nosso.colors), Object.keys(vscode.colors), id);
+  }
+});
+
+test("nenhum tema pronto some com a chegada do preto e branco", () => {
+  const ids = BUILTIN_THEMES.map((t) => t.id);
+  for (const id of [PRETO_E_BRANCO_ID, IGNIS_ID, "vscode", "dracula-dark", "oceano", "grafite", "dracula", "nord"]) {
+    assert.ok(ids.includes(id), id);
+  }
 });

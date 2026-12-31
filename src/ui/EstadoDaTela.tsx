@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Icone, type NomeDeIcone } from "./Icone";
+import { Losango } from "./Losango";
 import "./ignis.css";
 
 type Props = {
@@ -8,7 +9,7 @@ type Props = {
   titulo: string;
   /** Uma ou duas linhas dizendo o que fazer. */
   texto?: string;
-  /** Ícone de cima. Em "carregando" ele dá lugar à barra. */
+  /** Ícone de cima. Em "carregando" ele dá lugar ao losango (ou à barra, quando há progresso). */
   icone?: NomeDeIcone;
   /** Botões embaixo: tentar de novo, criar o primeiro item. */
   acoes?: ReactNode;
@@ -29,10 +30,13 @@ export function EstadoDaTela({ variante = "vazio", titulo, texto, icone, acoes, 
   const classes = ["ig-estado", `ig-estado-${variante}`, className].filter(Boolean).join(" ");
   return (
     <div className={classes} role={variante === "erro" ? "alert" : "status"} aria-live={variante === "erro" ? "assertive" : "polite"}>
-      {carregando ? (
-        <div className="ig-trilho" role={medido ? "progressbar" : undefined} aria-valuenow={medido ? Math.round(progresso * 100) : undefined} aria-valuemin={medido ? 0 : undefined} aria-valuemax={medido ? 100 : undefined}>
-          <div className="ig-trilho-parte" data-medido={medido ? "sim" : "nao"} style={medido ? { width: `${Math.round(progresso * 100)}%` } : undefined} />
+      {carregando && medido ? (
+        <div className="ig-trilho" role="progressbar" aria-valuenow={Math.round(progresso * 100)} aria-valuemin={0} aria-valuemax={100}>
+          <div className="ig-trilho-parte" data-medido="sim" style={{ width: `${Math.round(progresso * 100)}%` }} />
         </div>
+      ) : carregando ? (
+        // Sem saber quanto falta, quem espera é o losango: a mesma figura do resto do IGNIS.
+        <Losango estado="trabalhando" tamanho={48} />
       ) : (
         icone && (
           <span className="ig-estado-icone">
