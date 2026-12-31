@@ -21,9 +21,6 @@ const SAIDA = resolve(process.argv[2] ?? join(tmpdir(), "ignis-capturas"));
 const SO = process.argv[3] ?? "";
 /** TEMA=ignis: fotografa tudo com um tema escolhido, como quem já tinha o seu antes. */
 const TEMA = process.env.TEMA ?? "";
-// ESCOLHIDO=1: o tema de TEMA foi escolhido à mão depois da passagem para o preto e branco, e a
-// migração não o troca. Sem isso, varrer TEMA=ignis mostraria o preto e branco, não o azul.
-const ESCOLHIDO = process.env.ESCOLHIDO === "1";
 /** QUADROS=60: além da foto, grava uma rajada de fotos de cada tela, para montar um vídeo curto do movimento. */
 const QUADROS = Number(process.env.QUADROS ?? 0);
 /** MEDIR=10000: antes da foto, completa a tela até 30 losangos e mede quadros por segundo e CPU por esse tempo. */
@@ -186,17 +183,13 @@ function instalarSimulacao() {
   // ?tema=claro: o tema de papel da vitrine, para ver as telas fora do escuro de todos os embutidos.
   // ?tema=<id de um tema pronto> (ignis, vscode, …): como quem já tinha escolhido tema antes do
   // preto e branco chegar. Sem ?tema, vale o padrão de agora.
-  // Com &escolhido=1 o número de padrão gravado é o de agora: é quem escolheu o tema depois da
-  // passagem para o preto e branco e fica nele. Sem isso, um padrão antigo (o IGNIS azul, entre
-  // outros) é levado ao preto e branco pela migração, e a varredura não veria o tema pedido.
   const temaPedido = new URLSearchParams(location.search).get("tema");
-  const padraoGravado = new URLSearchParams(location.search).get("escolhido") === "1" ? 5 : 4;
   if (temaPedido === "claro" && window.__TEMA_CLARO) {
     const claro = { id: "claro-de-teste", name: window.__TEMA_CLARO.name, builtin: false, colors: window.__TEMA_CLARO.colors };
-    localStorage.setItem("ignis.temas.v1", JSON.stringify({ active: claro.id, custom: [claro], padrao: padraoGravado }));
+    localStorage.setItem("ignis.temas.v1", JSON.stringify({ active: claro.id, custom: [claro], padrao: 4 }));
     localStorage.setItem("ignis.temaPadrao", "1");
   } else if (temaPedido) {
-    localStorage.setItem("ignis.temas.v1", JSON.stringify({ active: temaPedido, custom: [], padrao: padraoGravado }));
+    localStorage.setItem("ignis.temas.v1", JSON.stringify({ active: temaPedido, custom: [], padrao: 4 }));
     localStorage.setItem("ignis.temaPadrao", "1");
   }
   // Uma tela na janela dela: ?janela=tela-kanban.
@@ -759,20 +752,26 @@ try {
       const estados = ["trabalhando", "esperando", "duvida", "dormindo", "feliz", "raiva"];
       const caixa = document.createElement("div");
       caixa.id = "amostra-das-pecas";
-      caixa.style.cssText = "position:fixed;inset:0;display:grid;grid-template-columns:repeat(3,1fr);place-items:center;background:var(--moldura);z-index:99";
+      caixa.style.cssText = "position:fixed;inset:0;display:grid;grid-template-columns:repeat(3,1fr);place-items:center;background:var(--bg-1);z-index:99";
+      document.body.append(caixa);
+      // O mostruário usa o fundo do tema, qualquer que seja ele: a peça é desenhada para a
+      // superfície que estiver atrás, medida pelo brilho da cor (regra da WCAG), como no app.
+      // A caixa já está na página: fora dela o getComputedStyle não devolveria cor nenhuma.
+      const canais = (getComputedStyle(caixa).backgroundColor.match(/\\d+(\\.\\d+)?/g) ?? ["0", "0", "0"]).slice(0, 3).map(Number);
+      const linear = (v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+      const claro = 0.2126 * linear(canais[0]) + 0.7152 * linear(canais[1]) + 0.0722 * linear(canais[2]) > 0.1791;
       for (const estado of estados) {
         const celula = document.createElement("div");
-        celula.style.cssText = "display:grid;place-items:center;gap:12px;color:#1a1a1a;font:600 15px system-ui";
+        celula.style.cssText = "display:grid;place-items:center;gap:12px;color:var(--text);font:600 15px system-ui";
         const peca = document.createElement("ignis-losango");
         peca.setAttribute("estado", estado);
         peca.setAttribute("tamanho", "120");
-        peca.setAttribute("fundo", "claro");
+        peca.setAttribute("fundo", claro ? "claro" : "escuro");
         // O atributo manda na resolução do desenho; a largura na tela vem do estilo, como no embrulho React.
         peca.style.width = "120px";
         celula.append(peca, Object.assign(document.createElement("span"), { textContent: estado }));
         caixa.append(celula);
       }
-      document.body.append(caixa);
     })()`);
     await esperarAsPecas();
     await sleep(600);
@@ -1353,7 +1352,7 @@ try {
       if (so && !so.split(" ").includes(`${largura}x${altura}`)) continue;
       erros.length = 0;
       notas.length = 0;
-      await enviar("Page.navigate", { url: `http://127.0.0.1:${PORTA_APP}/?${new URLSearchParams({ ...(cenario && { cenario }), ...(qual && { janela: qual }), ...((tema || TEMA) && { tema: tema || TEMA }), ...(ESCOLHIDO && { escolhido: "1" }) })}` });
+      await enviar("Page.navigate", { url: `http://127.0.0.1:${PORTA_APP}/?${new URLSearchParams({ ...(cenario && { cenario }), ...(qual && { janela: qual }), ...((tema || TEMA) && { tema: tema || TEMA }) })}` });
       await sleep(900);
       await abrir();
       await sleep(500);

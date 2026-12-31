@@ -13,25 +13,6 @@
   --moldura: var(--bg-2);
   --linha-moldura: color-mix(in srgb, var(--border) 70%, var(--bg-1));
 
-  /* Tinta e superfícies DA MOLDURA. A moldura pode ser clara mesmo com a página escura (é o caso do
-     tema preto e branco), e aí o texto, o ícone e o realce dela precisam ser escuros. Aqui valem as
-     cores do tema, que é o que todo tema de moldura escura quer; quem troca é o bloco
-     :root[data-tema="preto-e-branco"] lá embaixo. Quem aplica em cima das faixas e do rodapé é o
-     App.css, num lugar só. */
-  --moldura-tinta-forte: var(--text-strong);
-  --moldura-tinta: var(--text);
-  --moldura-tinta-2: var(--text-2);
-  --moldura-apagado: var(--text-muted);
-  --moldura-realce: var(--accent);
-  --moldura-sobre-realce: var(--on-accent);
-  --moldura-hover: var(--bg-2);
-  --moldura-ativo: var(--bg-3);
-  --moldura-linha: var(--linha);
-  --moldura-trilho: var(--neo-trilho);
-  --moldura-erro: var(--error);
-  --moldura-aviso: var(--warning);
-  --moldura-certo: var(--success);
-
   /* Contornos. São sombras internas, e não border, para não mudar as medidas. */
   --linha: color-mix(in srgb, var(--border) 45%, transparent);
   --neo-elevado-pequeno: none;
@@ -117,9 +98,8 @@
   /* Altura da faixa do topo e dos cabeçalhos das três colunas. */
   --alt-cabecalho: 52px;
 
-  /* Modal: véu translúcido atrás e cartão sólido na frente (itens 48 e 46). Cinza neutro: o véu
-     antigo puxava para o azul e aparecia sobre a moldura clara. */
-  --neo-veu: rgba(10, 10, 10, 0.6);
+  /* Modal: véu translúcido atrás e cartão sólido na frente (itens 48 e 46). */
+  --neo-veu: rgba(11, 12, 16, 0.6);
   --neo-cartao: var(--bg-1);
 
   /* Foco pelo teclado (item 50): contorno de 2 px no acento, com 4 px de folga. */
@@ -136,47 +116,4 @@
 
   /* Trilho apagado de anéis e barras de progresso (sobre o fundo da tela). */
   --neo-trilho: var(--bg-0);
-}
-
-/* ---------- Moldura cinza claro do tema preto e branco ----------
-   Pedido do Gustavo em 30/12: "troque o fundo da ideio de azul para um cinza claro". A moldura
-   (faixa de cima, as duas laterais e o rodapé) fica cinza claro; a página e os painéis continuam
-   pretos, para as peças claras do losango aparecerem.
-
-   Por que aqui e não no tema: as chaves de TOKENS (themes.ts) são um contrato com os temas que o
-   usuário criou — chave nova ou a menos apaga os temas dele na sincronização. Então a moldura
-   clara é CSS, presa ao `data-tema` que o applyTheme escreve na raiz, e nenhum outro tema muda.
-
-   Contraste medido sobre a moldura #d0d0d0 (texto pede 4,5:1; ícone e linha, 3:1):
-     tinta forte #0a0a0a 12,84   tinta #1a1a1a 11,28   tinta 2 #333333 8,19   apagado #474747 6,02
-     realce #262626 9,81 (e o #f2f2f2 sobre o realce dá 13,52)
-     erro #861b1b 6,23   aviso #5f4106 6,06   certo #1b5228 5,96
-     linha da moldura #707070 3,21   linha de dentro #8a8a8a 2,24 (só separa ícone de ícone)
-   Sobre o item sob o mouse (#c4c4c4) e o item escolhido (#b8b8b8) nada cai abaixo de 4,5:1:
-     a tinta dá 9,96 e 8,74, e o apagado, o menor de todos, dá 5,33 e 4,68. */
-:root[data-tema="preto-e-branco"] {
-  --moldura: #d0d0d0;
-  --linha-moldura: #707070;
-
-  --moldura-tinta-forte: #0a0a0a;
-  --moldura-tinta: #1a1a1a;
-  --moldura-tinta-2: #333333;
-  --moldura-apagado: #474747;
-  /* O disco da onda (o item aberto) e o contorno do foco: escuros, com o ícone claro por cima. */
-  --moldura-realce: #262626;
-  --moldura-sobre-realce: #f2f2f2;
-  --moldura-hover: #c4c4c4;
-  --moldura-ativo: #b8b8b8;
-  --moldura-linha: #8a8a8a;
-  /* O trilho do anel de uso fica um passo abaixo da moldura, como o preto fica do painel. */
-  --moldura-trilho: #bcbcbc;
-  /* Estados: os mesmos tons do tema, escurecidos até darem para ler sobre o cinza claro. */
-  --moldura-erro: #861b1b;
-  --moldura-aviso: #5f4106;
-  --moldura-certo: #1b5228;
-}
-
-/* A linha clara vale na moldura. Dentro da página (Git, painéis) as divisões continuam escuras. */
-:root[data-tema="preto-e-branco"] .pagina {
-  --linha-moldura: color-mix(in srgb, var(--border) 70%, var(--bg-1));
 }

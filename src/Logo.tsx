@@ -1,12 +1,27 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { getVersion } from "@tauri-apps/api/app";
 import { JanelaDeRelato } from "./RelatarErro";
 import { errosRecentes } from "./relatoErro";
 import { Botao, Icone, Losango } from "./ui";
+import { superficieDe, type Superficie } from "./corDoFundo";
 import { useThemeState } from "./themes";
-import { PRETO_E_BRANCO_ID } from "./temaPretoEBranco";
 import "./Logo.css";
+
+/**
+ * Em que superfície o elemento está, medida na cor que o fundo tem de verdade. Mede depois de
+ * pintar e de novo a cada troca de tema, que é quando o applyTheme reescreve as cores na raiz.
+ * Pela cor, e não pelo nome do tema: assim a peça aparece também nos temas claros e nos que o
+ * usuário criou, que o aplicativo não tem como conhecer.
+ */
+function useFundoDoElemento(ref: RefObject<HTMLElement | null>): Superficie {
+  const tema = useThemeState();
+  const [fundo, setFundo] = useState<Superficie>("escuro");
+  useLayoutEffect(() => {
+    if (ref.current) setFundo(superficieDe(ref.current));
+  }, [ref, tema]);
+  return fundo;
+}
 
 export type InfoDoProjeto = {
   projeto: { pasta: string; branch: string | null; repositorios: number } | null;
@@ -18,8 +33,6 @@ export type InfoDoProjeto = {
 export function Logo({ projeto, recarregando, onRecarregar }: InfoDoProjeto) {
   const [aberto, setAberto] = useState(false);
   const [versao, setVersao] = useState("");
-  /** Só o preto e branco tem a moldura clara; nos outros temas o rodapé continua escuro. */
-  const moldura = useThemeState().id === PRETO_E_BRANCO_ID ? "claro" : "escuro";
   /** null com a janela da issue fechada; aberta, os erros do momento do clique. */
   const [erro, setErro] = useState<string | null>(null);
   const ultimoErro = useRef("");
@@ -27,6 +40,8 @@ export function Logo({ projeto, recarregando, onRecarregar }: InfoDoProjeto) {
   const caixa = useRef<HTMLDivElement>(null);
   const cartao = useRef<HTMLDivElement>(null);
   const [lugar, setLugar] = useState({ left: 0, bottom: 0 });
+  /** O contorno da peça segue a cor que o rodapé tem de verdade, em qualquer tema. */
+  const fundo = useFundoDoElemento(caixa);
 
   useLayoutEffect(() => {
     if (!aberto) return;
@@ -84,9 +99,8 @@ export function Logo({ projeto, recarregando, onRecarregar }: InfoDoProjeto) {
         <button type="button" className="topo-logo" aria-label="Sobre o IGNIS" aria-expanded={aberto} onClick={() => mudar(true, 0)}>
           {/* A marca é a peça 6A, pedida para o logo. Aqui ela não é o estado de ninguém: o estado
               serve só para escolher a peça, e é um dos que ficam parados — girando, pareceria que o
-              IGNIS está trabalhando. Sem texto. O rodapé só é claro no preto e branco; nos outros
-              temas ele continua escuro, e a peça tem de ser desenhada para fundo escuro. */}
-          <Losango estado="duvida" tamanho={22} fundo={moldura} rotulo="" />
+              IGNIS está trabalhando. Sem texto. */}
+          <Losango estado="duvida" tamanho={22} fundo={fundo} rotulo="" />
         </button>
         {/* Fora do rodapé, que corta o que passa da altura dele. */}
         {aberto &&

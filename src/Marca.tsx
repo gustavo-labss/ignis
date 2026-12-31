@@ -7,6 +7,7 @@
 // Nome: as letras vêm do SVG da marca, em contornos. Não há fonte baixada da internet.
 
 import { useThemeState } from "./themes";
+import { fundoClaro } from "./corDoFundo";
 import { NOME_ESCALA, NOME_LETRAS, NOME_VIEWBOX } from "./assets/marca/nomeIgnis";
 import planeta32 from "./assets/marca/planeta-32.webp";
 import planeta64 from "./assets/marca/planeta-64.webp";
@@ -22,24 +23,8 @@ const ESCURO = [planeta32, planeta64, planeta128, planeta256];
 const CLARO = [gravura32, gravura64, gravura128, gravura256];
 const LARGURAS = [32, 64, 128, 256];
 
-/**
- * O fundo do tema é claro? Serve para escolher o desenho do planeta.
- *
- * Mede o brilho da cor pela regra da WCAG e compara com 0,1791, que é o ponto em que o
- * contraste com branco empata com o contraste com preto. Acima disso, o fundo é claro.
- */
-export function fundoClaro(bg: string): boolean {
-  const cru = bg.trim().replace("#", "");
-  const hex = cru.length === 3 ? cru.replace(/./g, (c) => c + c) : cru.slice(0, 6);
-  const canal = (par: string) => {
-    const v = parseInt(par, 16) / 255;
-    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-  };
-  if (!/^[0-9a-fA-F]{6}$/.test(hex)) return false;
-  const brilho =
-    0.2126 * canal(hex.slice(0, 2)) + 0.7152 * canal(hex.slice(2, 4)) + 0.0722 * canal(hex.slice(4, 6));
-  return brilho > 0.1791;
-}
+/** Vive em corDoFundo.ts, junto com a leitura da cor real de um elemento. Segue saindo daqui. */
+export { fundoClaro };
 
 type PlanetaProps = {
   /** Lado em px. 22 na faixa do topo, 36 no diálogo do terminal. */

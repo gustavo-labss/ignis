@@ -3,10 +3,8 @@
 //
 // O que está em jogo: o tema escolhido à mão não pode ser trocado, e o tema próprio tem de
 // atravessar a 0.7.0 inteiro. Por isso cada caso da regra tem teste.
-// Desde 30/12 o padrão é o preto e branco. No mesmo dia, com o pedido de tirar o azul da moldura,
-// o número `padrao` foi a 5 e o tema IGNIS entrou na lista dos padrões antigos: quem continuava
-// nele sem nunca ter escolhido nada é levado ao preto e branco uma vez só. Quem escolher o azul
-// depois disso fica nele — é o que os testes de `testes/tema-azul-sai-do-padrao.test.ts` guardam.
+// Desde 30/12 o padrão é o preto e branco; o tema IGNIS, que foi padrão antes, continua
+// valendo para quem está nele (ninguém é arrastado para o preto e branco).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { guardado, limpar } from "./ambiente.ts";
@@ -16,7 +14,7 @@ import { PRETO_E_BRANCO_ID } from "../src/temaPretoEBranco.ts";
 import { aplicarPrefs } from "../src/prefsDaConta.ts";
 
 const CHAVE = "ignis.temas.v1";
-const PADRAO = 5;
+const PADRAO = 4;
 
 limpar();
 
@@ -30,9 +28,7 @@ test("quem está no vscode, que é o padrão da 0.7.0, vai para o padrão de ago
   assert.equal(escolherTemaPadrao("vscode", false), PRETO_E_BRANCO_ID);
 });
 
-// Esta regra olha só o marcador: quem vem de um padrão antigo do aplicativo é levado pelo número
-// `padrao`, no armazenamento, e não por aqui.
-test("quem escolheu outro tema pronto fica nele", () => {
+test("quem escolheu outro tema pronto fica nele, inclusive o IGNIS", () => {
   assert.equal(escolherTemaPadrao("nord", false), "nord");
   assert.equal(escolherTemaPadrao("grafite", false), "grafite");
   assert.equal(escolherTemaPadrao(IGNIS_ID, false), IGNIS_ID);
@@ -92,7 +88,7 @@ test("segunda abertura não mexe mais: quem voltou para o vscode continua nele",
   assert.equal(ativo, "vscode");
 });
 
-test("quem vinha de um padrão antigo (padrao < 5) entra no padrão de agora", async () => {
+test("quem vinha de um padrão antigo (padrao < 4) entra no padrão de agora", async () => {
   limpar();
   guardado.setItem(CHAVE, JSON.stringify({ active: "grafite", custom: [], padrao: 3 }));
   const { ativo } = await abrir();
@@ -107,12 +103,10 @@ test("padrão antigo, mas em tema que não era padrão: fica onde está", async 
   assert.equal(ativo, "nord");
 });
 
-test("o padrao gravado nunca desce de 4, para a 0.7.0 não trocar o tema de volta", async () => {
+test("o padrao gravado continua 4, para a 0.7.0 não trocar o tema de volta", async () => {
   limpar();
   await abrir();
-  // A 0.7.0 só mexe em quem tem `padrao` MENOR que o 4 dela. Gravando 5, ela passa reto.
-  assert.ok(JSON.parse(guardado.getItem(CHAVE)!).padrao >= 4);
-  assert.equal(JSON.parse(guardado.getItem(CHAVE)!).padrao, PADRAO);
+  assert.equal(JSON.parse(guardado.getItem(CHAVE)!).padrao, 4);
 });
 
 test("o marcador não entra no JSON do tema, que é o que sobe para a conta", async () => {
@@ -134,7 +128,7 @@ test("entrar numa conta sem preferências guardadas não leva de volta para o vs
   assert.equal(temas.getActiveId(), PRETO_E_BRANCO_ID);
 });
 
-test("quem escolheu o tema IGNIS depois da troca fica nele", async () => {
+test("quem já está no tema IGNIS não é arrastado para o preto e branco", async () => {
   jaAbriuAntes();
   guardado.setItem(CHAVE, JSON.stringify({ active: IGNIS_ID, custom: [], padrao: PADRAO }));
   const { ativo } = await abrir();
@@ -164,14 +158,14 @@ test("apagar o tema próprio em uso volta para o padrão de agora", async () => 
   assert.equal(temas.getActiveId(), PRETO_E_BRANCO_ID);
 });
 
-test("padrão antigo (padrao < 5) chegando depois do marcador entra no padrão de agora", async () => {
+test("padrão antigo (padrao < 4) chegando depois do marcador entra no padrão de agora", async () => {
   jaAbriuAntes();
   guardado.setItem(CHAVE, JSON.stringify({ active: "grafite", custom: [], padrao: 3 }));
   const { ativo } = await abrir();
   assert.equal(ativo, PRETO_E_BRANCO_ID);
 });
 
-test("quem gravou o vscode com o padrao de agora continua nele", async () => {
+test("quem gravou o vscode com padrao 4 continua nele", async () => {
   jaAbriuAntes();
   guardado.setItem(CHAVE, JSON.stringify({ active: "vscode", custom: [], padrao: PADRAO }));
   const { ativo } = await abrir();
@@ -183,8 +177,8 @@ test("quem gravou o vscode com o padrao de agora continua nele", async () => {
 test("tema próprio sobrevive à ida e volta pela 0.7.0", async () => {
   limpar();
   const meu = makeCustom("Meu tema", BUILTIN_THEMES.find((t) => t.id === "grafite")!.colors, "meu");
-  // Como a 0.7.0 grava: ela não conhece o id ignis, deixa o ativo em vscode e grava o padrao dela, 4.
-  guardado.setItem(CHAVE, JSON.stringify({ active: "vscode", custom: [meu], padrao: 4 }));
+  // Como a 0.7.0 grava: ela não conhece o id ignis e deixa o ativo em vscode.
+  guardado.setItem(CHAVE, JSON.stringify({ active: "vscode", custom: [meu], padrao: PADRAO }));
   const { ativo } = await abrir();
   assert.equal(ativo, PRETO_E_BRANCO_ID);
   const depois = JSON.parse(guardado.getItem(CHAVE)!) as { custom: { id: string; colors: Record<string, string> }[] };
