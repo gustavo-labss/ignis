@@ -1,25 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CORES, FELIZ_MS, FORMAS, TIPOS, corDe, estadoDoBot, estadoNoTerminal, fezPergunta, formaDe, rostoAtual, rostoDoBot, rostoDoTerminal, tipoDaForma } from "../src/rosto.ts";
+import { CORES, FELIZ_MS, FORMAS, corDe, estadoDoBot, estadoNoTerminal, fezPergunta, formaDe } from "../src/rosto.ts";
 
-test("toda forma salva vira um dos três tipos, sempre o mesmo, e os três aparecem", () => {
-  const tipos = FORMAS.map(tipoDaForma);
-  assert.deepEqual(tipos, FORMAS.map(tipoDaForma));
-  assert.deepEqual([...new Set(tipos)].sort(), [...TIPOS].sort());
-});
-
-test("o bot mantém a forma e a cor que já tinha", () => {
-  assert.deepEqual(rostoDoBot({ forma: "lua", cor: 4 }), { tipo: "animada", cor: 4 });
+// `forma` e `cor` não mudam mais o desenho (o losango é igual para todos), mas continuam
+// sendo gravados no arquivo do bot: quem sincroniza com uma versão anterior não pode perdê-los.
+test("forma e cor do bot saem do nome e não mudam de uma chamada para a outra", () => {
+  assert.ok(FORMAS.includes(formaDe("CTO")));
   assert.equal(formaDe("CTO"), formaDe("CTO"));
   assert.equal(corDe("CTO"), corDe("CTO"));
-});
-
-test("o tipo do terminal diz o que roda nele, e a cor sai do identificador", () => {
-  assert.equal(rostoDoTerminal("t1", "claude").tipo, "calma");
-  assert.equal(rostoDoTerminal("t1", "shell").tipo, "curiosa");
-  assert.equal(rostoDoTerminal("t1", "comando").tipo, "animada");
-  assert.deepEqual(rostoDoTerminal("t1", "claude"), rostoDoTerminal("t1", "claude"));
-  const cores = new Set(Array.from({ length: 60 }, (_, i) => rostoDoTerminal(`tmabc${i}x9`, "claude").cor));
+  assert.ok(corDe("CTO") >= 0 && corDe("CTO") < CORES);
+  const cores = new Set(Array.from({ length: 60 }, (_, i) => corDe(`tmabc${i}x9`)));
   assert.equal(cores.size, CORES);
 });
 
@@ -58,12 +48,4 @@ test("o rosto do bot segue o que está acontecendo com ele", () => {
 test("só conta como pergunta a que fecha a resposta", () => {
   for (const t of ["Posso subir?", "1. Aprova?\n2. Manda as imagens?  \n", "(ou quer que eu pare?)"]) assert.equal(fezPergunta(t), true, t);
   for (const t of ["Perguntei por quê? Já resolvi.", "Pronto.", ""]) assert.equal(fezPergunta(t), false, t);
-});
-
-test("o terminal de um bot acompanha a troca de rosto; sem o bot, fica o de quando abriu", () => {
-  const rosto = rostoDoBot({ forma: "lua", cor: 4 });
-  const bot = { id: "b0", config: { forma: "nuvem", cor: 1 } };
-  assert.deepEqual(rostoAtual({ rosto, bot: { id: "b0" } }, [bot]), rostoDoBot(bot.config));
-  assert.equal(rostoAtual({ rosto, bot: { id: "b0" } }, null), rosto);
-  assert.equal(rostoAtual({ rosto }, [bot]), rosto);
 });

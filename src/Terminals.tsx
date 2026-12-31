@@ -12,18 +12,15 @@ import { anotarTeclas } from "./contexto";
 import { useContextos, type Contexto } from "./useContextos";
 import { ouvirPreferencias, preferencias } from "./preferencias";
 import { ModelPicker } from "./ModelPicker";
-import { Botao, BotaoIcone, BotaoNovaJanela, Dica, Engrenagem, Icone } from "./ui";
-import { estadoNoTerminal, rostoAtual, type Estado, type Rosto } from "./rosto";
-import { useBots } from "./robos";
+import { Botao, BotaoIcone, BotaoNovaJanela, Dica, Icone, Losango } from "./ui";
+import { estadoNoTerminal, type Estado } from "./rosto";
 import "./Terminais.css";
 
-/** `rosto` é a engrenagem deste terminal. */
 export type TermInfo = {
   id: string;
   model: string;
   effort: string;
   ended: boolean;
-  rosto: Rosto;
   /** Pasta em que o processo roda (a que estava aberta quando ele nasceu). */
   pasta: string;
   /** Reabertura em andamento. */
@@ -187,7 +184,7 @@ type SurfaceProps = {
 
 /** Depois de saída recente (ms), o terminal ainda conta como trabalhando. */
 const ATIVO_MS = 3000;
-/** Quanto tempo a engrenagem fica "concluido" depois de voltar a ficar parado. */
+/** Quanto tempo o losango fica "concluido" depois de voltar a ficar parado. */
 const CONCLUIDO_MS = 4000;
 /** Intervalo de atualização do estado. */
 const TICK_MS = 500;
@@ -267,11 +264,11 @@ function AvisoPainel({ s, pastaAtual, onReopen }: { s: TermInfo; pastaAtual: str
   );
 }
 
-/** Estado vazio (tela 09): a engrenagem, o texto e as duas ações. */
+/** Estado vazio (tela 09): o losango, o texto e as duas ações. */
 function TerminalVazio({ onNovo, onSimples, onNovaJanela }: { onNovo: () => void; onSimples: () => void; onNovaJanela?: () => void }) {
   return (
     <div className="term-vazio">
-      <Engrenagem estado="dormindo" tamanho={96} />
+      <Losango estado="dormindo" tamanho={96} />
       <h2 className="ui-titulo">Nenhum terminal aberto</h2>
       <p>Abra o Claude Code ou um terminal simples.</p>
       <div className="term-vazio-acoes">
@@ -291,7 +288,7 @@ function TerminalVazio({ onNovo, onSimples, onNovaJanela }: { onNovo: () => void
   );
 }
 
-/** Conteúdo do cabeçalho de um painel: engrenagem, bolinha de estado, nome, seletor (Claude) e fechar. */
+/** Conteúdo do cabeçalho de um painel: losango, bolinha de estado, nome, seletor (Claude) e fechar. */
 function CabecalhoPainel({
   s,
   nome: name,
@@ -309,10 +306,9 @@ function CabecalhoPainel({
   onChangeEffort: (id: string, effort: string) => void;
   onClose: (id: string) => void;
 }) {
-  const { bots } = useBots();
   return (
     <>
-      <Engrenagem {...rostoAtual(s, bots)} estado={estadoNoTerminal(estado, s.ended)} tamanho={24} />
+      <Losango estado={estadoNoTerminal(estado, s.ended)} tamanho={24} />
       <span className={`estado-dot ${estado}`} aria-hidden="true" />
       <span className="term-pane-nome">
         <Dica texto={name} soCortado focavel bloco>
@@ -344,7 +340,7 @@ function CabecalhoPainel({
 
 /**
  * Abas dos terminais, na linguagem do menu principal (pílula de 40 px, ativa afundada).
- * Os nomes nunca cortam: sem espaço, as abas paradas ficam só com a engrenagem (nome na Dica).
+ * Os nomes nunca cortam: sem espaço, as abas paradas ficam só com o losango (nome na Dica).
  */
 function AbasTerminais({
   abas,
@@ -361,7 +357,6 @@ function AbasTerminais({
   onEscolher: (id: string) => void;
   onClose: (id: string) => void;
 }) {
-  const { bots } = useBots();
   const caixa = useRef<HTMLDivElement>(null);
   const regua = useRef<HTMLDivElement>(null);
   const lista = useRef<HTMLDivElement>(null);
@@ -407,7 +402,7 @@ function AbasTerminais({
           {abas.map((s) => (
             <span key={s.id} className="term-aba">
               <span className="term-aba-nome">
-                <Engrenagem {...rostoAtual(s, bots)} tamanho={20} />
+                <Losango tamanho={20} />
                 <span>{nomeDo(s, pastaAtual)}</span>
               </span>
               <span className="term-aba-fechar" />
@@ -433,7 +428,7 @@ function AbasTerminais({
                     className="term-aba-nome"
                     onClick={() => onEscolher(s.id)}
                   >
-                    <Engrenagem {...rostoAtual(s, bots)} estado={estadoNoTerminal(estados[s.id] ?? "parado", s.ended)} tamanho={20} />
+                    <Losango estado={estadoNoTerminal(estados[s.id] ?? "parado", s.ended)} tamanho={20} />
                     {!soIcone && <span>{name}</span>}
                   </button>
                 </Dica>

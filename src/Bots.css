@@ -240,38 +240,6 @@
   gap: var(--esp-itens);
 }
 
-.bots-rostos {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 2px;
-}
-
-.bots-rostos button {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: 0;
-  border-radius: var(--neo-r-campo);
-  background: transparent;
-}
-
-.bots-rostos button:hover {
-  background: var(--neo-fundo-hover);
-}
-
-.bots-rostos button[aria-pressed="true"] {
-  background: var(--neo-fundo-ativo);
-}
-
-.bots-rostos i {
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-}
-
 .bots-troca {
   display: flex;
   flex-direction: column;

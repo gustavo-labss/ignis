@@ -1,8 +1,8 @@
-// O rosto de um bot na tela: a forma e a cor dele, com a expressão do que está acontecendo agora.
+// O rosto de um bot na tela: o losango, com a expressão do que está acontecendo agora.
 import { useEffect, useState } from "react";
-import { FELIZ_MS, estadoDoBot, rostoDoBot } from "./rosto";
+import { FELIZ_MS, estadoDoBot } from "./rosto";
 import { inativo, type Bot } from "./robos";
-import { Engrenagem } from "./ui";
+import { Losango } from "./ui";
 
 export function RostoDoBot({ bot, rodando, tamanho }: { bot: Bot; rodando?: { esperando?: string }; tamanho: number }) {
   const [, acordar] = useState(0);
@@ -18,5 +18,5 @@ export function RostoDoBot({ bot, rodando, tamanho }: { bot: Bot; rodando?: { es
     return () => window.clearTimeout(t);
   }, [estado, fim]);
 
-  return <Engrenagem {...rostoDoBot(bot.config)} estado={estado} tamanho={tamanho} />;
+  return <Losango estado={estado} tamanho={tamanho} />;
 }

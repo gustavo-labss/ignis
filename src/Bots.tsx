@@ -26,7 +26,6 @@ import {
   type Config,
   type Execucao,
 } from "./robos";
-import { CORES } from "./rosto";
 import { RostoDoBot } from "./RostoDoBot";
 import type { Remetente } from "./fila";
 import { esteComputador } from "./computador";
@@ -747,15 +746,8 @@ function Configurar({ bot, onStatus, onFazer, semPasta, onTerminal, onExportar, 
             />
           </Linha>
         )}
-        <Linha nome="Rosto">
-          <span className="bots-rostos">
-            {Array.from({ length: CORES }, (_, cor) => (
-              <button key={cor} type="button" aria-label={`Cor ${cor + 1}`} aria-pressed={c.cor === cor} onClick={() => mudar({ cor })}>
-                <i style={{ background: `var(--lane-${cor})` }} />
-              </button>
-            ))}
-          </span>
-        </Linha>
+        {/* A escolha de cor do rosto saiu com o losango, que é igual para todos os bots. A cor
+            continua gravada no arquivo do bot, para quem sincroniza com uma versão anterior. */}
         <Linha
           nome="Continuar a conversa nos horários"
           nota="Quando roda sozinho, ele lembra do que foi dito, mas gasta mais do plano. A memória vai junto dos dois jeitos."

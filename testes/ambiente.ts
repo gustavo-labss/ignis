@@ -65,5 +65,7 @@ g.window = {
 g.document = {
   documentElement: {
     style: { setProperty() {}, removeProperty() {} },
+    // `data-tema` na raiz: o pouco que depende do tema e não de uma cor (a marca em cinza).
+    dataset: {} as Record<string, string>,
   },
 };
