@@ -29,6 +29,12 @@ const MEDIR = Number(process.env.MEDIR ?? 0);
 const AMOSTRA = process.env.AMOSTRA === "1";
 /** PECA=5: fotografa tudo com a peça escolhida nas Configurações, em vez da padrão. */
 const PECA = process.env.PECA ?? "";
+/** BOTS=8: quantos losangos a tela tem na medida (com MEDIR). O padrão é a tela cheia, 30. */
+const BOTS = Number(process.env.BOTS ?? 30);
+/** PARADA=1: confere que o desenho para com a janela escondida e com a peça fora da tela. */
+const PARADA = process.env.PARADA === "1";
+/** VAIVEM=1: põe as Folhas indo e voltando de fechada para trabalhando, no grande e no pequeno. */
+const VAIVEM = process.env.VAIVEM === "1";
 /** A primeira porta livre a partir desta: uma varredura anterior que não saiu limpa não atrapalha esta. */
 const portaLivre = (porta) =>
   new Promise((pronto) => {
@@ -682,13 +688,90 @@ try {
     }
   };
   /**
-   * Quanto custam as peças: completa a tela até 30 losangos, conta os quadros desenhados e o tempo de CPU
-   * que a aba gastou no período. É o custo do pior caso — uma tela cheia de bots, todos se mexendo.
+   * O desenho para quando ninguém vê? Duas situações, medidas na página de verdade:
+   *   · peça fora da tela: um losango posto fora da área visível tem de parar (IntersectionObserver);
+   *   · janela escondida: com `document.hidden`, o laço inteiro para (visibilitychange).
+   * Em cada uma, o canvas é lido duas vezes com um intervalo: mudou, está desenhando; igual, parou.
+   */
+  const medirParada = async () => {
+    const resultado = await rodar(`(async () => {
+      const assinatura = (peca) => {
+        const ctx = peca.getContext("2d");
+        const d = ctx.getImageData(0, 0, peca.width, peca.height).data;
+        let soma = 0;
+        for (let i = 0; i < d.length; i += 4) soma = (soma * 31 + d[i] + d[i + 1] * 7 + d[i + 2] * 13) % 4294967296;
+        return soma;
+      };
+      const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+      const canvasDe = (el) => el?.shadowRoot?.querySelector("canvas.peca");
+      const mexeu = async (peca, ms) => {
+        const antes = assinatura(peca);
+        await espera(ms);
+        return assinatura(peca) !== antes;
+      };
+
+      // Uma peça que está mesmo à vista: dentro da janela e já desenhada em 3D (canvas à mostra).
+      const aVista = [...document.querySelectorAll("ignis-losango")].find((el) => {
+        const r = el.getBoundingClientRect();
+        const dentro = r.width > 0 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
+        const c = canvasDe(el);
+        return dentro && c && !c.classList.contains("escondida") && c.width > 0;
+      });
+      const naTela = canvasDe(aVista);
+      if (!naTela) return "sem peça 3D à vista para medir";
+
+      // 1. Fora da tela: a mesma peça, mas longe da área visível.
+      const caixa = document.createElement("div");
+      caixa.id = "peca-fora-da-tela";
+      caixa.style.cssText = "position:fixed;left:-9999px;top:0";
+      const fora = document.createElement("ignis-losango");
+      fora.setAttribute("estado", "trabalhando");
+      fora.setAttribute("tamanho", "40");
+      caixa.append(fora);
+      document.body.append(caixa);
+      await espera(1200);
+      const foraDesenhou = canvasDe(fora) ? await mexeu(canvasDe(fora), 600) : false;
+      const foraTemDesenho = !!canvasDe(fora) && !canvasDe(fora).classList.contains("escondida");
+      caixa.remove();
+
+      // 2. Janela escondida: é o que o componente lê (document.hidden) e o que o navegador avisa.
+      const naTelaAntes = await mexeu(naTela, 600);
+      const comoEra = Object.getOwnPropertyDescriptor(Document.prototype, "hidden");
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+      document.dispatchEvent(new Event("visibilitychange"));
+      await espera(300);
+      const escondidaDesenhou = await mexeu(naTela, 800);
+      delete document.hidden;
+      if (comoEra) Object.defineProperty(Document.prototype, "hidden", comoEra);
+      document.dispatchEvent(new Event("visibilitychange"));
+      await espera(300);
+      const voltouADesenhar = await mexeu(naTela, 600);
+
+      return [
+        "peça fora da tela: " + (foraDesenhou ? "AINDA DESENHA" : foraTemDesenho ? "parada" : "parada (nem chegou a desenhar)"),
+        "janela à vista, antes: " + (naTelaAntes ? "desenhando" : "PARADA (a medida não vale)"),
+        "janela escondida: " + (escondidaDesenhou ? "AINDA DESENHA" : "parada"),
+        "janela de volta: " + (voltouADesenhar ? "desenhando de novo" : "NÃO VOLTOU"),
+      ].join(" · ");
+    })()`);
+    return resultado;
+  };
+
+  /**
+   * Quanto custam as peças: completa a tela até BOTS losangos (30 por padrão), conta os quadros
+   * desenhados e o tempo de CPU que a aba gastou no período.
    */
   const medirPecas = async (ms) => {
     await rodar(`(() => {
       const estados = ["trabalhando", "esperando", "duvida", "dormindo", "feliz", "raiva"];
-      let faltam = 30 - document.querySelectorAll("ignis-losango").length;
+      const tem = [...document.querySelectorAll("ignis-losango")];
+      const faltam = ${BOTS} - tem.length;
+      // Sobrando: some com as de mais, para a medida de 8 bots ser mesmo de 8. A peça escondida
+      // sai da tela e para de desenhar sozinha, que é o que o app faz com quem rolou para fora.
+      for (const p of tem.slice(${BOTS})) {
+        p.dataset.medidaEscondeu = "1";
+        p.style.display = "none";
+      }
       if (faltam <= 0) return;
       const caixa = document.createElement("div");
       caixa.id = "medida-das-pecas";
@@ -702,7 +785,7 @@ try {
       document.body.append(caixa);
     })()`);
     await esperarAsPecas();
-    const quantas = await rodar(`document.querySelectorAll("ignis-losango").length`);
+    const quantas = await rodar(`[...document.querySelectorAll("ignis-losango")].filter((p) => p.style.display !== "none").length`);
     // A CPU é medida com a página entregue a si mesma: qualquer coisa que o medidor rodasse dentro
     // dela entraria na conta. Só depois, num segundo período, os quadros são contados.
     const antes = await enviar("Performance.getMetrics");
@@ -714,8 +797,15 @@ try {
     // vale é quantas vezes o desenho de uma peça que nunca para mudou de verdade: o teto é 30.
     const quadros = await rodar(
       `new Promise((pronto) => {
-        const peca = [...document.querySelectorAll("ignis-losango")]
-          .find((e) => e.getAttribute("estado") === "trabalhando")?.shadowRoot?.querySelector("canvas.peca");
+        // Qualquer peça à vista serve: todas flutuam o tempo todo. A que trabalha vem primeiro,
+        // porque é a que mais muda de um quadro para o outro.
+        const tela = (e) => {
+          const c = e.shadowRoot?.querySelector("canvas.peca");
+          return c && !c.classList.contains("escondida") && c.width > 0 && e.style.display !== "none" ? c : null;
+        };
+        const todas = [...document.querySelectorAll("ignis-losango")];
+        const peca = tela(todas.find((e) => e.getAttribute("estado") === "trabalhando" && tela(e)) ?? {})
+          ?? todas.map(tela).find(Boolean);
         if (!peca) return pronto(-1);
         const ctx = peca.getContext("2d");
         let n = 0, passos = 0, antes = -1;
@@ -742,7 +832,13 @@ try {
     const metrica = (r, nome) => r.result.metrics.find((m) => m.name === nome)?.value ?? 0;
     const cpu = metrica(depois, "TaskDuration") - metrica(antes, "TaskDuration");
     const relogio = metrica(depois, "Timestamp") - metrica(antes, "Timestamp");
-    await rodar(`document.getElementById("medida-das-pecas")?.remove()`);
+    await rodar(`(() => {
+      document.getElementById("medida-das-pecas")?.remove();
+      for (const p of document.querySelectorAll("ignis-losango[data-medida-escondeu]")) {
+        p.style.display = "";
+        delete p.dataset.medidaEscondeu;
+      }
+    })()`);
     return (
       `${quantas} peças · ${(vistos / (ms / 1000)).toFixed(1)} quadros por segundo (teto 30` +
       `${saturou ? `; o medidor só olhou ${(olhadas / (ms / 1000)).toFixed(1)} vezes por segundo, então este número é um piso` : ""})` +
@@ -787,6 +883,42 @@ try {
     })()`);
     await esperarAsPecas();
     await sleep(600);
+  };
+  /**
+   * Vaivém por cima da tela: as Folhas passando de fechada para trabalhando e de volta, sozinhas,
+   * no tamanho grande e no de 20 px da aba. Com QUADROS sai o vídeo das duas poses e da passagem.
+   */
+  const vaivemDasFolhas = async (ciclo = 3000) => {
+    await rodar(`(() => {
+      const caixa = document.createElement("div");
+      caixa.id = "vaivem-das-folhas";
+      caixa.style.cssText = "position:fixed;inset:0;display:grid;grid-auto-flow:column;place-items:center;background:var(--bg-1);z-index:99";
+      document.body.append(caixa);
+      const pecas = [];
+      for (const tamanho of [96, 20]) {
+        const celula = document.createElement("div");
+        celula.style.cssText = "display:grid;place-items:center;gap:12px;color:var(--text);font:600 13px system-ui";
+        const peca = document.createElement("ignis-losango");
+        peca.setAttribute("peca", "5");
+        peca.setAttribute("estado", "esperando");
+        peca.setAttribute("tamanho", String(tamanho));
+        peca.style.width = tamanho + "px";
+        const letra = Object.assign(document.createElement("span"), { textContent: tamanho + " px · fechada" });
+        celula.append(peca, letra);
+        caixa.append(celula);
+        pecas.push([peca, letra, tamanho]);
+      }
+      let trabalhando = false;
+      window.__vaivem = setInterval(() => {
+        trabalhando = !trabalhando;
+        for (const [peca, letra, tamanho] of pecas) {
+          peca.setAttribute("estado", trabalhando ? "trabalhando" : "esperando");
+          letra.textContent = tamanho + " px · " + (trabalhando ? "trabalhando" : "fechada");
+        }
+      }, ${ciclo});
+    })()`);
+    await esperarAsPecas();
+    await sleep(400);
   };
   await enviar("Runtime.enable");
   await enviar("Page.enable");
@@ -1376,7 +1508,13 @@ try {
         relatorio.push(`\n## medida ${nome} ${largura}x${altura}`, medida);
         console.log(`MEDIDA ${nome} ${largura}x${altura}: ${medida}`);
       }
+      if (PARADA) {
+        const parada = await medirParada();
+        relatorio.push(`\n## parada ${nome} ${largura}x${altura}`, parada);
+        console.log(`PARADA ${nome} ${largura}x${altura}: ${parada}`);
+      }
       if (AMOSTRA) await amostraDasPecas();
+      if (VAIVEM) await vaivemDasFolhas();
       if (QUADROS) {
         // Vídeo curto: uma rajada de fotos para mostrar a flutuação das peças. O ritmo real sai do relógio,
         // porque cada foto pelo CDP leva o tempo que leva.
@@ -1395,6 +1533,7 @@ try {
       writeFileSync(join(SAIDA, `${nome}-${largura}x${altura}.png`), Buffer.from(foto.result.data, "base64"));
       // O mostruário sai antes da varredura: ele cobre a tela, e os achados sairiam sem sentido.
       if (AMOSTRA) await rodar(`document.getElementById("amostra-das-pecas")?.remove()`);
+      if (VAIVEM) await rodar(`clearInterval(window.__vaivem); document.getElementById("vaivem-das-folhas")?.remove()`);
       const achados = await rodar(`(${varrer})()`);
       relatorio.push(`\n## ${nome} ${largura}x${altura}`, ...achados, ...notas.map((n) => `nota  ${n}`), ...erros.map((e) => `ERRO  ${e}`));
       await esc();
