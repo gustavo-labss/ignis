@@ -159,6 +159,7 @@ function BlocoAgente({ b, estado, resultado, bots, ...resto }: De<Agente>) {
   return (
     <Moldura tipo="agente" estado={estado}>
       <div className="q-quem">
+        {/* Com texto: nada mais no bloco diz se o bot está trabalhando ou parado. */}
         {bot && <RostoDoBot bot={bot} rodando={estado.rodando ? {} : undefined} tamanho={24} />}
         <Seletor rotulo="Bot" rotuloOculto opcoes={opcoes} value={bot ? b.bot : ""} erro={parado || undefined} onChange={(e) => resto.acoes.mudar({ ...b, bot: e.target.value })} />
       </div>
@@ -225,6 +226,7 @@ export function BlocoResumido({ bloco: b, bots, resultado, rodando }: { bloco: B
   return (
     <Moldura tipo={b.tipo} estado={{ resultado, rodando }} entra={b.tipo !== "gatilho"} sai={b.tipo === "gatilho" || b.tipo === "agente"}>
       <div className="q-resumo">
+        {/* Com texto: na visão de todas as automações, a cor da moldura é o único outro sinal. */}
         {bot && <RostoDoBot bot={bot} rodando={rodando ? {} : undefined} tamanho={24} />}
         <span className="q-resumo-titulo ui-corte">{titulo}</span>
       </div>

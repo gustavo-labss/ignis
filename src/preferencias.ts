@@ -1,5 +1,7 @@
 // Preferências do editor e do terminal, escolhidas na página de configurações. Valem nas duas janelas.
 import { useSyncExternalStore } from "react";
+// Com extensão: assim o `node --test` resolve o arquivo sem passar pelo Vite.
+import { PECA_PADRAO, pecaOuPadrao, type PecaDoLosango } from "./ui/pecasDoLosango.ts";
 
 const KEY = "ignis.preferencias";
 
@@ -12,6 +14,8 @@ export type PosicaoDoMenu = (typeof POSICOES)[number]["id"];
 export type Preferencias = {
   /** Onde fica o menu das visões. */
   menu: PosicaoDoMenu;
+  /** A peça 3D que todos os bots e terminais usam. Uma escolha para o app inteiro. */
+  iconeDosBots: PecaDoLosango;
   editorFonte: number;
   editorQuebra: boolean;
   editorSugestoes: boolean;
@@ -27,7 +31,7 @@ export type Preferencias = {
   compactarEm: number;
 };
 
-const PADRAO: Preferencias = { menu: "cima", editorFonte: 13, editorQuebra: false, editorSugestoes: true, editorSalvarSozinho: false, editorVerificar: true, termFonte: 13, termPiscar: true, termLinhas: 5000, compactar: true, compactarEm: 75 };
+const PADRAO: Preferencias = { menu: "cima", iconeDosBots: PECA_PADRAO, editorFonte: 13, editorQuebra: false, editorSugestoes: true, editorSalvarSozinho: false, editorVerificar: true, termFonte: 13, termPiscar: true, termLinhas: 5000, compactar: true, compactarEm: 75 };
 
 export const FONTES = [11, 12, 13, 14, 15, 16, 18, 20];
 export const LIMITES = [50, 60, 70, 75, 80];
@@ -39,7 +43,12 @@ function ler(): Preferencias {
     // Só entra o que tem o tipo certo; o resto fica no padrão.
     const certas = Object.entries(PADRAO).map(([k, v]) => [k, typeof salvo[k] === typeof v ? salvo[k] : v]);
     const lidas = Object.fromEntries(certas) as Preferencias;
-    return POSICOES.some((p) => p.id === lidas.menu) ? lidas : { ...lidas, menu: PADRAO.menu };
+    // texto com o tipo certo mas que não está na lista também volta ao padrão
+    return {
+      ...lidas,
+      menu: POSICOES.some((p) => p.id === lidas.menu) ? lidas.menu : PADRAO.menu,
+      iconeDosBots: pecaOuPadrao(lidas.iconeDosBots),
+    };
   } catch {
     return PADRAO;
   }

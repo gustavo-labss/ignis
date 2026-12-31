@@ -8,7 +8,7 @@
 // Cada tela é [nome, roteiro, cenário, janela, tamanhos]: o cenário escolhe os dados (vários, separados por
 // vírgula), a janela escolhe qual das janelas do IGNIS, e os tamanhos limitam a quais fotos ela entra.
 // Usa o Chrome ou o Edge já instalado (ou o de CHROME=/caminho); não instala nada.
-import { spawn } from "node:child_process";
+import { execSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -21,6 +21,20 @@ const SAIDA = resolve(process.argv[2] ?? join(tmpdir(), "ignis-capturas"));
 const SO = process.argv[3] ?? "";
 /** TEMA=ignis: fotografa tudo com um tema escolhido, como quem já tinha o seu antes. */
 const TEMA = process.env.TEMA ?? "";
+/** QUADROS=60: além da foto, grava uma rajada de fotos de cada tela, para montar um vídeo curto do movimento. */
+const QUADROS = Number(process.env.QUADROS ?? 0);
+/** MEDIR=10000: antes da foto, completa a tela até 30 losangos e mede quadros por segundo e CPU por esse tempo. */
+const MEDIR = Number(process.env.MEDIR ?? 0);
+/** AMOSTRA=1: põe por cima da tela as quatro peças em todos os estados, para fotografar. */
+const AMOSTRA = process.env.AMOSTRA === "1";
+/** PECA=5: fotografa tudo com a peça escolhida nas Configurações, em vez da padrão. */
+const PECA = process.env.PECA ?? "";
+/** BOTS=8: quantos losangos a tela tem na medida (com MEDIR). O padrão é a tela cheia, 30. */
+const BOTS = Number(process.env.BOTS ?? 30);
+/** PARADA=1: confere que o desenho para com a janela escondida e com a peça fora da tela. */
+const PARADA = process.env.PARADA === "1";
+/** VAIVEM=1: põe as Folhas indo e voltando de fechada para trabalhando, no grande e no pequeno. */
+const VAIVEM = process.env.VAIVEM === "1";
 /** A primeira porta livre a partir desta: uma varredura anterior que não saiu limpa não atrapalha esta. */
 const portaLivre = (porta) =>
   new Promise((pronto) => {
@@ -32,11 +46,9 @@ const portaLivre = (porta) =>
 const PORTA_APP = await portaLivre(Number(process.env.PORTA ?? 4178));
 const PORTA_CDP = await portaLivre(PORTA_APP + 5155);
 const CHROME = acharChrome();
-const TAMANHOS = [
-  [1440, 900],
-  [1100, 700],
-  [900, 560],
-];
+const TAMANHOS = (process.env.TAMANHOS ? process.env.TAMANHOS.split(" ") : ["1440x900", "1100x700", "900x560"]).map(
+  (t) => t.split("x").map(Number),
+);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------- backend simulado (roda dentro da página) ----------
@@ -188,6 +200,9 @@ function instalarSimulacao() {
     localStorage.setItem("ignis.temas.v1", JSON.stringify({ active: temaPedido, custom: [], padrao: 4 }));
     localStorage.setItem("ignis.temaPadrao", "1");
   }
+  // ?peca=5|6A|6B|6C: como quem escolheu outra peça em Configurações > Layout. Sem isso, a padrão.
+  const pecaPedida = new URLSearchParams(location.search).get("peca");
+  if (pecaPedida) localStorage.setItem("ignis.preferencias", JSON.stringify({ iconeDosBots: pecaPedida }));
   // Uma tela na janela dela: ?janela=tela-kanban.
   const janela = new URLSearchParams(location.search).get("janela") ?? "main";
   if (janela === "tela-editor") {
@@ -219,6 +234,9 @@ function instalarSimulacao() {
   // Dois bots sem pasta própria, no alto da lista: um de nome comprido e um de nome curto.
   if (cenario("bot-sem-pasta"))
     listaDeBots.unshift(umBot("b9", "Revisor dos contratos e dos relatórios da agência", "Revisor"), umBot("b8", "Resumo do dia", "Relatórios"));
+  // ?cenario=bots-duvida: o Dev perguntou alguma coisa e espera resposta; os outros, não. É a lista
+  // com e sem os três pontinhos ao lado do nome, lado a lado.
+  if (cenario("bots-duvida")) listaDeBots[1].estado = JSON.stringify({ pergunta: { em: Date.now() - 6 * 60000, texto: "Posso fazer o push da branch de correção?" } });
   // Lista comprida: o botão de abrir pasta tem de ficar preso no alto.
   if (cenario("muitos-bots"))
     for (let i = 1; i <= 16; i++) listaDeBots.push(umBot(`m${i}`, `Bot de exemplo número ${i}`, "Ajudante", "grupo: outros-exemplos\n"));
@@ -563,7 +581,49 @@ const preview = spawn(process.execPath, [join(RAIZ, "node_modules", "vite", "bin
 let previewCaiu = false;
 preview.on("exit", () => (previewCaiu = true));
 const perfil = mkdtempSync(join(tmpdir(), "ignis-chrome-"));
-const chrome = spawn(CHROME, ["--headless=new", `--remote-debugging-port=${PORTA_CDP}`, `--user-data-dir=${perfil}`, ...(process.getuid?.() === 0 ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore" });
+// Sem janela o Chrome não acha placa de vídeo e desliga o WebGL: o losango cairia sempre na
+// reserva parada e a foto não mostraria as peças. O SwiftShader desenha por software, na CPU.
+// Com GPU=1 ele tenta a placa de verdade (Metal, no Mac). Serve para medir o custo real; para as
+// fotos o SwiftShader é melhor, porque sai igual em qualquer máquina.
+// SEM_WEBGL=1 desliga o WebGL de vez: é o computador que não tem, e aí a foto mostra a reserva
+// em SVG, que é o que esse usuário vê.
+const VIDEO =
+  process.env.SEM_WEBGL === "1"
+    ? ["--disable-webgl", "--disable-webgl2"]
+    : process.env.GPU === "1"
+      ? ["--use-gl=angle", "--use-angle=metal"]
+      : ["--enable-unsafe-swiftshader", "--use-gl=angle", "--use-angle=swiftshader"];
+const chrome = spawn(CHROME, ["--headless=new", `--remote-debugging-port=${PORTA_CDP}`, `--user-data-dir=${perfil}`, ...VIDEO, ...(process.getuid?.() === 0 ? ["--no-sandbox"] : []), "about:blank"], { stdio: "ignore" });
+/**
+ * Segundos de CPU gastos pelo navegador inteiro desde que ele abriu: o processo principal e todos os
+ * filhos. O Performance.getMetrics só enxerga a aba, e o desenho por software mora no processo de
+ * vídeo — sem isto a conta daria quase zero numa tela que está queimando um núcleo.
+ */
+const cpuDoNavegador = () => {
+  const pais = new Map();
+  const tempos = new Map();
+  for (const linha of execSync("ps -Ao pid=,ppid=,cputime=").toString().trim().split("\n")) {
+    const [pid, ppid, relogio] = linha.trim().split(/\s+/);
+    pais.set(Number(pid), Number(ppid));
+    // "MM:SS.cc" ou "HH:MM:SS": da direita para a esquerda, cada campo vale 60 vezes o anterior.
+    const campos = relogio.split(":").map(Number).reverse();
+    tempos.set(Number(pid), campos.reduce((total, campo, i) => total + campo * 60 ** i, 0));
+  }
+  const familia = new Set([chrome.pid]);
+  // A lista do ps não vem em ordem de parentesco; repetir até parar de crescer acha os netos.
+  for (let mudou = true; mudou; ) {
+    mudou = false;
+    for (const [pid, ppid] of pais) {
+      if (familia.has(ppid) && !familia.has(pid)) {
+        familia.add(pid);
+        mudou = true;
+      }
+    }
+  }
+  let total = 0;
+  for (const pid of familia) total += tempos.get(pid) ?? 0;
+  return total;
+};
 const encerrar = () => {
   // Pelo nome só: um Chrome sem janela que fica vivo depois de uma varredura interrompida responde
   // na porta e a varredura seguinte acaba fotografando a tela dele.
@@ -620,8 +680,256 @@ try {
     if (r.result?.exceptionDetails) throw new Error(JSON.stringify(r.result.exceptionDetails).slice(0, 300));
     return r.result?.result?.value;
   };
+  /**
+   * O motor 3D dos losangos entra por `import()` sob demanda e só então troca o desenho de reserva pelo canvas.
+   * Sem esperar por isso, a foto sai com a reserva parada. Espera no máximo 4 s e segue mesmo assim: numa
+   * máquina sem WebGL a reserva é o certo, e nenhuma tela pode deixar de ser fotografada por causa disso.
+   */
+  const esperarAsPecas = async () => {
+    for (let i = 0; i < 40; i++) {
+      const faltam = await rodar(
+        `[...document.querySelectorAll("ignis-losango")].filter((e) => !e.shadowRoot?.querySelector("canvas.peca:not(.escondida)")).length`,
+      );
+      if (!faltam) return;
+      await sleep(100);
+    }
+  };
+  /**
+   * O desenho para quando ninguém vê? Duas situações, medidas na página de verdade:
+   *   · peça fora da tela: um losango posto fora da área visível tem de parar (IntersectionObserver);
+   *   · janela escondida: com `document.hidden`, o laço inteiro para (visibilitychange).
+   * Em cada uma, o canvas é lido duas vezes com um intervalo: mudou, está desenhando; igual, parou.
+   */
+  const medirParada = async () => {
+    const resultado = await rodar(`(async () => {
+      const assinatura = (peca) => {
+        const ctx = peca.getContext("2d");
+        const d = ctx.getImageData(0, 0, peca.width, peca.height).data;
+        let soma = 0;
+        for (let i = 0; i < d.length; i += 4) soma = (soma * 31 + d[i] + d[i + 1] * 7 + d[i + 2] * 13) % 4294967296;
+        return soma;
+      };
+      const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+      const canvasDe = (el) => el?.shadowRoot?.querySelector("canvas.peca");
+      const mexeu = async (peca, ms) => {
+        const antes = assinatura(peca);
+        await espera(ms);
+        return assinatura(peca) !== antes;
+      };
+
+      // Uma peça que está mesmo à vista: dentro da janela e já desenhada em 3D (canvas à mostra).
+      const aVista = [...document.querySelectorAll("ignis-losango")].find((el) => {
+        const r = el.getBoundingClientRect();
+        const dentro = r.width > 0 && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
+        const c = canvasDe(el);
+        return dentro && c && !c.classList.contains("escondida") && c.width > 0;
+      });
+      const naTela = canvasDe(aVista);
+      if (!naTela) return "sem peça 3D à vista para medir";
+
+      // 1. Fora da tela: a mesma peça, mas longe da área visível.
+      const caixa = document.createElement("div");
+      caixa.id = "peca-fora-da-tela";
+      caixa.style.cssText = "position:fixed;left:-9999px;top:0";
+      const fora = document.createElement("ignis-losango");
+      fora.setAttribute("estado", "trabalhando");
+      fora.setAttribute("tamanho", "40");
+      caixa.append(fora);
+      document.body.append(caixa);
+      await espera(1200);
+      const foraDesenhou = canvasDe(fora) ? await mexeu(canvasDe(fora), 600) : false;
+      const foraTemDesenho = !!canvasDe(fora) && !canvasDe(fora).classList.contains("escondida");
+      caixa.remove();
+
+      // 2. Janela escondida: é o que o componente lê (document.hidden) e o que o navegador avisa.
+      const naTelaAntes = await mexeu(naTela, 600);
+      const comoEra = Object.getOwnPropertyDescriptor(Document.prototype, "hidden");
+      Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+      document.dispatchEvent(new Event("visibilitychange"));
+      await espera(300);
+      const escondidaDesenhou = await mexeu(naTela, 800);
+      delete document.hidden;
+      if (comoEra) Object.defineProperty(Document.prototype, "hidden", comoEra);
+      document.dispatchEvent(new Event("visibilitychange"));
+      await espera(300);
+      const voltouADesenhar = await mexeu(naTela, 600);
+
+      return [
+        "peça fora da tela: " + (foraDesenhou ? "AINDA DESENHA" : foraTemDesenho ? "parada" : "parada (nem chegou a desenhar)"),
+        "janela à vista, antes: " + (naTelaAntes ? "desenhando" : "PARADA (a medida não vale)"),
+        "janela escondida: " + (escondidaDesenhou ? "AINDA DESENHA" : "parada"),
+        "janela de volta: " + (voltouADesenhar ? "desenhando de novo" : "NÃO VOLTOU"),
+      ].join(" · ");
+    })()`);
+    return resultado;
+  };
+
+  /**
+   * Quanto custam as peças: completa a tela até BOTS losangos (30 por padrão), conta os quadros
+   * desenhados e o tempo de CPU que a aba gastou no período.
+   */
+  const medirPecas = async (ms) => {
+    await rodar(`(() => {
+      const estados = ["trabalhando", "esperando", "duvida", "dormindo", "feliz", "raiva"];
+      const tem = [...document.querySelectorAll("ignis-losango")];
+      const faltam = ${BOTS} - tem.length;
+      // Sobrando: some com as de mais, para a medida de 8 bots ser mesmo de 8. A peça escondida
+      // sai da tela e para de desenhar sozinha, que é o que o app faz com quem rolou para fora.
+      for (const p of tem.slice(${BOTS})) {
+        p.dataset.medidaEscondeu = "1";
+        p.style.display = "none";
+      }
+      if (faltam <= 0) return;
+      const caixa = document.createElement("div");
+      caixa.id = "medida-das-pecas";
+      caixa.style.cssText = "position:fixed;left:0;bottom:0;display:flex;flex-wrap:wrap;width:240px;z-index:9";
+      for (let i = 0; i < faltam; i++) {
+        const p = document.createElement("ignis-losango");
+        p.setAttribute("estado", estados[i % estados.length]);
+        p.setAttribute("tamanho", "40");
+        caixa.append(p);
+      }
+      document.body.append(caixa);
+    })()`);
+    await esperarAsPecas();
+    const quantas = await rodar(`[...document.querySelectorAll("ignis-losango")].filter((p) => p.style.display !== "none").length`);
+    // A CPU é medida com a página entregue a si mesma: qualquer coisa que o medidor rodasse dentro
+    // dela entraria na conta. Só depois, num segundo período, os quadros são contados.
+    const antes = await enviar("Performance.getMetrics");
+    const cpuAntes = cpuDoNavegador();
+    await sleep(ms);
+    const depois = await enviar("Performance.getMetrics");
+    const cpuTudo = ((cpuDoNavegador() - cpuAntes) / (ms / 1000)) * 100;
+    // Contar `requestAnimationFrame` mediria o ritmo do navegador (uns 60 Hz), não o das peças. O que
+    // vale é quantas vezes o desenho de uma peça que nunca para mudou de verdade: o teto é 30.
+    const quadros = await rodar(
+      `new Promise((pronto) => {
+        // Qualquer peça à vista serve: todas flutuam o tempo todo. A que trabalha vem primeiro,
+        // porque é a que mais muda de um quadro para o outro.
+        const tela = (e) => {
+          const c = e.shadowRoot?.querySelector("canvas.peca");
+          return c && !c.classList.contains("escondida") && c.width > 0 && e.style.display !== "none" ? c : null;
+        };
+        const todas = [...document.querySelectorAll("ignis-losango")];
+        const peca = tela(todas.find((e) => e.getAttribute("estado") === "trabalhando" && tela(e)) ?? {})
+          ?? todas.map(tela).find(Boolean);
+        if (!peca) return pronto(-1);
+        const ctx = peca.getContext("2d");
+        let n = 0, passos = 0, antes = -1;
+        const fim = performance.now() + ${ms};
+        const passo = () => {
+          passos++;
+          // A imagem inteira, e não um ponto: no meio de uma peça escura que flutua devagar a cor
+          // quase não muda de um quadro para o outro, e a conta sairia várias vezes menor.
+          const d = ctx.getImageData(0, 0, peca.width, peca.height).data;
+          let soma = 0;
+          for (let i = 0; i < d.length; i += 4) soma = (soma * 31 + d[i] + d[i + 1] * 7 + d[i + 2] * 13) % 4294967296;
+          const agora = soma;
+          if (agora !== antes) { n++; antes = agora; }
+          if (performance.now() < fim) requestAnimationFrame(passo); else pronto([n, passos]);
+        };
+        requestAnimationFrame(passo);
+      })`,
+    );
+    // Olhar o canvas a cada requestAnimationFrame nunca enxerga mais quadros do que o próprio
+    // requestAnimationFrame dá: se os dois números baterem, a conta está no teto do medidor, não no
+    // das peças, e o número de quadros é um piso, não o valor real.
+    const [vistos, olhadas] = Array.isArray(quadros) ? quadros : [quadros, 0];
+    const saturou = olhadas > 0 && vistos >= olhadas * 0.9;
+    const metrica = (r, nome) => r.result.metrics.find((m) => m.name === nome)?.value ?? 0;
+    const cpu = metrica(depois, "TaskDuration") - metrica(antes, "TaskDuration");
+    const relogio = metrica(depois, "Timestamp") - metrica(antes, "Timestamp");
+    await rodar(`(() => {
+      document.getElementById("medida-das-pecas")?.remove();
+      for (const p of document.querySelectorAll("ignis-losango[data-medida-escondeu]")) {
+        p.style.display = "";
+        delete p.dataset.medidaEscondeu;
+      }
+    })()`);
+    return (
+      `${quantas} peças · ${(vistos / (ms / 1000)).toFixed(1)} quadros por segundo (teto 30` +
+      `${saturou ? `; o medidor só olhou ${(olhadas / (ms / 1000)).toFixed(1)} vezes por segundo, então este número é um piso` : ""})` +
+      ` · CPU da aba ${((cpu / relogio) * 100).toFixed(0)}% de um núcleo` +
+      ` · CPU do navegador inteiro (aba + processo de vídeo) ${cpuTudo.toFixed(0)}% de um núcleo` +
+      ` · ${await rodar("navigator.userAgent")}` +
+      (process.env.GPU === "1"
+        ? ` · ${await rodar(`(() => { const g = document.createElement("canvas").getContext("webgl2"); const d = g?.getExtension("WEBGL_debug_renderer_info"); return d ? g.getParameter(d.UNMASKED_RENDERER_WEBGL) : "sem WebGL"; })()`)}`
+        : " · desenho por software (SwiftShader), sem placa de vídeo: é o pior caso")
+    );
+  };
+  /** Mostruário por cima da tela: as seis peças em tamanho grande, com o nome do estado. Serve de prova. */
+  const amostraDasPecas = async () => {
+    await rodar(`(() => {
+      const estados = ["trabalhando", "esperando", "duvida", "dormindo", "feliz", "raiva"];
+      const pecas = ["5", "6A", "6B", "6C"];
+      const caixa = document.createElement("div");
+      caixa.id = "amostra-das-pecas";
+      caixa.style.cssText = "position:fixed;inset:0;display:grid;grid-template-columns:repeat(4,1fr);place-items:center;background:var(--bg-1);z-index:99";
+      document.body.append(caixa);
+      // O mostruário usa o fundo do tema, qualquer que seja ele: a peça é desenhada para a
+      // superfície que estiver atrás, medida pelo brilho da cor (regra da WCAG), como no app.
+      // A caixa já está na página: fora dela o getComputedStyle não devolveria cor nenhuma.
+      const canais = (getComputedStyle(caixa).backgroundColor.match(/\\d+(\\.\\d+)?/g) ?? ["0", "0", "0"]).slice(0, 3).map(Number);
+      const linear = (v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+      const claro = 0.2126 * linear(canais[0]) + 0.7152 * linear(canais[1]) + 0.0722 * linear(canais[2]) > 0.1791;
+      // Uma linha por estado, uma coluna por peça: a prova de que qualquer peça faz qualquer estado.
+      for (const estado of estados)
+        for (const qual of pecas) {
+          const celula = document.createElement("div");
+          celula.style.cssText = "display:grid;place-items:center;gap:6px;color:var(--text);font:600 13px system-ui";
+          const peca = document.createElement("ignis-losango");
+          peca.setAttribute("peca", qual);
+          peca.setAttribute("estado", estado);
+          peca.setAttribute("tamanho", "96");
+          peca.setAttribute("fundo", claro ? "claro" : "escuro");
+          // O atributo manda na resolução do desenho; a largura na tela vem do estilo, como no embrulho React.
+          peca.style.width = "96px";
+          celula.append(peca, Object.assign(document.createElement("span"), { textContent: qual + " · " + estado }));
+          caixa.append(celula);
+        }
+    })()`);
+    await esperarAsPecas();
+    await sleep(600);
+  };
+  /**
+   * Vaivém por cima da tela: as Folhas passando de fechada para trabalhando e de volta, sozinhas,
+   * no tamanho grande e no de 20 px da aba. Com QUADROS sai o vídeo das duas poses e da passagem.
+   */
+  const vaivemDasFolhas = async (ciclo = 3000) => {
+    await rodar(`(() => {
+      const caixa = document.createElement("div");
+      caixa.id = "vaivem-das-folhas";
+      caixa.style.cssText = "position:fixed;inset:0;display:grid;grid-auto-flow:column;place-items:center;background:var(--bg-1);z-index:99";
+      document.body.append(caixa);
+      const pecas = [];
+      for (const tamanho of [96, 20]) {
+        const celula = document.createElement("div");
+        celula.style.cssText = "display:grid;place-items:center;gap:12px;color:var(--text);font:600 13px system-ui";
+        const peca = document.createElement("ignis-losango");
+        peca.setAttribute("peca", "5");
+        peca.setAttribute("estado", "esperando");
+        peca.setAttribute("tamanho", String(tamanho));
+        peca.style.width = tamanho + "px";
+        const letra = Object.assign(document.createElement("span"), { textContent: tamanho + " px · fechada" });
+        celula.append(peca, letra);
+        caixa.append(celula);
+        pecas.push([peca, letra, tamanho]);
+      }
+      let trabalhando = false;
+      window.__vaivem = setInterval(() => {
+        trabalhando = !trabalhando;
+        for (const [peca, letra, tamanho] of pecas) {
+          peca.setAttribute("estado", trabalhando ? "trabalhando" : "esperando");
+          letra.textContent = tamanho + " px · " + (trabalhando ? "trabalhando" : "fechada");
+        }
+      }, ${ciclo});
+    })()`);
+    await esperarAsPecas();
+    await sleep(400);
+  };
   await enviar("Runtime.enable");
   await enviar("Page.enable");
+  if (MEDIR) await enviar("Performance.enable");
   // O tema claro é lido aqui e entregue à página: dentro dela não há acesso a arquivo.
   const temaClaro = readFileSync(join(RAIZ, "vitrine", "tema-claro.json"), "utf8");
   await enviar("Page.addScriptToEvaluateOnNewDocument", { source: `window.__TEMA_CLARO = ${temaClaro};\n(${instalarSimulacao})()` });
@@ -902,6 +1210,8 @@ try {
     ["bots-ignis-configurar", async () => { await aba("^Bots"); await clicar(".bots-fixado", "^Ignis"); await aba("^Configurar"); }],
     ["bots-ignis-skills", async () => { await aba("^Bots"); await clicar(".bots-fixado", "^Ignis"); await aba("^Configurar"); await rolarAte(".bots-prontas"); }],
     ["bots", async () => { await aba("^Bots"); await clicar(".bots-item", "CTO"); }],
+    // A lista com um bot esperando resposta (o Dev, com os pontinhos) e os outros sem nada.
+    ["bots-com-duvida", async () => aba("^Bots"), "bots-duvida"],
     // Um grupo recolhido: fica só o nome dele. (Com a conversa aberta, a coluna estreita já esconde a lista.)
     ["bots-grupo-recolhido", async () => { await aba("^Bots"); await clicar(".bots-grupo button", "^Recolher"); }],
     ["bots-com-erro", async () => { await aba("^Bots"); await clicar(".bots-item", "DBA"); }],
@@ -1079,6 +1389,14 @@ try {
       await sleep(300);
     }],
     ["temas", ajustes("Temas")],
+    // Troca de tema com o app aberto, sem recarregar: o contorno das peças tem de acompanhar.
+    // Com TEMA=claro a foto sai indo do tema claro do usuário para o preto e branco escuro.
+    ["temas-trocado-ao-vivo", async () => {
+      await ajustes("Temas")();
+      await clicar(".theme-card .ui-item-principal", "Preto e BrancoPronto");
+      await esc();
+      await aba("^Bots");
+    }, "bots-duvida"],
     ["layout", ajustes("Layout")],
     ["vigia", ajustes("Vigia")],
     ["skills", ajustes("Skills")],
@@ -1195,12 +1513,42 @@ try {
       if (so && !so.split(" ").includes(`${largura}x${altura}`)) continue;
       erros.length = 0;
       notas.length = 0;
-      await enviar("Page.navigate", { url: `http://127.0.0.1:${PORTA_APP}/?${new URLSearchParams({ ...(cenario && { cenario }), ...(qual && { janela: qual }), ...((tema || TEMA) && { tema: tema || TEMA }) })}` });
+      await enviar("Page.navigate", { url: `http://127.0.0.1:${PORTA_APP}/?${new URLSearchParams({ ...(cenario && { cenario }), ...(qual && { janela: qual }), ...((tema || TEMA) && { tema: tema || TEMA }), ...(PECA && { peca: PECA }) })}` });
       await sleep(900);
       await abrir();
       await sleep(500);
+      await esperarAsPecas();
+      if (MEDIR) {
+        const medida = await medirPecas(MEDIR);
+        relatorio.push(`\n## medida ${nome} ${largura}x${altura}`, medida);
+        console.log(`MEDIDA ${nome} ${largura}x${altura}: ${medida}`);
+      }
+      if (PARADA) {
+        const parada = await medirParada();
+        relatorio.push(`\n## parada ${nome} ${largura}x${altura}`, parada);
+        console.log(`PARADA ${nome} ${largura}x${altura}: ${parada}`);
+      }
+      if (AMOSTRA) await amostraDasPecas();
+      if (VAIVEM) await vaivemDasFolhas();
+      if (QUADROS) {
+        // Vídeo curto: uma rajada de fotos para mostrar a flutuação das peças. O ritmo real sai do relógio,
+        // porque cada foto pelo CDP leva o tempo que leva.
+        const pasta = join(SAIDA, `${nome}-${largura}x${altura}-quadros`);
+        mkdirSync(pasta, { recursive: true });
+        const comeco = Date.now();
+        for (let i = 0; i < QUADROS; i++) {
+          const q = await enviar("Page.captureScreenshot", { format: "png" });
+          writeFileSync(join(pasta, `${String(i).padStart(4, "0")}.png`), Buffer.from(q.result.data, "base64"));
+        }
+        const fps = (QUADROS / ((Date.now() - comeco) / 1000)).toFixed(2);
+        writeFileSync(join(pasta, "ritmo.txt"), `${fps}\n`);
+        console.log(`${QUADROS} quadros de ${nome} ${largura}x${altura} a ${fps} por segundo em ${pasta}`);
+      }
       const foto = await enviar("Page.captureScreenshot", { format: "png" });
       writeFileSync(join(SAIDA, `${nome}-${largura}x${altura}.png`), Buffer.from(foto.result.data, "base64"));
+      // O mostruário sai antes da varredura: ele cobre a tela, e os achados sairiam sem sentido.
+      if (AMOSTRA) await rodar(`document.getElementById("amostra-das-pecas")?.remove()`);
+      if (VAIVEM) await rodar(`clearInterval(window.__vaivem); document.getElementById("vaivem-das-folhas")?.remove()`);
       const achados = await rodar(`(${varrer})()`);
       relatorio.push(`\n## ${nome} ${largura}x${altura}`, ...achados, ...notas.map((n) => `nota  ${n}`), ...erros.map((e) => `ERRO  ${e}`));
       await esc();

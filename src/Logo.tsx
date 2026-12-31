@@ -78,8 +78,11 @@ export function Logo({ projeto, recarregando, onRecarregar }: InfoDoProjeto) {
         }}
       >
         <button type="button" className="topo-logo" aria-label="Sobre o IGNIS" aria-expanded={aberto} onClick={() => mudar(true, 0)}>
-          {/* Sempre parado: girando, pareceria que o IGNIS está trabalhando. */}
-          <Losango estado="esperando" tamanho={22} />
+          {/* A marca é sempre a 6A, escolha o usuário o que escolher para os bots: logo é logo.
+              Aqui a peça não é o estado de ninguém — fica num dos estados calmos, porque girando
+              pareceria que o IGNIS está trabalhando. Sem texto. O contorno a própria peça mede,
+              na cor que o rodapé tem de verdade. */}
+          <Losango peca="6A" estado="esperando" tamanho={22} rotulo="" />
         </button>
         {/* Fora do rodapé, que corta o que passa da altura dele. */}
         {aberto &&

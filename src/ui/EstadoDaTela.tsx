@@ -36,7 +36,8 @@ export function EstadoDaTela({ variante = "vazio", titulo, texto, icone, acoes, 
         </div>
       ) : carregando ? (
         // Sem saber quanto falta, quem espera é o losango: a mesma figura do resto do IGNIS.
-        <Losango estado="trabalhando" tamanho={48} />
+        // Sem texto: o título logo abaixo já diz o que está carregando, e a caixa toda é um aviso falado.
+        <Losango estado="trabalhando" tamanho={48} rotulo="" />
       ) : (
         icone && (
           <span className="ig-estado-icone">

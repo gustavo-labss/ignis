@@ -15,7 +15,8 @@ import { TelaTroca } from "./TelaTroca";
 import { gravarAjustes, lerAjustes } from "./vigia/ajustes";
 import type { Ajustes } from "./vigia/regras";
 import { Temas } from "./ThemesScreen";
-import { Botao, BotaoIcone, Campo, Cartao, ItemLista, Lista, Icone } from "./ui";
+import { Botao, BotaoIcone, Campo, Cartao, ItemLista, Lista, Icone, Losango } from "./ui";
+import { PECAS } from "./ui/pecasDoLosango";
 import { useLarguraDaLista } from "./LarguraDaLista";
 import "./Configuracoes.css";
 
@@ -97,17 +98,28 @@ export function Configuracoes({ secao, onSecao, onVoltar, root, version, onPerfi
   );
 }
 
-/** Uma preferência por linha: nome e explicação à esquerda, controle à direita. */
-function Linha({ nome, nota, children }: { nome: string; nota?: string; children: ReactNode }) {
-  return (
-    <label className="config-linha">
+/**
+ * Uma preferência por linha: nome e explicação à esquerda, controle à direita.
+ * Com `grupo`, a linha deixa de ser um rótulo e vira um grupo: é para quando há vários controles
+ * do lado direito, porque um rótulo só pode apontar para um.
+ */
+function Linha({ nome, nota, grupo, children }: { nome: string; nota?: string; grupo?: boolean; children: ReactNode }) {
+  const dentro = (
+    <>
       <span className="config-linha-texto">
         <span>{nome}</span>
         {nota && <span className="ui-nota">{nota}</span>}
       </span>
       {children}
-    </label>
+    </>
   );
+  if (grupo)
+    return (
+      <div className="config-linha" role="group" aria-label={nome}>
+        {dentro}
+      </div>
+    );
+  return <label className="config-linha">{dentro}</label>;
 }
 
 function Numero({ valor, opcoes, unidade, onMudar }: { valor: number; opcoes: number[]; unidade: string; onMudar: (n: number) => void }) {
@@ -127,7 +139,7 @@ function Liga({ valor, onMudar }: { valor: boolean; onMudar: (v: boolean) => voi
 }
 
 function TelaLayout() {
-  const { menu } = usePreferencias();
+  const { menu, iconeDosBots } = usePreferencias();
   return (
     <Cartao className="config-cartao">
       <Linha nome="Posição do menu" nota="Na lateral, ele fica acima da barra da esquerda.">
@@ -138,6 +150,23 @@ function TelaLayout() {
             </option>
           ))}
         </select>
+      </Linha>
+      <Linha grupo nome="Ícone dos bots" nota="O ícone de todos os bots e terminais, nas duas janelas. As Folhas giram enquanto o bot trabalha.">
+        <span className="config-pecas">
+          {PECAS.map((p) => (
+            <Botao
+              key={p.id}
+              tamanho="g"
+              variante={p.id === iconeDosBots ? "primario" : "padrao"}
+              aria-pressed={p.id === iconeDosBots}
+              dica={p.nota}
+              icone={<Losango peca={p.id} estado="esperando" tamanho={24} rotulo="" />}
+              onClick={() => mudarPreferencias({ iconeDosBots: p.id })}
+            >
+              {p.nome}
+            </Botao>
+          ))}
+        </span>
       </Linha>
       <Linha nome="Itens das barras" nota="Clique com o botão direito numa barra para adicionar, remover ou mandar um item para outra. O que está no menu principal abre no meio; o das laterais, na coluna daquele lado.">
         <Botao tamanho="p" onClick={restaurarBarras}>

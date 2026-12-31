@@ -94,6 +94,14 @@
   min-width: 6rem;
 }
 
+/* As quatro peças do ícone dos bots: uma fila que quebra quando a coluna é estreita. */
+.config-pecas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--esp-itens);
+  justify-content: flex-end;
+}
+
 .config-liga {
   flex: none;
   width: 18px;

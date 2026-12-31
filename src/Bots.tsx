@@ -27,6 +27,7 @@ import {
   type Execucao,
 } from "./robos";
 import { RostoDoBot } from "./RostoDoBot";
+import { PontinhosDeDuvida } from "./PontinhosDeDuvida";
 import type { Remetente } from "./fila";
 import { esteComputador } from "./computador";
 import { participar } from "./sincronia";
@@ -209,7 +210,10 @@ export function Bots({ root, semPasta, onAbrirPasta, onAbrirArquivo, onTerminal,
                     <RostoDoBot bot={b} rodando={rodando[b.id]} tamanho={44} />
                     <Contador n={b.estado.novos} />
                   </span>
-                  <span className="ui-corte">{b.config.nome}</span>
+                  <span className="bots-fixado-nome">
+                    <span className="ui-corte">{b.config.nome}</span>
+                    <PontinhosDeDuvida bot={b} rodando={rodando[b.id]} />
+                  </span>
                   {b.config.papel && <span className="bots-papel ui-corte">{b.config.papel}</span>}
                 </button>
               </Dica>
@@ -343,6 +347,7 @@ function ItemBot({ bot, ativo, rodando, onAbrir }: { bot: Bot; ativo: boolean; r
   return (
     <Dica texto={nomeEPapel(c)} soCortado bloco>
       <button className={`bots-item${ativo ? " ativo" : ""}${inativo(bot) ? " inativo" : ""}`} aria-current={ativo} onClick={onAbrir}>
+        {/* O rosto fala: o botão diz o nome, o papel e a hora, mas não diz o que o bot está fazendo. */}
         <span className="bots-rosto">
           <RostoDoBot bot={bot} rodando={rodando} tamanho={34} />
           <Contador n={estado.novos} />
@@ -350,6 +355,7 @@ function ItemBot({ bot, ativo, rodando, onAbrir }: { bot: Bot; ativo: boolean; r
         <span className="bots-item-texto">
           <span className="bots-item-topo">
             <span className="ui-corte bots-nome">{c.nome}</span>
+            <PontinhosDeDuvida bot={bot} rodando={rodando} />
             {c.papel && <span className="bots-papel ui-corte">{c.papel}</span>}
             {ultima && <span className="bots-hora">{quandoFoi(ultima.em)}</span>}
           </span>
@@ -419,6 +425,7 @@ function Detalhe({ bot, aba, onAba, rodando, root, onAbrirPasta, onTerminal, onS
         <h2 className="ui-titulo">
           <TextoCortavel texto={config.nome} />
         </h2>
+        <PontinhosDeDuvida bot={bot} rodando={rodando} />
         {aba === "conversa" && !rodando && sessaoDe(bot) && (
           <Botao tamanho="p" dica="A próxima mensagem começa do zero. A memória dele continua." onClick={() => void novaConversa(bot.id)}>
             Nova conversa
