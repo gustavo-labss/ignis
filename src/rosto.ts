@@ -8,6 +8,34 @@ const NO_TERMINAL: Record<Estado, EstadoDoLosango> = { parado: "esperando", trab
 export const estadoNoTerminal = (estado: Estado, encerrado = false): EstadoDoLosango =>
   encerrado && estado === "parado" ? "dormindo" : NO_TERMINAL[estado];
 
+/**
+ * O que cada estado quer dizer, em palavras. As peças do losango não têm rosto nem símbolo,
+ * então o estado só chega a quem não vê a figura por este texto: ele vai no `aria-label` do
+ * losango e na dica que aparece ao passar o mouse.
+ */
+export const TEXTO_DO_ESTADO: Record<EstadoDoLosango, string> = {
+  trabalhando: "Trabalhando",
+  // Só a dúvida pede resposta do usuário; "esperando" é bot livre ou parado por ele.
+  duvida: "Esperando sua resposta",
+  esperando: "Disponível",
+  dormindo: "Dormindo",
+  feliz: "Terminou",
+  raiva: "Parou com erro",
+};
+
+/** Estar parado quer dizer coisas diferentes conforme o lugar; só o estado "esperando" muda de nome. */
+export type OndeEsta = "bot" | "equipe" | "terminal";
+const ESPERANDO_ONDE: Record<OndeEsta, string> = {
+  bot: TEXTO_DO_ESTADO.esperando,
+  /** Rodando, mas a vez é de outro bot. */
+  equipe: "Aguardando a equipe",
+  terminal: "Parado",
+};
+
+/** O texto do estado para o `aria-label` e a dica, já no jeito do lugar onde o losango está. */
+export const textoDoEstado = (estado: EstadoDoLosango, onde: OndeEsta = "bot"): string =>
+  estado === "esperando" ? ESPERANDO_ONDE[onde] : TEXTO_DO_ESTADO[estado];
+
 /** Por quanto tempo o bot comemora um resultado que já foi visto. */
 export const FELIZ_MS = 8000;
 

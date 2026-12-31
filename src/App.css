@@ -1,28 +1,30 @@
 :root {
-  /* Dracula, o tema padrão: vale até applyTheme (themes.ts) gravar o tema escolhido. */
-  --bg-0: #21222c;
-  --bg-1: #282a36;
-  --bg-2: #313442;
-  --bg-3: #3a3d4f;
-  --border: #44475a;
-  --selection: #44475a;
+  /* IGNIS Preto e Branco, o tema padrão: vale até applyTheme (themes.ts) gravar o tema escolhido.
+     Os valores repetem os de src/temaPretoEBranco.ts, para a primeira pintura da janela já sair na
+     cor certa — antes eram os do Dracula, e a abertura piscava num azul-arroxeado. */
+  --bg-0: #000000;
+  --bg-1: #0a0a0a;
+  --bg-2: #121212;
+  --bg-3: #1f1f1f;
+  --border: #333333;
+  --selection: #2e2e2e;
 
   --text-strong: #ffffff;
-  --text: #f8f8f2;
-  --text-2: #c9cbe0;
-  --text-muted: #9aa2c4;
-  --accent: #bd93f9;
+  --text: #e4e4e4;
+  --text-2: #bdbdbd;
+  --text-muted: #a0a0a0;
+  --accent: #f2f2f2;
 
-  --success: #50fa7b;
-  --warning: #c9cbe0;
-  --error: #ff5555;
-  --info: #8be9fd;
-  --keyword: #ff79c6;
-  --string: #f1fa8c;
-  --number: #bd93f9;
-  --function: #50fa7b;
-  --type: #8be9fd;
-  --bg2-rgb: 49, 52, 66;
+  --success: #8fc79a;
+  --warning: #d6b671;
+  --error: #f08a8a;
+  --info: #c4c4c4;
+  --keyword: #ffffff;
+  --string: #b0b0b0;
+  --number: #d4d4d4;
+  --function: #ececec;
+  --type: #c6c6c6;
+  --bg2-rgb: 18, 18, 18;
 
   --radius: 8px;
 
@@ -146,6 +148,42 @@ code {
   grid-template: 44px minmax(0, 1fr) auto / 48px minmax(0, 1fr) 48px;
   height: 100vh;
   background: var(--moldura);
+}
+
+/* A moldura é uma superfície com tinta própria: num tema de moldura clara (o preto e branco) o
+   texto, o ícone, o realce e os estados dela precisam ser escuros, enquanto a página segue preta.
+   Em vez de reescrever cada regra das barras e do rodapé, as faixas e o rodapé trocam aqui os
+   tokens que elas já usam. Os valores vêm de neo.css e, fora do preto e branco, são os mesmos de
+   sempre: nenhum outro tema muda de aparência.
+   Dica, menu, cartão e modal são desenhados no <body>, fora daqui, e continuam com a tinta clara. */
+.faixa-cima,
+.faixa-lado,
+.statusbar {
+  --text-strong: var(--moldura-tinta-forte);
+  --text: var(--moldura-tinta);
+  --text-2: var(--moldura-tinta-2);
+  --text-muted: var(--moldura-apagado);
+  --neo-texto: var(--moldura-tinta);
+  --neo-texto-2: var(--moldura-tinta-2);
+  --neo-desativado: var(--moldura-apagado);
+  --accent: var(--moldura-realce);
+  --on-accent: var(--moldura-sobre-realce);
+  --bg-2: var(--moldura-hover);
+  --bg-3: var(--moldura-ativo);
+  --neo-fundo-hover: var(--moldura-hover);
+  --neo-fundo-ativo: var(--moldura-ativo);
+  --linha: var(--moldura-linha);
+  --neo-trilho: var(--moldura-trilho);
+  --error: var(--moldura-erro);
+  --warning: var(--moldura-aviso);
+  --success: var(--moldura-certo);
+}
+
+/* O rodapé já diz a cor dele (Telas.css, em --text-muted, que a linha acima troca). As faixas não
+   diziam nenhuma e herdavam a da página, que numa moldura clara some. */
+.faixa-cima,
+.faixa-lado {
+  color: var(--neo-texto);
 }
 
 .app.menu-lado {

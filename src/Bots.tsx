@@ -343,6 +343,7 @@ function ItemBot({ bot, ativo, rodando, onAbrir }: { bot: Bot; ativo: boolean; r
   return (
     <Dica texto={nomeEPapel(c)} soCortado bloco>
       <button className={`bots-item${ativo ? " ativo" : ""}${inativo(bot) ? " inativo" : ""}`} aria-current={ativo} onClick={onAbrir}>
+        {/* O rosto fala: o botão diz o nome, o papel e a hora, mas não diz o que o bot está fazendo. */}
         <span className="bots-rosto">
           <RostoDoBot bot={bot} rodando={rodando} tamanho={34} />
           <Contador n={estado.novos} />

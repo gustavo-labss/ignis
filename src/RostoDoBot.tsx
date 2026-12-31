@@ -1,10 +1,14 @@
 // O rosto de um bot na tela: o losango, com a expressão do que está acontecendo agora.
 import { useEffect, useState } from "react";
-import { FELIZ_MS, estadoDoBot } from "./rosto";
+import { FELIZ_MS, estadoDoBot, textoDoEstado } from "./rosto";
 import { inativo, type Bot } from "./robos";
 import { Losango } from "./ui";
 
-export function RostoDoBot({ bot, rodando, tamanho }: { bot: Bot; rodando?: { esperando?: string }; tamanho: number }) {
+/**
+ * `rotulo`: vazio esconde o texto do leitor de tela, para onde o botão em volta já diz o estado
+ * (ou onde o losango é só enfeite). Sem passar nada, o texto sai do estado.
+ */
+export function RostoDoBot({ bot, rodando, tamanho, rotulo }: { bot: Bot; rodando?: { esperando?: string }; tamanho: number; rotulo?: string }) {
   const [, acordar] = useState(0);
   const ultima = bot.historico[0];
   const estado = estadoDoBot({ rodando, inativo: !!inativo(bot), pausada: bot.estado.pausada, novos: bot.estado.novos, pergunta: "pergunta" in bot.estado && !!bot.estado.pergunta, ultima }, Date.now());
@@ -18,5 +22,6 @@ export function RostoDoBot({ bot, rodando, tamanho }: { bot: Bot; rodando?: { es
     return () => window.clearTimeout(t);
   }, [estado, fim]);
 
-  return <Losango estado={estado} tamanho={tamanho} />;
+  // Rodando e esperando outro bot: parado aqui é "aguardando a equipe", não "disponível".
+  return <Losango estado={estado} tamanho={tamanho} rotulo={rotulo ?? textoDoEstado(estado, rodando?.esperando ? "equipe" : "bot")} />;
 }

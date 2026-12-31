@@ -35,9 +35,6 @@ test("o que veio da 0.7.0 chega nas chaves do IGNIS e é lido pelas telas", asyn
   const { barraDe } = await import("../src/barras.ts");
   assert.equal(barraDe("claude"), "direita");
   assert.equal(barraDe("arquivos"), "esquerda");
-
-  const { getActiveId } = await import("../src/themes.ts");
-  assert.equal(getActiveId(), "dracula");
 });
 
 test("o que o IGNIS sobe volta inteiro para a 0.7.0", () => {
@@ -63,7 +60,21 @@ test("a coluna aberta é de cada computador: não sobe nem é derrubada pelo out
   assert.deepEqual(salvo.aberta, { esquerda: "arquivos", direita: null });
 });
 
-test("o número `padrao` do tema continua 4, senão a 0.7.0 trocaria o tema de quem já escolheu", () => {
+test("o número `padrao` do tema nunca desce de 4, senão a 0.7.0 trocaria o tema de quem já escolheu", () => {
+  // A 0.7.0 só mexe em quem tem `padrao` MENOR que o 4 dela. O IGNIS grava 5 desde 30/12 (a saída
+  // do azul do padrão), e 5 passa reto por ela.
   aplicarPrefs(DA_070, true);
-  assert.equal((JSON.parse(prefsDaqui().tema!) as { padrao: number }).padrao, 4);
+  assert.ok((JSON.parse(prefsDaqui().tema!) as { padrao: number }).padrao >= 4);
+});
+
+// O módulo de temas fica para o fim de propósito: assim que ele é lido, a regra do padrão roda e
+// mexe no que está guardado, e os testes acima falam do que vai e volta sem ninguém no meio.
+test("o tema que a 0.7.0 mandou, se era um padrão antigo, entra no padrão de agora", async () => {
+  limpar();
+  aplicarPrefs(DA_070, true);
+
+  // O `dracula` era um dos padrões que o aplicativo escolhia; quem está nele nunca escolheu nada.
+  const { getActiveId } = await import("../src/themes.ts");
+  assert.equal(getActiveId(), "preto-e-branco");
+  assert.equal((JSON.parse(guardado.getItem("ignis.temas.v1")!) as { padrao: number }).padrao, 5);
 });

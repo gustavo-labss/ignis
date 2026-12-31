@@ -79,7 +79,8 @@ export function ConversaBot({ bot, root, rodando, onEnviar, onStatus, onAbrirPas
         <div className="conversa-meio">
           {!ultima && !rodando && (
             <div className="conversa-vazia">
-              <RostoDoBot bot={bot} tamanho={56} />
+              {/* Só enfeite: a frase ao lado já diz quem é o bot e que a vez é sua. */}
+              <RostoDoBot bot={bot} tamanho={56} rotulo="" />
               <p className="muted">{config.papel ? `${config.nome}, ${config.papel.toLowerCase()}.` : config.nome} O que você precisa?</p>
               {!bot.ide && config.funcao.trim() && !parado && !semPasta && <Botao onClick={() => void onEnviar("")}>Fazer a função dele agora</Botao>}
             </div>

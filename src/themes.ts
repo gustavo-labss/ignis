@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import type { ITheme } from "@xterm/xterm";
 // Com extensão: assim o `node --test` de testes/ resolve o arquivo sem passar pelo Vite.
-import { IGNIS } from "./temaIgnis.ts";
+import { IGNIS, IGNIS_ID } from "./temaIgnis.ts";
 import { PRETO_E_BRANCO, PRETO_E_BRANCO_ID } from "./temaPretoEBranco.ts";
 
 // Temas do IGNIS. Cada tema é um conjunto de cores (tokens). Os mesmos valores alimentam
@@ -356,12 +356,14 @@ const STORAGE_KEY = "ignis.temas.v1";
 
 /**
  * Aumenta quando o tema padrão muda **e** quem estava no padrão anterior deve ser levado junto.
- * Continua 4 na chegada do preto e branco, de propósito: o tema IGNIS ficou tempo suficiente
- * no ar para alguém o ter escolhido, e trocar o tema de quem escolheu não é coisa de aplicativo.
- * Quem não tem nada gravado abre no preto e branco; os outros mudam em Configurações > Temas.
+ * Foi para 5 em 30/12, com o pedido do Gustavo de tirar o azul da moldura: o tema IGNIS, que era
+ * o padrão até a chegada do preto e branco, entra na lista dos padrões antigos e quem continuava
+ * nele por nunca ter escolhido nada é levado ao preto e branco uma vez só. O azul segue na lista
+ * de Configurações > Temas, e quem o escolher **depois** desta passagem fica nele: a troca só
+ * alcança quem tem o número `padrao` anterior gravado.
  */
-const PADRAO = 4;
-const PADROES_ANTIGOS = [GRAFITE_ID, "dracula", "oceano", "dracula-dark", VSCODE_ID];
+const PADRAO = 5;
+const PADROES_ANTIGOS = [GRAFITE_ID, "dracula", "oceano", "dracula-dark", VSCODE_ID, IGNIS_ID];
 type Stored = { active: string; custom: Theme[]; padrao: number };
 
 function isTheme(v: unknown): v is Theme {
@@ -385,8 +387,10 @@ export const MARCA_PADRAO_IGNIS = "ignis.temaPadrao";
  * o VS Code. Na primeira passagem (`jaPassou` falso), quem estava no `vscode`, que era o padrão
  * da 0.7.0, também vem para o padrão de agora, uma vez só. Depois do marcador, o tema gravado
  * manda: quem escolheu `vscode` à mão fica nele. Qualquer outro tema fica como está, inclusive
- * tema próprio e o tema IGNIS, que já foi o padrão — quem está nele escolheu ou foi trazido uma
- * vez, e o preto e branco não o tira de lá; para mudar, é um clique em Configurações > Temas.
+ * tema próprio.
+ *
+ * Esta regra olha só o marcador. Quem vem de um padrão antigo do aplicativo (o tema IGNIS azul,
+ * entre eles) é levado ao padrão de agora pelo número `padrao`, em readStored, e não aqui.
  *
  * Função pura: o teste confere cada caso sem depender do armazenamento.
  */

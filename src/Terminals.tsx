@@ -13,7 +13,7 @@ import { useContextos, type Contexto } from "./useContextos";
 import { ouvirPreferencias, preferencias } from "./preferencias";
 import { ModelPicker } from "./ModelPicker";
 import { Botao, BotaoIcone, BotaoNovaJanela, Dica, Icone, Losango } from "./ui";
-import { estadoNoTerminal, type Estado } from "./rosto";
+import { estadoNoTerminal, textoDoEstado, type Estado } from "./rosto";
 import "./Terminais.css";
 
 export type TermInfo = {
@@ -268,7 +268,8 @@ function AvisoPainel({ s, pastaAtual, onReopen }: { s: TermInfo; pastaAtual: str
 function TerminalVazio({ onNovo, onSimples, onNovaJanela }: { onNovo: () => void; onSimples: () => void; onNovaJanela?: () => void }) {
   return (
     <div className="term-vazio">
-      <Losango estado="dormindo" tamanho={96} />
+      {/* Só enfeite: o título e o texto abaixo já dizem que não há terminal nenhum. */}
+      <Losango estado="dormindo" tamanho={96} rotulo="" />
       <h2 className="ui-titulo">Nenhum terminal aberto</h2>
       <p>Abra o Claude Code ou um terminal simples.</p>
       <div className="term-vazio-acoes">
@@ -306,9 +307,11 @@ function CabecalhoPainel({
   onChangeEffort: (id: string, effort: string) => void;
   onClose: (id: string) => void;
 }) {
+  // A bolinha ao lado é só cor: o estado em palavras só chega pelo losango.
+  const estadoAqui = estadoNoTerminal(estado, s.ended);
   return (
     <>
-      <Losango estado={estadoNoTerminal(estado, s.ended)} tamanho={24} />
+      <Losango estado={estadoAqui} tamanho={24} rotulo={textoDoEstado(estadoAqui, "terminal")} />
       <span className={`estado-dot ${estado}`} aria-hidden="true" />
       <span className="term-pane-nome">
         <Dica texto={name} soCortado focavel bloco>
@@ -402,7 +405,8 @@ function AbasTerminais({
           {abas.map((s) => (
             <span key={s.id} className="term-aba">
               <span className="term-aba-nome">
-                <Losango tamanho={20} />
+                {/* Régua invisível, só para medir: sem texto nenhum. */}
+                <Losango tamanho={20} rotulo="" />
                 <span>{nomeDo(s, pastaAtual)}</span>
               </span>
               <span className="term-aba-fechar" />
@@ -416,19 +420,24 @@ function AbasTerminais({
             const name = nomeDo(s, pastaAtual);
             const ativa = s.id === visivelId;
             const soIcone = compacta && !ativa;
+            const estadoAqui = estadoNoTerminal(estados[s.id] ?? "parado", s.ended);
+            const oQueFaz = textoDoEstado(estadoAqui, "terminal");
+            // O `aria-label` do botão cobre o que está dentro dele, então o estado entra aqui, por
+            // escrito, e na dica — assim ele chega a quem não vê a figura e a quem passa o mouse.
+            const dica = foraDaPasta(s, pastaAtual) ? `${name}\nRodando em ${s.pasta}\n${oQueFaz}` : soIcone ? `${name}\n${oQueFaz}` : oQueFaz;
             return (
               <span key={s.id} role="presentation" className={`term-aba${ativa ? " ativa" : ""}`}>
-                <Dica texto={foraDaPasta(s, pastaAtual) ? `${name}\nRodando em ${s.pasta}` : soIcone ? name : ""}>
+                <Dica texto={dica}>
                   <button
                     type="button"
                     role="tab"
                     aria-selected={ativa}
-                    aria-label={name}
+                    aria-label={`${name} · ${oQueFaz}`}
                     tabIndex={ativa ? 0 : -1}
                     className="term-aba-nome"
                     onClick={() => onEscolher(s.id)}
                   >
-                    <Losango estado={estadoNoTerminal(estados[s.id] ?? "parado", s.ended)} tamanho={20} />
+                    <Losango estado={estadoAqui} tamanho={20} rotulo="" />
                     {!soIcone && <span>{name}</span>}
                   </button>
                 </Dica>
