@@ -21,6 +21,9 @@ const SAIDA = resolve(process.argv[2] ?? join(tmpdir(), "ignis-capturas"));
 const SO = process.argv[3] ?? "";
 /** TEMA=ignis: fotografa tudo com um tema escolhido, como quem já tinha o seu antes. */
 const TEMA = process.env.TEMA ?? "";
+// ESCOLHIDO=1: o tema de TEMA foi escolhido à mão depois da passagem para o preto e branco, e a
+// migração não o troca. Sem isso, varrer TEMA=ignis mostraria o preto e branco, não o azul.
+const ESCOLHIDO = process.env.ESCOLHIDO === "1";
 /** QUADROS=60: além da foto, grava uma rajada de fotos de cada tela, para montar um vídeo curto do movimento. */
 const QUADROS = Number(process.env.QUADROS ?? 0);
 /** MEDIR=10000: antes da foto, completa a tela até 30 losangos e mede quadros por segundo e CPU por esse tempo. */
@@ -183,13 +186,17 @@ function instalarSimulacao() {
   // ?tema=claro: o tema de papel da vitrine, para ver as telas fora do escuro de todos os embutidos.
   // ?tema=<id de um tema pronto> (ignis, vscode, …): como quem já tinha escolhido tema antes do
   // preto e branco chegar. Sem ?tema, vale o padrão de agora.
+  // Com &escolhido=1 o número de padrão gravado é o de agora: é quem escolheu o tema depois da
+  // passagem para o preto e branco e fica nele. Sem isso, um padrão antigo (o IGNIS azul, entre
+  // outros) é levado ao preto e branco pela migração, e a varredura não veria o tema pedido.
   const temaPedido = new URLSearchParams(location.search).get("tema");
+  const padraoGravado = new URLSearchParams(location.search).get("escolhido") === "1" ? 5 : 4;
   if (temaPedido === "claro" && window.__TEMA_CLARO) {
     const claro = { id: "claro-de-teste", name: window.__TEMA_CLARO.name, builtin: false, colors: window.__TEMA_CLARO.colors };
-    localStorage.setItem("ignis.temas.v1", JSON.stringify({ active: claro.id, custom: [claro], padrao: 4 }));
+    localStorage.setItem("ignis.temas.v1", JSON.stringify({ active: claro.id, custom: [claro], padrao: padraoGravado }));
     localStorage.setItem("ignis.temaPadrao", "1");
   } else if (temaPedido) {
-    localStorage.setItem("ignis.temas.v1", JSON.stringify({ active: temaPedido, custom: [], padrao: 4 }));
+    localStorage.setItem("ignis.temas.v1", JSON.stringify({ active: temaPedido, custom: [], padrao: padraoGravado }));
     localStorage.setItem("ignis.temaPadrao", "1");
   }
   // Uma tela na janela dela: ?janela=tela-kanban.
@@ -1346,7 +1353,7 @@ try {
       if (so && !so.split(" ").includes(`${largura}x${altura}`)) continue;
       erros.length = 0;
       notas.length = 0;
-      await enviar("Page.navigate", { url: `http://127.0.0.1:${PORTA_APP}/?${new URLSearchParams({ ...(cenario && { cenario }), ...(qual && { janela: qual }), ...((tema || TEMA) && { tema: tema || TEMA }) })}` });
+      await enviar("Page.navigate", { url: `http://127.0.0.1:${PORTA_APP}/?${new URLSearchParams({ ...(cenario && { cenario }), ...(qual && { janela: qual }), ...((tema || TEMA) && { tema: tema || TEMA }), ...(ESCOLHIDO && { escolhido: "1" }) })}` });
       await sleep(900);
       await abrir();
       await sleep(500);
