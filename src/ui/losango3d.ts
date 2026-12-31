@@ -24,7 +24,7 @@
 
 import * as THREE from "three";
 import { ConvexGeometry } from "three/examples/jsm/geometries/ConvexGeometry.js";
-import { movimentoDaPeca, type Movimento, type PecaDoLosango } from "./pecasDoLosango";
+import { PASSAGEM, movimentoDaPeca, type Movimento, type PecaDoLosango } from "./pecasDoLosango";
 import type { EstadoDoLosango } from "../rosto";
 
 /* ---------- medidas da rodada 3 ---------- */
@@ -176,8 +176,12 @@ function chao(): Chao {
  */
 type Palco = { scene: THREE.Scene; chao: Chao; peca: THREE.Group; corpo: THREE.Group };
 type Cena = Palco & {
-  /** Põe a peça no ponto `t` (segundos) do `movimento` pedido. */
-  anda: (t: number, pequeno: boolean, movimento: Movimento) => void;
+  /**
+   * Põe a peça no ponto `t` (segundos) do `movimento` pedido. `desde` é há quanto tempo o estado
+   * entrou, também em segundos, e trava em PASSAGEM: serve para a peça abrir ao começar e fechar
+   * ao parar sem pulo. Quem não tem passagem nenhuma pode ignorá-lo.
+   */
+  anda: (t: number, pequeno: boolean, movimento: Movimento, desde: number) => void;
   /** Tom do contorno: claro sobre escuro, escuro sobre claro. */
   tom: (claro: boolean, estado: EstadoDoLosango) => void;
   solta: () => void;
@@ -229,22 +233,30 @@ function relogio(t: number, movimento: Movimento, pose: number): number {
 
 /* ---------- 5. Lâminas ---------- */
 
-const T5 = 3.4;
+/** Uma volta inteira do giro, em quatro passos de um quarto de volta. */
+const T5 = 1.6;
 const macio = (x: number) => 0.5 - 0.5 * Math.cos(Math.PI * Math.min(1, Math.max(0, x)));
 
 /**
- * Pose de repouso das Lâminas: o ponto do giro em que o leque está mais aberto. É esta a figura
- * que a reserva sem WebGL e a miniatura das Configurações copiam.
+ * Pose de repouso das Lâminas: a pilha fechada, lâminas alinhadas. Qualquer ponto do relógio serve,
+ * porque fechada a peça fica igual em qualquer passo do giro (um quarto de volta de uma placa
+ * quadrada é a mesma figura). É esta a pose que a reserva sem WebGL e a miniatura das
+ * Configurações copiam.
  */
-export const REPOUSO_5 = 2.72;
+export const REPOUSO_5 = 0;
 
 /**
- * Quanto cada lâmina se desencontra da vizinha, no plano da tela. É o que faz o leque aparecer
- * mesmo de frente: sem isto as sete placas caem na mesma inclinação e viram um quadrado chapado.
- * O leque nunca fecha de todo — nem no ponto mais fechado do giro: o piso é alto de propósito,
- * porque em 20 px um quadrado chapado não diz nada.
+ * Quanto cada lâmina se desencontra da vizinha, no plano da tela: é o leque, e ele só existe
+ * girando. Fechada, a pilha fica alinhada — a espessura vem do vão entre as lâminas e dos
+ * filetes das bordas, não do leque.
  */
 const LEQUE = 0.17;
+
+/**
+ * O vão entre uma lâmina e a vizinha. É sempre o mesmo, aberta ou fechada: é o que dá espessura
+ * à pilha e o que faz, mesmo em 20 px, uma peça em camadas em vez de um quadrado chapado.
+ */
+const VAO = 0.2;
 
 function laminas(): Cena {
   const s = base(estudio([[-5, 4, 3, 4, 6, 2.5], [5, -1, 3, 1, 8, 2], [0, 5, -3, 8, 2, 2]]));
@@ -277,28 +289,37 @@ function laminas(): Cena {
         (fio.material as THREE.LineBasicMaterial).color = cinza(claro ? Math.max(0, v - 0.2) : Math.min(1, v * 0.6 + 0.42));
       }
     },
-    anda(t, pequeno, movimento) {
+    anda(t, pequeno, movimento, desde) {
       gesto(s, t);
-      // Girando ("trabalhando") o leque abre e fecha sozinho; parada, fica no ponto mais aberto.
-      // As lâminas giram em Z, no plano da tela: nenhum movimento consegue mostrá-las de perfil.
-      const u = relogio(t, movimento, REPOUSO_5);
-      const abre = 0.5 - 0.5 * Math.cos((u / T5 - 0.3) * TAU);
-      const a = macio(abre);
-      const vao = 0.16 + 0.11 * a;
-      const meio = (N / 2) * vao;
+      // Dois estados, e só dois: FECHADA, a pilha alinhada que só flutua, e GIRANDO, enquanto o bot
+      // trabalha. As lâminas giram em Z, no plano da tela: nenhum movimento as mostra de perfil.
+      const girando = movimento === "gira";
+      // `desde` é quanto tempo faz que o estado entrou. `peso` sai de 0 (fechada) a 1 (girando) ao
+      // começar, e de 1 a 0 ao parar — é ele que abre e fecha o leque sem pulo nenhum.
+      const andar = macio(desde / PASSAGEM);
+      const peso = girando ? andar : 1 - andar;
+      // Ao fechar, o relógio do giro congela no instante da troca (`t - desde`): a peça fecha onde
+      // estava, em vez de voltar correndo para a pose de repouso.
+      const u = girando ? t : t - desde;
+      const meio = (N / 2) * VAO;
       // No pequeno aparecem três lâminas (k = 0, 3 e 6): menos placas, mais desencontradas, para
       // ainda se ver uma a uma em 20 px.
-      const leque = LEQUE * (0.8 + 0.2 * a) * (pequeno ? 1.5 : 1);
+      const leque = LEQUE * (pequeno ? 1.5 : 1) * peso;
       L.forEach(({ m, fio }, k) => {
         const x = u / T5 - k * 0.045;
         const i = Math.floor(x);
-        m.rotation.z = Q + (i + macio((x - i) / 0.72)) * (Math.PI / 2) + leque * (k - (N - 1) / 2);
-        m.position.z = meio - k * vao - vao / 2;
+        // Fechada, a lâmina para no passo inteiro: um quarto de volta de uma placa quadrada é a
+        // mesma figura, então a pose de descanso é sempre igual, não importa onde o giro parou.
+        const passo = i + macio((x - i) / 0.72) * peso;
+        m.rotation.z = Q + passo * (Math.PI / 2) + leque * (k - (N - 1) / 2);
+        m.position.z = meio - k * VAO - VAO / 2;
         m.visible = !pequeno || k % 3 === 0;
-        (fio.material as THREE.LineBasicMaterial).opacity = 0.25 + 0.55 * a;
+        // Fechada, quem separa uma camada da outra é o filete da borda: ele aparece mais.
+        (fio.material as THREE.LineBasicMaterial).opacity = 0.8 - 0.25 * peso;
       });
-      // a inclinação também tem piso: de frente demais, as lâminas se escondem umas nas outras
-      s.corpo.rotation.set(0.09 + 0.03 * a, -0.44 - (pequeno ? 0.06 : 0.18) * a, 0);
+      // A inclinação é a mesma sempre, e tem piso: de frente demais, as lâminas se escondem umas
+      // nas outras e a pilha vira um quadrado chapado.
+      s.corpo.rotation.set(0.12, -0.5, 0);
     },
     solta: () => solta(s.scene),
   };
@@ -507,13 +528,22 @@ function pega(peca: PecaDoLosango): Cena {
  * `pequeno` é a figurinha: traço mais grosso, enquadramento mais justo e redução em dois passos.
  * Devolve `false` quando não dá para desenhar — aí quem chamou mostra a reserva.
  */
-export function desenhaPeca(peca: PecaDoLosango, estado: EstadoDoLosango, ctx: CanvasRenderingContext2D, lado: number, pequeno: boolean, t: number, claro: boolean): boolean {
+export function desenhaPeca(
+  peca: PecaDoLosango,
+  estado: EstadoDoLosango,
+  ctx: CanvasRenderingContext2D,
+  lado: number,
+  pequeno: boolean,
+  t: number,
+  claro: boolean,
+  desde = PASSAGEM,
+): boolean {
   if (!liga() || !renderizador) return false;
   const r3 = renderizador;
   const cena = pega(peca);
   const r = Math.min(MAX, Math.max(32, Math.round(lado) * (pequeno ? 4 : 2)));
   cena.tom(claro, estado);
-  cena.anda(t, pequeno, movimentoDaPeca(peca, estado));
+  cena.anda(t, pequeno, movimentoDaPeca(peca, estado), desde);
   if (pequeno) cena.peca.position.y *= 0.45;
   enquadra(pequeno);
   const u = cena.chao.u;

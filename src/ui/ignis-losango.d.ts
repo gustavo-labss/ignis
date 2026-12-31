@@ -14,19 +14,22 @@ export declare function pecaDoApp(): PecaDoLosango;
 /** Troca a peça de todo mundo que não pediu uma. Valor desconhecido volta ao padrão. */
 export declare function escolheAPeca(qual: unknown): void;
 
-/** O quadro de quando nada pode se mexer: o leque das Folhas aberto. */
+/** O quadro de quando nada pode se mexer: cada peça na própria pose de repouso. */
 export declare const POSE: number;
 
 /** O conteúdo do SVG de reserva de uma peça, na grossura de traço que o tamanho pede. */
 export declare function desenha(peca: PecaDoLosango, tamanho: number): string;
 
-/** Em que ponto do movimento a peça está, e se ele já acabou. */
+/**
+ * Em que ponto do movimento a peça está, se ele já acabou e há quanto tempo ele começou
+ * (`desde`, em segundos, travado no fim da passagem: é com ele que a peça abre e fecha sem pulo).
+ */
 export declare function quadroDoMovimento(
   movimento: Movimento,
   inicio: number,
   agora: number,
   reduzido: boolean,
-): { t: number; fim: boolean };
+): { t: number; desde: number; fim: boolean };
 
 /** A chave de um desenho: quem tem a mesma recebe cópia do mesmo quadro. */
 export declare function chaveDoDesenho(
@@ -37,6 +40,7 @@ export declare function chaveDoDesenho(
   t: number,
   fim: boolean,
   pequeno?: boolean,
+  desde?: number,
 ): string;
 
 export declare class IgnisLosango extends HTMLElement {

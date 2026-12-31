@@ -28,8 +28,16 @@ export type Movimento = keyof typeof MOVIMENTOS;
 /** O movimento de quem não declarou nada para aquele estado. */
 export const MOVIMENTO_PADRAO: Movimento = "flutua";
 
+/**
+ * Quanto leva a passagem de um movimento para o outro, em segundos. O componente conta o tempo
+ * desde que o estado entrou e entrega essa conta ao motor, que usa estes segundos para abrir ao
+ * começar e fechar ao parar, sem pulo. Passado este tempo, a conta trava: aí todo mundo que está
+ * no mesmo movimento volta a repartir o mesmo desenho.
+ */
+export const PASSAGEM = 0.4;
+
 export const PECAS = [
-  { id: "5", nome: "Folhas", nota: "Folhas empilhadas que abrem em leque", movimentos: { trabalhando: "gira" } },
+  { id: "5", nome: "Folhas", nota: "Folhas empilhadas; girando, abrem em leque", movimentos: { trabalhando: "gira" } },
   { id: "6A", nome: "Completo", nota: "Arestas com o cristal dentro", movimentos: {} },
   { id: "6B", nome: "Linhas", nota: "Só as arestas", movimentos: {} },
   { id: "6C", nome: "Cristal", nota: "A peça cheia, lapidada", movimentos: {} },

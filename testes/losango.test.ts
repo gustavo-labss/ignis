@@ -49,7 +49,7 @@ Object.assign(globalThis, {
   requestIdleCallback: (fn: () => void) => setTimeout(fn, 0),
 });
 const { IgnisLosango, POSE, chaveDoDesenho, desenha, escolheAPeca, pecaDoApp, quadroDoMovimento } = await import("../src/ui/ignis-losango.js");
-const { MOVIMENTOS, MOVIMENTO_PADRAO, PECAS, PECA_PADRAO, duracaoDoMovimento, movimentoDaPeca } = await import("../src/ui/pecasDoLosango.ts");
+const { MOVIMENTOS, MOVIMENTO_PADRAO, PASSAGEM, PECAS, PECA_PADRAO, duracaoDoMovimento, movimentoDaPeca } = await import("../src/ui/pecasDoLosango.ts");
 
 const FONTE_COMPONENTE = readFileSync(new URL("../src/ui/ignis-losango.js", import.meta.url), "utf8");
 const FONTE_MOTOR = readFileSync(new URL("../src/ui/losango3d.ts", import.meta.url), "utf8");
@@ -83,7 +83,7 @@ test("o desenho não depende mais do estado: acabou o mapa de peça por estado",
   assert.doesNotMatch(FONTE_COMPONENTE, /PECA_DO_ESTADO/);
   assert.doesNotMatch(FONTE_MOTOR, /PECA_DO_ESTADO/);
   // a peça entra no motor por fora, e o estado só escolhe o movimento
-  assert.match(FONTE_MOTOR, /export function desenhaPeca\(peca: PecaDoLosango, estado: EstadoDoLosango/);
+  assert.match(FONTE_MOTOR, /export function desenhaPeca\(\s*peca: PecaDoLosango,\s*estado: EstadoDoLosango,/);
   // um gesto de fora só, que serve às quatro peças
   assert.match(FONTE_MOTOR, /function gesto\(s: Palco, t: number\)/);
   // e cada peça desenha em qualquer estado
@@ -127,7 +127,24 @@ test("só as Folhas giram, e só enquanto o bot trabalha", () => {
   // e nenhuma peça olha mais para o estado para se mexer: só recebe o movimento
   assert.doesNotMatch(FONTE_MOTOR, /anda\(t, pequeno, estado\)/);
   // três implementações para quatro peças: a 6A e a 6B são a mesma, com e sem o cristal dentro
-  assert.equal(FONTE_MOTOR.match(/anda\(t, pequeno, movimento\)/g)?.length, 3);
+  assert.equal(FONTE_MOTOR.match(/anda\(t, pequeno, movimento\)/g)?.length, 2);
+  // e só as Folhas pedem há quanto tempo o movimento começou, para abrir e fechar sem pulo
+  assert.equal(FONTE_MOTOR.match(/anda\(t, pequeno, movimento, desde\)/g)?.length, 1);
+});
+
+test("as Folhas têm dois jeitos: a pilha fechada e o giro, com passagem entre os dois", () => {
+  // fechada é a pose de repouso: a pilha alinhada, sem nenhum leque
+  assert.equal(Number(FONTE_MOTOR.match(/export const REPOUSO_5 = ([\d.]+)/)![1]), 0);
+  // o leque só existe girando: ele entra pelo peso, que vai de 0 (fechada) a 1 (girando)
+  assert.match(FONTE_MOTOR, /const leque = LEQUE \* \(pequeno \? [\d.]+ : 1\) \* peso;/);
+  assert.match(FONTE_MOTOR, /const peso = girando \? andar : 1 - andar;/);
+  // a passagem é curta, e a volta do giro é bem mais rápida do que a flutuação
+  assert.ok(PASSAGEM > 0 && PASSAGEM <= 0.6, String(PASSAGEM));
+  const T5 = Number(FONTE_MOTOR.match(/const T5 = ([\d.]+)/)![1]);
+  assert.ok(T5 > 0 && T5 <= 2, String(T5));
+  // mesmo na pilha fechada as lâminas ficam separadas na profundidade: nunca um quadrado chapado
+  assert.ok(Number(FONTE_MOTOR.match(/const VAO = ([\d.]+)/)![1]) > 0);
+  assert.match(FONTE_MOTOR, /m\.position\.z = meio - k \* VAO/);
 });
 
 /* ---------- quando desenhar ---------- */
@@ -151,9 +168,20 @@ test("com movimento reduzido, é um quadro só e nada se mexe", () => {
     assert.equal(q.t, POSE, nome);
     // o mesmo quadro sempre, por mais que o relógio ande
     assert.deepEqual(quadroDoMovimento(nome as never, 0, 9e6, true), q, nome);
+    // a passagem já vem travada no fim: cada peça fica na própria pose, sem meio-caminho
+    assert.equal(q.desde, PASSAGEM, nome);
   }
-  // parado, o leque das Folhas fica aberto: é a pose de repouso delas, e não o começo do giro
-  assert.equal(POSE, Number(FONTE_MOTOR.match(/export const REPOUSO_5 = ([\d.]+)/)![1]));
+});
+
+test("a passagem começa do zero e trava no fim, para todo mundo repartir o mesmo desenho", () => {
+  assert.equal(quadroDoMovimento("gira", 1000, 1000, false).desde, 0);
+  assert.ok(quadroDoMovimento("gira", 1000, 1000 + PASSAGEM * 500, false).desde > 0);
+  assert.equal(quadroDoMovimento("gira", 1000, 1000 + PASSAGEM * 1000, false).desde, PASSAGEM);
+  assert.equal(quadroDoMovimento("gira", 1000, 9e6, false).desde, PASSAGEM);
+  // enquanto a passagem corre, cada instante é um desenho; passada ela, a chave volta a ser uma só
+  const chave = (desde: number) => chaveDoDesenho("trabalhando", "5", 48, "escuro", 0.2, false, false, desde);
+  assert.notEqual(chave(0), chave(PASSAGEM));
+  assert.equal(chave(PASSAGEM), chave(PASSAGEM));
 });
 
 test("um desenho por combinação de peça, estado, tamanho e fundo", () => {
@@ -180,16 +208,25 @@ test("a reserva em SVG desenha a mesma peça do 3D, sem rosto e sem símbolo", (
   const [folhas, completo, linhas, cristal] = figuras;
   // uma figura por peça, e nenhuma repetida: a reserva segue a peça, não o estado
   assert.equal(new Set(figuras).size, 4);
-  // 6B é só o contorno; 6A é o contorno com o cristal dentro; 6C é a peça cheia; 5 é o leque.
+  // 6B é só o contorno; 6A é o contorno com o cristal dentro; 6C é a peça cheia; 5 é a pilha.
   assert.match(linhas, /class="aro"/);
   assert.doesNotMatch(linhas, /class="cristal"/);
   assert.match(completo, /class="aro"[\s\S]*class="cristal"/);
   assert.match(cristal, /class="frente"/);
-  // 5: o leque aberto, três lâminas em inclinações diferentes — nunca um quadrado chapado
+  // 5: a pilha fechada, a mesma do 3D parado — três lâminas alinhadas, as de trás menores e
+  // recuadas, para a espessura aparecer. Nunca o leque, que só existe girando.
   const lamina = [...folhas.matchAll(/class="folha([^"]*)"/g)].map((m) => m[1].trim());
   assert.deepEqual(lamina, ["atras", "meio", ""]);
-  const giro = (classe: string) => Number(FONTE_COMPONENTE.match(new RegExp(`\\.${classe} \\{[^}]*rotate\\(([\\d.]+)deg\\)`))![1]);
-  assert.ok(giro("atras") > giro("meio") && giro("meio") > 0, `${giro("atras")} > ${giro("meio")} > 0`);
+  const regra = (classe: string) => FONTE_COMPONENTE.match(new RegExp(`\\.${classe} \\{[^}]*\\}`))![0];
+  const giro = (classe: string) => Number(regra(classe).match(/rotate\(([-\d.]+)deg\)/)![1]);
+  const tamanho = (classe: string) => Number(regra(classe).match(/scale\(([\d.]+)\)/)![1]);
+  const recuo = (classe: string) => Number(regra(classe).match(/translate\((-[\d.]+)px/)![1]);
+  // alinhadas: as três no mesmo ângulo
+  assert.equal(giro("atras"), giro("folha"));
+  assert.equal(giro("meio"), giro("folha"));
+  // e desencontradas só na profundidade: cada uma atrás é menor e mais recuada que a da frente
+  assert.ok(tamanho("atras") < tamanho("meio") && tamanho("meio") < 1, `${tamanho("atras")} < ${tamanho("meio")} < 1`);
+  assert.ok(recuo("atras") < recuo("meio") && recuo("meio") < 0, `${recuo("atras")} < ${recuo("meio")} < 0`);
   // nada de "?", "!", certo, máscara ou rosto em nenhuma figura
   for (const figura of figuras) assert.doesNotMatch(figura, /mask|path|glifo|ponto|text/);
   // a reserva nunca se mexe: não sobrou animação nenhuma no CSS
